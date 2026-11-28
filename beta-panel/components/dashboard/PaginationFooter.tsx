@@ -1,3 +1,5 @@
+import { SelectMenu } from "@/components/forms/SelectMenu";
+
 type Props = {
   total: number;
   pageSize: number;
@@ -82,21 +84,15 @@ export function PaginationFooter({
           »
         </button>
       </nav>
-      <label className="ds-pagination-size text-sm">
-        در صفحه
-        <select
-          className="ds-input ds-pagination-size-select"
-          value={pageSize}
-          onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          data-testid="dashboard-day-page-size"
-        >
-          {pageSizes.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="ds-pagination-size text-sm" data-testid="dashboard-day-page-size">
+        <span>در صفحه</span>
+        <SelectMenu
+          value={String(pageSize)}
+          options={pageSizes.map((size) => ({ value: String(size), label: String(size) }))}
+          onChange={(v) => onPageSizeChange(Number(v))}
+          className="ds-pagination-size-select"
+        />
+      </div>
     </div>
   );
 }

@@ -137,11 +137,29 @@ class SqlFinanceOps:
                 status = "PAID"
             else:
                 status = "PARTIAL"
+            method_row = await self._session.execute(
+                text(
+                    """
+                    SELECT pr.payment_method
+                    FROM receipt_allocations ra
+                    JOIN payment_receipts pr
+                      ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+                    WHERE ra.tenant_id = :tenant_id
+                      AND ra.invoice_id = ANY(:invoice_ids)
+                      AND ra.allocation_kind = 'APPLY'
+                    ORDER BY ra.occurred_at_utc DESC, ra.id DESC
+                    LIMIT 1
+                    """
+                ),
+                {"tenant_id": tenant_id, "invoice_ids": invoice_ids},
+            )
+            method = method_row.mappings().one_or_none()
             out[appt_id] = {
                 "patient_payable_total": payable,
                 "allocated_total": paid,
                 "outstanding": outstanding,
                 "financial_status": status,
+                "payment_method": method["payment_method"] if method else None,
             }
         return out
 
@@ -411,6 +429,124 @@ class SqlFinanceOps:
                 },
             )
         return receipt_id
+
+    async def invoice_id_for_appointment(
+        self, *, tenant_id: UUID, appointment_id: UUID
+    ) -> UUID | None:
+        result = await self._session.execute(
+            text(
+                """
+                SELECT il.invoice_id
+                FROM invoice_lines il
+                JOIN invoice_documents inv
+                  ON inv.tenant_id = il.tenant_id AND inv.id = il.invoice_id
+                WHERE il.tenant_id = :tenant_id
+                  AND il.appointment_id = :appointment_id
+                  AND inv.status = 'POSTED'
+                ORDER BY inv.posted_at_utc DESC NULLS LAST, il.id ASC
+                LIMIT 1
+                """
+            ),
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
+        )
+        row = result.mappings().one_or_none()
+        return row["invoice_id"] if row else None
+
+    async def quick_refund_for_appointment(
+        self,
+        *,
+        tenant_id: UUID,
+        appointment_id: UUID,
+        patient_id: UUID,
+        user_id: UUID,
+        reason_code: str,
+        note: str | None,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Create a full refund against the latest APPLY allocation for the appointment."""
+        del note  # retained on HTTP audit path; ledger table has reason_code only
+        invoice_id = await self.invoice_id_for_appointment(
+            tenant_id=tenant_id, appointment_id=appointment_id
+        )
+        if invoice_id is None:
+            from clinic_ecosystem.application.shared.errors import NotFound
+
+            raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
+        alloc = await self._session.execute(
+            text(
+                """
+                SELECT ra.id AS allocation_id, ra.receipt_id, ra.invoice_line_id, ra.amount_irr,
+                       pr.payment_method, pr.instrument_id, pr.credit_beneficiary_patient_id
+                FROM receipt_allocations ra
+                JOIN payment_receipts pr
+                  ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+                WHERE ra.tenant_id = :tenant_id
+                  AND ra.invoice_id = :invoice_id
+                  AND ra.allocation_kind = 'APPLY'
+                ORDER BY ra.occurred_at_utc DESC, ra.id DESC
+                LIMIT 1
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_id": invoice_id},
+        )
+        row = alloc.mappings().one_or_none()
+        if row is None:
+            from clinic_ecosystem.application.shared.errors import Conflict
+
+            raise Conflict("رسید قابل عودت یافت نشد", code="receipt_not_found")
+        if row["credit_beneficiary_patient_id"] != patient_id:
+            from clinic_ecosystem.application.shared.errors import ValidationFailed
+
+            raise ValidationFailed("بیمار با رسید هم‌خوان نیست", code="patient_mismatch")
+        refund_id = new_uuid7()
+        number = f"RF{str(refund_id).replace('-', '')[:30]}"
+        shift = await self.open_shift(tenant_id=tenant_id)
+        dept = await self.default_department(tenant_id=tenant_id)
+        method = row["payment_method"] if row["payment_method"] in {"CASH", "POS"} else "CASH"
+        evidence = f"pos-refund-evidence-{refund_id}" if method == "POS" else None
+        instrument_id = row["instrument_id"] if method == "POS" else None
+        await self._session.execute(
+            text(
+                """
+                INSERT INTO clinic_payment_refunds (
+                  id, tenant_id, refund_number, original_receipt_id, invoice_id,
+                  invoice_line_id, original_allocation_id, amount_irr, currency_code,
+                  refund_method, instrument_id, verification_evidence_ref, reason_code,
+                  operator_user_id, actor_type, actor_id, department_id, shift_id,
+                  correlation_id, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
+                  :amount, 'IRR', :method, :instrument, :evidence, :reason,
+                  :user_id, 'STAFF_USER', :user_id, :dept, :shift,
+                  :corr, :now, :now
+                )
+                """
+            ),
+            {
+                "id": refund_id,
+                "tenant_id": tenant_id,
+                "number": number,
+                "receipt_id": row["receipt_id"],
+                "invoice_id": invoice_id,
+                "line_id": row["invoice_line_id"],
+                "alloc_id": row["allocation_id"],
+                "amount": int(row["amount_irr"]),
+                "method": method,
+                "instrument": instrument_id,
+                "evidence": evidence,
+                "reason": reason_code[:64],
+                "user_id": user_id,
+                "dept": dept,
+                "shift": shift,
+                "corr": new_uuid7(),
+                "now": now,
+            },
+        )
+        return {
+            "refund_id": refund_id,
+            "financial_status": "FULL_REFUND",
+            "amount_irr": int(row["amount_irr"]),
+        }
 
     async def financial_summary(
         self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime

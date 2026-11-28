@@ -133,17 +133,21 @@
   --ds-user-chip-width: 8.5rem;
   /* Chip + notification bell + gap — keeps the Tehran clock track stable. */
   --ds-topbar-account-track: calc(var(--ds-user-chip-width) + 2.75rem);
-  /* Dashboard metric card palette (light) */
-  --ds-metric-today-bg: #dfebff;
-  --ds-metric-today-fg: #2456b3;
-  --ds-metric-upcoming-bg: #ede5fc;
-  --ds-metric-upcoming-fg: #7045b0;
-  --ds-metric-needs-bg: #fff0cd;
-  --ds-metric-needs-fg: #92400e;
-  --ds-metric-cancelled-bg: #fce3e9;
-  --ds-metric-cancelled-fg: #ae2446;
-  --ds-metric-online-bg: #cffafe;
-  --ds-metric-online-fg: #155e75;
+  /* Dashboard metric card palette (light) — higher contrast vs page bg */
+  --ds-metric-today-bg: #c7dbff;
+  --ds-metric-today-fg: #1a4a9e;
+  --ds-metric-upcoming-bg: #ddd0fa;
+  --ds-metric-upcoming-fg: #5b2f9a;
+  --ds-metric-needs-bg: #ffe08a;
+  --ds-metric-needs-fg: #7a3410;
+  --ds-metric-cancelled-bg: #f9c2cf;
+  --ds-metric-cancelled-fg: #9b1238;
+  --ds-metric-online-bg: #9fecf5;
+  --ds-metric-online-fg: #0e4f63;
+  --ds-notify-gold: #c9a227;
+  --ds-notify-gold-strong: #a68514;
+  --ds-filter-surface: #eef4f8;
+  --ds-filter-surface-border: #c5d5e2;
   /* Operational status badges (light) */
   --ds-ops-completed-bg: #bbf7d0;
   --ds-ops-completed-fg: #166534;

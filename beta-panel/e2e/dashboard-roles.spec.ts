@@ -41,12 +41,14 @@ test("metric cards filter the operational day table in place", async ({ page }) 
   await expect(page.getByTestId("dashboard-cancelled")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("dashboard-cancelled").click();
   await expect(page.getByTestId("schedule-title")).toContainText("لغوشده");
-  await expect(page.getByTestId("active-metric-chip")).toBeVisible();
+  await expect(page.getByTestId("clear-all-filters")).toBeVisible();
+  await expect(page.getByTestId("active-metric-chip")).toHaveCount(0);
   await expect(page).toHaveURL(/\/dashboard/);
   await page.getByTestId("dashboard-upcoming").click();
   await expect(page.getByTestId("schedule-title")).toContainText("پیش رو");
-  await page.getByTestId("active-metric-chip").click();
+  await page.getByTestId("clear-all-filters").click();
   await expect(page.getByTestId("schedule-title")).toContainText("امروز");
+  await expect(page.getByTestId("clear-all-filters")).toHaveCount(0);
 });
 
 test("patient search quick action opens the patients workspace", async ({ page }) => {
@@ -61,9 +63,40 @@ test("top bar shows full Jalali clock and Persian account without email job line
   await page.goto("/dashboard");
   const clock = page.getByTestId("tehran-clock");
   await expect(clock).toBeVisible();
-  await expect(clock).toContainText("به وقت تهران");
+  await expect(clock).not.toContainText("به وقت تهران");
   await expect(clock).toContainText("·");
   await expect(page.getByTestId("account-job-title")).toBeVisible();
   await expect(page.getByTestId("account-job-title")).not.toContainText("@");
   await expect(page.getByTestId("notification-bell")).toBeVisible();
+});
+
+test("advanced filters open with animation surface and clear-all resets", async ({ page }) => {
+  await loginAs(page, receptionistCreds(), "receptionist");
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("filter-toggle")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("filter-toggle").click();
+  await expect(page.getByTestId("advanced-filters")).toHaveClass(/is-open/);
+  await expect(page.getByTestId("filter-national-id")).toBeVisible();
+  await expect(page.getByTestId("filter-phone")).toBeVisible();
+  await expect(page.getByTestId("filter-gender")).toBeVisible();
+  await page.getByTestId("filter-patient-name").fill("سارا");
+  await expect(page.getByTestId("clear-all-filters")).toBeVisible();
+  await page.getByTestId("clear-all-filters").click();
+  await expect(page.getByTestId("filter-patient-name")).toHaveValue("");
+});
+
+test("finance status opens Persian quick popover not English drawer first", async ({ page }) => {
+  await loginAs(page, receptionistCreds(), "receptionist");
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("today-schedule")).toBeVisible({ timeout: 30_000 });
+  const trigger = page.getByTestId("dashboard-open-finance").first();
+  if (!(await trigger.isVisible().catch(() => false))) {
+    test.skip(true, "no finance-editable row in current seed window");
+    return;
+  }
+  await trigger.click();
+  await expect(page.getByTestId("finance-status-popover")).toBeVisible();
+  await expect(page.getByTestId("finance-quick-CASH")).toContainText("نقدی");
+  await expect(page.getByTestId("finance-quick-POS")).toContainText("پوز");
+  await expect(page.getByTestId("appointment-finance-drawer")).toHaveCount(0);
 });

@@ -77,6 +77,51 @@ def test_dashboard_day_allows_online_metric_and_filters() -> None:
     assert "online_review" in src
     assert "booking_channel" in src
     assert "DAY_METRICS" in src
+    assert "national_id" in src
+    assert "time_from" in src
+    assert "ops_status" in src
+    assert "finance-quick" in src
+    assert "FinanceQuickIn" in src
+
+
+def test_list_operational_day_accepts_advanced_filter_kwargs() -> None:
+    src = _queries_source()
+    assert "national_id: str | None = None" in src
+    assert "time_from: str | None = None" in src
+    assert "ops_status: str | None = None" in src
+    assert "insurance: str | None = None" in src
+    assert "extra_clause" in src
+
+
+def test_today_demo_mix_includes_completed_cancelled_and_online() -> None:
+    from zoneinfo import ZoneInfo
+
+    from clinic_ecosystem.infrastructure.demo.builders_appointments import tehran_today
+
+    now = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
+    people = build_patients(MINIMAL)
+    staff = build_staff(MINIMAL)
+    catalog = build_catalog(MINIMAL, now=now)
+    appts = build_appointments(
+        MINIMAL,
+        patients=people.patients,
+        catalog=catalog,
+        staff=staff.staff,
+        receptionist_person_id=staff.staff[0].person_id,
+        now_utc=now,
+    )
+    day = tehran_today(now)
+    tehran = ZoneInfo("Asia/Tehran")
+    today_rows = [
+        a for a in appts.appointments if a.start_utc.astimezone(tehran).date() == day
+    ]
+    statuses = {a.status for a in today_rows}
+    channels = {a.booking_channel for a in today_rows}
+    assert "COMPLETED" in statuses
+    assert "CANCELLED" in statuses
+    assert "CONFIRMED" in statuses
+    assert channels & {"ONLINE_WEB", "ONLINE_BOT"}
+    assert appts.checked_in_waiting_today == MINIMAL.checked_in_waiting_today
 
 
 def test_financial_persian_labels_code_and_label() -> None:

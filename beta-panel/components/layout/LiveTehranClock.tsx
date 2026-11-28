@@ -22,16 +22,18 @@ export function LiveTehranClock() {
 
   const datePart = formatJalaliDate(now.toISOString());
   const timePart = formatTehranClock(now);
-  const label = `${datePart} · ${timePart} به وقت تهران`;
+  const label = `${datePart} · ${timePart}`;
 
   return (
     <time
-      className="ds-tehran-clock ltr-isolate text-xs tabular-nums text-[var(--ds-text-muted)]"
+      className="ds-tehran-clock text-xs tabular-nums text-[var(--ds-text-muted)]"
       data-testid="tehran-clock"
       dateTime={now.toISOString()}
-      title={label}
+      title={`${label} (Asia/Tehran)`}
     >
-      {label}
+      <span className="ds-tehran-clock-inner" dir="ltr">
+        {label}
+      </span>
     </time>
   );
 }

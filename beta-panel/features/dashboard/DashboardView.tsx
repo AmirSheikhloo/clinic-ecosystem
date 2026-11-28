@@ -20,6 +20,7 @@ import {
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { resolveDashboardAudience } from "./dashboard-role";
+import { countAdvFilters, EMPTY_ADV_FILTERS, type DashboardAdvFilters } from "./filter-types";
 import { buildMetricCards } from "./metric-cards";
 import { quickActionsFor } from "./quick-actions";
 import { TodaySchedule } from "./TodaySchedule";
@@ -27,6 +28,8 @@ import { useOnlineBookingToasts } from "./useOnlineBookingToasts";
 import { DAY_PAGE_DEFAULT, DAY_PAGE_SIZES, type Summary } from "./types";
 
 const POLL_MS = 30_000;
+
+type CatalogServices = { items: Array<{ id: string; service_name: string }> };
 
 export function DashboardView() {
   const { can, status, me } = useSession();
@@ -38,7 +41,8 @@ export function DashboardView() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [adv, setAdv] = useState({ gender: "", channel: "" });
+  const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
+  const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
   const today = tehranTodayYmd();
   const tomorrow = shiftTehranYmd(today, 1);
@@ -46,7 +50,11 @@ export function DashboardView() {
   const range = { start_at_utc: bounds.start, end_at_utc: bounds.end };
   const ready = status === "ready";
   const audience = resolveDashboardAudience(me?.governance_roles ?? [], can);
-  const activeFilterCount = [adv.gender, adv.channel, search.trim()].filter(Boolean).length;
+  const hasActiveFilters =
+    activeFilter !== "today" ||
+    onlineReview !== "all" ||
+    Boolean(search.trim()) ||
+    countAdvFilters(adv) > 0;
   useOnlineBookingToasts(ready && can(P.appointmentsList), refresh);
 
   useEffect(() => {
@@ -54,8 +62,12 @@ export function DashboardView() {
     return () => window.clearTimeout(t);
   }, [search]);
 
-  // Reset page when query context changes (React-recommended render-time adjust).
-  const pageContextKey = `${activeFilter}|${debouncedQ}|${pageSize}|${onlineReview}|${adv.gender}|${adv.channel}`;
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedAdv(adv), 300);
+    return () => window.clearTimeout(t);
+  }, [adv]);
+
+  const pageContextKey = `${activeFilter}|${debouncedQ}|${pageSize}|${onlineReview}|${JSON.stringify(debouncedAdv)}`;
   const [pageContextSeen, setPageContextSeen] = useState(pageContextKey);
   if (pageContextKey !== pageContextSeen) {
     setPageContextSeen(pageContextKey);
@@ -67,16 +79,30 @@ export function DashboardView() {
     "بارگذاری آمار داشبورد ناموفق بود",
     refresh,
   );
+  const services = useApiQuery<CatalogServices>(
+    ready && can(P.catalogServicesRead) ? "/api/v1/catalog/services" : null,
+    "بارگذاری خدمات ناموفق بود",
+    refresh,
+  );
   const day = useApiQuery<ManagementResponse & { metric?: string; total: number }>(
     ready && can(P.appointmentsList)
       ? `/api/v1/dashboard/day${buildQuery({
           ...range,
           metric: activeFilter,
-          q: debouncedQ || undefined,
+          q: debouncedQ || debouncedAdv.patientName || undefined,
           limit: pageSize,
           offset,
           online_review: activeFilter === "online" && onlineReview !== "all" ? onlineReview : undefined,
-          booking_channel: adv.channel || undefined,
+          booking_channel: debouncedAdv.channel || undefined,
+          gender: debouncedAdv.gender || undefined,
+          national_id: debouncedAdv.nationalId || undefined,
+          phone: debouncedAdv.phone || undefined,
+          insurance: debouncedAdv.insurance || undefined,
+          time_from: debouncedAdv.timeFrom || undefined,
+          time_to: debouncedAdv.timeTo || undefined,
+          service_id: debouncedAdv.serviceId || undefined,
+          financial_status: debouncedAdv.financialStatus || undefined,
+          ops_status: debouncedAdv.opsStatus || undefined,
         })}`
       : null,
     "بارگذاری نوبت‌های امروز ناموفق بود",
@@ -119,7 +145,7 @@ export function DashboardView() {
   const data = summary.data;
   const cards = buildMetricCards(audience, can, today, tomorrow, data).map((card) => ({
     ...card,
-        onActivate:
+    onActivate:
       card.interactive === false
         ? undefined
         : audience.composition === "operational" && card.href.startsWith("#dash-")
@@ -131,22 +157,20 @@ export function DashboardView() {
   }));
   const actions = quickActionsFor(audience).filter((item) => item.allowed(can));
   const nothingToShow = !loading && cards.length === 0 && actions.length === 0 && !can(P.appointmentsList);
-
-  function clearMetric() {
-    setActiveFilter("today");
-    setOnlineReview("all");
-  }
+  const serviceOptions = (services.data?.items ?? []).map((s) => ({ value: s.id, label: s.service_name }));
 
   function clearAll() {
-    clearMetric();
+    setActiveFilter("today");
+    setOnlineReview("all");
     setSearch("");
     setDebouncedQ("");
-    setAdv({ gender: "", channel: "" });
+    setAdv(EMPTY_ADV_FILTERS);
+    setDebouncedAdv(EMPTY_ADV_FILTERS);
     setOffset(0);
   }
 
   return (
-    <main className="space-y-3" data-testid="dashboard-page" data-dashboard={audience.composition}>
+    <main className="space-y-4" data-testid="dashboard-page" data-dashboard={audience.composition}>
       <PageHeader title={audience.composition === "management" ? "داشبورد مدیریت" : "میز کار پذیرش"} />
 
       {summary.error ? <Alert testId="dashboard-error">{summary.error.message}</Alert> : null}
@@ -157,7 +181,8 @@ export function DashboardView() {
         activeKey={activeFilter}
         onSelect={(key) => {
           if (key === "today") {
-            clearMetric();
+            setActiveFilter("today");
+            setOnlineReview("all");
             return;
           }
           setActiveFilter(key === activeFilter ? "today" : key);
@@ -198,13 +223,13 @@ export function DashboardView() {
           onOpenFinance={setFinanceTarget}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
-          activeFilterCount={activeFilterCount + (activeFilter !== "today" ? 1 : 0)}
-          onClearMetric={activeFilter !== "today" ? clearMetric : undefined}
+          hasActiveFilters={hasActiveFilters}
           onClearAll={clearAll}
           adv={adv}
           onAdvChange={setAdv}
           onlineReview={onlineReview}
           onOnlineReviewChange={setOnlineReview}
+          services={serviceOptions}
           onMutated={bump}
         />
       ) : null}

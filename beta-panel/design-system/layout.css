@@ -591,5 +591,26 @@
     50% { background: color-mix(in srgb, #d97706 42%, transparent); }
   }
   .ltr-isolate { unicode-bidi: isolate; direction: ltr; }
-  .ds-tehran-clock { white-space: nowrap; }
+  .ds-tehran-clock {
+    display: flex;
+    justify-content: center;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .ds-tehran-clock-inner {
+    display: inline-block;
+    unicode-bidi: isolate;
+    white-space: nowrap;
+  }
+  .ds-topbar-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    text-align: end;
+    gap: 0.1rem;
+  }
+  .ds-topbar-avatar {
+    flex: none;
+  }
 }

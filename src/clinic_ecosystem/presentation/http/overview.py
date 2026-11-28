@@ -179,6 +179,13 @@ async def dashboard_summary(
     }
 
 
+class FinanceQuickIn(BaseModel):
+    patient_id: UUID
+    action: str = Field(min_length=2, max_length=32)
+    reason_code: str | None = Field(default=None, max_length=64)
+    note: str | None = Field(default=None, max_length=500)
+
+
 @router.get("/dashboard/day")
 async def dashboard_day(
     principal: Principal,
@@ -191,6 +198,15 @@ async def dashboard_day(
     offset: Annotated[int, Query(ge=0, le=50_000)] = 0,
     online_review: Annotated[str | None, Query()] = None,
     booking_channel: Annotated[str | None, Query()] = None,
+    gender: Annotated[str | None, Query()] = None,
+    national_id: Annotated[str | None, Query(max_length=10)] = None,
+    phone: Annotated[str | None, Query(max_length=16)] = None,
+    insurance: Annotated[str | None, Query(max_length=32)] = None,
+    time_from: Annotated[str | None, Query(max_length=8)] = None,
+    time_to: Annotated[str | None, Query(max_length=8)] = None,
+    service_id: Annotated[UUID | None, Query()] = None,
+    financial_status: Annotated[str | None, Query(max_length=32)] = None,
+    ops_status: Annotated[str | None, Query(max_length=32)] = None,
 ) -> dict:
     """Authoritative operational day dataset with exact metric predicates + pagination."""
     granted = await load_granted(principal, uow)
@@ -205,11 +221,15 @@ async def dashboard_day(
         raise ValidationFailed("Invalid metric filter", code="invalid_metric")
     if online_review is not None and online_review not in {"reviewed", "unreviewed", "all"}:
         raise ValidationFailed("Invalid online_review filter", code="invalid_online_review")
-    if booking_channel is not None and booking_channel not in {"ONLINE_WEB", "ONLINE_BOT"}:
+    if booking_channel is not None and booking_channel not in {
+        "ONLINE_WEB",
+        "ONLINE_BOT",
+        "MANUAL_STAFF",
+    }:
         raise ValidationFailed("Invalid booking_channel filter", code="invalid_booking_channel")
-    if metric != "online" and (online_review is not None or booking_channel is not None):
+    if metric != "online" and online_review is not None:
         raise ValidationFailed(
-            "online_review/booking_channel only valid for metric=online",
+            "online_review only valid for metric=online",
             code="invalid_metric_filter",
         )
     scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
@@ -228,6 +248,15 @@ async def dashboard_day(
         service_ids=allowed_services,
         online_review=None if online_review in {None, "all"} else online_review,
         booking_channel=booking_channel,
+        gender=gender,
+        national_id=national_id,
+        phone=phone,
+        insurance=insurance,
+        time_from=time_from,
+        time_to=time_to,
+        service_id=service_id,
+        financial_status=financial_status,
+        ops_status=ops_status,
     )
     patient_ids = [r["patient_profile_id"] for r in rows]
     insurance_by_patient = await queries.insurance_labels_for_patients(
@@ -273,6 +302,20 @@ async def dashboard_day(
             item["financial_status_code"] = code
             item["financial_status_label"] = FINANCIAL_STATUS_FA.get(str(code), str(code))
             item["outstanding_irr"] = fin.get("outstanding")
+            method = fin.get("payment_method")
+            if method == "CASH":
+                item["payment_method_label"] = "نقدی"
+            elif method == "POS":
+                item["payment_method_label"] = "دستگاه پوز"
+            elif method:
+                item["payment_method_label"] = str(method)
+            # Ops done without settled finance → receptionist warning.
+            if r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}:
+                item["finance_review_required"] = True
+        elif r["status"] == "COMPLETED":
+            item["finance_review_required"] = True
+            item["financial_status_code"] = "UNKNOWN"
+            item["financial_status_label"] = FINANCIAL_STATUS_FA["UNKNOWN"]
         items.append(item)
     return {
         "items": items,
@@ -323,6 +366,140 @@ async def review_online_booking(
         "reviewed_at_utc": row["reviewed_at_utc"].isoformat(),
         "note": row.get("note"),
         "created": created,
+    }
+
+
+@router.post("/dashboard/appointments/{appointment_id}/finance-quick")
+async def finance_quick(
+    appointment_id: UUID,
+    principal: Principal,
+    uow: Uow,
+    body: FinanceQuickIn,
+) -> dict:
+    """Receptionist Persian quick finance actions (CASH/POS mark paid; REFUND stub path)."""
+    granted = await load_granted(principal, uow)
+    action = body.action.strip().upper()
+    if action == "CARD_TO_CARD":
+        raise ValidationFailed(
+            "کارت‌به‌کارت در این محیط آزمایشی فعال نیست",
+            code="card_to_card_disabled",
+        )
+    if action == "MORE":
+        raise ValidationFailed("از مسیر جزئیات مالی استفاده کنید", code="use_finance_detail")
+    if action not in {"UNPAID", "CASH", "POS", "REFUND"}:
+        raise ValidationFailed("اقدام مالی نامعتبر", code="invalid_finance_action")
+    if action in {"CASH", "POS"} and perm.FINANCE_RECEIPT_RECORD not in granted:
+        from fastapi import HTTPException, status
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "permission_denied", "message": "Permission denied"},
+        )
+    if action == "REFUND" and perm.FINANCE_REFUND not in granted:
+        from fastapi import HTTPException, status
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "permission_denied", "message": "Permission denied"},
+        )
+    if action == "UNPAID" and perm.FINANCE_INVOICE_VIEW not in granted:
+        from fastapi import HTTPException, status
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "permission_denied", "message": "Permission denied"},
+        )
+
+    finance = SqlFinanceOps(uow.session)
+    if not await finance.schema_ready():
+        raise Conflict("طرح مالی در دسترس نیست", code="ops_schema_unavailable")
+    tenant_id = principal.claims.tenant_id
+    if body.patient_id is None:
+        raise ValidationFailed("شناسه بیمار الزامی است", code="missing_patient")
+
+    if action == "UNPAID":
+        return {
+            "appointment_id": str(appointment_id),
+            "action": action,
+            "financial_status_code": "UNPAID",
+            "financial_status_label": FINANCIAL_STATUS_FA["UNPAID"],
+            "payment_method_label": None,
+        }
+
+    now = datetime.now(timezone.utc)
+    if action in {"CASH", "POS"}:
+        invoice_id = await finance.invoice_id_for_appointment(
+            tenant_id=tenant_id, appointment_id=appointment_id
+        )
+        if invoice_id is None:
+            raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
+        inv = await finance.get_invoice(tenant_id=tenant_id, invoice_id=invoice_id)
+        if inv is None or inv["status"] != "POSTED":
+            raise Conflict("صورتحساب باید ثبت‌شده باشد", code="invoice_not_posted")
+        if inv["beneficiary_patient_id"] != body.patient_id:
+            raise ValidationFailed("بیمار با صورتحساب هم‌خوان نیست", code="patient_mismatch")
+        bal = await finance.invoice_balance(tenant_id=tenant_id, invoice_id=invoice_id)
+        outstanding = int(bal["outstanding"])
+        if outstanding <= 0:
+            return {
+                "appointment_id": str(appointment_id),
+                "action": action,
+                "financial_status_code": "PAID",
+                "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
+                "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+            }
+        lines = await finance.list_lines(tenant_id=tenant_id, invoice_id=invoice_id)
+        active = [ln for ln in lines if ln.get("line_status") == "ACTIVE"]
+        if not active:
+            raise Conflict("سطر فعال صورتحساب نیست", code="no_active_lines")
+        # Allocate full outstanding to the first active line (desk-quick path).
+        shift = await finance.open_shift(tenant_id=tenant_id)
+        await finance.record_cash_or_pos_receipt(
+            tenant_id=tenant_id,
+            patient_id=body.patient_id,
+            amount_irr=outstanding,
+            payment_method=action,
+            department_id=inv.get("department_id"),
+            shift_id=shift,
+            user_id=principal.account.id,
+            invoice_id=invoice_id,
+            allocations=[{"invoice_line_id": active[0]["id"], "amount_irr": outstanding}],
+            now=now,
+        )
+        await uow.commit()
+        return {
+            "appointment_id": str(appointment_id),
+            "action": action,
+            "financial_status_code": "PAID",
+            "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
+            "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+            "amount_irr": outstanding,
+            "note": body.note,
+        }
+
+    # REFUND — require existing receipt; create reverse allocation via finance refund helper.
+    refunded = await finance.quick_refund_for_appointment(
+        tenant_id=tenant_id,
+        appointment_id=appointment_id,
+        patient_id=body.patient_id,
+        user_id=principal.account.id,
+        reason_code=body.reason_code or "OTHER",
+        note=body.note,
+        now=now,
+    )
+    await uow.commit()
+    return {
+        "appointment_id": str(appointment_id),
+        "action": action,
+        "financial_status_code": refunded.get("financial_status", "PARTIAL_REFUND"),
+        "financial_status_label": FINANCIAL_STATUS_FA.get(
+            str(refunded.get("financial_status", "PARTIAL_REFUND")),
+            "عودت وجه",
+        ),
+        "payment_method_label": "عودت وجه",
+        "refund_id": str(refunded["refund_id"]) if refunded.get("refund_id") else None,
+        "reason_code": body.reason_code,
+        "note": body.note,
     }
 
 

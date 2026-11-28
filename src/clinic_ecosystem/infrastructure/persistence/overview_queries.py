@@ -180,8 +180,18 @@ class SqlOverviewQueries:
         service_ids: set[UUID] | None = None,
         online_review: str | None = None,
         booking_channel: str | None = None,
+        gender: str | None = None,
+        national_id: str | None = None,
+        phone: str | None = None,
+        insurance: str | None = None,
+        time_from: str | None = None,
+        time_to: str | None = None,
+        service_id: UUID | None = None,
+        financial_status: str | None = None,
+        ops_status: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Server-paginated operational day rows matching a metric predicate."""
+        del financial_status  # reserved; finance join filter lands with ledger-backed markers
         is_online = metric == "online"
         metric_sql = {
             "today": "TRUE",
@@ -210,6 +220,9 @@ class SqlOverviewQueries:
                 return [], 0
             service_clause = " AND a.service_id = ANY(:services)"
             params["services"] = list(service_ids)
+        if service_id is not None:
+            service_clause += " AND a.service_id = :service_id"
+            params["service_id"] = service_id
         search_clause = ""
         if q and q.strip():
             search_clause = (
@@ -218,9 +231,80 @@ class SqlOverviewQueries:
             )
             params["pat"] = like_contains(q.strip())
         channel_clause = ""
-        if is_online and booking_channel in {"ONLINE_WEB", "ONLINE_BOT"}:
+        if booking_channel in {"ONLINE_WEB", "ONLINE_BOT", "MANUAL_STAFF"}:
             channel_clause = " AND a.booking_channel = :booking_channel"
             params["booking_channel"] = booking_channel
+        extra_clause = ""
+        if gender in {"MALE", "FEMALE"}:
+            extra_clause += " AND p.gender = :gender"
+            params["gender"] = gender
+        if national_id and national_id.strip():
+            extra_clause += (
+                " AND EXISTS ("
+                "SELECT 1 FROM person_identifiers pi "
+                "WHERE pi.tenant_id = pp.tenant_id AND pi.person_id = pp.person_id "
+                "AND pi.masked_display LIKE :nid)"
+            )
+            params["nid"] = f"%{national_id.strip()}%"
+        if phone and phone.strip():
+            extra_clause += (
+                " AND EXISTS ("
+                "SELECT 1 FROM person_phones ph "
+                "WHERE ph.tenant_id = pp.tenant_id AND ph.person_id = pp.person_id "
+                "AND ph.masked_phone LIKE :phone)"
+            )
+            params["phone"] = f"%{phone.strip()}%"
+        if insurance:
+            coverages_ok = await self._session.execute(
+                text(
+                    "SELECT to_regclass('public.patient_insurance_coverages') IS NOT NULL AS ok"
+                )
+            )
+            if bool(coverages_ok.mappings().one()["ok"]):
+                if insurance == "UNINSURED":
+                    extra_clause += (
+                        " AND EXISTS ("
+                        "SELECT 1 FROM patient_insurance_coverages pic "
+                        "WHERE pic.tenant_id = pp.tenant_id AND pic.patient_profile_id = pp.id "
+                        "AND pic.coverage_status = 'UNINSURED')"
+                    )
+                elif insurance == "UNKNOWN":
+                    extra_clause += (
+                        " AND EXISTS ("
+                        "SELECT 1 FROM patient_insurance_coverages pic "
+                        "WHERE pic.tenant_id = pp.tenant_id AND pic.patient_profile_id = pp.id "
+                        "AND pic.coverage_status = 'UNKNOWN')"
+                    )
+                else:
+                    extra_clause += (
+                        " AND EXISTS ("
+                        "SELECT 1 FROM patient_insurance_coverages pic "
+                        "JOIN clinic_insurers ci ON ci.tenant_id = pic.tenant_id "
+                        "AND ci.id = pic.insurer_id "
+                        "WHERE pic.tenant_id = pp.tenant_id AND pic.patient_profile_id = pp.id "
+                        "AND ci.insurer_code = :insurer_code)"
+                    )
+                    params["insurer_code"] = insurance
+        if time_from:
+            extra_clause += (
+                " AND to_char(a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran', 'HH24:MI')"
+                " >= :time_from"
+            )
+            params["time_from"] = time_from
+        if time_to:
+            extra_clause += (
+                " AND to_char(a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran', 'HH24:MI')"
+                " <= :time_to"
+            )
+            params["time_to"] = time_to
+        if ops_status == "NEEDS_STATUS":
+            extra_clause += (
+                " AND (a.status = 'CHECKED_IN' OR "
+                "(a.status = 'CONFIRMED' AND a.scheduled_end_at_utc <= :now))"
+            )
+        elif ops_status in {"CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW", "CHECKED_IN"}:
+            extra_clause += " AND a.status = :ops_status"
+            params["ops_status"] = ops_status
         review_clause = ""
         if is_online and online_review in {"reviewed", "unreviewed"}:
             reviews_ready = await self._session.execute(
@@ -286,6 +370,7 @@ class SqlOverviewQueries:
                   {search_clause}
                   {channel_clause}
                   {review_clause}
+                  {extra_clause}
                 """
             ),
             params,
@@ -348,6 +433,7 @@ class SqlOverviewQueries:
                   {search_clause}
                   {channel_clause}
                   {review_clause}
+                  {extra_clause}
                 {order_clause}
                 LIMIT :limit OFFSET :offset
                 """

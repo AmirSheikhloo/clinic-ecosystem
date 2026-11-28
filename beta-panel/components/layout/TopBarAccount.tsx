@@ -39,10 +39,10 @@ export function TopBarAccount() {
           </>
         ) : (
           <>
-            <span className="ds-avatar" aria-hidden="true" title="نمایه کاربر">
+            <span className="ds-avatar ds-topbar-avatar" aria-hidden="true" title="نمایه کاربر">
               <Icon name="user" />
             </span>
-            <span className="min-w-0 flex-1 truncate text-end">
+            <span className="ds-topbar-identity min-w-0 flex-1">
               <span className="block truncate text-sm font-medium leading-tight">{displayName}</span>
               <span className="block truncate text-[11px] leading-tight text-[var(--ds-text-muted)]" data-testid="account-job-title">
                 {secondLine}

@@ -67,7 +67,17 @@ def _pick_status(index: int, *, day: date, today: date) -> str:
     if day > today:
         return "CONFIRMED"
     if day == today:
-        bucket = ("CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "CONFIRMED")
+        # Mixed operational outcomes for the default receptionist dashboard.
+        bucket = (
+            "CONFIRMED",
+            "COMPLETED",
+            "CONFIRMED",
+            "CANCELLED",
+            "COMPLETED",
+            "CONFIRMED",
+            "NO_SHOW",
+            "COMPLETED",
+        )
         return bucket[index % len(bucket)]
     # Historical
     total = sum(w for _, w in STATUS_WEIGHTS)
@@ -146,7 +156,7 @@ def build_appointments(
 
     seq = 0
 
-    # Today: enough volume + CHECKED_IN waiting.
+    # Today: mixed operational outcomes + a few online bookings scheduled today.
     for i in range(targets.appointments_today):
         patient = active_patients[i % len(active_patients)]
         room = rooms[i % len(rooms)]
@@ -155,6 +165,16 @@ def build_appointments(
         status = "CHECKED_IN" if i < targets.checked_in_waiting_today else _pick_status(i, day=today, today=today)
         if status == "CHECKED_IN":
             bundle.checked_in_waiting_today += 1
+        # Sprinkle online channels into the default today table (created today).
+        online_today = i % 5 == 0 and status == "CONFIRMED"
+        channel = (
+            ("ONLINE_BOT" if i % 10 == 0 else "ONLINE_WEB") if online_today else "MANUAL_STAFF"
+        )
+        created = (
+            tehran_day_window(today, 7 + (i % 3), (i * 11) % 60, 1)[0]
+            if online_today
+            else None
+        )
         add(
             seq=seq,
             patient=patient,
@@ -165,7 +185,9 @@ def build_appointments(
             minute=minute,
             status=status,
             note=None,
-            manual=True,
+            manual=channel == "MANUAL_STAFF",
+            channel=channel,
+            created_at=created,
         )
         seq += 1
 

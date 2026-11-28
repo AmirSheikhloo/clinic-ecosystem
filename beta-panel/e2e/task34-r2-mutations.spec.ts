@@ -219,18 +219,24 @@ test("R2-MUT-03 dashboard metric filter + page size + finance drawer", async ({ 
   });
   await expect(page.getByTestId("dashboard-page")).toBeVisible();
   await expect(page.getByTestId("today-schedule")).toBeVisible();
+  await expect(page.getByTestId("clear-all-filters")).toBeVisible();
+  await page.getByTestId("clear-all-filters").click();
+  await expect(page.getByTestId("schedule-title")).toContainText(/امروز/i);
 
-  await page.getByTestId("active-metric-chip").click();
   const pageSize = page.getByTestId("dashboard-day-page-size");
   await expect(pageSize).toBeVisible({ timeout: 15_000 });
-  await pageSize.selectOption("50");
-  await expect(pageSize).toHaveValue("50");
-  await pageSize.selectOption("10");
-  await expect(pageSize).toHaveValue("10");
+  await pageSize.locator("button.ds-select-trigger").click();
+  await pageSize.getByRole("option", { name: "50" }).click();
+  await expect(pageSize.locator("button.ds-select-trigger")).toContainText("50");
+  await pageSize.locator("button.ds-select-trigger").click();
+  await pageSize.getByRole("option", { name: "10" }).click();
+  await expect(pageSize.locator("button.ds-select-trigger")).toContainText("10");
 
   const dashFinance = page.getByTestId("dashboard-open-finance").first();
   if (await dashFinance.isVisible().catch(() => false)) {
     await dashFinance.click();
+    await expect(page.getByTestId("finance-quick-CASH")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("finance-quick-MORE").click();
   } else {
     await gotoNav(page, "مدیریت نوبت‌ها", "appointments-page");
     const listFinance = page.getByTestId("list-open-finance").first();
