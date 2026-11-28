@@ -57,6 +57,8 @@ type AllocationRow = {
 type InvoiceDetail = {
   id: string;
   status: string;
+  aggregate_version?: number;
+  patient_id?: string;
   lines: Array<{ id: string; description: string; patient_payable_amount: number }>;
   allocations: Array<AllocationRow>;
   outstanding: number;
@@ -207,6 +209,87 @@ export function FinanceView() {
     setRefresh((v) => v + 1);
   }
 
+  async function postInvoice() {
+    if (!detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
+    const version = detail.data.aggregate_version;
+    if (version == null) {
+      setActionError("نسخه صورتحساب در دسترس نیست؛ صفحه را تازه کنید");
+      return;
+    }
+    setBusy(true);
+    setActionMsg(null);
+    setActionError(null);
+    const result = await apiJson(`/api/v1/finance/invoices/${detail.data.id}/post`, {
+      method: "POST",
+      body: { expected_version: version },
+      fallbackMessage: "ثبت نهایی صورتحساب ناموفق بود",
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setActionMsg("صورتحساب ثبت نهایی شد");
+    setRefresh((v) => v + 1);
+  }
+
+  async function recordReceipt(method: "CASH" | "POS") {
+    if (!detail.data || !can(P.financeReceiptRecord)) return;
+    if (detail.data.status !== "POSTED") {
+      setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
+      return;
+    }
+    const outstanding = detail.data.outstanding;
+    if (!Number.isInteger(outstanding) || outstanding <= 0) {
+      setActionError("مانده‌ای برای دریافت وجود ندارد");
+      return;
+    }
+    // Allocate full outstanding across lines in order (integer IRR, no float).
+    let remaining = outstanding;
+    const allocations: Array<{ invoice_line_id: string; amount_irr: number }> = [];
+    for (const line of detail.data.lines) {
+      if (remaining <= 0) break;
+      const applied = detail.data.allocations
+        .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "APPLY")
+        .reduce((s, a) => s + a.amount_irr, 0);
+      const reversed = detail.data.allocations
+        .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "REVERSE")
+        .reduce((s, a) => s + a.amount_irr, 0);
+      const lineLeft = Math.max(0, line.patient_payable_amount - (applied - reversed));
+      const take = Math.min(remaining, lineLeft);
+      if (take > 0) {
+        allocations.push({ invoice_line_id: line.id, amount_irr: take });
+        remaining -= take;
+      }
+    }
+    if (allocations.length === 0 || remaining !== 0) {
+      setActionError("تخصیص مانده به ردیف‌های خدمت ممکن نیست؛ جزئیات را تازه کنید");
+      return;
+    }
+    setBusy(true);
+    setActionMsg(null);
+    setActionError(null);
+    const result = await apiJson("/api/v1/finance/receipts", {
+      method: "POST",
+      body: {
+        invoice_id: detail.data.id,
+        amount_irr: outstanding,
+        payment_method: method,
+        allocations,
+        idempotency_key: `ui-receipt-${detail.data.id}-${outstanding}-${method}`,
+      },
+      fallbackMessage: "ثبت دریافت ناموفق بود",
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setActionMsg(method === "CASH" ? "دریافت نقدی ثبت شد" : "دریافت کارتخوان ثبت شد");
+    setRefresh((v) => v + 1);
+  }
+
+
   return (
     <main className="space-y-6" data-testid="finance-page">
       <PageHeader
@@ -318,6 +401,25 @@ export function FinanceView() {
             پرداخت‌شده {formatCount(detail.data.allocated_total)} · مانده {formatCount(detail.data.outstanding)}
           </p>
 
+
+          {can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
+            <div className="border-t border-[var(--ds-border)] pt-3">
+              <Button loading={busy} onClick={() => void postInvoice()} data-testid="finance-post-invoice">
+                ثبت نهایی صورتحساب
+              </Button>
+            </div>
+          ) : null}
+
+          {can(P.financeReceiptRecord) && detail.data.status === "POSTED" && detail.data.outstanding > 0 ? (
+            <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
+              <Button loading={busy} onClick={() => void recordReceipt("CASH")} data-testid="finance-pay-cash">
+                دریافت نقدی مانده
+              </Button>
+              <Button loading={busy} variant="subtle" onClick={() => void recordReceipt("POS")} data-testid="finance-pay-pos">
+                دریافت کارتخوان مانده
+              </Button>
+            </div>
+          ) : null}
           {can(P.financeAdjustment) && detail.data.status === "POSTED" ? (
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <h3 className="text-sm font-semibold text-[var(--ds-heading)]">تعدیل مالی</h3>

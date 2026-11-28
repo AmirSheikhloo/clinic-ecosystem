@@ -25,8 +25,8 @@
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
 | WS11 | Online booking ops | PARTIALLY COMPLETED | Review ack only refreshes on success | |
-| WS12 | Invoice / billable services | NOT STARTED | | |
-| WS13 | Payments / receipts | PARTIALLY COMPLETED | Desk cashier exists | |
+| WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
+| WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
 | WS15 | Cashier / shifts | NOT STARTED | | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Persian labels; refund/adjust UX | |
@@ -70,4 +70,6 @@
 | checkpoint-1 | 10f65fd | Waitlist management UI, finance reasons/caps, patient contamination guard |
 | checkpoint-2 | aad33b0 | Dashboard check-in/outcome/cancel fidelity; online review errors; notify SPA nav; remove dead group link |
 | checkpoint-3 | 6fc69c7 | Finance drawer CASH/POS pay; course enroll UI |
-| checkpoint-4 | pending | Historical onChanged; billable/cart truthfulness; ops department create |
+| checkpoint-4 | dc530ba | Historical onChanged; billable/cart truthfulness; ops department create |
+| checkpoint-5 | edc4f2b | Orphan drawer cleanup; audit filters |
+| checkpoint-6 | pending | Finance workspace post + multi-line receipt pay |
