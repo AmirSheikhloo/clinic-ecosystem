@@ -1,8 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatJalaliDate } from "@/lib/format/jalali";
+import { toLatinDigits } from "@/lib/format/digits";
 import { formatTehranClock } from "@/lib/tehran";
+
+const TEHRAN_TZ = "Asia/Tehran";
+
+/** Stable LTR Jalali date parts — avoids bidi orphaning of the day digit in the top bar. */
+export function jalaliDateParts(now: Date): { day: string; month: string; year: string } {
+  const parts = new Intl.DateTimeFormat("fa-IR", {
+    timeZone: TEHRAN_TZ,
+    calendar: "persian",
+    numberingSystem: "latn",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).formatToParts(now);
+  const map = Object.fromEntries(parts.filter((p) => p.type !== "literal").map((p) => [p.type, p.value]));
+  return {
+    day: toLatinDigits(map.day || ""),
+    month: map.month || "",
+    year: toLatinDigits(map.year || ""),
+  };
+}
 
 /** Full Persian Jalali date + Tehran 24h clock for the top bar (Latin digits). */
 export function LiveTehranClock() {
@@ -20,9 +40,9 @@ export function LiveTehranClock() {
     };
   }, []);
 
-  const datePart = formatJalaliDate(now.toISOString());
+  const { day, month, year } = jalaliDateParts(now);
   const timePart = formatTehranClock(now);
-  const label = `${datePart} · ${timePart}`;
+  const label = `${day} ${month} ${year} · ${timePart}`;
 
   return (
     <time
@@ -32,7 +52,15 @@ export function LiveTehranClock() {
       title={`${label} (Asia/Tehran)`}
     >
       <span className="ds-tehran-clock-inner" dir="ltr">
-        {label}
+        <span data-testid="tehran-clock-date">
+          {day}
+          {"\u00a0"}
+          {month}
+          {"\u00a0"}
+          {year}
+        </span>
+        <span aria-hidden="true"> · </span>
+        <span data-testid="tehran-clock-time">{timePart}</span>
       </span>
     </time>
   );
