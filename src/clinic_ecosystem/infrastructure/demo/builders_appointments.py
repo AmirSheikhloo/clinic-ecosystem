@@ -62,13 +62,25 @@ def tehran_day_window(day: date, hour: int, minute: int, duration_min: int) -> t
     return start, end
 
 
-def _pick_status(index: int, *, day: date, today: date) -> str:
+def _pick_status(index: int, *, day: date, today: date, hour: int = 12) -> str:
     # Past days lean COMPLETED/NO_SHOW/CANCELLED; future lean CONFIRMED.
     if day > today:
         return "CONFIRMED"
     if day == today:
         # Mixed operational outcomes for the default receptionist dashboard.
-        bucket = (
+        # Past wall-clock slots lean settled (COMPLETED/CANCELLED/NO_SHOW) so the
+        # evening default view is not dominated by "needs status" overdue CONFIRMED.
+        past_bucket = (
+            "COMPLETED",
+            "CANCELLED",
+            "COMPLETED",
+            "NO_SHOW",
+            "COMPLETED",
+            "CONFIRMED",
+            "CANCELLED",
+            "COMPLETED",
+        )
+        future_bucket = (
             "CONFIRMED",
             "COMPLETED",
             "CONFIRMED",
@@ -78,6 +90,7 @@ def _pick_status(index: int, *, day: date, today: date) -> str:
             "NO_SHOW",
             "COMPLETED",
         )
+        bucket = past_bucket if hour < 18 else future_bucket
         return bucket[index % len(bucket)]
     # Historical
     total = sum(w for _, w in STATUS_WEIGHTS)
@@ -162,19 +175,13 @@ def build_appointments(
         room = rooms[i % len(rooms)]
         hour = 8 + (i % 10)
         minute = (i * 7) % 60
-        status = "CHECKED_IN" if i < targets.checked_in_waiting_today else _pick_status(i, day=today, today=today)
+        status = (
+            "CHECKED_IN"
+            if i < targets.checked_in_waiting_today
+            else _pick_status(i, day=today, today=today, hour=hour)
+        )
         if status == "CHECKED_IN":
             bundle.checked_in_waiting_today += 1
-        # Sprinkle online channels into the default today table (created today).
-        online_today = i % 5 == 0 and status == "CONFIRMED"
-        channel = (
-            ("ONLINE_BOT" if i % 10 == 0 else "ONLINE_WEB") if online_today else "MANUAL_STAFF"
-        )
-        created = (
-            tehran_day_window(today, 7 + (i % 3), (i * 11) % 60, 1)[0]
-            if online_today
-            else None
-        )
         add(
             seq=seq,
             patient=patient,
@@ -185,7 +192,31 @@ def build_appointments(
             minute=minute,
             status=status,
             note=None,
-            manual=channel == "MANUAL_STAFF",
+            manual=True,
+        )
+        seq += 1
+
+    # Dedicated online bookings created today (CONFIRMED) for the online metric card
+    # and visible channel mix without flooding needs-status.
+    online_today_n = max(2, min(8, targets.appointments_today // 6))
+    for j in range(online_today_n):
+        patient = active_patients[(j + 3) % len(active_patients)]
+        room = rooms[(j + 1) % len(rooms)]
+        hour = 19 + (j % 3)
+        minute = (j * 17) % 60
+        channel = "ONLINE_BOT" if j % 2 == 0 else "ONLINE_WEB"
+        created = tehran_day_window(today, 8 + (j % 4), (j * 13) % 60, 1)[0]
+        add(
+            seq=seq,
+            patient=patient,
+            service_idx=j + 11,
+            room=room,
+            day=today,
+            hour=hour,
+            minute=minute,
+            status="CONFIRMED",
+            note="ONLINE today",
+            manual=False,
             channel=channel,
             created_at=created,
         )

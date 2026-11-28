@@ -89,13 +89,12 @@ test("finance status opens Persian quick popover not English drawer first", asyn
   await loginAs(page, receptionistCreds(), "receptionist");
   await page.goto("/dashboard");
   await expect(page.getByTestId("today-schedule")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible({ timeout: 30_000 });
   const trigger = page.getByTestId("dashboard-open-finance").first();
-  if (!(await trigger.isVisible().catch(() => false))) {
-    test.skip(true, "no finance-editable row in current seed window");
-    return;
-  }
+  await expect(trigger).toBeVisible({ timeout: 30_000 });
   await trigger.click();
-  await expect(page.getByTestId("finance-status-popover")).toBeVisible();
+  // Root popover wrappers exist for every editable row; assert the open panel actions.
+  await expect(page.getByTestId("finance-quick-CASH")).toBeVisible();
   await expect(page.getByTestId("finance-quick-CASH")).toContainText("نقدی");
   await expect(page.getByTestId("finance-quick-POS")).toContainText("پوز");
   await expect(page.getByTestId("appointment-finance-drawer")).toHaveCount(0);

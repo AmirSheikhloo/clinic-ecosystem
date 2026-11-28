@@ -412,6 +412,13 @@ async def persist_ops_demo(
     for i, appt in enumerate(confirmed_today[:target_waiting]):
         await _check_in(i, appt, complete_after=False)
 
+    # Complete a healthy slice of today's remaining CONFIRMED rows (past wall-clock)
+    # so the receptionist default view is not dominated by "needs status".
+    remaining_today = confirmed_today[target_waiting:]
+    today_complete_n = max(2, min(len(remaining_today), max(targets.appointments_today // 3, 4)))
+    for j, appt in enumerate(remaining_today[:today_complete_n]):
+        await _check_in(5_000 + j, appt, complete_after=True)
+
     # Complete a slice of past CONFIRMED appointments with PERFORMED service records.
     complete_target = min(len(confirmed_past), max(targets.appointments // 5, 10))
     for j, appt in enumerate(confirmed_past[:complete_target]):
