@@ -213,19 +213,27 @@ def build_appointments(
 
     # Dedicated online bookings created today (CONFIRMED) for the online metric card
     # and visible channel mix without flooding needs-status.
+    room_service_indices = [
+        i for i, svc in enumerate(services) if svc.id in room_required_services
+    ] or list(range(len(services)))
     online_today_n = max(2, min(8, targets.appointments_today // 6))
     for j in range(online_today_n):
         patient = active_patients[(j + 3) % len(active_patients)]
-        hour = 19 + (j % 3)
-        minute = (j * 17) % 60
+        # Unique 30-minute evening slots across rooms (or practitioners).
+        span = max(1, len(rooms) if rooms else len(pract_resources) or 1)
+        slot = j // span
+        hour = 19 + (slot // 2)
+        minute = 0 if slot % 2 == 0 else 30
         channel = "ONLINE_BOT" if j % 2 == 0 else "ONLINE_WEB"
         created = tehran_day_window(today, 8 + (j % 4), (j * 13) % 60, 1)[0]
-        online_svc = (j * 2) if rooms else (j + 11)
+        online_svc = room_service_indices[j % len(room_service_indices)]
+        # Unique room+slot when rooms exist so ONLINE GiST never collides.
+        online_room = rooms[j % len(rooms)] if rooms else None
         add(
             seq=seq,
             patient=patient,
             service_idx=online_svc,
-            room=pick_room(online_svc, salt=1),
+            room=online_room,
             day=today,
             hour=hour,
             minute=minute,
@@ -307,7 +315,7 @@ def build_appointments(
     pract_span = max(1, len(pract_resources))
     for i in range(online_count):
         # Prefer room-required services when rooms exist so ONLINE GiST stays on rooms.
-        service_idx = (i * 2) if rooms else i
+        service_idx = room_service_indices[i % len(room_service_indices)] if rooms else i
         day = today + timedelta(days=3 + (i // (12 * room_span)))
         # 30-minute slots unique per occupying resource (room or practitioner).
         span = room_span if rooms else pract_span
@@ -321,11 +329,12 @@ def build_appointments(
             if i % 4 == 0
             else None
         )
+        online_room = rooms[i % len(rooms)] if rooms else None
         add(
             seq=seq,
             patient=patient,
             service_idx=service_idx,
-            room=pick_room(service_idx),
+            room=online_room,
             day=day,
             hour=hour,
             minute=minute,
