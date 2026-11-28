@@ -28,6 +28,8 @@ type SessionValue = {
   permissions: ReadonlySet<string>;
   can: (code: string) => boolean;
   canAny: (codes: readonly string[]) => boolean;
+  /** Re-fetch /api/auth/me — use after role/permission mutations that may affect the current user. */
+  reload: () => void;
 };
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -37,6 +39,7 @@ const SessionContext = createContext<SessionValue>({
   permissions: EMPTY,
   can: () => false,
   canAny: () => false,
+  reload: () => undefined,
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -75,8 +78,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       permissions,
       can: (code) => permissions.has(code),
       canAny: (codes) => codes.some((code) => permissions.has(code)),
+      reload,
     };
-  }, [query.data, query.loading]);
+  }, [query.data, query.loading, reload]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

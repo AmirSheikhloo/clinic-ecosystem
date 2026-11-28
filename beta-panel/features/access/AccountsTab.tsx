@@ -25,7 +25,7 @@ import { ACCOUNT_PAGE_SIZE, accountDisplayName, governanceLabel, type AccountRow
 type Modal = { kind: "roles" | "effective" | "status"; account: AccountRow } | null;
 
 export function AccountsTab() {
-  const { can, me } = useSession();
+  const { can, me, reload: reloadSession } = useSession();
   const toast = useToast();
   const [draft, setDraft] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
@@ -64,6 +64,7 @@ export function AccountsTab() {
     }
     setModal(null);
     toast.success(account.is_active ? "حساب معلق شد؛ نشست‌های جاری بلافاصله نامعتبر می‌شوند" : "حساب دوباره فعال شد");
+    reloadSession();
     setRefresh((v) => v + 1);
   }
 
@@ -135,7 +136,7 @@ export function AccountsTab() {
       </QueryBoundary>
       {modal?.kind === "effective" && <EffectivePermissionsDialog account={modal.account} onClose={() => setModal(null)} />}
       {modal?.kind === "roles" && (
-        <AccountRolesDialog account={modal.account} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); toast.success(m); setRefresh((v) => v + 1); }} />
+        <AccountRolesDialog account={modal.account} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); toast.success(m); setRefresh((v) => v + 1); reloadSession(); }} />
       )}
       {modal?.kind === "status" ? (
         <ConfirmDialog

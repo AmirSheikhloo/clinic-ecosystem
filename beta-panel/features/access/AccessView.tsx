@@ -28,7 +28,7 @@ export function AccessView() {
     <main className="space-y-5" data-testid="access-page">
       <PageHeader
         title="کاربران و دسترسی"
-        description="حساب‌های ورود، نقش‌ها و مجوزهای هر نقش. مجوزها در سرور اعمال می‌شود و تغییر حساسیت‌دار نیاز به تأیید شما دارد."
+        description="حساب‌های ورود، نقش‌ها و مجوزهای هر نقش. مجوزها در سرور اعمال می‌شود؛ پس از تغییر نقش، نشست جاری دوباره خوانده می‌شود تا منو و دکمه‌ها هم‌خوان بمانند."
       />
       <Tabs tabs={tabs} active={active} onChange={setChosen} label="بخش‌های مدیریت دسترسی" />
       {active === "accounts" && <AccountsTab />}

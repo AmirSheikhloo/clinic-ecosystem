@@ -18,7 +18,7 @@ import { RoleFormDialog } from "./RoleFormDialog";
 import type { PermissionCatalog, RoleRow } from "./types";
 
 export function RolesTab() {
-  const { can, permissions } = useSession();
+  const { can, permissions, reload: reloadSession } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [editing, setEditing] = useState<RoleRow | "new" | null>(null);
@@ -38,6 +38,7 @@ export function RolesTab() {
     }
     setDeleting(null);
     toast.success("نقش حذف شد");
+    reloadSession();
     setRefresh((v) => v + 1);
   }
 
@@ -82,7 +83,7 @@ export function RolesTab() {
           catalog={catalog.data.items}
           ungrantable={ungrantable}
           onClose={() => setEditing(null)}
-          onSaved={(message) => { setEditing(null); toast.success(message); setRefresh((v) => v + 1); }}
+          onSaved={(message) => { setEditing(null); toast.success(message); setRefresh((v) => v + 1); reloadSession(); }}
         />
       )}
       {deleting ? (

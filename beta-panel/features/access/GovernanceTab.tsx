@@ -88,7 +88,7 @@ function GovernanceDialog({ target, roles, onClose, onSaved }: { target: Target;
 }
 
 export function GovernanceTab() {
-  const { can } = useSession();
+  const { can, reload: reloadSession } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [target, setTarget] = useState<Target | null>(null);
@@ -156,7 +156,7 @@ export function GovernanceTab() {
           target={target}
           roles={roles}
           onClose={() => setTarget(null)}
-          onSaved={() => { setTarget(null); setPick(""); toast.success("نقش‌های حاکمیتی به‌روزرسانی شد"); setRefresh((v) => v + 1); }}
+          onSaved={() => { setTarget(null); setPick(""); toast.success("نقش‌های حاکمیتی به‌روزرسانی شد"); setRefresh((v) => v + 1); reloadSession(); }}
         />
       )}
     </div>
