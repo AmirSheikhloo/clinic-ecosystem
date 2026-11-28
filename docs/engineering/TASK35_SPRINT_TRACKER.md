@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `6c23133`  
+**Last updated:** 2026-11-29 · tip `c44ce32`  
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -31,14 +31,14 @@
 | WS15 | Cashier / shifts | NOT STARTED | | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Persian labels; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | PARTIALLY COMPLETED | Prior tip + appointments refresh | 06a3cac |
-| WS18 | Staff / practitioners | NOT STARTED | | |
+| WS18 | Staff / practitioners | PARTIALLY COMPLETED | Existing CRUD appears wired; no sprint defects found | |
 | WS19 | Roles / access / session | IMPLEMENTED | Session reload after role/permission mutations | |
-| WS20 | Service catalog | NOT STARTED | | |
+| WS20 | Service catalog | PARTIALLY COMPLETED | Soft-nav q sync; manage deep-link carries search | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | PARTIALLY COMPLETED | Notification deep_link uses router.push | |
 | WS24 | Reporting / audit | NOT STARTED | | |
-| WS25 | Design system / a11y | PARTIALLY COMPLETED | Waitlist/finance enum localization | |
+| WS25 | Design system / a11y | PARTIALLY COMPLETED | Enum localization; reduced-motion already present | |
 | WS26 | Responsive layouts | NOT STARTED | | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | NOT STARTED | | |
@@ -78,3 +78,5 @@
 | checkpoint-9 | eb25dec | Multi-line receipt allocation unit tests |
 | checkpoint-10 | 9843804 | Session reload after access mutations |
 | checkpoint-11 | 6c23133 | Finance drawer draft→post |
+
+| checkpoint-12 | c44ce32 | Channel filters + catalog/access polish; FE unit 109 |
