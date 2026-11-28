@@ -19,7 +19,7 @@ import {
   useInteractions,
   useRole,
 } from "@floating-ui/react";
-import { useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 type Props = {
   open: boolean;
@@ -66,15 +66,21 @@ export function Popover({
       if (!next) onClose();
     },
     placement,
+    strategy: "fixed",
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(6),
-      flip({ padding: 8, fallbackAxisSideDirection: "start" }),
+      flip({
+        padding: 8,
+        fallbackAxisSideDirection: "start",
+        // Avoid flip↔size thrash at viewport edges (unstable option clicks in Playwright).
+        fallbackStrategy: "initialPlacement",
+      }),
       shift({ padding: 8 }),
       size({
         padding: 8,
         apply({ availableHeight, availableWidth, elements, rects }) {
-          const maxH = Math.max(120, Math.floor(availableHeight));
+          const maxH = Math.max(120, Math.min(320, Math.floor(availableHeight)));
           const maxW = Math.max(160, Math.floor(availableWidth));
           Object.assign(elements.floating.style, {
             maxHeight: `${maxH}px`,
@@ -109,9 +115,16 @@ export function Popover({
     };
   }, [open]);
 
-  // Restore focus to the preferred control after dismiss.
+  // Restore focus only when transitioning open → closed (never on initial mount).
+  // Mount-time focus was scrolling the page to bottom SelectMenus and shifting shell geometry.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
     returnFocusRef?.current?.focus?.();
   }, [open, returnFocusRef]);
 

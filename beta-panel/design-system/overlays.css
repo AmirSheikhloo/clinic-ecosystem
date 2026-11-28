@@ -13,14 +13,16 @@
     animation: ds-fade var(--ds-motion-dialog) var(--ds-ease) both;
   }
 
+  /* In RTL: flex-end = inline-end = LEFT (finance/detail drawers).
+     flex-start = inline-start = RIGHT (mobile nav beside the sidebar). */
   .ds-overlay-drawer {
     align-items: stretch;
-    justify-content: flex-start;
+    justify-content: flex-end;
     padding: 0;
   }
 
   .ds-overlay-drawer-start {
-    justify-content: flex-end;
+    justify-content: flex-start;
   }
 
   .ds-dialog {
@@ -88,6 +90,11 @@
     color: var(--ds-text);
     box-shadow: var(--ds-shadow);
     animation: ds-pop var(--ds-motion-dropdown) var(--ds-ease) both;
+  }
+
+  /* Floating UI positions with transform — never animate transform here or placement breaks. */
+  .ds-floating-overlay {
+    animation: ds-float-fade var(--ds-motion-dropdown) var(--ds-ease) both;
   }
 
   .ds-menu-item {

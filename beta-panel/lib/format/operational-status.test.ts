@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   financialStatusFa,
+  invoiceLifecycleFa,
   operationalPresentation,
   operationalStatusLabel,
 } from "./operational-status";
@@ -23,5 +24,11 @@ describe("operational presentation", () => {
     assert.equal(financialStatusFa("UNPAID"), "پرداخت‌نشده");
     assert.equal(financialStatusFa("PARTIAL"), "پرداخت ناقص");
     assert.notEqual(financialStatusFa("UNPAID"), "UNPAID");
+  });
+
+  it("localizes invoice lifecycle codes", () => {
+    assert.equal(invoiceLifecycleFa("POSTED"), "ثبت‌شده");
+    assert.equal(invoiceLifecycleFa("DRAFT"), "پیش‌نویس");
+    assert.notEqual(invoiceLifecycleFa("POSTED"), "POSTED");
   });
 });

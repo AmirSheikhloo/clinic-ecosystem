@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
+import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
@@ -347,7 +348,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
                 >
                   {linked.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {(inv.invoice_number ?? inv.id.slice(0, 8)) + ` — ${inv.financial_status}`}
+                      {(inv.invoice_number ?? inv.id.slice(0, 8)) + ` — ${financialStatusFa(inv.financial_status)}`}
                     </option>
                   ))}
                 </select>
@@ -358,10 +359,10 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge tone={tone(detail.data.financial_status)} testId="finance-drawer-status">
-                    {detail.data.financial_status}
+                    {financialStatusFa(detail.data.financial_status)}
                   </StatusBadge>
                   <span className="tabular-nums text-sm">{detail.data.invoice_number ?? detail.data.id.slice(0, 8)}</span>
-                  <span className="text-xs text-[var(--ds-text-muted)]">{detail.data.status}</span>
+                  <span className="text-xs text-[var(--ds-text-muted)]">{invoiceLifecycleFa(detail.data.status)}</span>
                 </div>
 
                 <ul className="space-y-2" data-testid="finance-drawer-lines">

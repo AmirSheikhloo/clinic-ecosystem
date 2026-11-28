@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiJson } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
+import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
 import {
@@ -180,12 +181,12 @@ export function FinanceDrawer({ open, target, onClose }: Props) {
         <div className="space-y-4" data-testid="finance-drawer-invoice">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone={invoice.status === "POSTED" ? "ok" : "neutral"}>
-              {invoice.status}
+              {invoiceLifecycleFa(invoice.status)}
             </StatusBadge>
             <span className="text-sm tabular-nums">
               {invoice.invoice_number ?? invoice.id.slice(0, 8)}
             </span>
-            <span className="text-sm text-[var(--ds-text-muted)]">{invoice.financial_status}</span>
+            <span className="text-sm text-[var(--ds-text-muted)]">{financialStatusFa(invoice.financial_status)}</span>
           </div>
           <dl className="grid grid-cols-2 gap-2 text-sm">
             <div>

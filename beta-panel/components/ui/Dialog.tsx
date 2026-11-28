@@ -11,7 +11,7 @@ type Props = {
   children: ReactNode;
   testId?: string;
   size?: "md" | "lg";
-  /** "center" modal, "drawer" slides from the inline-end edge (left in RTL), "drawer-start" from the right. */
+  /** "center" modal; "drawer" from inline-end (LEFT in RTL); "drawer-start" from inline-start (RIGHT in RTL). */
   placement?: "center" | "drawer" | "drawer-start";
   description?: string;
   footer?: ReactNode;

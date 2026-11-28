@@ -65,3 +65,15 @@ export function financialStatusFa(code: string | null | undefined): string {
   };
   return map[code] ?? (code.match(/^[A-Z_]+$/) ? "وضعیت مالی نامشخص" : code);
 }
+
+/** Invoice lifecycle codes shown in the finance drawer — never raw English enums. */
+export function invoiceLifecycleFa(code: string | null | undefined): string {
+  if (!code) return "نامشخص";
+  const map: Record<string, string> = {
+    DRAFT: "پیش‌نویس",
+    POSTED: "ثبت‌شده",
+    VOID: "باطل‌شده",
+    CANCELLED: "لغوشده",
+  };
+  return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
+}
