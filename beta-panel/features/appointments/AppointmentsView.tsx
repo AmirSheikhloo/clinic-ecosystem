@@ -224,6 +224,7 @@ export function AppointmentsView() {
       <AppointmentFinanceDrawer
         target={financeTarget}
         onClose={() => setFinanceTarget(null)}
+        onChanged={() => setRefresh((v) => v + 1)}
       />
     </main>
   );
