@@ -22,7 +22,14 @@ type Resource = { id: string; resource_name: string; resource_type: string; is_a
 
 export function CatalogView() {
   const { can } = useSession();
-  const [draft, setDraft] = useState(useSearchParams().get("q") ?? "");
+  const params = useSearchParams();
+  const urlQuery = params.get("q") ?? "";
+  const [draft, setDraft] = useState(urlQuery);
+  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
+  if (seenUrlQuery !== urlQuery) {
+    setSeenUrlQuery(urlQuery);
+    setDraft(urlQuery);
+  }
   const [type, setType] = useState("");
   const [refresh, setRefresh] = useState(0);
   const services = useApiQuery<{ items: Service[] }>("/api/catalog/services", "بارگذاری خدمات ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
