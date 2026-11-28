@@ -68,4 +68,5 @@
 |------------|-----|---------|
 | sprint-start | 06a3cac | Reconciled; CI previously green |
 | checkpoint-1 | 10f65fd | Waitlist management UI, finance reasons/caps, patient contamination guard |
-| checkpoint-2 | pending | Dashboard check-in/outcome/cancel fidelity; online review errors; notify SPA nav; remove dead group link |
+| checkpoint-2 | aad33b0 | Dashboard check-in/outcome/cancel fidelity; online review errors; notify SPA nav; remove dead group link |
+| checkpoint-3 | pending | Finance drawer CASH/POS pay; course enroll UI |

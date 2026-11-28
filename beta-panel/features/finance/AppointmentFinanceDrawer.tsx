@@ -170,6 +170,33 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     setError(null);
   }
 
+  const showPay =
+    can(P.financeReceiptRecord) &&
+    outstanding > 0 &&
+    detail.data?.status === "POSTED" &&
+    !!target;
+
+  async function recordPayment(method: "CASH" | "POS") {
+    if (!target || busy || !showPay) return;
+    setBusy(true);
+    setError(null);
+    const result = await apiJson(`/api/v1/dashboard/appointments/${target.appointmentId}/finance-quick`, {
+      method: "POST",
+      body: { patient_id: target.patientId, action: method },
+      idempotencyKey: idem.keyFor({ op: "pay", id: target.appointmentId, method, outstanding }),
+      fallbackMessage: "ثبت پرداخت ناموفق بود",
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    idem.reset();
+    toast.success(method === "CASH" ? "پرداخت نقدی ثبت شد" : "پرداخت کارتخوان ثبت شد");
+    setRefresh((v) => v + 1);
+    onChanged?.();
+  }
+
   async function submitOp() {
     if (!detail.data || !op || busy) return;
     const catalog =
@@ -398,6 +425,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     </ul>
                   )}
                 </section>
+                {target?.intent === "pay" && outstanding <= 0 ? (
+                  <p className="ds-hint" data-testid="finance-drawer-pay-none">مانده‌ای برای دریافت وجود ندارد.</p>
+                ) : null}
                 {op === "refund" && !refundEligible ? (
                   <p className="ds-hint" role="status">برای این خدمت، مبلغ برگشت‌خورده‌ای که هنوز مسترد نشده باشد وجود ندارد.</p>
                 ) : null}
@@ -405,6 +435,29 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                   <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
                     <h4 className="ds-section-title">عملیات مالی</h4>
                     <div className="grid grid-cols-2 gap-2">
+                    {showPay ? (
+                      <>
+                        <Button
+                          icon="wallet"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={() => void recordPayment("CASH")}
+                          data-testid="finance-drawer-pay-cash"
+                        >
+                          دریافت نقدی
+                        </Button>
+                        <Button
+                          variant="subtle"
+                          icon="wallet"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={() => void recordPayment("POS")}
+                          data-testid="finance-drawer-pay-pos"
+                        >
+                          دریافت کارتخوان
+                        </Button>
+                      </>
+                    ) : null}
                     {can(P.financeDiscount) && detail.data.status === "DRAFT" ? (
                       <Button
                         variant="subtle" icon="edit"
