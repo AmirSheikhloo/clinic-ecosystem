@@ -27,6 +27,7 @@ class SqlFinanceOps:
         *,
         tenant_id: UUID,
         patient_id: UUID | None,
+        appointment_id: UUID | None = None,
         status: str | None,
         limit: int,
         offset: int,
@@ -40,6 +41,14 @@ class SqlFinanceOps:
         if patient_id is not None:
             clauses.append("beneficiary_patient_id = :patient_id")
             params["patient_id"] = patient_id
+        if appointment_id is not None:
+            clauses.append("""EXISTS (
+                SELECT 1 FROM invoice_lines il
+                WHERE il.tenant_id = invoice_documents.tenant_id
+                  AND il.invoice_id = invoice_documents.id
+                  AND il.appointment_id = :appointment_id AND il.line_status = 'ACTIVE'
+            )""")
+            params["appointment_id"] = appointment_id
         if status:
             clauses.append("status = :status")
             params["status"] = status

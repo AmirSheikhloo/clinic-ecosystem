@@ -63,6 +63,9 @@ test("top bar shows full Jalali clock and Persian account without email job line
   await page.goto("/dashboard");
   const clock = page.getByTestId("tehran-clock");
   await expect(clock).toBeVisible();
+  const clockBox = (await clock.boundingBox())!;
+  const bar = (await page.getByTestId("app-topbar").boundingBox())!;
+  expect(Math.abs(clockBox.x + clockBox.width / 2 - bar.x - bar.width / 2)).toBeLessThanOrEqual(1);
   await expect(clock).not.toContainText("به وقت تهران");
   await expect(clock).toContainText("·");
   await expect(page.getByTestId("account-job-title")).toBeVisible();
@@ -79,10 +82,19 @@ test("advanced filters open with animation surface and clear-all resets", async 
   await expect(page.getByTestId("filter-national-id")).toBeVisible();
   await expect(page.getByTestId("filter-phone")).toBeVisible();
   await expect(page.getByTestId("filter-gender")).toBeVisible();
+  const timeRange = page.getByTestId("filter-time").getByRole("button");
+  await timeRange.click();
+  await page.getByTestId("filter-time-from").fill("13:30");
+  await page.getByTestId("filter-time-to").fill("10:00");
+  await expect(page.getByRole("button", { name: "اعمال بازه" })).toBeDisabled();
+  await page.getByTestId("filter-time-to").fill("16:00");
+  await page.getByRole("button", { name: "اعمال بازه" }).click();
+  await expect(timeRange).toContainText("13:30");
   await page.getByTestId("filter-patient-name").fill("سارا");
   await expect(page.getByTestId("clear-all-filters")).toBeVisible();
   await page.getByTestId("clear-all-filters").click();
   await expect(page.getByTestId("filter-patient-name")).toHaveValue("");
+  await expect(timeRange).toContainText("همه ساعت‌ها");
 });
 
 test("finance status opens Persian quick popover not English drawer first", async ({ page }) => {

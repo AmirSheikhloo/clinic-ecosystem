@@ -105,6 +105,7 @@ async def list_invoices(
     principal: Principal,
     uow: Uow,
     patient_id: Annotated[UUID | None, Query()] = None,
+    appointment_id: Annotated[UUID | None, Query()] = None,
     status: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -121,6 +122,7 @@ async def list_invoices(
     rows = await finance.list_invoices(
         tenant_id=principal.claims.tenant_id,
         patient_id=patient_id,
+        appointment_id=appointment_id,
         status=status,
         limit=fetch_limit,
         offset=0,
@@ -193,7 +195,13 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         text(
             """
             SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
-                   ra.amount_irr, pr.payment_method, pr.receipt_number
+                   ra.amount_irr, pr.payment_method, pr.receipt_number,
+                   CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
+                       COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                                 WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id), 0)
+                       - COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                                   WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id), 0)
+                   ) ELSE 0 END AS refundable_irr
             FROM receipt_allocations ra
             JOIN payment_receipts pr
               ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
@@ -212,6 +220,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             "amount_irr": int(a["amount_irr"]),
             "payment_method": a["payment_method"],
             "receipt_number": a["receipt_number"],
+            "refundable_irr": int(a["refundable_irr"]),
         }
         for a in alloc_rows.mappings().all()
     ]

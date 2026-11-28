@@ -328,9 +328,9 @@
   }
 
   .ds-schedule-section {
-    margin-block-start: 0.35rem;
+    padding-block-start: 0.75rem;
     display: grid;
-    gap: 0.85rem;
+    gap: 1.75rem;
   }
   .ds-schedule-toolbar {
     display: flex;
@@ -410,6 +410,7 @@
     border-radius: var(--ds-radius-md);
     border: 1px solid var(--ds-filter-surface-border);
   }
+  .ds-adv-filters[aria-hidden="true"] { display: none; }
   .ds-adv-filters.is-open {
     grid-template-rows: 1fr;
     opacity: 1;
@@ -1045,21 +1046,6 @@
   .ds-floating-overlay {
     overscroll-behavior: contain;
   }
-  .ds-time-range-group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.5rem 0.65rem;
-  }
-  .ds-time-range-group > div {
-    flex: 1 1 7rem;
-    min-width: 6.5rem;
-  }
-  .ds-time-range-sep {
-    padding-block-end: 0.55rem;
-    color: var(--ds-text-muted);
-    font-size: 0.8125rem;
-  }
   .ds-select-search { margin: 0.45rem; width: calc(100% - 0.9rem); }
   .ds-select-options { list-style: none; margin: 0; padding: 0.25rem; }
   .ds-select-option {
@@ -1123,9 +1109,9 @@
   .ds-finance-cell-btn.is-editable {
     cursor: pointer;
   }
-  .ds-ops-menu-trigger.is-editable:hover,
-  .ds-finance-cell-btn.is-editable:hover {
-    background: color-mix(in srgb, var(--ds-primary) 8%, transparent);
+  .ds-ops-menu-trigger.is-editable:hover .ds-ops-badge,
+  .ds-finance-cell-btn.is-editable:hover .ds-finance-status-label {
+    box-shadow: inset 0 0 0 1px currentColor;
   }
   .ds-ops-menu-trigger.is-editable:focus-visible,
   .ds-finance-cell-btn.is-editable:focus-visible {
@@ -1154,7 +1140,9 @@
   }
   .ds-finance-quick-option,
   .ds-ops-menu-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
     width: 100%;
     text-align: start;
     border: 0;

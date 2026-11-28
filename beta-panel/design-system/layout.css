@@ -224,6 +224,7 @@
 
   .ds-topbar-account {
     grid-area: account;
+    justify-self: end;
     display: flex;
     flex: none;
     align-items: center;
@@ -257,8 +258,8 @@
 
   @media (min-width: 40rem) {
     .ds-topbar {
-      grid-template-columns: auto minmax(0, 1fr) var(--ds-search-width) var(--ds-topbar-account-track);
-      grid-template-areas: "menu lead search account";
+      grid-template-columns: 2.5rem minmax(0, 1fr) auto minmax(0, 1fr) 2.5rem;
+      grid-template-areas: "menu lead search account account";
       grid-template-rows: var(--ds-header-height);
     }
 
@@ -279,7 +280,7 @@
 
   @media (min-width: 64rem) {
     .ds-topbar {
-      grid-template-columns: minmax(0, 1fr) var(--ds-search-width) var(--ds-topbar-account-track);
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       grid-template-areas: "lead search account";
     }
 
@@ -611,22 +612,6 @@
     gap: 0.25rem;
     direction: rtl;
     unicode-bidi: isolate;
-  }
-  /* Center the clock in its top-bar slot on wide desktops without rewriting
-     column tracks (replacing account-track with 1fr shifted page-frame by hundreds of px). */
-  @media (min-width: 80rem) {
-    .ds-topbar-account {
-      justify-self: end;
-      max-width: 100%;
-      min-width: 0;
-    }
-    .ds-topbar-search {
-      justify-self: center;
-      width: 100%;
-    }
-    .ds-tehran-clock {
-      justify-content: center;
-    }
   }
   .ds-topbar-identity {
     display: flex;

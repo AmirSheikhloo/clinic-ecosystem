@@ -47,6 +47,7 @@ export function DashboardView() {
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
+  const [detailMode, setDetailMode] = useState<"view" | "reschedule">("view");
   const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
   const [resolvedSearch, setResolvedSearch] = useState<{
     nameQ?: string;
@@ -260,7 +261,7 @@ export function DashboardView() {
           onOffsetChange={setOffset}
           total={day.data?.total ?? 0}
           onOpenFinance={setFinanceTarget}
-          onOpenAppointment={(id) => setDetailAppointmentId(id)}
+          onOpenAppointment={(id, mode = "view") => { setDetailMode(mode); setDetailAppointmentId(id); }}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
           hasActiveFilters={hasActiveFilters}
@@ -281,6 +282,7 @@ export function DashboardView() {
       <AppointmentFinanceDrawer target={financeTarget} onClose={() => setFinanceTarget(null)} />
       {detailAppointmentId ? (
         <AppointmentDetailsDialog
+          initialMode={detailMode}
           appointmentId={detailAppointmentId}
           onClose={() => setDetailAppointmentId(null)}
           onChanged={bump}

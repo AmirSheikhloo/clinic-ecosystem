@@ -1,6 +1,8 @@
 "use client";
 
-import { TimeField } from "@/components/forms/jalali/TimeField";
+import { useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
+import { Popover } from "@/components/ui/Popover";
 
 export type TimeRangeValue = {
   from: string;
@@ -51,48 +53,42 @@ export function TimeRangeField({
   className = "",
   enforceOrder = true,
 }: Props) {
-  const error = timeRangeError(value, enforceOrder);
-  const fromRequired = !openEnded;
-  const toRequired = !openEnded;
-
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const error = timeRangeError(draft, enforceOrder);
+  const summary = [value.from && `از ${value.from}`, value.to && `تا ${value.to}`].filter(Boolean).join(" ");
+  function apply(range: TimeRangeValue) {
+    onChange(range);
+    setOpen(false);
+  }
   return (
-    <fieldset
-      className={`ds-time-range ${className}`.trim()}
-      data-testid={testId}
-      disabled={disabled}
-      aria-invalid={error ? true : undefined}
-    >
-      <legend className="ds-field-label mb-1 text-sm">{label}</legend>
-      <div className="ds-time-range-group">
-        <TimeField
-          label="از"
-          ariaLabel={`${label} — از`}
-          value={value.from}
-          onChange={(from) => onChange({ ...value, from })}
-          disabled={disabled}
-          required={fromRequired}
-          testId={`${testId}-from`}
-        />
-        <span className="ds-time-range-sep" aria-hidden>
-          تا
-        </span>
-        <TimeField
-          label="تا"
-          ariaLabel={`${label} — تا`}
-          value={value.to}
-          onChange={(to) => onChange({ ...value, to })}
-          disabled={disabled}
-          required={toRequired}
-          testId={`${testId}-to`}
-        />
-      </div>
-      {error ? (
-        <p className="mt-1 text-xs text-[var(--ds-danger)]" role="alert" data-testid={`${testId}-error`}>
-          {error}
-        </p>
-      ) : (
-        <p className="mt-1 text-xs text-[var(--ds-text-muted)]">قالب 24ساعته HH:mm — بدون ثانیه</p>
-      )}
+    <fieldset className={`min-w-0 text-sm ${className}`} disabled={disabled} data-testid={testId}>
+      <legend className="ds-field-label mb-1">{label}</legend>
+      <button type="button" ref={anchor} className="ds-input flex items-center justify-between gap-2"
+        aria-label={`${label}، ${summary || "همه ساعت‌ها"}`} aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => { setDraft(value); setOpen(!open); }}>
+        <span>{summary || "همه ساعت‌ها"}</span><Icon name="clock" size="sm" />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} returnFocusRef={anchor} role="dialog" label={label}>
+        <div className="w-64 max-w-full space-y-3 p-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(["from", "to"] as const).map((end) => (
+              <label key={end} className="min-w-0 text-sm">
+                {end === "from" ? "از ساعت" : "تا ساعت"}
+                <input type="time" dir="ltr" className="ds-input mt-1" value={draft[end]} required={!openEnded}
+                  data-testid={`${testId}-${end}`} onChange={(event) => setDraft({ ...draft, [end]: event.target.value })} />
+              </label>
+            ))}
+          </div>
+          {error ? <p role="alert" className="ds-field-error">{error}</p> : null}
+          <div className="flex items-center gap-2">
+            <button type="button" className="ds-btn ds-btn-primary ds-btn-sm" disabled={!!error || (!openEnded && (!draft.from || !draft.to))}
+              onClick={() => apply(draft)}>اعمال بازه</button>
+            {openEnded ? <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" onClick={() => apply({ from: "", to: "" })}>همه ساعت‌ها</button> : null}
+          </div>
+        </div>
+      </Popover>
     </fieldset>
   );
 }

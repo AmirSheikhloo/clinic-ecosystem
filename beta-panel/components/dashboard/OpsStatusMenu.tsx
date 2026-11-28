@@ -14,7 +14,6 @@ type Props = {
   canEdit?: boolean;
   canComplete?: boolean;
   canCancel?: boolean;
-  canNoShow?: boolean;
   canReschedule?: boolean;
   onChanged?: () => void;
   /** Open appointment detail / reschedule flow for complex outcomes. */
@@ -35,7 +34,6 @@ export function OpsStatusMenu({
   canEdit,
   canComplete = true,
   canCancel = true,
-  canNoShow = true,
   canReschedule = true,
   onChanged,
   onOpenDetail,
@@ -46,13 +44,13 @@ export function OpsStatusMenu({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [otherOpen, setOtherOpen] = useState(false);
+
 
   const terminal = status === "COMPLETED" || status === "CANCELLED" || status === "NO_SHOW";
-  const editable = !!canEdit && !terminal;
+  const editable = !!canEdit || !!onOpenDetail;
 
   const badge = (
-    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} />
+    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} />
   );
 
   if (!editable) {
@@ -100,25 +98,6 @@ export function OpsStatusMenu({
     onChanged?.();
   }
 
-  async function applyNoShow() {
-    setBusy(true);
-    setError(null);
-    const result = await apiJson(`/api/v1/appointments/${appointmentId}/no-show`, {
-      method: "POST",
-      version: aggregateVersion,
-      idempotencyKey: `dash-ops-${appointmentId}-${aggregateVersion}-no-show`,
-      fallbackMessage: "ثبت عدم حضور ناموفق بود",
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message || "ثبت عدم حضور ناموفق بود");
-      return;
-    }
-    setOpen(false);
-    setOtherOpen(false);
-    onChanged?.();
-  }
-
   function run(action: ActionId) {
     if (action === "complete" && canComplete) void applyComplete();
     else if (action === "cancel" && canCancel) void applyCancel();
@@ -130,7 +109,8 @@ export function OpsStatusMenu({
       setOpen(false);
       onOpenDetail?.("outcome");
     } else if (action === "other") {
-      setOtherOpen((v) => !v);
+      setOpen(false);
+      onOpenDetail?.("view");
     }
   }
 
@@ -148,14 +128,12 @@ export function OpsStatusMenu({
           onClick={() => setOpen((v) => !v)}
         >
           {badge}
-          <Icon name="chevronDown" size="sm" className="ds-ops-chevron" aria-hidden />
         </button>
       </div>
       <Popover
         open={open}
         onClose={() => {
           setOpen(false);
-          setOtherOpen(false);
           setError(null);
         }}
         anchorRef={triggerWrapRef}
@@ -175,10 +153,10 @@ export function OpsStatusMenu({
               data-testid="ops-action-complete"
               onClick={() => run("complete")}
             >
-              انجام شد
+              <Icon name="check" size="sm" className="text-[var(--ds-success)]" /> انجام شد
             </button>
           ) : null}
-          <button
+          {onOpenDetail && !terminal ? <button
             type="button"
             role="menuitem"
             className="ds-ops-menu-item"
@@ -186,8 +164,8 @@ export function OpsStatusMenu({
             data-testid="ops-action-not-performed"
             onClick={() => run("not-performed")}
           >
-            انجام نشد
-          </button>
+            <Icon name="alert" size="sm" /> انجام نشد
+          </button> : null}
           {canCancel && status !== "CANCELLED" ? (
             <button
               type="button"
@@ -197,7 +175,7 @@ export function OpsStatusMenu({
               data-testid="ops-action-cancel"
               onClick={() => run("cancel")}
             >
-              لغو نوبت
+              <Icon name="close" size="sm" className="text-[var(--ds-danger)]" /> لغو نوبت
             </button>
           ) : null}
           {canReschedule ? (
@@ -209,49 +187,19 @@ export function OpsStatusMenu({
               data-testid="ops-action-reschedule"
               onClick={() => run("reschedule")}
             >
-              تغییر زمان نوبت
+              <Icon name="calendarClock" size="sm" /> تغییر زمان نوبت
             </button>
           ) : null}
-          <button
+          {onOpenDetail ? <button
             type="button"
             role="menuitem"
             className="ds-ops-menu-item"
             disabled={busy}
             data-testid="ops-action-other"
             onClick={() => run("other")}
-            aria-expanded={otherOpen}
           >
-            سایر عملیات / اصلاح وضعیت
-          </button>
-          {otherOpen ? (
-            <div className="ds-ops-submenu" role="group" aria-label="سایر عملیات">
-              {canNoShow && status !== "NO_SHOW" ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="ds-ops-menu-item"
-                  disabled={busy}
-                  data-testid="ops-action-no-show"
-                  onClick={() => void applyNoShow()}
-                >
-                  عدم حضور (NO_SHOW)
-                </button>
-              ) : null}
-              <button
-                type="button"
-                role="menuitem"
-                className="ds-ops-menu-item"
-                disabled={busy}
-                data-testid="ops-action-detail"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenDetail?.("view");
-                }}
-              >
-                جزئیات و اصلاح وضعیت
-              </button>
-            </div>
-          ) : null}
+            <Icon name="info" size="sm" /> {terminal ? "جزئیات نوبت" : "جزئیات و اصلاح وضعیت"}
+          </button> : null}
           {error ? (
             <p className="px-2 py-1 text-xs text-[var(--ds-danger)]" role="alert">
               {error}

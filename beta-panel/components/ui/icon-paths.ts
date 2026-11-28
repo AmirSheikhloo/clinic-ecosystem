@@ -85,6 +85,7 @@ export const ICON_PATHS = {
     "M15 13h.01",
     "M9 17h6",
   ],
+  paymentCard: ["M3 5h18v14H3z", "M3 10h18", "M6 15h4"],
   wallet: [
     "M2 7h18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7z",
     "M2 7V5a2 2 0 0 1 2-2h12",

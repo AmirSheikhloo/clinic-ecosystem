@@ -19,6 +19,7 @@ type Props = {
   canEdit?: boolean;
   canRecordReceipt?: boolean;
   canRefund?: boolean;
+  canViewDetail?: boolean;
   onChanged?: () => void;
   onOpenDetail?: (intent?: "view" | "refund" | "pay") => void;
 };
@@ -46,6 +47,7 @@ export function FinanceStatusPopover({
   canEdit,
   canRecordReceipt = true,
   canRefund = true,
+  canViewDetail = true,
   onChanged,
   onOpenDetail,
 }: Props) {
@@ -89,8 +91,8 @@ export function FinanceStatusPopover({
 
   const body = (
     <span className="ds-finance-cell" data-testid="finance-status-cell">
-      <span className="ds-finance-status-label">{text}</span>
-      {methodLine ? <span className="ds-finance-method">{methodLine}</span> : null}
+      <span className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1">{text}{canEdit ? <Icon name="chevronDown" size="sm" /> : null}</span>
+      {methodLine && methodLine !== text ? <span className="ds-finance-method">{methodLine}</span> : null}
       {outstanding != null && outstanding > 0 ? (
         <span className="ltr-isolate ds-finance-outstanding" dir="ltr">
           مانده {outstanding.toLocaleString("en-US")} ریال
@@ -122,7 +124,6 @@ export function FinanceStatusPopover({
           onClick={() => setOpen((v) => !v)}
         >
           {body}
-          <Icon name="chevronDown" size="sm" className="ds-finance-chevron" aria-hidden />
         </button>
       </div>
       <Popover
@@ -139,7 +140,7 @@ export function FinanceStatusPopover({
         className="ds-finance-popover-panel"
       >
         <div id={panelId}>
-          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">اقدامات سریع</p>
+          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">{payEnabled ? "ثبت دریافتِ مانده نوبت" : outstanding === 0 ? "این نوبت مانده‌ای برای دریافت ندارد" : "مانده این نوبت مشخص نیست"}</p>
           {canPayQuick ? (
             <>
               <button
@@ -151,7 +152,7 @@ export function FinanceStatusPopover({
                 title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("CASH")}
               >
-                نقدی
+                <Icon name="wallet" size="sm" className="text-[var(--ds-success)]" /> ثبت دریافت نقدی
               </button>
               <button
                 type="button"
@@ -162,7 +163,7 @@ export function FinanceStatusPopover({
                 title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("POS")}
               >
-                پوز
+                <Icon name="paymentCard" size="sm" className="text-[var(--ds-primary)]" /> ثبت دریافت با پوز
               </button>
             </>
           ) : null}
@@ -174,9 +175,9 @@ export function FinanceStatusPopover({
             data-testid="finance-quick-CARD_TO_CARD"
             title="درگاه زنده غیرفعال است"
           >
-            کارت‌به‌کارت (غیرفعال)
+            <Icon name="lock" size="sm" /> کارت‌به‌کارت · در نسخه آزمایشی غیرفعال
           </button>
-          {canRefund ? (
+          {canRefund && canViewDetail && onOpenDetail ? (
             <button
               type="button"
               role="menuitem"
@@ -185,10 +186,10 @@ export function FinanceStatusPopover({
               data-testid="finance-quick-REFUND"
               onClick={() => openDrawer("refund")}
             >
-              عودت وجه…
+              <Icon name="refresh" size="sm" /> استرداد وجه…
             </button>
           ) : null}
-          <button
+          {canViewDetail && onOpenDetail ? <button
             type="button"
             role="menuitem"
             className="ds-finance-quick-option"
@@ -196,8 +197,8 @@ export function FinanceStatusPopover({
             data-testid="finance-quick-MORE"
             onClick={() => openDrawer("view")}
           >
-            جزئیات مالی و صورتحساب…
-          </button>
+            <Icon name="list" size="sm" /> جزئیات مالی و صورتحساب…
+          </button> : null}
           {error ? (
             <p className="mt-2 text-xs text-[var(--ds-danger)]" role="alert">
               {error}

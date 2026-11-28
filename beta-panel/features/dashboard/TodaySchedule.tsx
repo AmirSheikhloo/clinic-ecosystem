@@ -42,7 +42,7 @@ type Props = {
   onOffsetChange: (value: number) => void;
   total: number;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
-  onOpenAppointment?: (appointmentId: string) => void;
+  onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule") => void;
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
@@ -277,6 +277,7 @@ export function TodaySchedule({
                   }
                   canEdit={can(P.financeInvoiceView) || can(P.financeReceiptRecord)}
                   canRecordReceipt={can(P.financeReceiptRecord)}
+                  canViewDetail={can(P.financeInvoiceView)}
                   canRefund={can(P.financeRefund)}
                   onChanged={onMutated}
                   onOpenDetail={
@@ -306,13 +307,12 @@ export function TodaySchedule({
                     aggregateVersion={row.aggregate_version}
                     status={row.status}
                     needsStatus={needsStatus(row, now)}
-                    canEdit={can(P.appointmentsComplete) || can(P.appointmentsCancel) || can(P.appointmentsMarkNoShow)}
-                    canComplete={can(P.appointmentsComplete)}
-                    canCancel={can(P.appointmentsCancel)}
-                    canNoShow={can(P.appointmentsMarkNoShow)}
-                    canReschedule={can(P.appointmentsReschedule)}
+                    canEdit={row.capacity_pool === "MANUAL" && ((row.status === "CHECKED_IN" && can(P.appointmentsComplete)) || (["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)))}
+                    canComplete={row.capacity_pool === "MANUAL" && row.status === "CHECKED_IN" && can(P.appointmentsComplete)}
+                    canCancel={row.capacity_pool === "MANUAL" && ["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)}
+                    canReschedule={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsDetails) && can(P.appointmentsReschedule)}
                     onChanged={onMutated}
-                    onOpenDetail={() => onOpenAppointment?.(row.appointment_id)}
+                    onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode === "reschedule" ? mode : "view") : undefined}
                   />
                   {isOnline && row.online_reviewed !== true ? (
                     <button

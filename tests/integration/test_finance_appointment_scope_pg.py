@@ -147,6 +147,12 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             ],
             now=now,
         )
+        for appointment_id, expected in ((appt_a, [invoice_id]), (new_uuid7(), [])):
+            rows = await finance.list_invoices(
+                tenant_id=tenant_id, patient_id=patient_id, appointment_id=appointment_id,
+                status=None, limit=10, offset=0,
+            )
+            assert [row["id"] for row in rows] == expected
         await finance.post_invoice(
             tenant_id=tenant_id, invoice_id=invoice_id, user_id=user_id, now=now
         )

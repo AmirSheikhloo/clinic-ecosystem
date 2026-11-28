@@ -24,6 +24,7 @@ import type { AppointmentDetails } from "./types";
 
 type Props = {
   appointmentId: string;
+  initialMode?: "view" | "reschedule";
   onClose: () => void;
   onChanged: () => void;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
@@ -46,10 +47,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AppointmentDetailsDialog({ appointmentId, onClose, onChanged, onOpenFinance }: Props) {
+export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", onClose, onChanged, onOpenFinance }: Props) {
   const { can } = useSession();
   const toast = useToast();
-  const [mode, setMode] = useState<Mode>("view");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [busy, setBusy] = useState<LifecycleAction | null>(null);
   const [failure, setFailure] = useState<ApiFail | null>(null);
   const [histReason, setHistReason] = useState("");
@@ -117,6 +118,9 @@ export function AppointmentDetailsDialog({ appointmentId, onClose, onChanged, on
                 {appointmentStatusLabel(detail.status)}
               </StatusBadge>
             </div>
+            {["COMPLETED", "CANCELLED", "NO_SHOW"].includes(detail.status) ? (
+              <p className="ds-hint">وضعیت این نوبت نهایی شده است. تغییر مستقیم وضعیت در این مرحله امکان‌پذیر نیست.</p>
+            ) : null}
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="appointment-detail">
               <Row label="خدمت">{detail.service_name}</Row>
               <Row label="نوع ثبت">{bookingChannelLabel(detail.booking_channel)} — {capacityPoolLabel(detail.capacity_pool)}</Row>
@@ -186,7 +190,7 @@ export function AppointmentDetailsDialog({ appointmentId, onClose, onChanged, on
               )}
             </section>
 
-            {mode === "view" ? (
+            {mode === "view" || (mode === "reschedule" && !detail.can_reschedule) ? (
               <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" aria-label="عملیات نوبت">
                 <h3 className="ds-section-title">عملیات</h3>
                 <div className="flex flex-wrap items-center gap-2">
@@ -249,7 +253,7 @@ export function AppointmentDetailsDialog({ appointmentId, onClose, onChanged, on
               </section>
             ) : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
-            {mode === "reschedule" ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
+            {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
           </div>
         ) : null}
       </QueryBoundary>

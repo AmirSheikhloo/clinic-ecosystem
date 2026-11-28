@@ -12,13 +12,14 @@ type Props = {
   status: string;
   needsStatus?: boolean;
   appointmentId: string;
+  interactive?: boolean;
 };
 
 /**
  * PO-approved operational badge. Needs-status pulses ≤2 times when newly unresolved
  * for this appointment id in the current session — not on every refresh remount.
  */
-export function OperationalStatusBadge({ status, needsStatus, appointmentId }: Props) {
+export function OperationalStatusBadge({ status, needsStatus, appointmentId, interactive }: Props) {
   const presentation = operationalPresentation(status, { needsStatus });
   const label = operationalStatusLabel(presentation);
   const [pulse, setPulse] = useState(false);
@@ -44,6 +45,7 @@ export function OperationalStatusBadge({ status, needsStatus, appointmentId }: P
       {presentation === "completed" ? <Icon name="check" size="sm" /> : null}
       {presentation === "cancelled" ? <Icon name="close" size="sm" /> : null}
       <span>{label}</span>
+      {interactive ? <Icon name="chevronDown" size="sm" aria-hidden /> : null}
     </span>
   );
 }
