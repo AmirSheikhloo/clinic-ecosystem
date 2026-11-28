@@ -1,114 +1,141 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
+/**
+ * Viewport-aware popover built on Floating UI.
+ * Escapes overflow clipping, flips/shifts into view, clamps height to available
+ * viewport space, scrolls inside the panel, and never grows the document.
+ */
+
+import {
+  autoUpdate,
+  flip,
+  FloatingFocusManager,
+  FloatingPortal,
+  offset,
+  shift,
+  size,
+  useDismiss,
+  useFloating,
+  useInteractions,
+  useRole,
+} from "@floating-ui/react";
+import { useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
 
 type Props = {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
-  /** Element that regains focus when the popover closes with Escape/Tab; defaults to the anchor. */
+  /** Element that regains focus when the popover closes with Escape; defaults to the anchor. */
   returnFocusRef?: RefObject<HTMLElement | null>;
   label: string;
   children: ReactNode;
-  role?: "dialog" | "group";
+  role?: "dialog" | "group" | "menu" | "listbox";
   className?: string;
   testId?: string;
   /** Which edge of the anchor the panel aligns to; RTL "start" is the right edge. */
   align?: "start" | "end";
+  /** Preferred vertical side; flips automatically when space is insufficient. */
+  side?: "top" | "bottom";
+  /** Stretch panel to match the anchor width. */
+  matchWidth?: boolean;
 };
 
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]';
-const GAP = 6;
-const MARGIN = 8;
-
 /**
- * Floating panel anchored to a control. Rendered in a portal with fixed positioning so it is never
- * clipped by dialogs or scroll containers. Escape and outside press close it; Tab leaves it.
+ * Floating panel anchored to a control. Portaled with fixed positioning so it is
+ * never clipped by dialogs or scroll containers.
  */
-export function Popover({ open, onClose, anchorRef, returnFocusRef, label, children, role = "group", className = "", testId, align = "start" }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+export function Popover({
+  open,
+  onClose,
+  anchorRef,
+  returnFocusRef,
+  label,
+  children,
+  role = "group",
+  className = "",
+  testId,
+  align = "start",
+  side = "bottom",
+  matchWidth = false,
+}: Props) {
+  const placement = side === "top" ? (`top-${align}` as const) : (`bottom-${align}` as const);
 
+  const { refs, floatingStyles, context } = useFloating({
+    open,
+    onOpenChange: (next) => {
+      if (!next) onClose();
+    },
+    placement,
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(6),
+      flip({ padding: 8, fallbackAxisSideDirection: "start" }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableHeight, availableWidth, elements, rects }) {
+          const maxH = Math.max(120, Math.floor(availableHeight));
+          const maxW = Math.max(160, Math.floor(availableWidth));
+          Object.assign(elements.floating.style, {
+            maxHeight: `${maxH}px`,
+            maxWidth: `${maxW}px`,
+            overflowY: "auto",
+            overflowX: "hidden",
+            ...(matchWidth
+              ? { minWidth: `${rects.reference.width}px`, width: `${rects.reference.width}px` }
+              : {}),
+          });
+        },
+      }),
+    ],
+  });
+
+  const dismiss = useDismiss(context, { outsidePress: true, escapeKey: true });
+  const a11y = useRole(context, { role: role === "group" ? "dialog" : role });
+  const { getFloatingProps } = useInteractions([dismiss, a11y]);
+
+  // Bind the external anchor as the Floating UI reference.
   useLayoutEffect(() => {
-    if (!open) return;
-    function place() {
-      const panel = panelRef.current;
-      const anchor = anchorRef.current;
-      if (!panel || !anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const width = panel.offsetWidth;
-      const height = panel.offsetHeight;
-      const viewportW = document.documentElement.clientWidth;
-      const viewportH = window.innerHeight;
-      let left = align === "start" ? rect.right - width : rect.left;
-      left = Math.min(Math.max(left, MARGIN), Math.max(MARGIN, viewportW - width - MARGIN));
-      const fitsBelow = rect.bottom + GAP + height <= viewportH - MARGIN;
-      const top = fitsBelow ? rect.bottom + GAP : Math.max(MARGIN, rect.top - GAP - height);
-      panel.style.left = `${left}px`;
-      panel.style.top = `${top}px`;
-      panel.style.visibility = "visible";
-    }
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open, anchorRef, align]);
+    refs.setReference(anchorRef.current);
+  }, [refs, anchorRef, open]);
 
   useEffect(() => {
     if (!open) return;
-    const panel = panelRef.current;
-    const anchor = anchorRef.current;
-    const preferred = panel?.querySelector<HTMLElement>("[data-autofocus]") ?? panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (preferred ?? panel)?.focus();
-
-    function close(restoreFocus: boolean) {
-      onCloseRef.current();
-      if (restoreFocus) (returnFocusRef?.current ?? anchor)?.focus();
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (!panel?.contains(document.activeElement) && document.activeElement !== anchor) return;
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        event.preventDefault();
-        close(true);
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-        close(true);
-      }
-    }
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (panel?.contains(target) || anchor?.contains(target)) return;
-      close(false);
-    }
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
+    const html = document.documentElement;
+    const prev = html.style.overflowX;
+    html.style.overflowX = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
+      html.style.overflowX = prev;
     };
-  }, [open, anchorRef, returnFocusRef]);
+  }, [open]);
 
-  if (!open || typeof document === "undefined") return null;
-  return createPortal(
-    <div
-      ref={panelRef}
-      role={role}
-      aria-label={label}
-      tabIndex={-1}
-      data-testid={testId}
-      className={`ds-popover ${className}`.trim()}
-      style={{ visibility: "hidden", top: 0, left: 0 }}
-    >
-      {children}
-    </div>,
-    document.body,
+  // Restore focus to the preferred control after dismiss.
+  useEffect(() => {
+    if (open) return;
+    returnFocusRef?.current?.focus?.();
+  }, [open, returnFocusRef]);
+
+  if (!open) return null;
+
+  const floatingProps = getFloatingProps();
+  return (
+    <FloatingPortal>
+      <FloatingFocusManager context={context} modal={false} initialFocus={-1} returnFocus={false}>
+        <div
+          // Floating UI requires binding setFloating during render.
+          // eslint-disable-next-line react-hooks/refs -- Floating UI ref callback binder
+          ref={refs.setFloating}
+          style={floatingStyles}
+          role={role}
+          aria-label={label}
+          tabIndex={-1}
+          data-testid={testId}
+          className={`ds-popover ds-floating-overlay ${className}`.trim()}
+          {...floatingProps}
+        >
+          {children}
+        </div>
+      </FloatingFocusManager>
+    </FloatingPortal>
   );
 }

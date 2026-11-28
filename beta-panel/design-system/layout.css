@@ -598,9 +598,33 @@
     min-width: 0;
   }
   .ds-tehran-clock-inner {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    direction: rtl;
     unicode-bidi: isolate;
     white-space: nowrap;
+  }
+  .ds-tehran-clock-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    direction: rtl;
+    unicode-bidi: isolate;
+  }
+  @media (min-width: 80rem) {
+    .ds-topbar {
+      grid-template-columns: minmax(0, 1fr) var(--ds-search-width) minmax(0, 1fr);
+    }
+    .ds-topbar-account {
+      justify-self: end;
+      max-width: 100%;
+      min-width: 0;
+    }
+    .ds-topbar-search {
+      justify-self: center;
+      width: 100%;
+    }
   }
   .ds-topbar-identity {
     display: flex;
@@ -608,7 +632,8 @@
     /* stretch so truncate children get a bounded width (flex-end shrink-wraps to content). */
     align-items: stretch;
     justify-content: center;
-    text-align: end;
+    direction: rtl;
+    text-align: start;
     gap: 0.1rem;
     min-width: 0;
     overflow: hidden;

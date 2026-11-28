@@ -101,66 +101,162 @@ class SqlFinanceOps:
             "financial_status": financial_status,
         }
 
-    async def balances_for_appointments(
-        self, *, tenant_id: UUID, appointment_ids: list[UUID]
-    ) -> dict[UUID, dict[str, Any]]:
-        """Aggregate payable/allocated/outstanding per appointment (fail-closed if empty)."""
-        if not appointment_ids:
-            return {}
-        # Map appointment → distinct invoices first, then reuse invoice_balance.
+    async def appointment_balance(
+        self, *, tenant_id: UUID, appointment_id: UUID
+    ) -> dict[str, Any] | None:
+        """Payable/allocated/outstanding restricted to ACTIVE lines for one appointment."""
         result = await self._session.execute(
             text(
                 """
-                SELECT DISTINCT il.appointment_id AS appointment_id, il.invoice_id AS invoice_id
+                SELECT
+                  COALESCE(SUM(il.patient_payable_amount), 0) AS payable,
+                  COALESCE((
+                    SELECT SUM(
+                      CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
+                           WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr
+                           ELSE 0 END
+                    )
+                    FROM receipt_allocations ra
+                    JOIN invoice_lines il2
+                      ON il2.tenant_id = ra.tenant_id AND il2.id = ra.invoice_line_id
+                    WHERE il2.tenant_id = :tenant_id
+                      AND il2.appointment_id = :appointment_id
+                      AND il2.line_status = 'ACTIVE'
+                  ), 0) AS allocated,
+                  COALESCE((
+                    SELECT SUM(r.amount_irr)
+                    FROM clinic_payment_refunds r
+                    JOIN receipt_allocations ra
+                      ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
+                    JOIN invoice_lines il3
+                      ON il3.tenant_id = ra.tenant_id AND il3.id = ra.invoice_line_id
+                    WHERE il3.tenant_id = :tenant_id
+                      AND il3.appointment_id = :appointment_id
+                      AND il3.line_status = 'ACTIVE'
+                  ), 0) AS refunded
                 FROM invoice_lines il
                 WHERE il.tenant_id = :tenant_id
-                  AND il.appointment_id = ANY(:ids)
-                  AND il.appointment_id IS NOT NULL
+                  AND il.appointment_id = :appointment_id
+                  AND il.line_status = 'ACTIVE'
                 """
             ),
-            {"tenant_id": tenant_id, "ids": appointment_ids},
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
         )
-        by_appt: dict[UUID, list[UUID]] = {}
+        row = result.mappings().one()
+        # No ACTIVE lines → unknown / absent.
+        line_count = await self._session.execute(
+            text(
+                """
+                SELECT COUNT(*) AS n
+                FROM invoice_lines
+                WHERE tenant_id = :tenant_id
+                  AND appointment_id = :appointment_id
+                  AND line_status = 'ACTIVE'
+                """
+            ),
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
+        )
+        if int(line_count.mappings().one()["n"]) == 0:
+            return None
+        payable = int(row["payable"])
+        allocated = max(0, int(row["allocated"]) - int(row["refunded"]))
+        outstanding = max(0, payable - allocated)
+        if allocated <= 0:
+            status = "UNPAID"
+        elif outstanding == 0:
+            status = "PAID"
+        else:
+            status = "PARTIAL"
+        method_row = await self._session.execute(
+            text(
+                """
+                SELECT pr.payment_method
+                FROM receipt_allocations ra
+                JOIN payment_receipts pr
+                  ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+                JOIN invoice_lines il
+                  ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id
+                WHERE ra.tenant_id = :tenant_id
+                  AND il.appointment_id = :appointment_id
+                  AND il.line_status = 'ACTIVE'
+                  AND ra.allocation_kind = 'APPLY'
+                ORDER BY ra.occurred_at_utc DESC, ra.id DESC
+                LIMIT 1
+                """
+            ),
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
+        )
+        method = method_row.mappings().one_or_none()
+        return {
+            "patient_payable_total": payable,
+            "allocated_total": allocated,
+            "outstanding": outstanding,
+            "refunded_total": int(row["refunded"]),
+            "financial_status": status,
+            "payment_method": method["payment_method"] if method else None,
+        }
+
+    async def appointment_line_outstandings(
+        self, *, tenant_id: UUID, appointment_id: UUID
+    ) -> list[dict[str, Any]]:
+        """Per-line outstanding for ACTIVE lines belonging to the appointment."""
+        result = await self._session.execute(
+            text(
+                """
+                SELECT il.id AS invoice_line_id, il.invoice_id,
+                       il.patient_payable_amount AS payable,
+                       COALESCE((
+                         SELECT SUM(
+                           CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
+                                WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr
+                                ELSE 0 END
+                         )
+                         FROM receipt_allocations ra
+                         WHERE ra.tenant_id = il.tenant_id AND ra.invoice_line_id = il.id
+                       ), 0) AS allocated,
+                       COALESCE((
+                         SELECT SUM(r.amount_irr)
+                         FROM clinic_payment_refunds r
+                         JOIN receipt_allocations ra
+                           ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
+                         WHERE ra.tenant_id = il.tenant_id AND ra.invoice_line_id = il.id
+                       ), 0) AS refunded
+                FROM invoice_lines il
+                WHERE il.tenant_id = :tenant_id
+                  AND il.appointment_id = :appointment_id
+                  AND il.line_status = 'ACTIVE'
+                ORDER BY il.id ASC
+                """
+            ),
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
+        )
+        out: list[dict[str, Any]] = []
         for row in result.mappings().all():
-            by_appt.setdefault(row["appointment_id"], []).append(row["invoice_id"])
+            net_paid = max(0, int(row["allocated"]) - int(row["refunded"]))
+            outstanding = max(0, int(row["payable"]) - net_paid)
+            if outstanding > 0:
+                out.append(
+                    {
+                        "invoice_line_id": row["invoice_line_id"],
+                        "invoice_id": row["invoice_id"],
+                        "outstanding": outstanding,
+                    }
+                )
+        return out
+
+    async def balances_for_appointments(
+        self, *, tenant_id: UUID, appointment_ids: list[UUID]
+    ) -> dict[UUID, dict[str, Any]]:
+        """Aggregate payable/allocated/outstanding per appointment (line-scoped)."""
+        if not appointment_ids:
+            return {}
         out: dict[UUID, dict[str, Any]] = {}
-        for appt_id, invoice_ids in by_appt.items():
-            payable = paid = 0
-            for invoice_id in invoice_ids:
-                bal = await self.invoice_balance(tenant_id=tenant_id, invoice_id=invoice_id)
-                payable += int(bal["patient_payable_total"])
-                paid += int(bal["allocated_total"])
-            outstanding = max(0, payable - paid)
-            if paid <= 0:
-                status = "UNPAID"
-            elif outstanding == 0:
-                status = "PAID"
-            else:
-                status = "PARTIAL"
-            method_row = await self._session.execute(
-                text(
-                    """
-                    SELECT pr.payment_method
-                    FROM receipt_allocations ra
-                    JOIN payment_receipts pr
-                      ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
-                    WHERE ra.tenant_id = :tenant_id
-                      AND ra.invoice_id = ANY(:invoice_ids)
-                      AND ra.allocation_kind = 'APPLY'
-                    ORDER BY ra.occurred_at_utc DESC, ra.id DESC
-                    LIMIT 1
-                    """
-                ),
-                {"tenant_id": tenant_id, "invoice_ids": invoice_ids},
+        for appt_id in appointment_ids:
+            bal = await self.appointment_balance(
+                tenant_id=tenant_id, appointment_id=appt_id
             )
-            method = method_row.mappings().one_or_none()
-            out[appt_id] = {
-                "patient_payable_total": payable,
-                "allocated_total": paid,
-                "outstanding": outstanding,
-                "financial_status": status,
-                "payment_method": method["payment_method"] if method else None,
-            }
+            if bal is not None:
+                out[appt_id] = bal
         return out
 
     async def get_invoice(self, *, tenant_id: UUID, invoice_id: UUID) -> dict[str, Any] | None:
@@ -462,47 +558,106 @@ class SqlFinanceOps:
         reason_code: str,
         note: str | None,
         now: datetime,
+        amount_irr: int | None = None,
     ) -> dict[str, Any]:
-        """Create a full refund against the latest APPLY allocation for the appointment."""
+        """Refund remaining on the latest APPLY allocation for THIS appointment's lines.
+
+        Never selects an unrelated invoice-level APPLY. Prior refunds reduce the
+        refundable remainder. LIVE card providers stay disabled — only CASH/POS evidence.
+        """
         del note  # retained on HTTP audit path; ledger table has reason_code only
+        from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
+
         invoice_id = await self.invoice_id_for_appointment(
             tenant_id=tenant_id, appointment_id=appointment_id
         )
         if invoice_id is None:
-            from clinic_ecosystem.application.shared.errors import NotFound
-
             raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
+        # Appointment-line APPLY candidates only (no invoice-wide latest APPLY).
+        # Avoid SELECT FOR UPDATE: tp_app may lack UPDATE privilege on allocations;
+        # idempotency + refund remainder checks still prevent double-spend.
         alloc = await self._session.execute(
             text(
                 """
                 SELECT ra.id AS allocation_id, ra.receipt_id, ra.invoice_line_id, ra.amount_irr,
-                       pr.payment_method, pr.instrument_id, pr.credit_beneficiary_patient_id
+                       ra.invoice_id,
+                       pr.payment_method, pr.instrument_id, pr.credit_beneficiary_patient_id,
+                       COALESCE((
+                         SELECT SUM(r.amount_irr)
+                         FROM clinic_payment_refunds r
+                         WHERE r.tenant_id = ra.tenant_id
+                           AND r.original_allocation_id = ra.id
+                       ), 0) AS already_refunded
                 FROM receipt_allocations ra
                 JOIN payment_receipts pr
                   ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+                JOIN invoice_lines il
+                  ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id
                 WHERE ra.tenant_id = :tenant_id
-                  AND ra.invoice_id = :invoice_id
+                  AND il.appointment_id = :appointment_id
+                  AND il.line_status = 'ACTIVE'
                   AND ra.allocation_kind = 'APPLY'
                 ORDER BY ra.occurred_at_utc DESC, ra.id DESC
-                LIMIT 1
                 """
             ),
-            {"tenant_id": tenant_id, "invoice_id": invoice_id},
+            {"tenant_id": tenant_id, "appointment_id": appointment_id},
         )
-        row = alloc.mappings().one_or_none()
-        if row is None:
-            from clinic_ecosystem.application.shared.errors import Conflict
-
-            raise Conflict("رسید قابل عودت یافت نشد", code="receipt_not_found")
+        candidates = list(alloc.mappings().all())
+        row = None
+        remaining = 0
+        for cand in candidates:
+            rem = int(cand["amount_irr"]) - int(cand["already_refunded"])
+            if rem > 0:
+                row = cand
+                remaining = rem
+                break
+        if row is None or remaining <= 0:
+            raise Conflict("رسید قابل عودت برای این نوبت یافت نشد", code="receipt_not_found")
         if row["credit_beneficiary_patient_id"] != patient_id:
-            from clinic_ecosystem.application.shared.errors import ValidationFailed
-
             raise ValidationFailed("بیمار با رسید هم‌خوان نیست", code="patient_mismatch")
+        refund_amount = remaining if amount_irr is None else min(int(amount_irr), remaining)
+        if refund_amount <= 0:
+            raise ValidationFailed("مبلغ عودت نامعتبر است", code="invalid_refund_amount")
+        method = row["payment_method"] if row["payment_method"] in {"CASH", "POS"} else None
+        if method is None:
+            # Do not fabricate POS/card evidence for unsupported methods.
+            raise Conflict(
+                "روش پرداخت اصلی برای عودت سریع پشتیبانی نمی‌شود؛ از جزئیات مالی استفاده کنید",
+                code="refund_method_unsupported",
+            )
+        # Ledger guards require a REVERSE of the APPLY before the refund row may land.
+        reverse_id = new_uuid7()
+        await self._session.execute(
+            text(
+                """
+                INSERT INTO receipt_allocations (
+                  id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
+                  reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
+                  reason_code, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
+                  :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                )
+                """
+            ),
+            {
+                "id": reverse_id,
+                "tenant_id": tenant_id,
+                "receipt_id": row["receipt_id"],
+                "invoice_id": row["invoice_id"],
+                "line_id": row["invoice_line_id"],
+                "alloc_id": row["allocation_id"],
+                "amount": refund_amount,
+                "user_id": user_id,
+                "corr": new_uuid7(),
+                "reason": reason_code[:64],
+                "now": now,
+            },
+        )
         refund_id = new_uuid7()
         number = f"RF{str(refund_id).replace('-', '')[:30]}"
         shift = await self.open_shift(tenant_id=tenant_id)
         dept = await self.default_department(tenant_id=tenant_id)
-        method = row["payment_method"] if row["payment_method"] in {"CASH", "POS"} else "CASH"
         evidence = f"pos-refund-evidence-{refund_id}" if method == "POS" else None
         instrument_id = row["instrument_id"] if method == "POS" else None
         await self._session.execute(
@@ -527,10 +682,10 @@ class SqlFinanceOps:
                 "tenant_id": tenant_id,
                 "number": number,
                 "receipt_id": row["receipt_id"],
-                "invoice_id": invoice_id,
+                "invoice_id": row["invoice_id"],
                 "line_id": row["invoice_line_id"],
                 "alloc_id": row["allocation_id"],
-                "amount": int(row["amount_irr"]),
+                "amount": refund_amount,
                 "method": method,
                 "instrument": instrument_id,
                 "evidence": evidence,
@@ -542,10 +697,15 @@ class SqlFinanceOps:
                 "now": now,
             },
         )
+        bal = await self.appointment_balance(
+            tenant_id=tenant_id, appointment_id=appointment_id
+        )
+        status = "FULL_REFUND" if bal and bal["allocated_total"] <= 0 else "PARTIAL_REFUND"
         return {
             "refund_id": refund_id,
-            "financial_status": "FULL_REFUND",
-            "amount_irr": int(row["amount_irr"]),
+            "financial_status": status,
+            "amount_irr": refund_amount,
+            "allocation_id": row["allocation_id"],
         }
 
     async def financial_summary(

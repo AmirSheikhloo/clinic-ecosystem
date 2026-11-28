@@ -2,6 +2,7 @@
 
 import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { SelectMenu } from "@/components/forms/SelectMenu";
+import { TimeRangeField } from "@/components/forms/TimeRangeField";
 import type { DashboardAdvFilters } from "./filter-types";
 
 type ServiceOpt = { value: string; label: string };
@@ -121,26 +122,14 @@ export function DashboardFilterPanel({
             onChange={(v) => patch({ insurance: v })}
             testId="filter-insurance"
           />
-          <label className="text-sm">
-            از ساعت
-            <input
-              type="time"
-              className="ds-input mt-1"
-              value={adv.timeFrom}
-              onChange={(e) => patch({ timeFrom: e.target.value })}
-              data-testid="filter-time-from"
-            />
-          </label>
-          <label className="text-sm">
-            تا ساعت
-            <input
-              type="time"
-              className="ds-input mt-1"
-              value={adv.timeTo}
-              onChange={(e) => patch({ timeTo: e.target.value })}
-              data-testid="filter-time-to"
-            />
-          </label>
+          <TimeRangeField
+            label="بازه ساعت مراجعه"
+            value={{ from: adv.timeFrom, to: adv.timeTo }}
+            onChange={(range) => patch({ timeFrom: range.from, timeTo: range.to })}
+            openEnded
+            enforceOrder
+            testId="filter-time"
+          />
           <SelectMenu
             label="خدمت درمانی"
             value={adv.serviceId}

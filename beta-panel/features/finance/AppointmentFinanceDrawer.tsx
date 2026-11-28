@@ -29,7 +29,11 @@ export type FinanceDrawerTarget = {
   patientId: string;
   patientName: string;
   serviceName?: string;
+  /** When set, open directly into a complex workflow (refund reasons stay drawer-only). */
+  intent?: "view" | "refund" | "pay";
 };
+
+type FinanceOp = "discount" | "adjust" | "refund";
 
 type InvoiceRow = {
   id: string;
@@ -99,11 +103,27 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [op, setOp] = useState<"discount" | "adjust" | "refund" | null>(null);
+  const [opOverride, setOpOverride] = useState<FinanceOp | null | undefined>(undefined);
   const [reasonCode, setReasonCode] = useState("");
   const [reasonText, setReasonText] = useState("");
   const [amount, setAmount] = useState(0);
   const [approved, setApproved] = useState(false);
+  const targetKey = target
+    ? `${target.appointmentId}:${target.intent ?? "view"}`
+    : "";
+  const [seenTargetKey, setSeenTargetKey] = useState(targetKey);
+  if (targetKey !== seenTargetKey) {
+    setSeenTargetKey(targetKey);
+    setOpOverride(undefined);
+    setReasonCode("");
+    setReasonText("");
+    setAmount(0);
+    setApproved(false);
+    setError(null);
+  }
+  const intentRefund = target?.intent === "refund" && can(P.financeRefund);
+  const op: FinanceOp | null =
+    opOverride !== undefined ? opOverride : intentRefund ? "refund" : null;
 
   const allowed = can(P.financeInvoiceView);
   const invoices = useApiQuery<{ items: InvoiceRow[] }>(
@@ -149,7 +169,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
   const outstanding = detail.data?.outstanding ?? linked[0]?.outstanding ?? 0;
 
   function resetOp() {
-    setOp(null);
+    setOpOverride(null);
     setReasonCode("");
     setReasonText("");
     setAmount(0);
@@ -282,8 +302,12 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
       open={!!target}
       placement="drawer"
       size="lg"
-      title="وضعیت مالی نوبت"
-      description={target ? `${target.patientName}${target.serviceName ? ` — ${target.serviceName}` : ""}` : undefined}
+      title="جزئیات مالی نوبت"
+      description={
+        target
+          ? `بیمار: ${target.patientName}${target.serviceName ? ` — خدمت: ${target.serviceName}` : ""}`
+          : undefined
+      }
       onClose={() => {
         resetOp();
         onClose();
@@ -394,7 +418,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          setOp("discount");
+                          setOpOverride("discount");
                           setAmount(0);
                         }}
                         data-testid="finance-drawer-discount"
@@ -407,7 +431,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          setOp("adjust");
+                          setOpOverride("adjust");
                           setAmount(10_000);
                         }}
                         data-testid="finance-drawer-adjust"
@@ -420,7 +444,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          setOp("refund");
+                          setOpOverride("refund");
                           setAmount(Math.min(10_000, refundEligible));
                         }}
                         data-testid="finance-drawer-refund"

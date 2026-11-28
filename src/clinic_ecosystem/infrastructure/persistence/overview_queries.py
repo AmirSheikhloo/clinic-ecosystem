@@ -189,9 +189,15 @@ class SqlOverviewQueries:
         service_id: UUID | None = None,
         financial_status: str | None = None,
         ops_status: str | None = None,
+        patient_profile_ids: list[UUID] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Server-paginated operational day rows matching a metric predicate."""
-        del financial_status  # reserved; finance join filter lands with ledger-backed markers
+        """Server-paginated operational day rows matching a metric predicate.
+
+        ``q`` is name-only (first/last/full). Exact NID/phone must be resolved
+        upstream via HMAC into ``patient_profile_ids`` — never LIKE on masked fields.
+        ``national_id`` / ``phone`` kwargs are ignored (legacy); pass resolved ids.
+        """
+        del national_id, phone  # HMAC-resolved patient_profile_ids only
         is_online = metric == "online"
         metric_sql = {
             "today": "TRUE",
@@ -224,12 +230,22 @@ class SqlOverviewQueries:
             service_clause += " AND a.service_id = :service_id"
             params["service_id"] = service_id
         search_clause = ""
-        if q and q.strip():
+        if patient_profile_ids is not None:
+            if not patient_profile_ids:
+                return [], 0
+            search_clause = " AND pp.id = ANY(:patient_ids)"
+            params["patient_ids"] = list(patient_profile_ids)
+        elif q and q.strip():
+            # Name-only: first, last, or full name. No service-name quick search.
+            term = q.strip()
             search_clause = (
-                " AND (p.first_name ILIKE :pat OR p.last_name ILIKE :pat "
-                "OR s.service_name ILIKE :pat)"
+                " AND ("
+                "p.first_name ILIKE :pat OR p.last_name ILIKE :pat "
+                "OR (p.first_name || ' ' || p.last_name) ILIKE :pat "
+                "OR (p.last_name || ' ' || p.first_name) ILIKE :pat"
+                ")"
             )
-            params["pat"] = like_contains(q.strip())
+            params["pat"] = like_contains(term)
         channel_clause = ""
         if booking_channel in {"ONLINE_WEB", "ONLINE_BOT", "MANUAL_STAFF"}:
             channel_clause = " AND a.booking_channel = :booking_channel"
@@ -238,22 +254,49 @@ class SqlOverviewQueries:
         if gender in {"MALE", "FEMALE"}:
             extra_clause += " AND p.gender = :gender"
             params["gender"] = gender
-        if national_id and national_id.strip():
-            extra_clause += (
-                " AND EXISTS ("
-                "SELECT 1 FROM person_identifiers pi "
-                "WHERE pi.tenant_id = pp.tenant_id AND pi.person_id = pp.person_id "
-                "AND pi.masked_display LIKE :nid)"
+        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN"}:
+            # Appointment-line scoped financial status (not whole-invoice).
+            appt_payable = (
+                "COALESCE((SELECT SUM(il.patient_payable_amount) FROM invoice_lines il "
+                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
+                "AND il.line_status = 'ACTIVE'), 0)"
             )
-            params["nid"] = f"%{national_id.strip()}%"
-        if phone and phone.strip():
-            extra_clause += (
-                " AND EXISTS ("
-                "SELECT 1 FROM person_phones ph "
-                "WHERE ph.tenant_id = pp.tenant_id AND ph.person_id = pp.person_id "
-                "AND ph.masked_phone LIKE :phone)"
+            appt_allocated = (
+                "COALESCE((SELECT SUM("
+                "CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr "
+                "WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr ELSE 0 END) "
+                "FROM receipt_allocations ra "
+                "JOIN invoice_lines il ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id "
+                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
+                "AND il.line_status = 'ACTIVE'), 0)"
             )
-            params["phone"] = f"%{phone.strip()}%"
+            appt_refunded = (
+                "COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r "
+                "JOIN receipt_allocations ra ON ra.tenant_id = r.tenant_id "
+                "AND ra.id = r.original_allocation_id "
+                "JOIN invoice_lines il ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id "
+                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
+                "AND il.line_status = 'ACTIVE'), 0)"
+            )
+            net_paid = f"GREATEST(0, ({appt_allocated}) - ({appt_refunded}))"
+            outstanding = f"GREATEST(0, ({appt_payable}) - ({net_paid}))"
+            has_lines = (
+                "EXISTS (SELECT 1 FROM invoice_lines il "
+                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
+                "AND il.line_status = 'ACTIVE')"
+            )
+            if financial_status == "UNKNOWN":
+                extra_clause += f" AND NOT {has_lines}"
+            elif financial_status == "UNPAID":
+                extra_clause += f" AND {has_lines} AND ({net_paid}) <= 0"
+            elif financial_status == "PAID":
+                extra_clause += (
+                    f" AND {has_lines} AND ({outstanding}) = 0 AND ({net_paid}) > 0"
+                )
+            elif financial_status == "PARTIAL":
+                extra_clause += (
+                    f" AND {has_lines} AND ({outstanding}) > 0 AND ({net_paid}) > 0"
+                )
         if insurance:
             coverages_ok = await self._session.execute(
                 text(

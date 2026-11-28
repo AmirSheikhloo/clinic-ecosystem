@@ -42,6 +42,7 @@ type Props = {
   onOffsetChange: (value: number) => void;
   total: number;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
+  onOpenAppointment?: (appointmentId: string) => void;
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
@@ -75,6 +76,7 @@ export function TodaySchedule({
   onOffsetChange,
   total,
   onOpenFinance,
+  onOpenAppointment,
   filtersOpen,
   onToggleFilters,
   hasActiveFilters,
@@ -107,24 +109,14 @@ export function TodaySchedule({
           {filterLabel}
         </h2>
         <div className="ds-schedule-toolbar-actions">
-          <Link
-            href={`/appointments?date=${today}&view=list`}
-            className="ds-btn ds-btn-subtle inline-flex h-10 items-center gap-1 whitespace-nowrap"
-            data-testid="goto-appointments-mgmt"
-          >
-            مدیریت نوبت‌ها
-            <Icon name="chevronLeft" size="sm" />
-          </Link>
-          {hasActiveFilters ? (
-            <button
-              type="button"
-              className="ds-btn ds-btn-danger-soft ds-btn-sm whitespace-nowrap"
-              data-testid="clear-all-filters"
-              onClick={onClearAll}
-            >
-              پاک کردن فیلترها
-            </button>
-          ) : null}
+          <input
+            className="ds-input ds-day-search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="نام بیمار، شماره تماس یا کد ملی"
+            data-testid="dashboard-day-search"
+            aria-label="نام بیمار، شماره تماس یا کد ملی"
+          />
           <button
             type="button"
             className="ds-btn ds-filter-trigger"
@@ -139,14 +131,24 @@ export function TodaySchedule({
               <span className="ds-filter-dot" aria-hidden="true" />
             ) : null}
           </button>
-          <input
-            className="ds-input ds-day-search"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="جستجوی سریع…"
-            data-testid="dashboard-day-search"
-            aria-label="جستجوی سریع"
-          />
+          {hasActiveFilters ? (
+            <button
+              type="button"
+              className="ds-btn ds-btn-danger-soft ds-dashboard-clear whitespace-nowrap"
+              data-testid="clear-all-filters"
+              onClick={onClearAll}
+            >
+              پاک کردن فیلترها
+            </button>
+          ) : null}
+          <Link
+            href={`/appointments?date=${today}&view=list`}
+            className="ds-btn ds-btn-subtle ds-dashboard-manage inline-flex items-center gap-1 whitespace-nowrap"
+            data-testid="goto-appointments-mgmt"
+          >
+            مدیریت نوبت‌ها
+            <Icon name="chevronLeft" size="sm" />
+          </Link>
         </div>
       </div>
 
@@ -198,10 +200,10 @@ export function TodaySchedule({
               cell: (row) => (
                 <span className="ds-cell-stack">
                   <span className="inline-flex items-center justify-center gap-1.5">
-                    <BookingChannelIndicator channel={row.booking_channel} />
                     <Link href={`/patients/${row.patient_profile_id}`} className="hover:underline">
                       {row.patient_first_name} {row.patient_last_name}
                     </Link>
+                    <BookingChannelIndicator channel={row.booking_channel} />
                   </span>
                   {row.patient_phone_masked ? (
                     <span className="ltr-isolate text-xs text-[var(--ds-text-muted)]" dir="ltr">
@@ -274,15 +276,18 @@ export function TodaySchedule({
                       (!row.financial_status_code || row.financial_status_code === "UNKNOWN"))
                   }
                   canEdit={can(P.financeInvoiceView) || can(P.financeReceiptRecord)}
+                  canRecordReceipt={can(P.financeReceiptRecord)}
+                  canRefund={can(P.financeRefund)}
                   onChanged={onMutated}
                   onOpenDetail={
                     onOpenFinance
-                      ? () =>
+                      ? (intent) =>
                           onOpenFinance({
                             appointmentId: row.appointment_id,
                             patientId: row.patient_profile_id,
                             patientName: `${row.patient_first_name} ${row.patient_last_name}`,
                             serviceName: row.service_name,
+                            intent: intent ?? "view",
                           })
                       : undefined
                   }
@@ -302,7 +307,12 @@ export function TodaySchedule({
                     status={row.status}
                     needsStatus={needsStatus(row, now)}
                     canEdit={can(P.appointmentsComplete) || can(P.appointmentsCancel) || can(P.appointmentsMarkNoShow)}
+                    canComplete={can(P.appointmentsComplete)}
+                    canCancel={can(P.appointmentsCancel)}
+                    canNoShow={can(P.appointmentsMarkNoShow)}
+                    canReschedule={can(P.appointmentsReschedule)}
                     onChanged={onMutated}
+                    onOpenDetail={() => onOpenAppointment?.(row.appointment_id)}
                   />
                   {isOnline && row.online_reviewed !== true ? (
                     <button

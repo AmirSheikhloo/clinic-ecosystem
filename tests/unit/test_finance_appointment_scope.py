@@ -1,0 +1,32 @@
+"""Appointment-scoped finance contract: allocate/refund must not cross lines."""
+
+from __future__ import annotations
+
+import inspect
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_appointment_balance_and_line_outstandings_exist() -> None:
+    src = (
+        ROOT / "src/clinic_ecosystem/infrastructure/persistence/finance_ops.py"
+    ).read_text(encoding="utf-8")
+    assert "async def appointment_balance" in src
+    assert "async def appointment_line_outstandings" in src
+    assert "already_refunded" in src
+    # Must join invoice_lines on appointment_id — never latest invoice APPLY alone.
+    refund_fn = src[src.index("async def quick_refund_for_appointment") :]
+    assert "il.appointment_id = :appointment_id" in refund_fn
+    assert "ORDER BY ra.occurred_at_utc DESC" in refund_fn
+    assert "invoice_id = :invoice_id\n                  AND ra.allocation_kind = 'APPLY'" not in refund_fn
+
+
+def test_finance_quick_allocates_only_appointment_lines() -> None:
+    overview = (
+        ROOT / "src/clinic_ecosystem/presentation/http/overview.py"
+    ).read_text(encoding="utf-8")
+    assert "appointment_line_outstandings" in overview
+    assert "active[0]" not in overview
+    assert "refund_note_required" in overview
+    assert "card_to_card_disabled" in overview

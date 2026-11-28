@@ -91,6 +91,23 @@ def test_list_operational_day_accepts_advanced_filter_kwargs() -> None:
     assert "ops_status: str | None = None" in src
     assert "insurance: str | None = None" in src
     assert "extra_clause" in src
+    assert "patient_profile_ids" in src
+    assert "financial_status in" in src
+    assert "del financial_status" not in src
+    # Quick search is name-only; service name must not be in the primary q clause.
+    assert "s.service_name ILIKE :pat" not in src
+
+
+def test_finance_quick_is_appointment_line_scoped() -> None:
+    overview = _overview_source()
+    assert "appointment_line_outstandings" in overview
+    assert "no_appointment_lines" in overview
+    finance = (
+        ROOT / "src/clinic_ecosystem/infrastructure/persistence/finance_ops.py"
+    ).read_text(encoding="utf-8")
+    assert "il.appointment_id = :appointment_id" in finance
+    assert "already_refunded" in finance
+    assert "refund_method_unsupported" in finance
 
 
 def test_today_demo_mix_includes_completed_cancelled_and_online() -> None:

@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { SelectMenu } from "@/components/forms/SelectMenu";
+import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { Popover } from "@/components/ui/Popover";
 import { financialStatusFa } from "@/lib/format/operational-status";
 import { apiJson } from "@/lib/api";
 
-export type FinanceQuickMethod = "UNPAID" | "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
+export type FinanceQuickMethod = "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
 
 type Props = {
   appointmentId: string;
@@ -17,25 +17,11 @@ type Props = {
   paymentMethodLabel?: string | null;
   financeReviewRequired?: boolean;
   canEdit?: boolean;
+  canRecordReceipt?: boolean;
+  canRefund?: boolean;
   onChanged?: () => void;
-  onOpenDetail?: () => void;
+  onOpenDetail?: (intent?: "view" | "refund" | "pay") => void;
 };
-
-const QUICK: { value: FinanceQuickMethod; label: string }[] = [
-  { value: "UNPAID", label: "پرداخت‌نشده" },
-  { value: "CASH", label: "نقدی" },
-  { value: "POS", label: "دستگاه پوز" },
-  { value: "CARD_TO_CARD", label: "کارت‌به‌کارت" },
-  { value: "REFUND", label: "عودت وجه" },
-  { value: "MORE", label: "بیشتر…" },
-];
-
-const REFUND_REASONS = [
-  { value: "CANCELLED_SERVICE", label: "لغو خدمت" },
-  { value: "PATIENT_REQUEST", label: "درخواست بیمار" },
-  { value: "DUPLICATE_PAYMENT", label: "پرداخت تکراری" },
-  { value: "OTHER", label: "سایر" },
-];
 
 const METHOD_FA: Record<string, string> = {
   CASH: "نقدی",
@@ -45,7 +31,10 @@ const METHOD_FA: Record<string, string> = {
   REFUND: "عودت وجه",
 };
 
-/** Persian-first receptionist finance control — popover, not English drawer. */
+/**
+ * Compact finance status control. Complex refund/adjust flows open the shared
+ * left-side finance drawer — never an oversized inline form.
+ */
 export function FinanceStatusPopover({
   appointmentId,
   patientId,
@@ -55,37 +44,22 @@ export function FinanceStatusPopover({
   paymentMethodLabel,
   financeReviewRequired,
   canEdit,
+  canRecordReceipt = true,
+  canRefund = true,
   onChanged,
   onOpenDetail,
 }: Props) {
   const panelId = useId();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerWrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refundReason, setRefundReason] = useState("CANCELLED_SERVICE");
-  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const text = label && !/^[A-Z_]+$/.test(label) ? label : financialStatusFa(code ?? label);
+  const outstanding = typeof outstandingIrr === "number" ? outstandingIrr : null;
+  const canPayQuick = canRecordReceipt && (outstanding ?? 0) > 0;
 
-  useEffect(() => {
-    if (!open) return;
-    function onDoc(ev: MouseEvent) {
-      if (!rootRef.current?.contains(ev.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
-
-  async function apply(method: FinanceQuickMethod) {
-    if (method === "MORE") {
-      setOpen(false);
-      onOpenDetail?.();
-      return;
-    }
-    if (method === "CARD_TO_CARD") {
-      setError("کارت‌به‌کارت زنده در این محیط غیرفعال است — فقط نمایش آزمایشی.");
-      return;
-    }
+  async function applyQuick(method: "CASH" | "POS") {
     setBusy(true);
     setError(null);
     const result = await apiJson(`/api/v1/dashboard/appointments/${appointmentId}/finance-quick`, {
@@ -93,8 +67,6 @@ export function FinanceStatusPopover({
       body: {
         patient_id: patientId,
         action: method,
-        reason_code: method === "REFUND" ? refundReason : undefined,
-        note: note.trim() || undefined,
       },
       fallbackMessage: "ثبت وضعیت مالی ناموفق بود",
     });
@@ -107,15 +79,20 @@ export function FinanceStatusPopover({
     onChanged?.();
   }
 
+  function openDrawer(intent: "view" | "refund" | "pay" = "view") {
+    setOpen(false);
+    onOpenDetail?.(intent);
+  }
+
   const methodLine = paymentMethodLabel || (code && METHOD_FA[code]) || null;
 
   const body = (
     <span className="ds-finance-cell" data-testid="finance-status-cell">
       <span className="ds-finance-status-label">{text}</span>
       {methodLine ? <span className="ds-finance-method">{methodLine}</span> : null}
-      {typeof outstandingIrr === "number" && outstandingIrr > 0 ? (
+      {outstanding != null && outstanding > 0 ? (
         <span className="ltr-isolate ds-finance-outstanding" dir="ltr">
-          مانده {outstandingIrr.toLocaleString("en-US")} ریال
+          مانده {outstanding.toLocaleString("en-US")} ریال
         </span>
       ) : null}
       {financeReviewRequired ? (
@@ -126,65 +103,105 @@ export function FinanceStatusPopover({
     </span>
   );
 
-  if (!canEdit) return body;
+  if (!canEdit) {
+    return <span className="ds-finance-readonly">{body}</span>;
+  }
 
   return (
-    <div className="ds-finance-popover" ref={rootRef} data-testid="finance-status-popover">
-      <button
-        type="button"
-        className="ds-finance-cell-btn"
-        aria-expanded={open}
-        aria-controls={panelId}
-        data-testid="dashboard-open-finance"
-        onClick={() => setOpen((v) => !v)}
+    <div className="ds-finance-popover" data-testid="finance-status-popover">
+      <div ref={triggerWrapRef}>
+        <button
+          ref={triggerRef}
+          type="button"
+          className="ds-finance-cell-btn is-editable"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-haspopup="menu"
+          data-testid="dashboard-open-finance"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {body}
+          <Icon name="chevronDown" size="sm" className="ds-finance-chevron" aria-hidden />
+        </button>
+      </div>
+      <Popover
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          setError(null);
+        }}
+        anchorRef={triggerWrapRef}
+        returnFocusRef={triggerRef}
+        label="اقدامات مالی"
+        role="menu"
+        testId="finance-status-panel"
+        className="ds-finance-popover-panel"
       >
-        {body}
-      </button>
-      {open ? (
-        <div id={panelId} className="ds-finance-popover-panel" role="dialog" aria-label="وضعیت مالی">
-          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">ثبت وضعیت مالی</p>
-          <div className="grid gap-1.5">
-            {QUICK.map((item) => (
+        <div id={panelId}>
+          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">اقدامات سریع</p>
+          {canPayQuick ? (
+            <>
               <button
-                key={item.value}
                 type="button"
+                role="menuitem"
                 className="ds-finance-quick-option"
                 disabled={busy}
-                data-testid={`finance-quick-${item.value}`}
-                onClick={() => void apply(item.value)}
+                data-testid="finance-quick-CASH"
+                onClick={() => void applyQuick("CASH")}
               >
-                {item.label}
+                دریافت نقدی (ماندهٔ این نوبت)
               </button>
-            ))}
-          </div>
-          <div className="mt-2 space-y-2 border-t border-[var(--ds-border)] pt-2">
-            <SelectMenu
-              label="دلیل عودت"
-              value={refundReason}
-              options={REFUND_REASONS}
-              onChange={setRefundReason}
-              testId="finance-refund-reason"
-            />
-            <label className="block text-xs">
-              توضیح (اختیاری)
-              <textarea
-                className="ds-input mt-1 min-h-[3rem] text-sm"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                data-testid="finance-note"
-              />
-            </label>
-          </div>
+              <button
+                type="button"
+                role="menuitem"
+                className="ds-finance-quick-option"
+                disabled={busy}
+                data-testid="finance-quick-POS"
+                onClick={() => void applyQuick("POS")}
+              >
+                دریافت با دستگاه پوز (ماندهٔ این نوبت)
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className="ds-finance-quick-option is-disabled"
+            disabled
+            data-testid="finance-quick-CARD_TO_CARD"
+            title="درگاه زنده غیرفعال است"
+          >
+            کارت‌به‌کارت (غیرفعال)
+          </button>
+          {canRefund ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="ds-finance-quick-option"
+              disabled={busy}
+              data-testid="finance-quick-REFUND"
+              onClick={() => openDrawer("refund")}
+            >
+              عودت وجه…
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className="ds-finance-quick-option"
+            disabled={busy}
+            data-testid="finance-quick-MORE"
+            onClick={() => openDrawer("view")}
+          >
+            جزئیات مالی و صورتحساب…
+          </button>
           {error ? (
             <p className="mt-2 text-xs text-[var(--ds-danger)]" role="alert">
               {error}
             </p>
           ) : null}
-          <button type="button" className="ds-btn ds-btn-ghost ds-btn-sm mt-2" onClick={() => setOpen(false)}>
-            <Icon name="close" size="sm" /> بستن
-          </button>
         </div>
-      ) : null}
+      </Popover>
     </div>
   );
 }

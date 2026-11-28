@@ -51,16 +51,16 @@ export function LiveTehranClock() {
       dateTime={now.toISOString()}
       title={`${label} (Asia/Tehran)`}
     >
-      <span className="ds-tehran-clock-inner" dir="ltr">
-        <span data-testid="tehran-clock-date">
-          {day}
-          {"\u00a0"}
-          {month}
-          {"\u00a0"}
-          {year}
+      <span className="ds-tehran-clock-inner" dir="rtl">
+        <span className="ds-tehran-clock-date" data-testid="tehran-clock-date" dir="rtl">
+          <bdi dir="ltr">{day}</bdi>
+          {" "}
+          <span>{month}</span>
+          {" "}
+          <bdi dir="ltr">{year}</bdi>
         </span>
-        <span aria-hidden="true"> · </span>
-        <span data-testid="tehran-clock-time">{timePart}</span>
+        <span aria-hidden="true">·</span>
+        <bdi dir="ltr" data-testid="tehran-clock-time">{timePart}</bdi>
       </span>
     </time>
   );

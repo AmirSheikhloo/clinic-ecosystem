@@ -13,16 +13,19 @@ import { shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client
 import { METRIC_FILTER_LABELS } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { AppointmentDetailsDialog } from "@/features/appointments/AppointmentDetailsDialog";
 import type { ManagementResponse } from "@/features/appointments/types";
 import {
   AppointmentFinanceDrawer,
   type FinanceDrawerTarget,
 } from "@/features/finance/AppointmentFinanceDrawer";
+import { sanitizeTimeRangeForFilter } from "@/components/forms/TimeRangeField";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { resolveDashboardAudience } from "./dashboard-role";
 import { countAdvFilters, EMPTY_ADV_FILTERS, type DashboardAdvFilters } from "./filter-types";
 import { buildMetricCards } from "./metric-cards";
 import { quickActionsFor } from "./quick-actions";
+import { resolvePatientIdsForDashboard } from "./secure-patient-search";
 import { TodaySchedule } from "./TodaySchedule";
 import { useOnlineBookingToasts } from "./useOnlineBookingToasts";
 import { DAY_PAGE_DEFAULT, DAY_PAGE_SIZES, type Summary } from "./types";
@@ -44,6 +47,13 @@ export function DashboardView() {
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
+  const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
+  const [resolvedSearch, setResolvedSearch] = useState<{
+    nameQ?: string;
+    patientIds?: string[];
+    empty: boolean;
+    key: string;
+  }>({ empty: false, key: "" });
   const today = tehranTodayYmd();
   const tomorrow = shiftTehranYmd(today, 1);
   const bounds = tehranDayBoundsUtc(today);
@@ -67,7 +77,33 @@ export function DashboardView() {
     return () => window.clearTimeout(t);
   }, [adv]);
 
-  const pageContextKey = `${activeFilter}|${debouncedQ}|${pageSize}|${onlineReview}|${JSON.stringify(debouncedAdv)}`;
+  const searchKey = `${debouncedQ}|${debouncedAdv.patientName}|${debouncedAdv.nationalId}|${debouncedAdv.phone}`;
+  useEffect(() => {
+    const ac = new AbortController();
+    const t = window.setTimeout(() => {
+      void (async () => {
+        const result = await resolvePatientIdsForDashboard({
+          quickSearch: debouncedQ || debouncedAdv.patientName,
+          nationalId: debouncedAdv.nationalId,
+          phone: debouncedAdv.phone,
+          signal: ac.signal,
+        });
+        if (ac.signal.aborted) return;
+        setResolvedSearch({ ...result, key: searchKey });
+      })();
+    }, 50);
+    return () => {
+      ac.abort();
+      window.clearTimeout(t);
+    };
+  }, [searchKey, debouncedQ, debouncedAdv.patientName, debouncedAdv.nationalId, debouncedAdv.phone]);
+
+  const timeSafe = sanitizeTimeRangeForFilter({
+    from: debouncedAdv.timeFrom,
+    to: debouncedAdv.timeTo,
+  });
+  const searchReady = resolvedSearch.key === searchKey;
+  const pageContextKey = `${activeFilter}|${searchKey}|${pageSize}|${onlineReview}|${JSON.stringify(debouncedAdv)}`;
   const [pageContextSeen, setPageContextSeen] = useState(pageContextKey);
   if (pageContextKey !== pageContextSeen) {
     setPageContextSeen(pageContextKey);
@@ -85,21 +121,20 @@ export function DashboardView() {
     refresh,
   );
   const day = useApiQuery<ManagementResponse & { metric?: string; total: number }>(
-    ready && can(P.appointmentsList)
+    ready && can(P.appointmentsList) && searchReady && !resolvedSearch.empty
       ? `/api/v1/dashboard/day${buildQuery({
           ...range,
           metric: activeFilter,
-          q: debouncedQ || debouncedAdv.patientName || undefined,
+          q: resolvedSearch.nameQ || undefined,
+          patient_id: resolvedSearch.patientIds,
           limit: pageSize,
           offset,
           online_review: activeFilter === "online" && onlineReview !== "all" ? onlineReview : undefined,
           booking_channel: debouncedAdv.channel || undefined,
           gender: debouncedAdv.gender || undefined,
-          national_id: debouncedAdv.nationalId || undefined,
-          phone: debouncedAdv.phone || undefined,
           insurance: debouncedAdv.insurance || undefined,
-          time_from: debouncedAdv.timeFrom || undefined,
-          time_to: debouncedAdv.timeTo || undefined,
+          time_from: timeSafe.from || undefined,
+          time_to: timeSafe.to || undefined,
           service_id: debouncedAdv.serviceId || undefined,
           financial_status: debouncedAdv.financialStatus || undefined,
           ops_status: debouncedAdv.opsStatus || undefined,
@@ -209,7 +244,11 @@ export function DashboardView() {
       {can(P.appointmentsList) ? (
         <TodaySchedule
           today={today}
-          query={day}
+          query={
+            searchReady && resolvedSearch.empty
+              ? { data: { items: [], total: 0 }, error: null, loading: false, refreshing: false }
+              : day
+          }
           can={can}
           filterKey={activeFilter}
           filterLabel={METRIC_FILTER_LABELS[activeFilter] || "نوبت‌های امروز"}
@@ -221,6 +260,7 @@ export function DashboardView() {
           onOffsetChange={setOffset}
           total={day.data?.total ?? 0}
           onOpenFinance={setFinanceTarget}
+          onOpenAppointment={(id) => setDetailAppointmentId(id)}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
           hasActiveFilters={hasActiveFilters}
@@ -239,6 +279,14 @@ export function DashboardView() {
       ) : null}
 
       <AppointmentFinanceDrawer target={financeTarget} onClose={() => setFinanceTarget(null)} />
+      {detailAppointmentId ? (
+        <AppointmentDetailsDialog
+          appointmentId={detailAppointmentId}
+          onClose={() => setDetailAppointmentId(null)}
+          onChanged={bump}
+          onOpenFinance={setFinanceTarget}
+        />
+      ) : null}
     </main>
   );
 }

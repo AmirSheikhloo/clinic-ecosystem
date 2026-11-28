@@ -32,7 +32,7 @@ export function TopBarAccount() {
         {status === "loading" ? (
           <>
             <Skeleton className="h-8 w-8 flex-none !rounded-full" />
-            <span className="flex min-w-0 flex-1 flex-col items-end justify-center gap-1">
+            <span className="flex min-w-0 flex-1 flex-col items-start justify-center gap-1">
               <Skeleton className="h-3.5 w-[5.5rem]" />
               <Skeleton className="h-2.5 w-[3.5rem]" />
             </span>

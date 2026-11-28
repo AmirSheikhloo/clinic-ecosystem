@@ -11,9 +11,21 @@ from pydantic import BaseModel, Field
 
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
 from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.domain.identity.national_id import (
+    is_valid_national_id_checksum,
+    normalize_ascii_digits,
+    normalize_national_id,
+)
+from clinic_ecosystem.infrastructure.crypto.pii_box import (
+    CryptoUnavailable,
+    load_pii_keys,
+    normalize_phone_e164,
+)
 from clinic_ecosystem.infrastructure.persistence.dashboard_ops import SqlDashboardOps
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.overview_queries import SqlOverviewQueries
+from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPersonIdentifierStore
+from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.common import load_granted
@@ -40,11 +52,125 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
 
 DAY_METRICS = frozenset({"today", "upcoming", "needs_status", "cancelled", "online"})
 
+_ARABIC_YE_KAF = str.maketrans({"ي": "ی", "ك": "ک", "ة": "ه"})
+
 
 def _aware(value: datetime, field: str) -> datetime:
     if value.tzinfo is None:
         raise ValidationFailed(f"{field} must include a timezone offset", code="invalid_datetime")
     return value.astimezone(timezone.utc)
+
+
+def _normalize_name_query(value: str) -> str:
+    return " ".join(normalize_ascii_digits(value).translate(_ARABIC_YE_KAF).split())
+
+
+def _looks_like_complete_national_id(raw: str) -> str | None:
+    try:
+        digits = normalize_national_id(raw)
+    except ValueError:
+        return None
+    if len(digits) == 10 and is_valid_national_id_checksum(digits):
+        return digits
+    return None
+
+
+def _looks_like_complete_mobile(raw: str) -> str | None:
+    try:
+        return normalize_phone_e164(raw)
+    except ValueError:
+        return None
+
+
+async def _resolve_patient_ids_for_day(
+    *,
+    uow: SqlAlchemyUnitOfWork,
+    tenant_id: UUID,
+    q: str | None,
+    national_id: str | None,
+    phone: str | None,
+) -> tuple[str | None, list[UUID] | None]:
+    """Resolve exact NID/phone via HMAC; return (name_q, patient_ids).
+
+    Raw identifiers are never forwarded into SQL LIKE clauses or left in
+    ordinary query-path filters after resolution.
+    """
+    ids: list[UUID] | None = None
+
+    def _merge(next_ids: list[UUID]) -> None:
+        nonlocal ids
+        if ids is None:
+            ids = next_ids
+        else:
+            allowed = set(ids)
+            ids = [x for x in next_ids if x in allowed]
+
+    keys = None
+    try:
+        keys = load_pii_keys()
+    except CryptoUnavailable:
+        keys = None
+
+    # Advanced filters: exact HMAC only when complete+valid.
+    if national_id and national_id.strip():
+        nid = _looks_like_complete_national_id(national_id)
+        if nid is None or keys is None:
+            return None, []
+        hit = await SqlPersonIdentifierStore(uow.session).lookup_exact(
+            tenant_id=tenant_id,
+            id_type="IR_NATIONAL_ID",
+            issuing_country_or_authority="IR",
+            normalized_value=nid,
+            keys=keys,
+        )
+        if hit is None or hit.patient_profile_id is None:
+            return None, []
+        _merge([hit.patient_profile_id])
+
+    if phone and phone.strip():
+        e164 = _looks_like_complete_mobile(phone)
+        if e164 is None or keys is None:
+            return None, []
+        hits = await SqlPersonPhoneStore(uow.session).search_by_phone(
+            tenant_id=tenant_id, phone=e164, keys=keys, limit=50
+        )
+        found = [h.patient_profile_id for h in hits if h.patient_profile_id is not None]
+        if not found:
+            return None, []
+        _merge(found)
+
+    name_q: str | None = None
+    if q and q.strip():
+        term = _normalize_name_query(q)
+        nid = _looks_like_complete_national_id(term)
+        e164 = None if nid else _looks_like_complete_mobile(term)
+        if nid is not None:
+            if keys is None:
+                return None, []
+            hit = await SqlPersonIdentifierStore(uow.session).lookup_exact(
+                tenant_id=tenant_id,
+                id_type="IR_NATIONAL_ID",
+                issuing_country_or_authority="IR",
+                normalized_value=nid,
+                keys=keys,
+            )
+            if hit is None or hit.patient_profile_id is None:
+                return None, []
+            _merge([hit.patient_profile_id])
+        elif e164 is not None:
+            if keys is None:
+                return None, []
+            hits = await SqlPersonPhoneStore(uow.session).search_by_phone(
+                tenant_id=tenant_id, phone=e164, keys=keys, limit=50
+            )
+            found = [h.patient_profile_id for h in hits if h.patient_profile_id is not None]
+            if not found:
+                return None, []
+            _merge(found)
+        else:
+            name_q = term if len(term) >= 2 else None
+
+    return name_q, ids
 
 
 class OnlineReviewIn(BaseModel):
@@ -207,6 +333,7 @@ async def dashboard_day(
     service_id: Annotated[UUID | None, Query()] = None,
     financial_status: Annotated[str | None, Query(max_length=32)] = None,
     ops_status: Annotated[str | None, Query(max_length=32)] = None,
+    patient_id: Annotated[list[UUID] | None, Query()] = None,
 ) -> dict:
     """Authoritative operational day dataset with exact metric predicates + pagination."""
     granted = await load_granted(principal, uow)
@@ -236,27 +363,46 @@ async def dashboard_day(
     allowed_services = scope_service_ids(scopes) if scopes else set()
     queries = SqlOverviewQueries(uow.session)
     tenant_id = principal.claims.tenant_id
+    # Resolve exact NID/phone via HMAC before pagination; never LIKE masked fields.
+    # Prefer UUID patient_id from the client (POST lookup upstream) so raw NID/phone
+    # never appear in ordinary GET query logs.
+    name_q, resolved_ids = await _resolve_patient_ids_for_day(
+        uow=uow,
+        tenant_id=tenant_id,
+        q=q,
+        national_id=national_id,
+        phone=phone,
+    )
+    patient_ids = resolved_ids
+    if patient_id:
+        incoming = list(patient_id)
+        if patient_ids is None:
+            patient_ids = incoming
+        else:
+            allowed = set(patient_ids)
+            patient_ids = [x for x in incoming if x in allowed]
     rows, total = await queries.list_operational_day(
         tenant_id=tenant_id,
         start_at_utc=start,
         end_at_utc=end,
         now_utc=datetime.now(timezone.utc),
         metric=metric,
-        q=q,
+        q=name_q,
         limit=limit,
         offset=offset,
         service_ids=allowed_services,
         online_review=None if online_review in {None, "all"} else online_review,
         booking_channel=booking_channel,
         gender=gender,
-        national_id=national_id,
-        phone=phone,
+        national_id=None,
+        phone=None,
         insurance=insurance,
         time_from=time_from,
         time_to=time_to,
         service_id=service_id,
         financial_status=financial_status,
         ops_status=ops_status,
+        patient_profile_ids=patient_ids,
     )
     patient_ids = [r["patient_profile_id"] for r in rows]
     insurance_by_patient = await queries.insurance_labels_for_patients(
@@ -438,21 +584,33 @@ async def finance_quick(
             raise Conflict("صورتحساب باید ثبت‌شده باشد", code="invoice_not_posted")
         if inv["beneficiary_patient_id"] != body.patient_id:
             raise ValidationFailed("بیمار با صورتحساب هم‌خوان نیست", code="patient_mismatch")
-        bal = await finance.invoice_balance(tenant_id=tenant_id, invoice_id=invoice_id)
-        outstanding = int(bal["outstanding"])
-        if outstanding <= 0:
-            return {
-                "appointment_id": str(appointment_id),
-                "action": action,
-                "financial_status_code": "PAID",
-                "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
-                "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
-            }
-        lines = await finance.list_lines(tenant_id=tenant_id, invoice_id=invoice_id)
-        active = [ln for ln in lines if ln.get("line_status") == "ACTIVE"]
-        if not active:
-            raise Conflict("سطر فعال صورتحساب نیست", code="no_active_lines")
-        # Allocate full outstanding to the first active line (desk-quick path).
+        # Appointment-scoped outstanding only — never allocate invoice-wide balance
+        # onto an unrelated line.
+        line_outs = await finance.appointment_line_outstandings(
+            tenant_id=tenant_id, appointment_id=appointment_id
+        )
+        if not line_outs:
+            bal = await finance.appointment_balance(
+                tenant_id=tenant_id, appointment_id=appointment_id
+            )
+            if bal and int(bal["outstanding"]) <= 0:
+                return {
+                    "appointment_id": str(appointment_id),
+                    "action": action,
+                    "financial_status_code": "PAID",
+                    "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
+                    "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+                }
+            raise Conflict(
+                "سطر فعال صورتحساب برای این نوبت نیست",
+                code="no_appointment_lines",
+            )
+        outstanding = sum(int(x["outstanding"]) for x in line_outs)
+        allocations = [
+            {"invoice_line_id": x["invoice_line_id"], "amount_irr": int(x["outstanding"])}
+            for x in line_outs
+            if int(x["outstanding"]) > 0
+        ]
         shift = await finance.open_shift(tenant_id=tenant_id)
         await finance.record_cash_or_pos_receipt(
             tenant_id=tenant_id,
@@ -463,7 +621,7 @@ async def finance_quick(
             shift_id=shift,
             user_id=principal.account.id,
             invoice_id=invoice_id,
-            allocations=[{"invoice_line_id": active[0]["id"], "amount_irr": outstanding}],
+            allocations=allocations,
             now=now,
         )
         await uow.commit()
@@ -477,13 +635,19 @@ async def finance_quick(
             "note": body.note,
         }
 
-    # REFUND — require existing receipt; create reverse allocation via finance refund helper.
+    # REFUND — appointment-scoped remaining APPLY only; OTHER requires a note.
+    reason = (body.reason_code or "").strip() or "OTHER"
+    if reason == "OTHER" and not (body.note or "").strip():
+        raise ValidationFailed(
+            "برای دلیل «سایر» ثبت یادداشت الزامی است",
+            code="refund_note_required",
+        )
     refunded = await finance.quick_refund_for_appointment(
         tenant_id=tenant_id,
         appointment_id=appointment_id,
         patient_id=body.patient_id,
         user_id=principal.account.id,
-        reason_code=body.reason_code or "OTHER",
+        reason_code=reason,
         note=body.note,
         now=now,
     )
@@ -498,7 +662,7 @@ async def finance_quick(
         ),
         "payment_method_label": "عودت وجه",
         "refund_id": str(refunded["refund_id"]) if refunded.get("refund_id") else None,
-        "reason_code": body.reason_code,
+        "reason_code": reason,
         "note": body.note,
     }
 

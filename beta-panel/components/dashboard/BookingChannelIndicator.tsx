@@ -29,7 +29,7 @@ export function BookingChannelIndicator({ channel, className = "" }: Props) {
         data-testid="channel-bot"
         data-channel="ONLINE_BOT"
       >
-        <Icon name="bot" size="sm" />
+        <Icon name="bot" size="md" />
       </span>
     );
   }

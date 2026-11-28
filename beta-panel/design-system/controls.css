@@ -354,6 +354,18 @@
     width: clamp(14rem, 22vw, 17rem);
     height: var(--ds-control-height);
   }
+  .ds-schedule-toolbar-actions .ds-dashboard-clear,
+  .ds-schedule-toolbar-actions .ds-dashboard-manage {
+    height: var(--ds-control-height);
+    min-height: var(--ds-control-height);
+  }
+  .ds-schedule-toolbar-actions .ds-dashboard-manage {
+    background: color-mix(in srgb, var(--ds-primary) 10%, var(--ds-surface));
+    border: 1px solid var(--ds-border-strong);
+  }
+  .ds-schedule-toolbar-actions .ds-dashboard-manage:hover {
+    background: color-mix(in srgb, var(--ds-primary) 16%, var(--ds-surface));
+  }
   .ds-btn-danger-soft {
     background: color-mix(in srgb, var(--ds-danger) 12%, var(--ds-surface));
     color: var(--ds-danger);
@@ -1023,16 +1035,30 @@
   }
   .ds-select-trigger:hover { border-color: var(--ds-primary); }
   .ds-select-panel {
-    position: absolute;
-    z-index: var(--ds-z-popover);
-    inset-block-start: calc(100% + 0.25rem);
-    inset-inline: 0;
-    max-height: 14rem;
-    overflow: auto;
-    border: 1px solid var(--ds-border-strong);
-    border-radius: var(--ds-radius-md);
-    background: var(--ds-surface);
-    box-shadow: var(--ds-shadow);
+    /* Positioning comes from Floating UI (fixed + viewport clamp). */
+    min-width: 0;
+    padding: 0;
+  }
+  .ds-select-option.is-active {
+    background: color-mix(in srgb, var(--ds-primary) 10%, transparent);
+  }
+  .ds-floating-overlay {
+    overscroll-behavior: contain;
+  }
+  .ds-time-range-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem 0.65rem;
+  }
+  .ds-time-range-group > div {
+    flex: 1 1 7rem;
+    min-width: 6.5rem;
+  }
+  .ds-time-range-sep {
+    padding-block-end: 0.55rem;
+    color: var(--ds-text-muted);
+    font-size: 0.8125rem;
   }
   .ds-select-search { margin: 0.45rem; width: calc(100% - 0.9rem); }
   .ds-select-options { list-style: none; margin: 0; padding: 0.25rem; }
@@ -1085,22 +1111,46 @@
   .ds-finance-cell-btn {
     border: 0;
     background: transparent;
+    cursor: default;
+    padding: 0.15rem 0.25rem;
+    border-radius: var(--ds-radius-sm);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    color: inherit;
+  }
+  .ds-ops-menu-trigger.is-editable,
+  .ds-finance-cell-btn.is-editable {
     cursor: pointer;
-    padding: 0;
+  }
+  .ds-ops-menu-trigger.is-editable:hover,
+  .ds-finance-cell-btn.is-editable:hover {
+    background: color-mix(in srgb, var(--ds-primary) 8%, transparent);
+  }
+  .ds-ops-menu-trigger.is-editable:focus-visible,
+  .ds-finance-cell-btn.is-editable:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: 2px;
+  }
+  .ds-ops-chevron,
+  .ds-finance-chevron {
+    color: var(--ds-text-muted);
+    flex-shrink: 0;
+  }
+  .ds-ops-readonly,
+  .ds-finance-readonly {
+    display: inline-flex;
+    cursor: default;
   }
   .ds-finance-popover-panel,
   .ds-ops-menu-panel {
-    position: absolute;
-    z-index: var(--ds-z-popover);
-    inset-block-start: calc(100% + 0.3rem);
-    inset-inline-end: 50%;
-    translate: 50% 0;
     width: min(16rem, 80vw);
-    border-radius: var(--ds-radius-md);
-    border: 1px solid var(--ds-border-strong);
-    background: var(--ds-surface);
-    box-shadow: var(--ds-shadow);
     padding: 0.65rem;
+  }
+  .ds-ops-submenu {
+    margin-block-start: 0.25rem;
+    padding-inline-start: 0.35rem;
+    border-inline-start: 2px solid var(--ds-border);
   }
   .ds-finance-quick-option,
   .ds-ops-menu-item {
@@ -1116,3 +1166,8 @@
   }
   .ds-finance-quick-option:hover,
   .ds-ops-menu-item:hover { background: var(--ds-surface-muted); }
+  .ds-finance-quick-option.is-disabled,
+  .ds-finance-quick-option:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
