@@ -47,7 +47,9 @@ export function OpsStatusMenu({
 
 
   const terminal = status === "COMPLETED" || status === "CANCELLED" || status === "NO_SHOW";
-  const editable = !!canEdit || !!onOpenDetail;
+  // Terminal outcomes are read-only in the dashboard. Viewing details is a
+  // separate capability, available from appointment management.
+  const editable = !terminal && (!!canEdit || !!onOpenDetail);
 
   const badge = (
     <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} />

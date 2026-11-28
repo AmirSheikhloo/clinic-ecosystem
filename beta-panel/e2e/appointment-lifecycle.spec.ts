@@ -54,6 +54,13 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
 
   await gotoNav(page, "داشبورد", "dashboard-page");
   await expect(page.getByTestId("dashboard-count")).toHaveText(/^\d+$/, { timeout: 30_000 });
+  // The actual completed appointment must remain visible but not offer a status menu.
+  await page.getByTestId("dashboard-day-search").fill(last);
+  const completedRow = page.getByTestId("dashboard-row").filter({ hasText: last });
+  await expect(completedRow).toHaveCount(1, { timeout: 30_000 });
+  await expect(completedRow.getByTestId("ops-status-badge")).toHaveAttribute("data-presentation", "completed");
+  await expect(completedRow.getByTestId("ops-status-readonly")).toBeVisible();
+  await expect(completedRow.getByTestId("ops-status-trigger")).toHaveCount(0);
   // Upcoming may be empty once today's visits finish; the region itself must still render.
   await expect(page.getByRole("region", { name: "برنامهٔ امروز" })).toBeVisible();
   await expect(
