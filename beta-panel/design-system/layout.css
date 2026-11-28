@@ -612,10 +612,9 @@
     direction: rtl;
     unicode-bidi: isolate;
   }
+  /* Center the clock in its top-bar slot on wide desktops without rewriting
+     column tracks (replacing account-track with 1fr shifted page-frame by hundreds of px). */
   @media (min-width: 80rem) {
-    .ds-topbar {
-      grid-template-columns: minmax(0, 1fr) var(--ds-search-width) minmax(0, 1fr);
-    }
     .ds-topbar-account {
       justify-self: end;
       max-width: 100%;
@@ -624,6 +623,9 @@
     .ds-topbar-search {
       justify-self: center;
       width: 100%;
+    }
+    .ds-tehran-clock {
+      justify-content: center;
     }
   }
   .ds-topbar-identity {

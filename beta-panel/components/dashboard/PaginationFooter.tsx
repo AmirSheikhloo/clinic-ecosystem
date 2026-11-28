@@ -91,6 +91,7 @@ export function PaginationFooter({
           options={pageSizes.map((size) => ({ value: String(size), label: String(size) }))}
           onChange={(v) => onPageSizeChange(Number(v))}
           className="ds-pagination-size-select"
+          testId="dashboard-day-page-size-select"
         />
       </div>
     </div>

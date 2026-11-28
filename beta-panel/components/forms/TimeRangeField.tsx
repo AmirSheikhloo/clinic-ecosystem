@@ -29,7 +29,7 @@ export function isValidHhMm(value: string): boolean {
 
 export function timeRangeError(value: TimeRangeValue, enforceOrder = true): string | null {
   if (!isValidHhMm(value.from) || !isValidHhMm(value.to)) {
-    return "ساعت باید به صورت ۲۴ساعته HH:mm باشد";
+    return "ساعت باید به صورت 24ساعته HH:mm باشد";
   }
   if (enforceOrder && value.from && value.to && value.from > value.to) {
     return "ساعت شروع نباید بعد از ساعت پایان باشد";
@@ -91,7 +91,7 @@ export function TimeRangeField({
           {error}
         </p>
       ) : (
-        <p className="mt-1 text-xs text-[var(--ds-text-muted)]">قالب ۲۴ساعته HH:mm — بدون ثانیه</p>
+        <p className="mt-1 text-xs text-[var(--ds-text-muted)]">قالب 24ساعته HH:mm — بدون ثانیه</p>
       )}
     </fieldset>
   );

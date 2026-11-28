@@ -226,10 +226,11 @@ test("R2-MUT-03 dashboard metric filter + page size + finance drawer", async ({ 
   const pageSize = page.getByTestId("dashboard-day-page-size");
   await expect(pageSize).toBeVisible({ timeout: 15_000 });
   await pageSize.locator("button.ds-select-trigger").click();
-  await pageSize.getByRole("option", { name: "50" }).click();
+  // SelectMenu options are portaled (Floating UI); query from the page, not the trigger root.
+  await page.getByTestId("dashboard-day-page-size-select-panel").getByRole("option", { name: "50" }).click();
   await expect(pageSize.locator("button.ds-select-trigger")).toContainText("50");
   await pageSize.locator("button.ds-select-trigger").click();
-  await pageSize.getByRole("option", { name: "10" }).click();
+  await page.getByTestId("dashboard-day-page-size-select-panel").getByRole("option", { name: "10" }).click();
   await expect(pageSize.locator("button.ds-select-trigger")).toContainText("10");
 
   const dashFinance = page.getByTestId("dashboard-open-finance").first();

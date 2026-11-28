@@ -57,7 +57,8 @@ export function FinanceStatusPopover({
   const [error, setError] = useState<string | null>(null);
   const text = label && !/^[A-Z_]+$/.test(label) ? label : financialStatusFa(code ?? label);
   const outstanding = typeof outstandingIrr === "number" ? outstandingIrr : null;
-  const canPayQuick = canRecordReceipt && (outstanding ?? 0) > 0;
+  const canPayQuick = !!canRecordReceipt;
+  const payEnabled = (outstanding ?? 0) > 0;
 
   async function applyQuick(method: "CASH" | "POS") {
     setBusy(true);
@@ -144,22 +145,24 @@ export function FinanceStatusPopover({
               <button
                 type="button"
                 role="menuitem"
-                className="ds-finance-quick-option"
-                disabled={busy}
+                className={`ds-finance-quick-option${!payEnabled ? " is-disabled" : ""}`}
+                disabled={busy || !payEnabled}
                 data-testid="finance-quick-CASH"
+                title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("CASH")}
               >
-                دریافت نقدی (ماندهٔ این نوبت)
+                نقدی
               </button>
               <button
                 type="button"
                 role="menuitem"
-                className="ds-finance-quick-option"
-                disabled={busy}
+                className={`ds-finance-quick-option${!payEnabled ? " is-disabled" : ""}`}
+                disabled={busy || !payEnabled}
                 data-testid="finance-quick-POS"
+                title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("POS")}
               >
-                دریافت با دستگاه پوز (ماندهٔ این نوبت)
+                پوز
               </button>
             </>
           ) : null}
