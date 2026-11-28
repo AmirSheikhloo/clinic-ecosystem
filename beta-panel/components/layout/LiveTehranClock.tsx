@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useNow } from "@/lib/use-now";
 import { toLatinDigits } from "@/lib/format/digits";
 import { formatTehranClock } from "@/lib/tehran";
 
@@ -26,20 +26,10 @@ export function jalaliDateParts(now: Date): { day: string; month: string; year: 
 
 /** Full Persian Jalali date + Tehran 24h clock for the top bar (Latin digits). */
 export function LiveTehranClock() {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const tick = () => setNow(new Date());
-    tick();
-    const id = window.setInterval(tick, 15_000);
-    const onFocus = () => tick();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
-
+  const timestamp = useNow(15_000);
+  // Keep the prerender and first client render identical, including across Tehran midnight.
+  if (!timestamp) return <span className="ds-tehran-clock" aria-hidden="true">&nbsp;</span>;
+  const now = new Date(timestamp);
   const { day, month, year } = jalaliDateParts(now);
   const timePart = formatTehranClock(now);
   const label = `${day} ${month} ${year} · ${timePart}`;
