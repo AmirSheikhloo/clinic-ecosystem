@@ -52,6 +52,7 @@ type InvoiceDetail = {
   id: string;
   invoice_number: string | null;
   status: string;
+  aggregate_version?: number;
   patient_id: string;
   financial_status: string;
   patient_payable_total: number;
@@ -175,6 +176,30 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     outstanding > 0 &&
     detail.data?.status === "POSTED" &&
     !!target;
+
+  async function postDraftInvoice() {
+    if (!detail.data || busy || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
+    const version = detail.data.aggregate_version;
+    if (version == null) {
+      setError("نسخه صورتحساب در دسترس نیست");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await apiJson(`/api/v1/finance/invoices/${detail.data.id}/post`, {
+      method: "POST",
+      body: { expected_version: version },
+      fallbackMessage: "ثبت نهایی صورتحساب ناموفق بود",
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    toast.success("صورتحساب ثبت نهایی شد");
+    setRefresh((v) => v + 1);
+    onChanged?.();
+  }
 
   async function recordPayment(method: "CASH" | "POS") {
     if (!target || busy || !showPay) return;
@@ -457,6 +482,17 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                           دریافت کارتخوان
                         </Button>
                       </>
+                    ) : null}
+                    {can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
+                      <Button
+                        icon="check"
+                        loading={busy}
+                        disabled={busy}
+                        onClick={() => void postDraftInvoice()}
+                        data-testid="finance-drawer-post"
+                      >
+                        ثبت نهایی صورتحساب
+                      </Button>
                     ) : null}
                     {can(P.financeDiscount) && detail.data.status === "DRAFT" ? (
                       <Button
