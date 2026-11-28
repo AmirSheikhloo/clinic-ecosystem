@@ -104,6 +104,7 @@ async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceR
 }
 
 /** Thermal print / reprint / batch / workstation enrollment — no checkout mutation. */
+// T35-14 blocked: POST /api/v1/finance/print-jobs needs UUID invoice/batch/parent ids; local pj-/batch- ids + TEST placeholders are incompatible — keep simulated store only.
 export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const storeRef = useRef(createPrintJobStore());
   const [profile, setProfile] = useState<WorkstationPrinterProfile>(() =>

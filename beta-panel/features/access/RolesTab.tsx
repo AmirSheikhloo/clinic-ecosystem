@@ -83,7 +83,12 @@ export function RolesTab() {
           catalog={catalog.data.items}
           ungrantable={ungrantable}
           onClose={() => setEditing(null)}
-          onSaved={(message) => { setEditing(null); toast.success(message); setRefresh((v) => v + 1); reloadSession(); }}
+          onSaved={(message) => {
+            setEditing(null);
+            toast.success(`${message}. نشست شما تازه شد تا منو با مجوزهای جدید هم‌خوان بماند.`);
+            setRefresh((v) => v + 1);
+            reloadSession();
+          }}
         />
       )}
       {deleting ? (

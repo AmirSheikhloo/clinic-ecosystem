@@ -19,7 +19,7 @@
 | WS03 | Reception desk | PARTIALLY COMPLETED | Insurance/billable/cart truthfulness clarified | |
 | WS04 | Patient registration / identification | NOT STARTED | | |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav contamination guard | |
-| WS06 | Appointment list | NOT STARTED | | |
+| WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | |
 | WS07 | Calendar (D/W/M) | NOT STARTED | | |
 | WS08 | Appointment lifecycle | PARTIALLY COMPLETED | Prior tip coverage | 06a3cac |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |

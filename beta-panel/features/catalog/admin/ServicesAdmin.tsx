@@ -9,7 +9,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { DataTable } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
-import { ActiveBadge, StatusBadge } from "@/components/ui/StatusBadge";
+import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";

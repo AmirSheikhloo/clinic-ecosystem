@@ -4,7 +4,12 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   PRACTITIONER: "ارائه‌دهنده",
   ROOM: "اتاق",
   DEVICE: "دستگاه",
+  /** Schema-allowed legacy/online stream; not creatable via catalog admin. */
+  DEFAULT_ONLINE_SLOT_STREAM: "جریان نوبت آنلاین",
 };
+
+/** Resource types the admin create/edit UI may offer (matches catalog_admin.RESOURCE_TYPES). */
+export const MANAGEABLE_RESOURCE_TYPES = ["PRACTITIONER", "ROOM", "DEVICE"] as const;
 
 export function resourceTypeLabel(type: string): string {
   return RESOURCE_TYPE_LABEL[type] ?? type;

@@ -96,7 +96,11 @@ export function GovernanceTab() {
   const canManage = can(P.governanceManage);
   const list = useApiQuery<{ items: GovernanceRow[] }>("/api/v1/access/governance", "بارگذاری نقش‌های حاکمیتی ناموفق بود", refresh);
   const catalog = useApiQuery<{ governance_roles: string[] }>(can(P.rolesView) ? "/api/v1/access/permissions" : null);
-  const accounts = useApiQuery<Page<AccountRow>>(canManage && can(P.accountsView) ? "/api/v1/access/accounts?limit=100" : null);
+  const accounts = useApiQuery<Page<AccountRow>>(
+    canManage && can(P.accountsView) ? "/api/v1/access/accounts?limit=100" : null,
+    "بارگذاری حساب‌ها ناموفق بود",
+    refresh,
+  );
   const roles = catalog.data?.governance_roles ?? ["CLINIC_OWNER", "CLINIC_MANAGER", "DEPUTY_ADMIN", "RECEPTIONIST"];
 
   return (

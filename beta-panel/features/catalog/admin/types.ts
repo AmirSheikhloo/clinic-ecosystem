@@ -1,4 +1,4 @@
-import { RESOURCE_TYPE_LABEL } from "@/lib/resources";
+import { MANAGEABLE_RESOURCE_TYPES, RESOURCE_TYPE_LABEL } from "@/lib/resources";
 
 export type ServiceAdminRow = {
   service_id: string;
@@ -30,7 +30,7 @@ export type ResourceAdminRow = {
 };
 
 export { RESOURCE_TYPE_LABEL };
-export const RESOURCE_TYPES = Object.keys(RESOURCE_TYPE_LABEL);
+export const RESOURCE_TYPES = [...MANAGEABLE_RESOURCE_TYPES];
 
 export const ADMIN_PAGE_SIZE = 25;
 

@@ -37,7 +37,10 @@ export function appointmentStatusTone(status: string): StatusTone {
 }
 
 export function bookingChannelLabel(channel: string): string {
-  return channel === "MANUAL" || channel === "MANUAL_STAFF" ? "ثبت دستی" : "آنلاین";
+  if (channel === "MANUAL" || channel === "MANUAL_STAFF") return "ثبت دستی";
+  if (channel === "ONLINE_WEB") return "آنلاین (سایت)";
+  if (channel === "ONLINE_BOT") return "آنلاین (ربات)";
+  return "آنلاین";
 }
 
 export function capacityPoolLabel(pool: string): string {

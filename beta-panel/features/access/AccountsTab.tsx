@@ -136,7 +136,21 @@ export function AccountsTab() {
       </QueryBoundary>
       {modal?.kind === "effective" && <EffectivePermissionsDialog account={modal.account} onClose={() => setModal(null)} />}
       {modal?.kind === "roles" && (
-        <AccountRolesDialog account={modal.account} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); toast.success(m); setRefresh((v) => v + 1); reloadSession(); }} />
+        <AccountRolesDialog
+          account={modal.account}
+          onClose={() => setModal(null)}
+          onSaved={(m) => {
+            const self = modal.account.account_id === me?.account_id;
+            setModal(null);
+            toast.success(
+              self
+                ? `${m}. نشست شما تازه شد؛ اگر منو یا دکمه‌ها عجیب بودند صفحه را یک‌بار بازخوانی کنید.`
+                : `${m}. نشست‌های بازِ آن کاربر ممکن است تا بازخوانی بعدی مجوزهای قبلی را نشان دهند.`,
+            );
+            setRefresh((v) => v + 1);
+            reloadSession();
+          }}
+        />
       )}
       {modal?.kind === "status" ? (
         <ConfirmDialog

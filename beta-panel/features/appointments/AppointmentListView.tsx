@@ -15,12 +15,23 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { buildQuery } from "@/lib/api";
 import { formatTehran, shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { formatTehranTime } from "@/lib/format/jalali";
-import { appointmentStatusLabel, appointmentStatusTone, bookingChannelLabel } from "@/lib/format/status";
+import {
+  appointmentStatusLabel,
+  appointmentStatusTone,
+  bookingChannelLabel,
+  capacityPoolLabel,
+} from "@/lib/format/status";
 import { clampOffset } from "@/lib/pagination";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useDebouncedValue } from "@/lib/use-debounced";
 import type { Option } from "./CalendarToolbar";
 import { BulkAppointmentOps } from "./BulkAppointmentOps";
+import {
+  BOOKING_CHANNEL_FILTERS,
+  CAPACITY_POOL_FILTERS,
+  filterAppointmentsByChannelFields,
+  isTerminalAppointmentStatus,
+} from "./list-filters";
 import {
   CALENDAR_STATUSES,
   LIST_PAGE_SIZES,
@@ -78,6 +89,8 @@ export function AppointmentListView({
   const [status, setStatus] = useState(initialStatus);
   const [serviceId, setServiceId] = useState("");
   const [resourceId, setResourceId] = useState("");
+  const [bookingChannel, setBookingChannel] = useState("");
+  const [capacityPool, setCapacityPool] = useState("");
   const [sort, setSort] = useState<SortKey>("time");
   const [limit, setLimit] = useState<(typeof LIST_PAGE_SIZES)[number]>(50);
   const [offset, setOffset] = useState(0);
@@ -140,7 +153,22 @@ export function AppointmentListView({
   const data = query.data;
   const safeOffset = data ? clampOffset(data.total, limit, offset) : offset;
   const items = data?.items ?? [];
-  const filtered = !!(serviceId || resourceId || status || qDraft.trim() || preset !== "today");
+  // Management API has no booking_channel/capacity_pool query params. Payload rows
+  // already include those fields, so we filter the loaded page only — totals and
+  // pagination still reflect the server window without channel/pool scope.
+  const displayItems = useMemo(
+    () => filterAppointmentsByChannelFields(items, { bookingChannel, capacityPool }),
+    [items, bookingChannel, capacityPool],
+  );
+  const filtered = !!(
+    serviceId ||
+    resourceId ||
+    status ||
+    bookingChannel ||
+    capacityPool ||
+    qDraft.trim() ||
+    preset !== "today"
+  );
 
   return (
     <section className="space-y-4" aria-label="فهرست نوبت‌ها" data-testid="appointments-list">
@@ -185,6 +213,38 @@ export function AppointmentListView({
           <option value="">همه وضعیت‌ها</option>
           {CALENDAR_STATUSES.map((s) => <option key={s} value={s}>{appointmentStatusLabel(s)}</option>)}
         </SelectField>
+        <SelectField
+          label="کانال"
+          value={bookingChannel}
+          data-testid="filter-booking-channel"
+          onChange={(e) => {
+            setBookingChannel(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="">همه کانال‌ها</option>
+          {BOOKING_CHANNEL_FILTERS.map((c) => (
+            <option key={c} value={c}>
+              {bookingChannelLabel(c)}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label="ظرفیت"
+          value={capacityPool}
+          data-testid="filter-capacity-pool"
+          onChange={(e) => {
+            setCapacityPool(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="">همه ظرفیت‌ها</option>
+          {CAPACITY_POOL_FILTERS.map((p) => (
+            <option key={p} value={p}>
+              {capacityPoolLabel(p)}
+            </option>
+          ))}
+        </SelectField>
         <SelectField label="مرتب‌سازی" value={sort} data-testid="list-sort" onChange={(e) => { setSort(e.target.value as SortKey); setOffset(0); }}>
           <option value="time">زمان</option><option value="patient">بیمار</option><option value="service">خدمت</option>
         </SelectField>
@@ -199,6 +259,8 @@ export function AppointmentListView({
             setServiceId("");
             setResourceId("");
             setStatus("");
+            setBookingChannel("");
+            setCapacityPool("");
             setQDraft("");
             setSort("time");
             setOffset(0);
@@ -212,7 +274,7 @@ export function AppointmentListView({
       </div>
 
       <BulkAppointmentOps
-        items={items}
+        items={displayItems}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}
         onChanged={() => setOpsTick((v) => v + 1)}
@@ -222,7 +284,7 @@ export function AppointmentListView({
         {data ? (
           <>
             <DataTable
-              rows={items}
+              rows={displayItems}
               rowKey={(row) => row.appointment_id}
               rowTestId="appointment-row"
               busy={query.refreshing || query.stale}
@@ -240,22 +302,31 @@ export function AppointmentListView({
                   key: "select",
                   header: "انتخاب",
                   width: "3.5rem",
-                  cell: (row) => (
-                    <input
-                      type="checkbox"
-                      className="ds-check"
-                      checked={selectedIds.includes(row.appointment_id)}
-                      data-testid="appointment-select"
-                      aria-label={`انتخاب نوبت ${row.patient_first_name} ${row.patient_last_name}`}
-                      onChange={(e) => {
-                        setSelectedIds((prev) =>
-                          e.target.checked
-                            ? [...prev, row.appointment_id]
-                            : prev.filter((id) => id !== row.appointment_id),
-                        );
-                      }}
-                    />
-                  ),
+                  cell: (row) => {
+                    const terminal = isTerminalAppointmentStatus(row.status);
+                    return (
+                      <input
+                        type="checkbox"
+                        className="ds-check"
+                        checked={selectedIds.includes(row.appointment_id)}
+                        disabled={terminal}
+                        data-testid="appointment-select"
+                        aria-label={
+                          terminal
+                            ? `نوبت نهایی‌شده ${row.patient_first_name} ${row.patient_last_name}`
+                            : `انتخاب نوبت ${row.patient_first_name} ${row.patient_last_name}`
+                        }
+                        onChange={(e) => {
+                          if (terminal) return;
+                          setSelectedIds((prev) =>
+                            e.target.checked
+                              ? [...prev, row.appointment_id]
+                              : prev.filter((id) => id !== row.appointment_id),
+                          );
+                        }}
+                      />
+                    );
+                  },
                 },
                 {
                   key: "time", header: "زمان", width: "9.5rem", className: "tabular-nums whitespace-nowrap",
@@ -267,7 +338,15 @@ export function AppointmentListView({
                 },
                 { key: "patient", header: "بیمار", className: "font-medium", cell: (row) => `${row.patient_first_name} ${row.patient_last_name}` },
                 { key: "service", header: "خدمت", cell: (row) => row.service_name },
-                { key: "status", header: "وضعیت", width: "8rem", cell: (row) => <StatusBadge tone={appointmentStatusTone(row.status)}>{appointmentStatusLabel(row.status)}</StatusBadge> },
+                {
+                  key: "status",
+                  header: "وضعیت",
+                  width: "8rem",
+                  // Terminal (and all) rows use a read-only badge — no ordinary status dropdown in the list.
+                  cell: (row) => (
+                    <StatusBadge tone={appointmentStatusTone(row.status)}>{appointmentStatusLabel(row.status)}</StatusBadge>
+                  ),
+                },
                 { key: "channel", header: "کانال", width: "7rem", cell: (row) => bookingChannelLabel(row.booking_channel) },
                 {
                   key: "open", header: "", width: "11rem", className: "text-end",

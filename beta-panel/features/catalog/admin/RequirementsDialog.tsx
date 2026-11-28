@@ -56,6 +56,10 @@ export function RequirementsDialog({ serviceId, onClose, onSaved }: Props) {
     setBusy(false);
     if (!result.ok) {
       setFailure(result);
+      if (result.status === 412) {
+        setEdited(null);
+        detail.reload();
+      }
       return;
     }
     onSaved("الزامات منابع خدمت به‌روزرسانی شد");

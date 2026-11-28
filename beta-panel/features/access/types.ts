@@ -35,6 +35,12 @@ export const CATEGORY_LABEL: Record<string, string> = {
   access: "کاربران و دسترسی",
   appointments: "نوبت‌ها",
   catalog: "خدمات و منابع",
+  finance: "مالی",
+  waitlist: "لیست انتظار",
+  inventory: "انبار",
+  ops: "عملیات",
+  courses: "دوره‌های درمان",
+  governance: "حاکمیت و ممیزی",
 };
 
 export const GOVERNANCE_LABEL: Record<string, string> = {

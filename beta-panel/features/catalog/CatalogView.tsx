@@ -54,7 +54,11 @@ export function CatalogView() {
               به‌روزرسانی
             </Button>
             {canManage ? (
-              <Link href="/catalog/manage" className="ds-btn ds-btn-primary" data-testid="catalog-manage-link">
+              <Link
+                href={term ? `/catalog/manage?q=${encodeURIComponent(draft.trim())}` : "/catalog/manage"}
+                className="ds-btn ds-btn-primary"
+                data-testid="catalog-manage-link"
+              >
                 مدیریت خدمات و منابع
               </Link>
             ) : null}
