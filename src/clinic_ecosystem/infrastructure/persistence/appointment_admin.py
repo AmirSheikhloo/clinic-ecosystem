@@ -298,6 +298,31 @@ class SqlAppointmentAdmin:
             },
         )
 
+    async def reactivate_allocations(
+        self,
+        *,
+        tenant_id: UUID,
+        appointment_id: UUID,
+        to_status: str = "CONFIRMED",
+    ) -> None:
+        """Restore released allocations when correcting back to an occupying status."""
+        await self._session.execute(
+            text(
+                """
+                UPDATE appointment_resource_allocations
+                SET allocation_status = :to_status
+                WHERE tenant_id = :tenant_id AND appointment_id = :id
+                  AND allocation_status = ANY(:from_states)
+                """
+            ),
+            {
+                "tenant_id": tenant_id,
+                "id": appointment_id,
+                "to_status": to_status,
+                "from_states": ["CANCELLED", "COMPLETED", "NO_SHOW", "CHECKED_IN"],
+            },
+        )
+
     async def set_allocation_status(
         self,
         *,

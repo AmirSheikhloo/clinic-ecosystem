@@ -2,6 +2,17 @@
 
 Occupying allocation statuses remain PENDING_PAYMENT_HOLD, CONFIRMED and
 CHECKED_IN. COMPLETED / NO_SHOW / CANCELLED release capacity.
+
+Ordinary reception transitions stay forward-only. Outcome *corrections*
+(returning an accidentally recorded terminal/checked-in state to
+CONFIRMED) are a distinct command path — see CORRECTION_TRANSITIONS —
+and must not be confused with cancel / complete / no-show.
+
+Architectural note (ACR-D0.9/D0.10 D09-10): the deferred lifecycle facts
+guard only validates forward entry into CHECKED_IN/COMPLETED. Reverse
+corrections intentionally leave prior arrival_events / service_records
+append-only as historical evidence of the mistaken path; they are never
+deleted or rewritten.
 """
 
 from __future__ import annotations
@@ -17,6 +28,16 @@ ALLOWED_TRANSITIONS: dict[tuple[str, str], str] = {
     ("CONFIRMED", "CANCELLED"): "cancel",
     ("CHECKED_IN", "COMPLETED"): "complete",
     ("CHECKED_IN", "CANCELLED"): "cancel",
+}
+
+# Distinct from ordinary transitions: authorized correction of mistaken outcomes.
+# Target is always CONFIRMED (waiting). Capacity reclaim rules are enforced in
+# the application service (overlap / availability), not here.
+CORRECTION_TRANSITIONS: dict[tuple[str, str], str] = {
+    ("CHECKED_IN", "CONFIRMED"): "correct_to_confirmed",
+    ("COMPLETED", "CONFIRMED"): "correct_to_confirmed",
+    ("NO_SHOW", "CONFIRMED"): "correct_to_confirmed",
+    ("CANCELLED", "CONFIRMED"): "correct_to_confirmed",
 }
 
 
@@ -70,3 +91,30 @@ def validate_transition(
             target_status=to_status,
         )
     return action
+
+
+def validate_correction(
+    *,
+    from_status: str,
+    to_status: str,
+) -> str:
+    """Return the correction action name, or raise InvalidStatusTransition.
+
+    Corrections are permitted both before and after the scheduled start —
+    mistaken outcomes are often noticed after the fact. Timing gates that
+    apply to ordinary no-show do not apply here.
+    """
+    action = CORRECTION_TRANSITIONS.get((from_status, to_status))
+    if action is None:
+        raise InvalidStatusTransition(
+            "Appointment status does not allow this correction",
+            code="invalid_status_correction",
+            current_status=from_status,
+            target_status=to_status,
+        )
+    return action
+
+
+def correction_eligible(status: str) -> bool:
+    """True when a correct_to_confirmed command may be offered for this status."""
+    return (status, "CONFIRMED") in CORRECTION_TRANSITIONS

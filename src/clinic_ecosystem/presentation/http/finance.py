@@ -197,8 +197,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
                    ra.amount_irr, pr.payment_method, pr.receipt_number, ra.occurred_at_utc,
                    CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
-                       COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
-                                 WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id), 0)
+                       ra.amount_irr
                        - COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
                                    WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id), 0)
                    ) ELSE 0 END AS refundable_irr
@@ -756,6 +755,12 @@ async def record_receipt(principal: Principal, uow: Uow, body: ReceiptIn) -> dic
 
 @router.post("/refunds")
 async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
+    """Record a money-out refund linked to a verified APPLY allocation.
+
+    ACR-D0.11 requires cumulative refund ≤ reverse ≤ APPLY. This endpoint
+    appends a REVERSE for any shortfall (never mutates the original APPLY),
+    then inserts the refund row. Historical receipt facts stay immutable.
+    """
     granted = await load_granted(principal, uow)
     require(granted, perm.FINANCE_REFUND)
     finance = SqlFinanceOps(uow.session)
@@ -767,6 +772,7 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
     number = f"RF{str(refund_id).replace('-', '')[:30]}"
     shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
     dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
+    tenant_id = principal.claims.tenant_id
     receipt = await uow.session.execute(
         text(
             """
@@ -776,13 +782,51 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
             """
         ),
         {
-            "tenant_id": principal.claims.tenant_id,
+            "tenant_id": tenant_id,
             "receipt_id": body.original_receipt_id,
         },
     )
     receipt_row = receipt.mappings().one_or_none()
     if receipt_row is None:
         raise NotFound("Original receipt not found", code="receipt_not_found")
+    apply_row = await uow.session.execute(
+        text(
+            """
+            SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
+                   ra.allocation_kind,
+                   COALESCE((
+                     SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                     WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
+                   ), 0) AS reversed_irr,
+                   COALESCE((
+                     SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                     WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
+                   ), 0) AS refunded_irr
+            FROM receipt_allocations ra
+            WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
+            """
+        ),
+        {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
+    )
+    apply = apply_row.mappings().one_or_none()
+    if apply is None or apply["allocation_kind"] != "APPLY":
+        raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
+    if (
+        apply["receipt_id"] != body.original_receipt_id
+        or apply["invoice_id"] != body.invoice_id
+        or apply["invoice_line_id"] != body.invoice_line_id
+    ):
+        raise ValidationFailed(
+            "Refund linkage does not match the APPLY allocation",
+            code="refund_linkage_mismatch",
+        )
+    remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
+    if body.amount_irr > remaining:
+        raise ValidationFailed(
+            "Refund exceeds remaining APPLY balance",
+            code="refund_exceeds_apply",
+            extra={"remaining_irr": remaining},
+        )
     instrument_id = None
     evidence = None
     if body.refund_method == "POS":
@@ -794,7 +838,39 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
             )
         evidence = f"pos-refund-evidence-{refund_id}"
     # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
+    # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
+    # After this refund, cumulative reverse must be >= cumulative refunds.
+    target_reversed = int(apply["refunded_irr"]) + body.amount_irr
+    reverse_gap = target_reversed - int(apply["reversed_irr"])
     try:
+        if reverse_gap > 0:
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO receipt_allocations (
+                      id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
+                      reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
+                      reason_code, occurred_at_utc, created_at_utc
+                    ) VALUES (
+                      :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
+                      :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                    )
+                    """
+                ),
+                {
+                    "id": new_uuid7(),
+                    "tenant_id": tenant_id,
+                    "receipt_id": body.original_receipt_id,
+                    "invoice_id": body.invoice_id,
+                    "line_id": body.invoice_line_id,
+                    "alloc_id": body.original_allocation_id,
+                    "amount": reverse_gap,
+                    "user_id": principal.account.id,
+                    "corr": new_uuid7(),
+                    "reason": body.reason_code[:64],
+                    "now": now,
+                },
+            )
         await uow.session.execute(
             text(
                 """
@@ -814,7 +890,7 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
             ),
             {
                 "id": refund_id,
-                "tenant_id": principal.claims.tenant_id,
+                "tenant_id": tenant_id,
                 "number": number,
                 "receipt_id": body.original_receipt_id,
                 "invoice_id": body.invoice_id,
@@ -839,7 +915,7 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
             extra={"detail": str(exc.__class__.__name__)},
         ) from exc
     await SqlAuditStore(uow.session).append(
-        tenant_id=principal.claims.tenant_id,
+        tenant_id=tenant_id,
         actor_type="USER_ACCOUNT",
         actor_id=principal.account.id,
         operation="finance.refund_recorded",
@@ -848,6 +924,8 @@ async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
         details={
             "amount_irr": body.amount_irr,
             "original_receipt_id": str(body.original_receipt_id),
+            "original_allocation_id": str(body.original_allocation_id),
+            "reverse_gap_irr": max(0, reverse_gap),
             "idempotency_key": body.idempotency_key,
         },
     )

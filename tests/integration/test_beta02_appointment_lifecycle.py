@@ -156,6 +156,132 @@ def test_lifecycle_unauthorized_is_forbidden(ops) -> None:
         assert _post(ops, ops.deputy(), appt, action, version).status_code == 403
 
 
+def _correct(ops, headers, appt, version, reason="mistaken outcome", key=None):
+    return ops.client.post(
+        f"/api/v1/appointments/{appt}/correct-status",
+        headers={
+            **headers,
+            "If-Match": f'"{version}"',
+            "Idempotency-Key": key or str(uuid.uuid4()),
+        },
+        json={"reason": reason},
+    )
+
+
+def test_correct_checked_in_and_completed_back_to_confirmed(ops) -> None:
+    rec = ops.receptionist()
+    appt = _create(ops, rec)
+    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
+    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert detail["can_correct_to_confirmed"] is True
+    assert detail["can_check_in"] is False
+
+    corrected = _correct(ops, rec, appt, detail["aggregate_version"], reason="accidental check-in")
+    assert corrected.status_code == 200, corrected.text
+    body = corrected.json()
+    assert body["status"] == "CONFIRMED"
+    assert body["correction"] is True
+    assert body["from_status"] == "CHECKED_IN"
+
+    waiting = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert waiting["status"] == "CONFIRMED"
+    assert {a["allocation_status"] for a in waiting["allocations"]} == {"CONFIRMED"}
+    assert waiting["can_check_in"] and waiting["can_correct_to_confirmed"] is False
+
+    assert _post(ops, rec, appt, "check-in", waiting["aggregate_version"]).status_code == 200
+    assert _post(ops, rec, appt, "complete", _version(ops, rec, appt)).status_code == 200
+    after_complete = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert after_complete["status"] == "COMPLETED"
+    assert after_complete["can_correct_to_confirmed"] is True
+
+    restored = _correct(
+        ops, rec, appt, after_complete["aggregate_version"], reason="completed by mistake"
+    )
+    assert restored.status_code == 200, restored.text
+    final = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert final["status"] == "CONFIRMED"
+    assert {a["allocation_status"] for a in final["allocations"]} == {"CONFIRMED"}
+
+    audit = ops.admin_query(
+        "SELECT operation, details_json FROM audit_entries WHERE target_id = $1 "
+        "AND operation = 'appointment.status_corrected' ORDER BY created_at_utc",
+        uuid.UUID(appt),
+    )
+    assert len(audit) == 2
+    assert audit[0]["details_json"]["from_status"] == "CHECKED_IN"
+    assert audit[1]["details_json"]["from_status"] == "COMPLETED"
+    assert audit[1]["details_json"]["facts_preserved"] is True
+
+
+def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
+    rec = ops.receptionist()
+    past_start = datetime.now(timezone.utc) - timedelta(hours=1)
+    past_end = past_start + timedelta(minutes=30)
+    appt = _create(ops, rec, start=past_start, end=past_end)
+    assert _post(ops, rec, appt, "no-show", _version(ops, rec, appt)).status_code == 200
+    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert detail["status"] == "NO_SHOW"
+    restored = _correct(ops, rec, appt, detail["aggregate_version"], reason="patient arrived late")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["status"] == "CONFIRMED"
+
+    cancelled_appt = _create(ops, rec)
+    assert _post(ops, rec, cancelled_appt, "check-in", _version(ops, rec, cancelled_appt)).status_code == 200
+    cancel = ops.client.post(
+        f"/api/v1/appointments/{cancelled_appt}/cancel",
+        headers={
+            **rec,
+            "If-Match": f'"{_version(ops, rec, cancelled_appt)}"',
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        json={"reason": "wrong patient"},
+    )
+    assert cancel.status_code == 200, cancel.text
+    after_cancel = ops.client.get(f"/api/v1/appointments/{cancelled_appt}", headers=rec).json()
+    fix = _correct(
+        ops, rec, cancelled_appt, after_cancel["aggregate_version"], reason="cancelled by mistake"
+    )
+    assert fix.status_code == 200, fix.text
+    assert fix.json()["from_status"] == "CANCELLED"
+    fixed = ops.client.get(f"/api/v1/appointments/{cancelled_appt}", headers=rec).json()
+    assert fixed["status"] == "CONFIRMED"
+    assert {a["allocation_status"] for a in fixed["allocations"]} == {"CONFIRMED"}
+
+
+def test_correct_requires_reason_permission_and_version(ops) -> None:
+    rec = ops.receptionist()
+    appt = _create(ops, rec)
+    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
+    version = _version(ops, rec, appt)
+
+    missing_reason = ops.client.post(
+        f"/api/v1/appointments/{appt}/correct-status",
+        headers={**rec, "If-Match": f'"{version}"', "Idempotency-Key": str(uuid.uuid4())},
+        json={"reason": "   "},
+    )
+    assert missing_reason.status_code in {400, 422}
+
+    denied = _correct(ops, ops.unauthorized(), appt, version)
+    assert denied.status_code == 403
+
+    stale = _correct(ops, rec, appt, version + 99)
+    assert stale.status_code == 412
+
+    # Ordinary cancel must not be used as a substitute for correction from COMPLETED.
+    assert _post(ops, rec, appt, "complete", version).status_code == 200
+    cancel = ops.client.post(
+        f"/api/v1/appointments/{appt}/cancel",
+        headers={
+            **rec,
+            "If-Match": f'"{_version(ops, rec, appt)}"',
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        json={"reason": "not a correction"},
+    )
+    assert cancel.status_code == 409
+    assert cancel.json()["error"] == "invalid_status_transition"
+
+
 def test_management_list_and_upcoming(ops) -> None:
     rec = ops.receptionist()
     past_start = datetime.now(timezone.utc) - timedelta(minutes=30)

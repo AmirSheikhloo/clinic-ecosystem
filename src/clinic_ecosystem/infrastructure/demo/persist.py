@@ -268,27 +268,31 @@ async def persist_appointments(
                 None, 1, a.created_at, a.created_at,
             )
         )
-        alloc_params.append(
-            (
-                demo_uuid(targets.seed, "allocation", alloc_seq),
-                tenant_id,
-                a.id,
-                a.resource_id,
-                a.booking_channel,
-                a.capacity_pool,
-                a.allocation_status,
-                a.start_utc,
-                a.end_utc,
-                a.created_at,
+        # Optional ROOM allocation — never fabricate when the service does not require one.
+        if a.resource_id is not None:
+            alloc_params.append(
+                (
+                    demo_uuid(targets.seed, "allocation", alloc_seq),
+                    tenant_id,
+                    a.id,
+                    a.resource_id,
+                    a.booking_channel,
+                    a.capacity_pool,
+                    a.allocation_status,
+                    a.start_utc,
+                    a.end_utc,
+                    a.created_at,
+                )
             )
-        )
-        alloc_seq += 1
+            alloc_seq += 1
         # MANUAL pool bypasses ONLINE GiST EXCLUDE — safe to share practitioners.
-        if (
-            a.capacity_pool == "MANUAL"
-            and a.practitioner_resource_id
+        # Practitioner-only ONLINE rows also need the practitioner allocation.
+        add_practitioner = (
+            a.practitioner_resource_id is not None
             and a.practitioner_resource_id != a.resource_id
-        ):
+            and (a.capacity_pool == "MANUAL" or a.resource_id is None)
+        )
+        if add_practitioner:
             alloc_params.append(
                 (
                     demo_uuid(targets.seed, "allocation", alloc_seq),
@@ -304,6 +308,10 @@ async def persist_appointments(
                 )
             )
             alloc_seq += 1
+        if a.resource_id is None and not add_practitioner:
+            raise ValueError(
+                f"demo appointment {a.id} has neither room nor practitioner allocation"
+            )
     await copy_rows(
         conn,
         "appointments",

@@ -14,7 +14,11 @@ from clinic_ecosystem.application.shared.errors import NotFound, ValidationFaile
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.application.shared.preconditions import parse_if_match
 from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.domain.scheduling.transitions import correction_eligible
 from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
+from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
+    SqlResourcesCatalogRepository,
+)
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
@@ -43,6 +47,14 @@ SORT_OPTIONS = ("time", "patient", "service")
 
 class CancelBody(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
+
+
+class CorrectStatusBody(BaseModel):
+    """Correct a mistaken outcome back to CONFIRMED — not cancel/complete/no-show."""
+
+    reason: str = Field(min_length=1, max_length=200)
+    acknowledge_overlap: bool = False
+    acknowledged_conflict_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
 
 class RescheduleBody(BaseModel):
@@ -320,9 +332,33 @@ async def appointment_details(
         raise NotFound("Appointment not found", code="appointment_not_found")
     require_object_scope(scopes, service_id=row.get("service_id"))
     allocations = await admin.get_allocations(tenant_id=tenant_id, appointment_id=appointment_id)
+    requirements = await SqlResourcesCatalogRepository(
+        uow.session
+    ).list_requirements_for_service(tenant_id=tenant_id, service_id=row["service_id"])
     set_etag(response, int(row["aggregate_version"]))
     manual = row["capacity_pool"] == "MANUAL"
     status_now = row["status"]
+    # Only surface real allocated resources — never fabricate optional room/device rows.
+    visible_allocations = [
+        {
+            "resource_id": str(a["resource_id"]),
+            "resource_name": a["resource_name"],
+            "resource_type": a["resource_type"],
+            "allocation_status": a["allocation_status"],
+        }
+        for a in allocations
+        if a.get("resource_name")
+    ]
+    allocated_types = {a["resource_type"] for a in visible_allocations}
+    missing_required = [
+        {
+            "requirement_group": r.requirement_group,
+            "required_resource_type": r.required_resource_type,
+            "quantity_required": r.quantity_required,
+        }
+        for r in requirements
+        if r.required_resource_type not in allocated_types
+    ]
     return {
         "appointment_id": str(row["appointment_id"]),
         "patient_profile_id": str(row["patient_profile_id"]),
@@ -338,15 +374,19 @@ async def appointment_details(
         "aggregate_version": int(row["aggregate_version"]),
         "created_at_utc": _iso(row["created_at_utc"]),
         "updated_at_utc": _iso(row["updated_at_utc"]),
-        "allocations": [
+        "allocations": visible_allocations,
+        "service_requirements": [
             {
-                "resource_id": str(a["resource_id"]),
-                "resource_name": a["resource_name"],
-                "resource_type": a["resource_type"],
-                "allocation_status": a["allocation_status"],
+                "requirement_group": r.requirement_group,
+                "required_resource_type": r.required_resource_type,
+                "specific_resource_id": str(r.specific_resource_id)
+                if r.specific_resource_id
+                else None,
+                "quantity_required": r.quantity_required,
             }
-            for a in allocations
+            for r in requirements
         ],
+        "missing_required_resources": missing_required,
         "can_cancel": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
             and perm.APPOINTMENTS_CANCEL in granted,
         "can_reschedule": manual and status_now == "CONFIRMED"
@@ -357,6 +397,9 @@ async def appointment_details(
             and perm.APPOINTMENTS_COMPLETE in granted,
         "can_mark_no_show": manual and status_now == "CONFIRMED"
             and perm.APPOINTMENTS_MARK_NO_SHOW in granted,
+        "can_correct_to_confirmed": manual
+            and correction_eligible(status_now)
+            and perm.APPOINTMENTS_CORRECT_STATUS in granted,
     }
 
 
@@ -476,6 +519,57 @@ async def no_show_appointment(
         scope=f"appointment.no_show:{appointment_id}",
         action=lambda actor, expected: service.mark_no_show(actor, appointment_id, expected),
     )
+
+
+@router.post("/{appointment_id}/correct-status")
+async def correct_appointment_status(
+    appointment_id: UUID,
+    body: CorrectStatusBody,
+    principal: Principal,
+    uow: Uow,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> dict:
+    """Correct a mistaken outcome back to CONFIRMED (waiting).
+
+    Distinct from cancel / complete / no-show. Never simulated in the frontend —
+    capacity, overlap, version and permission checks run on the server.
+    """
+    granted = await load_granted(principal, uow)
+    require(granted, perm.APPOINTMENTS_CORRECT_STATUS)
+    expected = parse_if_match(if_match)
+    key = validate_key(idempotency_key)
+    actor = actor_of(principal)
+    service = AppointmentLifecycleService(uow)
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=actor.tenant_id,
+        principal_id=actor.account_id,
+        scope=f"appointment.correct_status:{appointment_id}",
+        key=key,
+        request_payload={
+            "expected_version": expected,
+            "reason": body.reason.strip(),
+            "acknowledge_overlap": body.acknowledge_overlap,
+            "acknowledged_conflict_ids": sorted(
+                str(i) for i in body.acknowledged_conflict_ids
+            ),
+        },
+        action=lambda: service.correct_status(
+            actor,
+            granted,
+            appointment_id,
+            expected,
+            body.reason,
+            acknowledge_overlap=body.acknowledge_overlap,
+            acknowledged_conflict_ids=body.acknowledged_conflict_ids,
+        ),
+    )
+    if replayed:
+        response.headers["Idempotent-Replay"] = "true"
+    set_etag(response, int(result["aggregate_version"]))
+    return result
 
 
 @router.post("/{appointment_id}/reschedule", status_code=status.HTTP_200_OK)

@@ -36,7 +36,7 @@ class AppointmentRow:
     start_utc: datetime
     end_utc: datetime
     note: str | None
-    resource_id: UUID
+    resource_id: UUID | None  # ROOM when required; else None (practitioner-only)
     allocation_status: str
     created_at: datetime
     practitioner_resource_id: UUID | None = None
@@ -119,14 +119,28 @@ def build_appointments(
     services = catalog.services
     pract_resources = [s.resource_id for s in staff if s.resource_id]
     active_patients = [p for p in patients if p.is_active] or patients
+    room_required_services = {
+        r.service_id
+        for r in catalog.requirements
+        if r.resource_type == "ROOM"
+    }
     bundle = AppointmentBundle()
+
+    def pick_room(service_idx: int, salt: int = 0) -> ResourceRow | None:
+        """Allocate a room only when the service contract requires one and rooms exist."""
+        if not rooms:
+            return None
+        svc = services[service_idx % len(services)]
+        if svc.id not in room_required_services:
+            return None
+        return rooms[(service_idx + salt) % len(rooms)]
 
     def add(
         *,
         seq: int,
         patient: PatientRow,
         service_idx: int,
-        room: ResourceRow,
+        room: ResourceRow | None,
         day: date,
         hour: int,
         minute: int,
@@ -148,6 +162,8 @@ def build_appointments(
         pract_id = (
             pract_resources[seq % len(pract_resources)] if pract_resources else None
         )
+        # Never fabricate a room when the service does not require one.
+        room_id = room.id if room is not None else None
         row = AppointmentRow(
             id=demo_uuid(targets.seed, "appointment", seq),
             patient_id=patient.id,
@@ -159,7 +175,7 @@ def build_appointments(
             start_utc=start,
             end_utc=end,
             note=note,
-            resource_id=room.id,
+            resource_id=room_id,
             allocation_status=alloc,
             created_at=created_at or (start - timedelta(days=1)),
             practitioner_resource_id=pract_id,
@@ -172,7 +188,6 @@ def build_appointments(
     # Today: mixed operational outcomes + a few online bookings scheduled today.
     for i in range(targets.appointments_today):
         patient = active_patients[i % len(active_patients)]
-        room = rooms[i % len(rooms)]
         hour = 8 + (i % 10)
         minute = (i * 7) % 60
         status = (
@@ -186,7 +201,7 @@ def build_appointments(
             seq=seq,
             patient=patient,
             service_idx=i,
-            room=room,
+            room=pick_room(i),
             day=today,
             hour=hour,
             minute=minute,
@@ -201,16 +216,16 @@ def build_appointments(
     online_today_n = max(2, min(8, targets.appointments_today // 6))
     for j in range(online_today_n):
         patient = active_patients[(j + 3) % len(active_patients)]
-        room = rooms[(j + 1) % len(rooms)]
         hour = 19 + (j % 3)
         minute = (j * 17) % 60
         channel = "ONLINE_BOT" if j % 2 == 0 else "ONLINE_WEB"
         created = tehran_day_window(today, 8 + (j % 4), (j * 13) % 60, 1)[0]
+        online_svc = (j * 2) if rooms else (j + 11)
         add(
             seq=seq,
             patient=patient,
-            service_idx=j + 11,
-            room=room,
+            service_idx=online_svc,
+            room=pick_room(online_svc, salt=1),
             day=today,
             hour=hour,
             minute=minute,
@@ -229,7 +244,7 @@ def build_appointments(
             seq=seq,
             patient=patient,
             service_idx=i + 3,
-            room=rooms[i % len(rooms)],
+            room=pick_room(i + 3),
             day=tomorrow,
             hour=9 + (i % 8),
             minute=(i * 11) % 60,
@@ -250,7 +265,7 @@ def build_appointments(
                 seq=seq,
                 patient=patient,
                 service_idx=g + line,
-                room=rooms[(g + line) % len(rooms)],
+                room=pick_room(g + line),
                 day=day,
                 hour=10 + line,
                 minute=15 * line,
@@ -261,8 +276,8 @@ def build_appointments(
             seq += 1
         bundle.multi_service_group_count += 1
 
-    # Manual overlap pairs on the same room/time (MANUAL pool bypasses ONLINE EXCLUDE).
-    overlap_room = rooms[0]
+    # Manual overlap pairs: share the same occupying resource (room or practitioner).
+    overlap_room = rooms[0] if rooms else None
     for o in range(targets.manual_overlap_pairs):
         day = today - timedelta(days=(o % 5))
         hour = 14
@@ -272,8 +287,8 @@ def build_appointments(
             add(
                 seq=seq,
                 patient=patient,
-                service_idx=o,
-                room=overlap_room,
+                service_idx=o if rooms else (o | 1),  # odd idx → practitioner-only when no rooms
+                room=overlap_room if rooms else None,
                 day=day,
                 hour=hour,
                 minute=minute,
@@ -288,11 +303,15 @@ def build_appointments(
     # Non-overlapping ONLINE sample (EXCLUDE applies only to occupying ONLINE rows).
     # Mix ONLINE_WEB / ONLINE_BOT; some created "today" for dashboard online metrics.
     online_count = min(200, max(20, targets.appointments // 100))
+    room_span = max(1, len(rooms))
+    pract_span = max(1, len(pract_resources))
     for i in range(online_count):
-        day = today + timedelta(days=3 + (i // (12 * len(rooms))))
-        room = rooms[i % len(rooms)]
-        # 30-minute slots, unique per room across the sample.
-        slot_index = i // len(rooms)
+        # Prefer room-required services when rooms exist so ONLINE GiST stays on rooms.
+        service_idx = (i * 2) if rooms else i
+        day = today + timedelta(days=3 + (i // (12 * room_span)))
+        # 30-minute slots unique per occupying resource (room or practitioner).
+        span = room_span if rooms else pract_span
+        slot_index = i // span
         hour = 8 + (slot_index // 2) % 8
         minute = 0 if slot_index % 2 == 0 else 30
         patient = active_patients[(i + 41) % len(active_patients)]
@@ -305,8 +324,8 @@ def build_appointments(
         add(
             seq=seq,
             patient=patient,
-            service_idx=i,
-            room=room,
+            service_idx=service_idx,
+            room=pick_room(service_idx),
             day=day,
             hour=hour,
             minute=minute,
@@ -330,13 +349,12 @@ def build_appointments(
         else:
             day = today + timedelta(days=2 + (i % future_days))
         patient = active_patients[i % len(active_patients)]
-        room = rooms[i % len(rooms)]
         status = _pick_status(i, day=day, today=today)
         add(
             seq=seq,
             patient=patient,
             service_idx=i,
-            room=room,
+            room=pick_room(i),
             day=day,
             hour=8 + (i % 10),
             minute=(i * 13) % 60,

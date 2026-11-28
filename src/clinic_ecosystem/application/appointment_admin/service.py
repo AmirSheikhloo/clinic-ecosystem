@@ -6,7 +6,10 @@ Exposed operations for MANUAL pool appointments:
   and lock order (clause 783),
 * check_in (CONFIRMED -> CHECKED_IN),
 * complete (CHECKED_IN -> COMPLETED),
-* mark_no_show (CONFIRMED -> NO_SHOW) only after scheduled_start_at_utc.
+* mark_no_show (CONFIRMED -> NO_SHOW) only after scheduled_start_at_utc,
+* correct_status (CHECKED_IN|COMPLETED|NO_SHOW|CANCELLED -> CONFIRMED) —
+  distinct from ordinary cancel/complete/no-show; requires reason + permission;
+  preserves append-only arrival/service facts (ACR D09-10).
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from clinic_ecosystem.application.shared.errors import (
 from clinic_ecosystem.domain.access.permissions import ALLOW_MANUAL_OVERBOOKING
 from clinic_ecosystem.domain.scheduling.transitions import (
     InvalidStatusTransition,
+    validate_correction,
     validate_transition,
 )
 from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
@@ -226,6 +230,190 @@ class AppointmentLifecycleService:
             actor, appointment_id, expected_version,
             to_status="NO_SHOW", event_type="appointment.no_show",
         )
+
+    async def correct_status(
+        self,
+        actor: Actor,
+        granted: set[str],
+        appointment_id: UUID,
+        expected_version: int,
+        reason: str,
+        *,
+        acknowledge_overlap: bool = False,
+        acknowledged_conflict_ids: list[UUID] | None = None,
+    ) -> dict[str, Any]:
+        """Correct a mistaken outcome back to CONFIRMED (waiting).
+
+        Distinct from cancel / complete / no-show. Restores occupying
+        allocations when capacity was released. Prior arrival/service facts
+        remain append-only historical evidence (never deleted).
+        """
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValidationFailed("Correction reason is required", code="reason_required")
+        if len(reason) > MAX_REASON:
+            raise ValidationFailed("Reason is too long", code="reason_too_long")
+
+        current = await self._admin.get_appointment(
+            tenant_id=actor.tenant_id, appointment_id=appointment_id
+        )
+        if current is None:
+            raise NotFound("Appointment not found", code="appointment_not_found")
+        self._require_manual_pool(current)
+        from_status = current["status"]
+        try:
+            action = validate_correction(from_status=from_status, to_status="CONFIRMED")
+        except InvalidStatusTransition as exc:
+            raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
+
+        allocations = await self._admin.get_allocations(
+            tenant_id=actor.tenant_id, appointment_id=appointment_id
+        )
+        resource_ids = sorted({a["resource_id"] for a in allocations})
+        await self._repo.lock_resources(actor.tenant_id, resource_ids)
+
+        # Capacity reclaim for statuses that released allocations.
+        needs_reclaim = from_status in {"COMPLETED", "NO_SHOW", "CANCELLED"}
+        snapshot: list[dict[str, Any]] | None = None
+        candidates: list[UUID] = []
+        if needs_reclaim and resource_ids:
+            candidates = [
+                c
+                for c in await self._repo.discover_overlapping_appointment_ids(
+                    tenant_id=actor.tenant_id,
+                    resource_ids=resource_ids,
+                    start_at_utc=current["scheduled_start_at_utc"],
+                    end_at_utc=current["scheduled_end_at_utc"],
+                )
+                if c != appointment_id
+            ]
+
+        appt = await self._lock_and_load(
+            actor, appointment_id, expected_version, candidates or None
+        )
+        self._require_manual_pool(appt)
+        if appt["status"] != from_status:
+            raise PreconditionFailed(
+                "Appointment was modified by someone else",
+                extra={"current_version": appt["aggregate_version"]},
+            )
+
+        if needs_reclaim and resource_ids:
+            facts = [
+                f
+                for f in await self._repo.find_overlap_facts(
+                    tenant_id=actor.tenant_id,
+                    resource_ids=resource_ids,
+                    start_at_utc=appt["scheduled_start_at_utc"],
+                    end_at_utc=appt["scheduled_end_at_utc"],
+                )
+                if f.appointment_id != appointment_id
+            ]
+            if facts:
+                if ALLOW_MANUAL_OVERBOOKING not in granted:
+                    raise Conflict(
+                        "Cannot reclaim capacity: overlapping appointments occupy resources",
+                        code="capacity_conflict",
+                        extra={"conflicts": await self._display_conflicts(actor, facts)},
+                    )
+                current_ids = {f.appointment_id for f in facts}
+                ack_ids = set(acknowledged_conflict_ids or [])
+                if not acknowledge_overlap or ack_ids != current_ids:
+                    raise Conflict(
+                        "Overlap acknowledgement is required to reclaim capacity",
+                        code="manual_overlap_acknowledgement_required",
+                        extra={"conflicts": await self._display_conflicts(actor, facts)},
+                    )
+                snapshot = [
+                    {
+                        "appointment_id": str(f.appointment_id),
+                        "booking_channel": f.booking_channel,
+                        "capacity_pool": f.capacity_pool,
+                        "scheduled_start_at_utc": f.scheduled_start_at_utc.isoformat(),
+                        "scheduled_end_at_utc": f.scheduled_end_at_utc.isoformat(),
+                    }
+                    for f in {f.appointment_id: f for f in facts}.values()
+                ]
+
+        now = datetime.now(timezone.utc)
+        version = await self._admin.transition_appointment(
+            tenant_id=actor.tenant_id,
+            appointment_id=appointment_id,
+            expected_version=expected_version,
+            new_status="CONFIRMED",
+            start_at_utc=None,
+            end_at_utc=None,
+            now=now,
+        )
+        if version is None:
+            raise PreconditionFailed("Appointment was modified by someone else")
+
+        if needs_reclaim:
+            await self._admin.reactivate_allocations(
+                tenant_id=actor.tenant_id,
+                appointment_id=appointment_id,
+                to_status="CONFIRMED",
+            )
+        else:
+            # CHECKED_IN → CONFIRMED: allocations stay occupying; demote status only.
+            await self._admin.set_allocation_status(
+                tenant_id=actor.tenant_id,
+                appointment_id=appointment_id,
+                new_status="CONFIRMED",
+                from_states=("CHECKED_IN",),
+            )
+
+        await self._audit.append(
+            tenant_id=actor.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=actor.account_id,
+            operation="appointment.status_corrected",
+            target_type="appointment",
+            target_id=appointment_id,
+            details={
+                "action": action,
+                "from_status": from_status,
+                "to_status": "CONFIRMED",
+                "from_version": expected_version,
+                "to_version": version,
+                "reason": reason,
+                "capacity_reclaimed": needs_reclaim,
+                "overlap_acknowledged": snapshot is not None,
+                "facts_preserved": True,
+            },
+        )
+        if snapshot is not None:
+            await self._audit.append(
+                tenant_id=actor.tenant_id,
+                actor_type="USER_ACCOUNT",
+                actor_id=actor.account_id,
+                operation=ALLOW_MANUAL_OVERBOOKING,
+                target_type="appointment",
+                target_id=appointment_id,
+                details={
+                    "conflict_appointment_ids": [s["appointment_id"] for s in snapshot],
+                    "conflict_snapshot": snapshot,
+                    "context": "status_correction_capacity_reclaim",
+                },
+            )
+        await self._outbox.stage(
+            tenant_id=actor.tenant_id,
+            message_type="appointment.status_corrected",
+            payload={
+                "event_type": "appointment.status_corrected",
+                "appointment_id": str(appointment_id),
+                "from_status": from_status,
+                "to_status": "CONFIRMED",
+                "aggregate_version": version,
+            },
+        )
+        return {
+            "appointment_id": str(appointment_id),
+            "status": "CONFIRMED",
+            "aggregate_version": version,
+            "from_status": from_status,
+            "correction": True,
+        }
 
     async def reschedule(
         self,

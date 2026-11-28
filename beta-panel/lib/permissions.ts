@@ -32,6 +32,7 @@ export const P = {
   appointmentsCheckIn: "BETA02_APPOINTMENTS_CHECK_IN",
   appointmentsComplete: "BETA02_APPOINTMENTS_COMPLETE",
   appointmentsMarkNoShow: "BETA02_APPOINTMENTS_MARK_NO_SHOW",
+  appointmentsCorrectStatus: "BETA02_APPOINTMENTS_CORRECT_STATUS",
   auditView: "BETA02_AUDIT_VIEW",
   financeInvoiceView: "BETA02_FINANCE_INVOICE_VIEW",
   financeInvoiceDraft: "BETA02_FINANCE_INVOICE_DRAFT",

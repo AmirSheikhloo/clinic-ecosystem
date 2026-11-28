@@ -46,6 +46,7 @@ APPOINTMENTS_RESCHEDULE = "BETA02_APPOINTMENTS_RESCHEDULE"
 APPOINTMENTS_CHECK_IN = "BETA02_APPOINTMENTS_CHECK_IN"
 APPOINTMENTS_COMPLETE = "BETA02_APPOINTMENTS_COMPLETE"
 APPOINTMENTS_MARK_NO_SHOW = "BETA02_APPOINTMENTS_MARK_NO_SHOW"
+APPOINTMENTS_CORRECT_STATUS = "BETA02_APPOINTMENTS_CORRECT_STATUS"
 
 AUDIT_VIEW = "BETA02_AUDIT_VIEW"
 
@@ -112,6 +113,12 @@ _DEFS: tuple[PermissionDefinition, ...] = (
     PermissionDefinition(APPOINTMENTS_COMPLETE, "appointments", "اتمام نوبت", "Mark a checked-in appointment completed"),
     PermissionDefinition(
         APPOINTMENTS_MARK_NO_SHOW, "appointments", "ثبت عدم حضور", "Mark a confirmed appointment as no-show"
+    ),
+    PermissionDefinition(
+        APPOINTMENTS_CORRECT_STATUS,
+        "appointments",
+        "اصلاح وضعیت نوبت",
+        "Correct a mistaken outcome back to confirmed (distinct from cancel/complete/no-show)",
     ),
     PermissionDefinition(
         AUDIT_VIEW,

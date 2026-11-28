@@ -29,7 +29,7 @@ type Props = {
   onChanged: () => void;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
 };
-type Mode = "view" | "cancel" | "reschedule";
+type Mode = "view" | "cancel" | "reschedule" | "correct";
 type LifecycleAction = "check-in" | "complete" | "no-show";
 
 const LIFECYCLE_COPY: Record<LifecycleAction, { done: string; replayed: string; fallback: string }> = {
@@ -57,6 +57,8 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [histBusy, setHistBusy] = useState(false);
   const [histMsg, setHistMsg] = useState<string | null>(null);
+  const [correctReason, setCorrectReason] = useState("");
+  const [correctBusy, setCorrectBusy] = useState(false);
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
   const hist = useApiQuery<{ entry: { late_entry_reason: string; recorded_at_utc: string } | null }>(
@@ -99,6 +101,27 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
 
   const hasLifecycle = !!(detail?.can_check_in || detail?.can_complete || detail?.can_mark_no_show);
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
+  const canCorrect = !!detail?.can_correct_to_confirmed;
+
+  async function runCorrection() {
+    if (!detail || correctBusy || !correctReason.trim()) return;
+    setCorrectBusy(true);
+    setFailure(null);
+    const result = await apiJson(`/api/v1/appointments/${detail.appointment_id}/correct-status`, {
+      method: "POST",
+      version: detail.aggregate_version,
+      body: { reason: correctReason.trim() },
+      idempotencyKey: idem.keyFor({ id: detail.appointment_id, v: detail.aggregate_version, action: "correct" }),
+      fallbackMessage: "اصلاح وضعیت ناموفق بود",
+    });
+    setCorrectBusy(false);
+    if (!result.ok) {
+      setFailure(result);
+      return;
+    }
+    idem.reset();
+    done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت به در انتظار اصلاح شد");
+  }
 
   return (
     <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={onClose} testId="appointment-dialog">
@@ -120,7 +143,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               </StatusBadge>
             </div>
             {["COMPLETED", "CANCELLED", "NO_SHOW"].includes(detail.status) ? (
-              <p className="ds-hint">وضعیت این نوبت نهایی شده است. تغییر مستقیم وضعیت در این مرحله امکان‌پذیر نیست.</p>
+              <p className="ds-hint" data-testid="appointment-terminal-hint">
+                وضعیت این نوبت نهایی شده است. عملیات عادی پذیرش در دسترس نیست
+                {canCorrect ? "؛ در صورت ثبت اشتباه می‌توانید از «اصلاح وضعیت» استفاده کنید." : "."}
+              </p>
             ) : null}
             <section className="space-y-3 rounded-xl border border-[var(--ds-border)] p-4" aria-label="اطلاعات نوبت">
             <h3 className="ds-section-title">اطلاعات نوبت</h3>
@@ -137,13 +163,24 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               <h3 className="ds-section-title mb-2">پزشک و منابع نوبت</h3>
               <ul className="space-y-1 text-sm" data-testid="appointment-allocations">
                 {detail.allocations.map((a) => (
-                  <li key={a.resource_id} className="flex items-center gap-2">
+                  <li key={a.resource_id} className="flex items-center gap-2" data-resource-type={a.resource_type}>
                     <span className="text-[var(--ds-text-muted)]">{resourceTypeLabel(a.resource_type)}:</span>
                     <span className="font-medium">{a.resource_name}</span>
                   </li>
                 ))}
                 {!detail.allocations.length ? <li className="text-[var(--ds-text-muted)]">منبعی ثبت نشده است</li> : null}
               </ul>
+              {detail.missing_required_resources && detail.missing_required_resources.length > 0 ? (
+                <div className="mt-3">
+                  <Alert tone="warn" testId="appointment-missing-resources">
+                    منابع الزامی خدمت تخصیص نشده‌اند:{" "}
+                    {detail.missing_required_resources
+                      .map((m) => `${resourceTypeLabel(m.required_resource_type)} (${m.quantity_required})`)
+                      .join("، ")}
+                    . از پیکربندی خدمات و منابع برای تکمیل الزام استفاده کنید.
+                  </Alert>
+                </div>
+              ) : null}
             </section>
 
             {mode === "view" || (mode === "reschedule" && !detail.can_reschedule) ? (
@@ -192,6 +229,17 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       لغو نوبت
                     </Button>
                   ) : null}
+                  {canCorrect ? (
+                    <Button
+                      variant="subtle"
+                      icon="refresh"
+                      disabled={!!busy}
+                      onClick={() => { setMode("correct"); setCorrectReason(""); setFailure(null); }}
+                      data-testid="appointment-correct-status"
+                    >
+                      اصلاح وضعیت
+                    </Button>
+                  ) : null}
                 </div>
                 {failure ? (
                   <div className="space-y-2" data-testid="lifecycle-error">
@@ -201,7 +249,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     ) : null}
                   </div>
                 ) : null}
-                {!hasEdit && !hasLifecycle ? (
+                {!hasEdit && !hasLifecycle && !canCorrect ? (
                   <p className="text-sm text-[var(--ds-text-muted)]" data-testid="appointment-readonly">
                     فقط نوبت‌های دستیِ قابل‌اقدام در وضعیت مناسب، با مجوز مربوط، قابل تغییرند.
                   </p>
@@ -210,6 +258,43 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             ) : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
+            {mode === "correct" && canCorrect ? (
+              <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" data-testid="appointment-correct-panel" aria-label="اصلاح وضعیت نوبت">
+                <h3 className="ds-section-title">اصلاح وضعیت به در انتظار</h3>
+                <p className="ds-hint">
+                  برای تصحیح نتیجهٔ ثبت‌شدهٔ اشتباه (متمایز از لغو، تکمیل یا عدم حضور). سوابق حضور و خدمت حذف نمی‌شوند.
+                </p>
+                <input
+                  className="ds-input"
+                  placeholder="دلیل اصلاح وضعیت (الزامی)"
+                  value={correctReason}
+                  onChange={(e) => setCorrectReason(e.target.value)}
+                  maxLength={200}
+                  data-testid="appointment-correct-reason"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    loading={correctBusy}
+                    disabled={!correctReason.trim() || correctBusy}
+                    onClick={() => void runCorrection()}
+                    data-testid="appointment-correct-submit"
+                  >
+                    بازگردانی به در انتظار
+                  </Button>
+                  <Button variant="ghost" disabled={correctBusy} onClick={() => backToView(false)}>
+                    انصراف
+                  </Button>
+                </div>
+                {failure ? (
+                  <div className="space-y-2" data-testid="lifecycle-error">
+                    <Alert>{failureMessage(failure)}</Alert>
+                    {failure.status === 412 ? (
+                      <Button variant="ghost" onClick={() => backToView(true)}>بارگذاری مجدد جزئیات</Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
             {mode === "view" ? (
             <section className="space-y-2 border-t border-[var(--ds-border)] pt-4" data-testid="historical-entry">
               <button type="button" className="ds-btn ds-btn-subtle w-full justify-between" aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)} data-testid="historical-toggle">

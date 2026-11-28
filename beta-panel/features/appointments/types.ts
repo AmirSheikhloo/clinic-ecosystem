@@ -56,11 +56,23 @@ export type AppointmentDetails = CalendarItem & {
     resource_type: string;
     allocation_status: string;
   }>;
+  service_requirements?: Array<{
+    requirement_group: string;
+    required_resource_type: string;
+    specific_resource_id: string | null;
+    quantity_required: number;
+  }>;
+  missing_required_resources?: Array<{
+    requirement_group: string;
+    required_resource_type: string;
+    quantity_required: number;
+  }>;
   can_cancel: boolean;
   can_reschedule: boolean;
   can_check_in: boolean;
   can_complete: boolean;
   can_mark_no_show: boolean;
+  can_correct_to_confirmed?: boolean;
 };
 
 export type ManagementResponse = {
