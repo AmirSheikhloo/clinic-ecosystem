@@ -81,6 +81,7 @@ export function DashboardFilterPanel({
       className={`ds-adv-filters${open ? " is-open" : ""}`}
       data-testid="advanced-filters"
       aria-hidden={!open}
+      inert={!open}
     >
       <div className="ds-adv-filters-inner">
         <div className="ds-adv-filters-grid">
@@ -153,7 +154,7 @@ export function DashboardFilterPanel({
             testId="filter-ops"
           />
           <SelectMenu
-            label="کانال رزرو"
+            label="روش نوبت‌گیری"
             value={adv.channel}
             options={CHANNEL}
             onChange={(v) => patch({ channel: v })}

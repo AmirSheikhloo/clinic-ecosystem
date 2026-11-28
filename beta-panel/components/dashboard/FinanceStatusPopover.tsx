@@ -152,7 +152,7 @@ export function FinanceStatusPopover({
                 title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("CASH")}
               >
-                <Icon name="wallet" size="sm" className="text-[var(--ds-success)]" /> ثبت دریافت نقدی
+                <span className="ds-menu-icon" data-tone="green"><Icon name="wallet" size="md" /></span> ثبت دریافت نقدی
               </button>
               <button
                 type="button"
@@ -163,7 +163,7 @@ export function FinanceStatusPopover({
                 title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
                 onClick={() => void applyQuick("POS")}
               >
-                <Icon name="paymentCard" size="sm" className="text-[var(--ds-primary)]" /> ثبت دریافت با پوز
+                <span className="ds-menu-icon" data-tone="blue"><Icon name="paymentCard" size="md" /></span> ثبت دریافت با پوز
               </button>
             </>
           ) : null}
@@ -175,7 +175,7 @@ export function FinanceStatusPopover({
             data-testid="finance-quick-CARD_TO_CARD"
             title="درگاه زنده غیرفعال است"
           >
-            <Icon name="lock" size="sm" /> کارت‌به‌کارت · در نسخه آزمایشی غیرفعال
+            <span className="ds-menu-icon" data-tone="neutral"><Icon name="lock" size="md" /></span> کارت‌به‌کارت · در نسخه آزمایشی غیرفعال
           </button>
           {canRefund && canViewDetail && onOpenDetail ? (
             <button
@@ -186,7 +186,7 @@ export function FinanceStatusPopover({
               data-testid="finance-quick-REFUND"
               onClick={() => openDrawer("refund")}
             >
-              <Icon name="refresh" size="sm" /> استرداد وجه…
+              <span className="ds-menu-icon" data-tone="red"><Icon name="refresh" size="md" /></span> استرداد وجه…
             </button>
           ) : null}
           {canViewDetail && onOpenDetail ? <button
@@ -197,7 +197,7 @@ export function FinanceStatusPopover({
             data-testid="finance-quick-MORE"
             onClick={() => openDrawer("view")}
           >
-            <Icon name="list" size="sm" /> جزئیات مالی و صورتحساب…
+            <span className="ds-menu-icon" data-tone="purple"><Icon name="list" size="md" /></span> جزئیات مالی و صورتحساب…
           </button> : null}
           {error ? (
             <p className="mt-2 text-xs text-[var(--ds-danger)]" role="alert">

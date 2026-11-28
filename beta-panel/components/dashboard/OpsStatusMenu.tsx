@@ -155,7 +155,7 @@ export function OpsStatusMenu({
               data-testid="ops-action-complete"
               onClick={() => run("complete")}
             >
-              <Icon name="check" size="sm" className="text-[var(--ds-success)]" /> انجام شد
+              <span className="ds-menu-icon" data-tone="green"><Icon name="success" size="md" /></span> انجام شد
             </button>
           ) : null}
           {onOpenDetail && !terminal ? <button
@@ -166,7 +166,7 @@ export function OpsStatusMenu({
             data-testid="ops-action-not-performed"
             onClick={() => run("not-performed")}
           >
-            <Icon name="alert" size="sm" /> انجام نشد
+            <span className="ds-menu-icon" data-tone="amber"><Icon name="alert" size="md" /></span> انجام نشد
           </button> : null}
           {canCancel && status !== "CANCELLED" ? (
             <button
@@ -177,7 +177,7 @@ export function OpsStatusMenu({
               data-testid="ops-action-cancel"
               onClick={() => run("cancel")}
             >
-              <Icon name="close" size="sm" className="text-[var(--ds-danger)]" /> لغو نوبت
+              <span className="ds-menu-icon" data-tone="red"><Icon name="calendarX" size="md" /></span> لغو نوبت
             </button>
           ) : null}
           {canReschedule ? (
@@ -189,7 +189,7 @@ export function OpsStatusMenu({
               data-testid="ops-action-reschedule"
               onClick={() => run("reschedule")}
             >
-              <Icon name="calendarClock" size="sm" /> تغییر زمان نوبت
+              <span className="ds-menu-icon" data-tone="blue"><Icon name="calendarClock" size="md" /></span> تغییر زمان نوبت
             </button>
           ) : null}
           {onOpenDetail ? <button
@@ -200,7 +200,7 @@ export function OpsStatusMenu({
             data-testid="ops-action-other"
             onClick={() => run("other")}
           >
-            <Icon name="info" size="sm" /> {terminal ? "جزئیات نوبت" : "جزئیات و اصلاح وضعیت"}
+            <span className="ds-menu-icon" data-tone="teal"><Icon name="info" size="md" /></span> {terminal ? "جزئیات نوبت" : "جزئیات و اصلاح وضعیت"}
           </button> : null}
           {error ? (
             <p className="px-2 py-1 text-xs text-[var(--ds-danger)]" role="alert">

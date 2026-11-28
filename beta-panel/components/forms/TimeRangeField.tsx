@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
+import { normalizeInputDigits } from "@/lib/format/digits";
 
 export type TimeRangeValue = {
   from: string;
@@ -23,6 +24,22 @@ type Props = {
   enforceOrder?: boolean;
 };
 
+type TimeParts = { hour: string; minute: string };
+type RangeParts = { from: TimeParts; to: TimeParts };
+
+function splitTime(value: string): TimeParts {
+  const [hour = "", minute = ""] = value.split(":");
+  return { hour, minute };
+}
+function splitRange(value: TimeRangeValue): RangeParts {
+  return { from: splitTime(value.from), to: splitTime(value.to) };
+}
+function joinTime(parts: TimeParts): string {
+  if (!parts.hour && !parts.minute) return "";
+  if (!parts.hour || !parts.minute) return `${parts.hour}:${parts.minute}`;
+  return `${parts.hour.padStart(2, "0")}:${parts.minute.padStart(2, "0")}`;
+}
+
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isValidHhMm(value: string): boolean {
@@ -31,7 +48,7 @@ export function isValidHhMm(value: string): boolean {
 
 export function timeRangeError(value: TimeRangeValue, enforceOrder = true): string | null {
   if (!isValidHhMm(value.from) || !isValidHhMm(value.to)) {
-    return "ساعت باید به صورت 24ساعته HH:mm باشد";
+    return "ساعت و دقیقه را کامل و در محدوده مجاز وارد کنید";
   }
   if (enforceOrder && value.from && value.to && value.from > value.to) {
     return "ساعت شروع نباید بعد از ساعت پایان باشد";
@@ -54,9 +71,14 @@ export function TimeRangeField({
   enforceOrder = true,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value);
+  const [parts, setParts] = useState(() => splitRange(value));
   const anchor = useRef<HTMLButtonElement>(null);
+  const draft = { from: joinTime(parts.from), to: joinTime(parts.to) };
   const error = timeRangeError(draft, enforceOrder);
+  function updatePart(end: "from" | "to", part: keyof TimeParts, raw: string) {
+    const digits = normalizeInputDigits(raw).replace(/[^0-9]/g, "").slice(0, 2);
+    setParts((previous) => ({ ...previous, [end]: { ...previous[end], [part]: digits } }));
+  }
   const summary = [value.from && `از ${value.from}`, value.to && `تا ${value.to}`].filter(Boolean).join(" ");
   function apply(range: TimeRangeValue) {
     onChange(range);
@@ -67,18 +89,29 @@ export function TimeRangeField({
       <legend className="ds-field-label mb-1">{label}</legend>
       <button type="button" ref={anchor} className="ds-input flex items-center justify-between gap-2"
         aria-label={`${label}، ${summary || "همه ساعت‌ها"}`} aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => { setDraft(value); setOpen(!open); }}>
+        onClick={() => { setParts(splitRange(value)); setOpen(!open); }}>
         <span>{summary || "همه ساعت‌ها"}</span><Icon name="clock" size="sm" />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} returnFocusRef={anchor} role="dialog" label={label}>
-        <div className="w-64 max-w-full space-y-3 p-3">
-          <div className="grid grid-cols-2 gap-2">
+        <div className="w-72 max-w-full space-y-3 p-3">
+          <div className="ds-time-range-parts">
             {(["from", "to"] as const).map((end) => (
-              <label key={end} className="min-w-0 text-sm">
-                {end === "from" ? "از ساعت" : "تا ساعت"}
-                <input type="time" dir="ltr" className="ds-input mt-1" value={draft[end]} required={!openEnded}
-                  data-testid={`${testId}-${end}`} onChange={(event) => setDraft({ ...draft, [end]: event.target.value })} />
-              </label>
+              <div key={end} className="min-w-0 text-sm" role="group" aria-label={end === "from" ? "از ساعت" : "تا ساعت"}>
+                <span className="ds-field-label">{end === "from" ? "از ساعت" : "تا ساعت"}</span>
+                <div dir="ltr" className="ds-time-segments">
+                  {(["hour", "minute"] as const).map((part) => (
+                    <span key={part} className="contents">
+                      {part === "minute" ? <span aria-hidden="true">:</span> : null}
+                      <input type="text" inputMode="numeric" autoComplete="off" maxLength={2}
+                        className="ds-time-segment" placeholder={part === "hour" ? "HH" : "MM"}
+                        aria-label={`${end === "from" ? "شروع" : "پایان"} — ${part === "hour" ? "ساعت" : "دقیقه"}`}
+                        aria-invalid={!!error}
+                        data-testid={`${testId}-${end}-${part}`}
+                        value={parts[end][part]} onChange={(event) => updatePart(end, part, event.target.value)} />
+                    </span>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
           {error ? <p role="alert" className="ds-field-error">{error}</p> : null}

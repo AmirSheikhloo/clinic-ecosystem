@@ -84,10 +84,15 @@ test("advanced filters open with animation surface and clear-all resets", async 
   await expect(page.getByTestId("filter-gender")).toBeVisible();
   const timeRange = page.getByTestId("filter-time").getByRole("button");
   await timeRange.click();
-  await page.getByTestId("filter-time-from").fill("13:30");
-  await page.getByTestId("filter-time-to").fill("10:00");
+  await page.getByTestId("filter-time-from-hour").fill("۱۳");
+  await page.getByTestId("filter-time-from-minute").fill("۳۰");
+  await page.getByTestId("filter-time-to-hour").fill("10");
+  await page.getByTestId("filter-time-to-minute").fill("00");
+  await expect(page.getByTestId("filter-time-from-hour")).toHaveValue("13");
   await expect(page.getByRole("button", { name: "اعمال بازه" })).toBeDisabled();
-  await page.getByTestId("filter-time-to").fill("16:00");
+  await page.getByTestId("filter-time-to-hour").fill("25");
+  await expect(page.getByRole("button", { name: "اعمال بازه" })).toBeDisabled();
+  await page.getByTestId("filter-time-to-hour").fill("16");
   await page.getByRole("button", { name: "اعمال بازه" }).click();
   await expect(timeRange).toContainText("13:30");
   await page.getByTestId("filter-patient-name").fill("سارا");
@@ -95,6 +100,9 @@ test("advanced filters open with animation surface and clear-all resets", async 
   await page.getByTestId("clear-all-filters").click();
   await expect(page.getByTestId("filter-patient-name")).toHaveValue("");
   await expect(timeRange).toContainText("همه ساعت‌ها");
+  await page.getByTestId("filter-toggle").click();
+  await expect(page.getByTestId("advanced-filters")).toHaveAttribute("inert", "");
+  await expect.poll(async () => (await page.getByTestId("advanced-filters").boundingBox())?.height).toBeLessThan(2);
 });
 
 test("finance status opens Persian quick popover not English drawer first", async ({ page }) => {

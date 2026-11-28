@@ -41,6 +41,8 @@ export function OperationalStatusBadge({ status, needsStatus, appointmentId, int
       data-testid="ops-status-badge"
       data-presentation={presentation}
     >
+      {presentation === "waiting" ? <Icon name="clock" size="sm" /> : null}
+      {presentation === "not_performed" ? <Icon name="alert" size="sm" /> : null}
       {presentation === "needs_status" ? <Icon name="alert" size="sm" /> : null}
       {presentation === "completed" ? <Icon name="check" size="sm" /> : null}
       {presentation === "cancelled" ? <Icon name="close" size="sm" /> : null}
