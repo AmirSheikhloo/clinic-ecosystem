@@ -33,7 +33,7 @@ type InvoiceRow = {
   outstanding: number;
 };
 
-type InvoiceList = { items: InvoiceRow[] };
+type InvoiceList = { items: InvoiceRow[]; total?: number; limit?: number; offset?: number };
 
 type FinanceSummary = {
   posted_invoices: number;
@@ -85,6 +85,8 @@ function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
 export function FinanceView() {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adjDelta, setAdjDelta] = useState(-10_000);
   const [adjLineId, setAdjLineId] = useState("");
@@ -108,7 +110,13 @@ export function FinanceView() {
     refresh,
   );
   const invoices = useApiQuery<InvoiceList>(
-    status === "ready" && allowed ? "/api/v1/finance/invoices?limit=40" : null,
+    status === "ready" && allowed
+      ? `/api/v1/finance/invoices${buildQuery({
+          limit: 40,
+          offset,
+          status: statusFilter || undefined,
+        })}`
+      : null,
     "بارگذاری صورتحساب‌ها ناموفق بود",
     refresh,
   );
@@ -335,6 +343,26 @@ export function FinanceView() {
 
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
+          <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">
+            <SelectField
+              label="وضعیت صورتحساب"
+              value={statusFilter}
+              data-testid="finance-status-filter"
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setOffset(0);
+                setSelectedId(null);
+              }}
+            >
+              <option value="">همه</option>
+              <option value="DRAFT">پیش‌نویس</option>
+              <option value="POSTED">ثبت‌شده</option>
+              <option value="VOID">باطل‌شده</option>
+            </SelectField>
+            <p className="text-sm text-[var(--ds-text-muted)] tabular-nums" data-testid="finance-invoice-total">
+              مجموع: {formatCount(invoices.data?.total ?? invoices.data?.items.length ?? 0)}
+            </p>
+          </div>
           {!invoices.loading && (invoices.data?.items.length ?? 0) === 0 ? (
             <EmptyState title="صورتحسابی نیست" description="هنوز صورتحسابی در پایگاه نمایشی ثبت نشده است." />
           ) : (
@@ -377,6 +405,28 @@ export function FinanceView() {
               ))}
             </ul>
           )}
+          {(invoices.data?.total ?? 0) > 40 ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={offset <= 0}
+                onClick={() => setOffset((v) => Math.max(0, v - 40))}
+                data-testid="finance-page-prev"
+              >
+                قبلی
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={offset + 40 >= (invoices.data?.total ?? 0)}
+                onClick={() => setOffset((v) => v + 40)}
+                data-testid="finance-page-next"
+              >
+                بعدی
+              </Button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
