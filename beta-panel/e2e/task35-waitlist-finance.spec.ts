@@ -24,6 +24,10 @@ test("Task 35: waitlist filters/create + finance Persian status labels", async (
   await expect(page.getByTestId("waitlist-create-form")).toBeVisible();
   await expect(page.getByTestId("waitlist-patient-search")).toBeVisible();
   await expect(page.getByTestId("waitlist-service-select")).toBeVisible();
+  await expect(page.getByTestId("waitlist-create-submit")).toBeVisible();
+  // Toggle again collapses the create form (Task 35 waitlist create affordance).
+  await page.getByTestId("waitlist-toggle-create").click();
+  await expect(page.getByTestId("waitlist-create-form")).toHaveCount(0);
   // Existing seeded OPEN rows should not show raw English OPEN as badge text.
   const items = page.getByTestId("waitlist-item");
   if (await items.count()) {
