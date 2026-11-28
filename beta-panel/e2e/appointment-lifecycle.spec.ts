@@ -52,15 +52,18 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await dialog.getByTestId("appointment-correct-reason").fill("ثبت حضور اشتباهی");
   await dialog.getByTestId("appointment-correct-submit").click();
   await expectToast(page, "وضعیت به در انتظار اصلاح شد");
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   await row.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-status")).toContainText("تأییدشده");
   await dialog.getByTestId("appointment-check-in").click();
   await expectToast(page, "حضور ثبت شد");
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
   await row.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-status")).toContainText("حضور");
   await dialog.getByTestId("appointment-complete").click();
   await expectToast(page, "نوبت تکمیل شد");
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   // Terminal appointment remains inspectable and correctable for authorized staff.
   await page.getByTestId("filter-status").selectOption("COMPLETED");
@@ -71,6 +74,7 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-check-in")).toHaveCount(0);
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCount(0);
   await page.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   await gotoNav(page, "داشبورد", "dashboard-page");
   await expect(page.getByTestId("dashboard-count")).toHaveText(/^\d+$/, { timeout: 30_000 });
