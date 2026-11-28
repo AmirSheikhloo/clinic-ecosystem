@@ -279,7 +279,7 @@ export function DashboardView() {
         <EmptyState icon="info" title="برای حساب شما شاخصی قابل نمایش نیست" description="مجوزهای لازم برای مشاهدهٔ آمار تخصیص داده نشده است." />
       ) : null}
 
-      <AppointmentFinanceDrawer target={financeTarget} onClose={() => setFinanceTarget(null)} />
+      <AppointmentFinanceDrawer target={financeTarget} onClose={() => setFinanceTarget(null)} onChanged={bump} />
       {detailAppointmentId ? (
         <AppointmentDetailsDialog
           initialMode={detailMode}

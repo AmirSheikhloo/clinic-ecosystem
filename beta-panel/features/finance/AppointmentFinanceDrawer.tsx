@@ -81,6 +81,7 @@ type InvoiceDetail = {
 type Props = {
   target: FinanceDrawerTarget | null;
   onClose: () => void;
+  onChanged?: () => void;
 };
 
 function tone(fs: string) {
@@ -94,7 +95,7 @@ function tone(fs: string) {
  * Does not mutate historical verified financial facts — only appends discounts/
  * adjustments/refunds through authorized APIs.
  */
-export function AppointmentFinanceDrawer({ target, onClose }: Props) {
+export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) {
   const { can, status } = useSession();
   const toast = useToast();
   const idem = useIdempotencyKey();
@@ -150,7 +151,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
   const [selectedAllocation, setSelectedAllocation] = useState("");
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
   const refundEligible = apply?.refundable_irr ?? 0;
-  const paid = history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : -item.amount_irr), 0);
+  const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
   const payable = serviceLine?.patient_payable_amount ?? 0;
   const outstanding = Math.max(0, payable - paid);
   const paymentStatus = paid <= 0 ? "UNPAID" : outstanding > 0 ? "PARTIAL" : "PAID";
@@ -284,6 +285,7 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
     toast.success(op === "discount" ? "تخفیف ثبت شد" : op === "adjust" ? "تعدیل ثبت شد" : "استرداد ثبت شد");
     resetOp();
     setRefresh((v) => v + 1);
+    onChanged?.();
   }
 
   const reasons =
@@ -349,9 +351,13 @@ export function AppointmentFinanceDrawer({ target, onClose }: Props) {
                     {appointmentLines.map((line) => <option key={line.id} value={line.id}>{line.description}</option>)}
                   </SelectField>
                 ) : null}
+                <div>
+                  <h4 className="ds-section-title">مبالغ ردیف خدمت</h4>
+                  <p className="ds-hint">{serviceLine.description}</p>
+                </div>
                 <dl className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--ds-surface-muted)] p-3 text-sm">
                   <div><dt>سهم بیمار</dt><dd>{formatCount(payable)} ریال</dd></div>
-                  <div><dt>پرداخت خالص</dt><dd>{formatCount(paid)} ریال</dd></div>
+                  <div><dt>مبلغ پرداخت‌شده (خالص)</dt><dd>{formatCount(paid)} ریال</dd></div>
                   <div><dt>مانده قابل پرداخت</dt><dd data-testid="finance-drawer-outstanding">{formatCount(outstanding)} ریال</dd></div>
                 </dl>
                 <div>
