@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -32,10 +32,22 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
   const allowed = can(P.patientsViewProfile);
   const query = useApiQuery<PatientRow>(allowed ? `/api/v1/patients/${patientId}` : null, "بارگذاری پرونده ناموفق بود");
 
+  // Never keep the previous patient's override when soft-navigating between dossiers.
+  useEffect(() => {
+    setOverride(null);
+    setStatusError(null);
+    setConfirming(false);
+  }, [patientId]);
+
   if (status === "loading") return <PageSkeleton />;
   if (!allowed) return <AccessDenied what="مشاهدهٔ پروندهٔ بیمار" />;
 
-  const patient = override && query.data && override.aggregate_version >= query.data.aggregate_version ? override : query.data;
+  const overrideForPatient =
+    override && override.patient_profile_id === patientId ? override : null;
+  const patient =
+    overrideForPatient && query.data && overrideForPatient.aggregate_version >= query.data.aggregate_version
+      ? overrideForPatient
+      : query.data;
 
   async function toggleActive(target: PatientRow) {
     if (busy) return;

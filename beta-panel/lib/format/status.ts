@@ -43,3 +43,23 @@ export function bookingChannelLabel(channel: string): string {
 export function capacityPoolLabel(pool: string): string {
   return pool === "MANUAL" ? "ظرفیت دستی" : "ظرفیت آنلاین";
 }
+
+const WAITLIST_STATUS_FA: Record<string, string> = {
+  OPEN: "باز",
+  CONTACTED: "تماس گرفته‌شده",
+  CANCELLED: "لغوشده",
+  EXPIRED: "منقضی",
+  CONVERTED: "تبدیل‌شده به نوبت",
+};
+
+export function waitlistStatusLabel(status: string): string {
+  return WAITLIST_STATUS_FA[status] ?? status;
+}
+
+export function waitlistStatusTone(status: string): StatusTone {
+  if (status === "OPEN") return "info";
+  if (status === "CONTACTED") return "ok";
+  if (status === "CANCELLED" || status === "EXPIRED") return "danger";
+  if (status === "CONVERTED") return "neutral";
+  return "neutral";
+}

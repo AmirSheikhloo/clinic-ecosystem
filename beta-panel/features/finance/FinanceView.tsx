@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { useSession } from "@/components/session/SessionProvider";
+import { SelectField } from "@/components/forms/SelectField";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
@@ -10,10 +13,14 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
+import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import Link from "next/link";
-import { useState } from "react";
+import {
+  ADJUSTMENT_REASONS,
+  REFUND_REASONS,
+  reasonRequiresExplanation,
+} from "./finance-reasons";
 
 type InvoiceRow = {
   id: string;
@@ -38,30 +45,56 @@ type FinanceSummary = {
   net_collected_irr: number;
 };
 
+type AllocationRow = {
+  id: string;
+  receipt_id: string;
+  invoice_line_id: string;
+  allocation_kind: string;
+  amount_irr: number;
+  payment_method: string;
+};
+
 type InvoiceDetail = {
   id: string;
   status: string;
   lines: Array<{ id: string; description: string; patient_payable_amount: number }>;
-  allocations: Array<{
-    id: string;
-    receipt_id: string;
-    invoice_line_id: string;
-    allocation_kind: string;
-    amount_irr: number;
-    payment_method: string;
-  }>;
+  allocations: Array<AllocationRow>;
   outstanding: number;
   allocated_total: number;
   financial_status: string;
 };
 
+function refundableForApply(detail: InvoiceDetail, apply: AllocationRow): number {
+  const reversed = detail.allocations
+    .filter((a) => a.allocation_kind === "REVERSE" && a.invoice_line_id === apply.invoice_line_id)
+    .reduce((sum, a) => sum + a.amount_irr, 0);
+  // Refund rows appear as separate refund receipts; remaining is APPLY − REVERSE
+  // (server auto-REVERSE closes the gap). Cap at APPLY amount.
+  return Math.max(0, apply.amount_irr - reversed);
+}
+
+function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
+  if (fs === "PAID" || fs === "ZERO_PAYABLE") return "ok";
+  if (fs === "PARTIAL" || fs === "PARTIAL_REFUND") return "warn";
+  if (fs === "FULL_REFUND" || fs === "UNPAID") return "danger";
+  return "neutral";
+}
+
 export function FinanceView() {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [adjDelta, setAdjDelta] = useState(-10000);
+  const [adjDelta, setAdjDelta] = useState(-10_000);
+  const [adjLineId, setAdjLineId] = useState("");
+  const [adjReason, setAdjReason] = useState(ADJUSTMENT_REASONS[0].code);
+  const [adjExplain, setAdjExplain] = useState("");
+  const [refundAllocId, setRefundAllocId] = useState("");
+  const [refundAmount, setRefundAmount] = useState(10_000);
+  const [refundReason, setRefundReason] = useState(REFUND_REASONS[0].code);
+  const [refundExplain, setRefundExplain] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const allowed = can(P.financeInvoiceView);
   const today = tehranTodayYmd();
   const bounds = tehranDayBoundsUtc(today);
@@ -83,6 +116,14 @@ export function FinanceView() {
     refresh,
   );
 
+  const applyAllocations = useMemo(
+    () => (detail.data?.allocations ?? []).filter((a) => a.allocation_kind === "APPLY"),
+    [detail.data],
+  );
+
+  const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
+  const maxRefundable = selectedApply && detail.data ? refundableForApply(detail.data, selectedApply) : 0;
+
   if (status === "loading") return <PageSkeleton />;
   if (!allowed && !can(P.financeSummary)) {
     return (
@@ -93,26 +134,35 @@ export function FinanceView() {
     );
   }
 
-  const tone = (fs: string) => (fs === "PAID" ? "ok" : fs === "PARTIAL" ? "warn" : "danger");
-
   async function applyAdjustment() {
     if (!detail.data || !can(P.financeAdjustment) || detail.data.lines.length === 0) return;
+    const lineId = adjLineId || detail.data.lines[0].id;
+    if (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) {
+      setActionError("برای دلیل «سایر» توضیح الزامی است");
+      return;
+    }
+    if (!Number.isInteger(adjDelta) || adjDelta === 0) {
+      setActionError("مبلغ تعدیل باید عدد صحیح غیرصفر باشد");
+      return;
+    }
     setBusy(true);
     setActionMsg(null);
+    setActionError(null);
     const result = await apiJson("/api/v1/finance/adjustments", {
       method: "POST",
       body: {
         invoice_id: detail.data.id,
-        invoice_line_id: detail.data.lines[0].id,
+        invoice_line_id: lineId,
         adjustment_kind: adjDelta < 0 ? "POST_PAYMENT_DISCOUNT" : "CORRECTION",
         patient_delta_irr: adjDelta,
-        reason_code: "UI_ADJUSTMENT",
-        reason_text: "تعدیل از فضای مالی",
+        reason_code: adjReason,
+        reason_text: adjExplain.trim() || ADJUSTMENT_REASONS.find((r) => r.code === adjReason)?.labelFa || "تعدیل",
       },
+      fallbackMessage: "ثبت تعدیل ناموفق بود",
     });
     setBusy(false);
     if (!result.ok) {
-      setActionMsg(result.message);
+      setActionError(result.message);
       return;
     }
     setActionMsg("تعدیل ثبت شد");
@@ -120,33 +170,40 @@ export function FinanceView() {
   }
 
   async function applyRefund() {
-    if (!detail.data || !can(P.financeRefund)) return;
-    const apply = detail.data.allocations.find((a) => a.allocation_kind === "APPLY");
-    if (!apply) {
-      setActionMsg("تخصیص قابل استرداد نیست");
+    if (!detail.data || !can(P.financeRefund) || !selectedApply) return;
+    if (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) {
+      setActionError("برای دلیل «سایر» توضیح الزامی است");
+      return;
+    }
+    const amount = Math.min(Math.max(0, Math.trunc(refundAmount)), maxRefundable);
+    if (amount <= 0) {
+      setActionError("مبلغ استرداد باید مثبت و حداکثر برابر مبلغ قابل استرداد باشد");
       return;
     }
     setBusy(true);
     setActionMsg(null);
+    setActionError(null);
     const result = await apiJson("/api/v1/finance/refunds", {
       method: "POST",
       body: {
-        original_receipt_id: apply.receipt_id,
+        original_receipt_id: selectedApply.receipt_id,
         invoice_id: detail.data.id,
-        invoice_line_id: apply.invoice_line_id,
-        original_allocation_id: apply.id,
-        amount_irr: Math.min(apply.amount_irr, 10_000),
-        refund_method: apply.payment_method === "POS" ? "POS" : "CASH",
-        reason_code: "UI_REFUND",
-        idempotency_key: `ui-refund-${apply.id}-${Date.now()}`,
+        invoice_line_id: selectedApply.invoice_line_id,
+        original_allocation_id: selectedApply.id,
+        amount_irr: amount,
+        refund_method: selectedApply.payment_method === "POS" ? "POS" : "CASH",
+        reason_code: refundReason,
+        reason_text: refundExplain.trim() || REFUND_REASONS.find((r) => r.code === refundReason)?.labelFa || "استرداد",
+        idempotency_key: `ui-refund-${selectedApply.id}-${amount}-${refundReason}`,
       },
+      fallbackMessage: "ثبت استرداد ناموفق بود",
     });
     setBusy(false);
     if (!result.ok) {
-      setActionMsg(result.message);
+      setActionError(result.message);
       return;
     }
-    setActionMsg("استرداد ثبت شد");
+    setActionMsg(`استرداد ${formatCount(amount)} ریال ثبت شد`);
     setRefresh((v) => v + 1);
   }
 
@@ -163,7 +220,12 @@ export function FinanceView() {
       />
       {summary.error ? <Alert>{summary.error.message}</Alert> : null}
       {invoices.error ? <Alert testId="finance-error">{invoices.error.message}</Alert> : null}
-      {actionMsg ? <Alert testId="finance-action-msg">{actionMsg}</Alert> : null}
+      {actionError ? <Alert testId="finance-action-error">{actionError}</Alert> : null}
+      {actionMsg ? (
+        <Alert tone="ok" testId="finance-action-msg">
+          {actionMsg}
+        </Alert>
+      ) : null}
 
       {can(P.financeSummary) && summary.data ? (
         <section className="ds-metric-grid" aria-label="خلاصه مالی امروز" data-testid="finance-summary">
@@ -195,19 +257,31 @@ export function FinanceView() {
           ) : (
             <ul className="space-y-2">
               {(invoices.data?.items ?? []).map((inv) => (
-                <li key={inv.id} className="ds-card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="finance-invoice">
+                <li
+                  key={inv.id}
+                  className="ds-card flex flex-wrap items-center justify-between gap-3 p-4"
+                  data-testid="finance-invoice"
+                >
                   <div>
-                    <p className="font-medium tabular-nums">{inv.invoice_number ?? inv.id.slice(0, 8)}</p>
+                    <p className="font-medium tabular-nums">{inv.invoice_number ?? `صورتحساب ${inv.id.slice(0, 8)}`}</p>
                     <p className="text-xs text-[var(--ds-text-muted)]">
-                      قابل پرداخت {formatCount(inv.patient_payable_total)} · پرداخت‌شده {formatCount(inv.allocated_total)} · مانده{" "}
-                      {formatCount(inv.outstanding)}
+                      {invoiceLifecycleFa(inv.status)} · قابل پرداخت {formatCount(inv.patient_payable_total)} · پرداخت‌شده{" "}
+                      {formatCount(inv.allocated_total)} · مانده {formatCount(inv.outstanding)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <StatusBadge tone={tone(inv.financial_status)}>{inv.financial_status}</StatusBadge>
+                    <StatusBadge tone={financeTone(inv.financial_status)}>
+                      {financialStatusFa(inv.financial_status)}
+                    </StatusBadge>
                     <Button
                       variant="ghost"
-                      onClick={() => setSelectedId(inv.id)}
+                      onClick={() => {
+                        setSelectedId(inv.id);
+                        setAdjLineId("");
+                        setRefundAllocId("");
+                        setActionError(null);
+                        setActionMsg(null);
+                      }}
                       data-testid="finance-open-invoice"
                     >
                       جزئیات
@@ -227,8 +301,11 @@ export function FinanceView() {
         <section className="ds-card space-y-4 p-5" data-testid="finance-invoice-detail">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="ds-section-title">جزئیات صورتحساب</h2>
-            <StatusBadge tone={tone(detail.data.financial_status)}>{detail.data.financial_status}</StatusBadge>
+            <StatusBadge tone={financeTone(detail.data.financial_status)}>
+              {financialStatusFa(detail.data.financial_status)}
+            </StatusBadge>
           </div>
+          <p className="text-sm text-[var(--ds-text-muted)]">{invoiceLifecycleFa(detail.data.status)}</p>
           <ul className="space-y-1 text-sm">
             {detail.data.lines.map((ln) => (
               <li key={ln.id} className="flex justify-between gap-2">
@@ -242,28 +319,134 @@ export function FinanceView() {
           </p>
 
           {can(P.financeAdjustment) && detail.data.status === "POSTED" ? (
-            <div className="flex flex-wrap items-end gap-2 border-t border-[var(--ds-border)] pt-3">
-              <label className="text-sm">
-                تعدیل (ریال، منفی = کاهش بدهی)
-                <input
-                  type="number"
-                  className="ds-input mt-1"
-                  value={adjDelta}
-                  onChange={(e) => setAdjDelta(Number(e.target.value) || 0)}
-                  data-testid="finance-adj-delta"
-                />
-              </label>
-              <Button loading={busy} onClick={() => void applyAdjustment()} data-testid="finance-adjust">
-                ثبت تعدیل
-              </Button>
+            <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
+              <h3 className="text-sm font-semibold text-[var(--ds-heading)]">تعدیل مالی</h3>
+              <div className="flex flex-wrap items-end gap-2">
+                <SelectField
+                  label="ردیف خدمت"
+                  value={adjLineId || detail.data.lines[0]?.id || ""}
+                  data-testid="finance-adj-line"
+                  onChange={(e) => setAdjLineId(e.target.value)}
+                >
+                  {detail.data.lines.map((ln) => (
+                    <option key={ln.id} value={ln.id}>
+                      {ln.description}
+                    </option>
+                  ))}
+                </SelectField>
+                <label className="text-sm">
+                  تعدیل (ریال، منفی = کاهش بدهی)
+                  <input
+                    type="number"
+                    className="ds-input mt-1"
+                    value={adjDelta}
+                    onChange={(e) => setAdjDelta(Math.trunc(Number(e.target.value) || 0))}
+                    data-testid="finance-adj-delta"
+                  />
+                </label>
+                <SelectField
+                  label="دلیل"
+                  value={adjReason}
+                  data-testid="finance-adj-reason"
+                  onChange={(e) => setAdjReason(e.target.value)}
+                >
+                  {ADJUSTMENT_REASONS.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.labelFa}
+                    </option>
+                  ))}
+                </SelectField>
+                {reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) ? (
+                  <label className="text-sm">
+                    توضیح
+                    <input
+                      className="ds-input mt-1"
+                      value={adjExplain}
+                      onChange={(e) => setAdjExplain(e.target.value)}
+                      data-testid="finance-adj-explain"
+                    />
+                  </label>
+                ) : null}
+                <Button loading={busy} onClick={() => void applyAdjustment()} data-testid="finance-adjust">
+                  ثبت تعدیل
+                </Button>
+              </div>
             </div>
           ) : null}
 
-          {can(P.financeRefund) && detail.data.allocations.some((a) => a.allocation_kind === "APPLY") ? (
-            <div className="border-t border-[var(--ds-border)] pt-3">
-              <Button loading={busy} variant="danger" onClick={() => void applyRefund()} data-testid="finance-refund">
-                استرداد جزئی (تا 10,000 ریال)
-              </Button>
+          {can(P.financeRefund) && applyAllocations.length > 0 ? (
+            <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
+              <h3 className="text-sm font-semibold text-[var(--ds-heading)]">استرداد</h3>
+              <div className="flex flex-wrap items-end gap-2">
+                <SelectField
+                  label="تخصیص پرداخت"
+                  value={selectedApply?.id ?? ""}
+                  data-testid="finance-refund-alloc"
+                  onChange={(e) => {
+                    setRefundAllocId(e.target.value);
+                    const next = applyAllocations.find((a) => a.id === e.target.value);
+                    if (next && detail.data) {
+                      setRefundAmount(Math.min(refundAmount, refundableForApply(detail.data, next)) || 0);
+                    }
+                  }}
+                >
+                  {applyAllocations.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.payment_method} · {formatCount(a.amount_irr)} ریال
+                    </option>
+                  ))}
+                </SelectField>
+                <label className="text-sm">
+                  مبلغ استرداد (حداکثر {formatCount(maxRefundable)})
+                  <input
+                    type="number"
+                    className="ds-input mt-1"
+                    min={0}
+                    max={maxRefundable}
+                    step={1}
+                    value={refundAmount}
+                    onChange={(e) => setRefundAmount(Math.trunc(Number(e.target.value) || 0))}
+                    data-testid="finance-refund-amount"
+                  />
+                </label>
+                <SelectField
+                  label="دلیل"
+                  value={refundReason}
+                  data-testid="finance-refund-reason"
+                  onChange={(e) => setRefundReason(e.target.value)}
+                >
+                  {REFUND_REASONS.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.labelFa}
+                    </option>
+                  ))}
+                </SelectField>
+                {reasonRequiresExplanation(REFUND_REASONS, refundReason) ? (
+                  <label className="text-sm">
+                    توضیح
+                    <input
+                      className="ds-input mt-1"
+                      value={refundExplain}
+                      onChange={(e) => setRefundExplain(e.target.value)}
+                      data-testid="finance-refund-explain"
+                    />
+                  </label>
+                ) : null}
+                <Button
+                  loading={busy}
+                  variant="danger"
+                  disabled={maxRefundable <= 0}
+                  onClick={() => void applyRefund()}
+                  data-testid="finance-refund"
+                >
+                  ثبت استرداد
+                </Button>
+              </div>
+              {maxRefundable <= 0 ? (
+                <p className="text-xs text-[var(--ds-text-muted)]" data-testid="finance-refund-exhausted">
+                  مبلغ قابل استرداد برای این تخصیص صفر است.
+                </p>
+              ) : null}
             </div>
           ) : null}
         </section>
