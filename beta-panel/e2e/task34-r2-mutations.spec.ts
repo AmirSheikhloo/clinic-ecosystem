@@ -250,13 +250,15 @@ test("R2-MUT-03 dashboard metric filter + page size + finance drawer", async ({ 
       await page.getByTestId("appointment-open-finance").click();
     }
   }
+  const financeDrawer = page
+    .getByTestId("appointment-finance-drawer")
+    .or(page.getByTestId("finance-drawer"));
+  await expect(financeDrawer).toBeVisible({ timeout: 30_000 });
+  // Empty state is nested inside finance-drawer-body after PO refinements — do not
+  // .or() empty with its parent or Playwright strict mode matches both nodes.
   await expect(
-    page.getByTestId("appointment-finance-drawer").or(page.getByTestId("finance-drawer")),
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page
+    financeDrawer
       .getByTestId("finance-drawer-body")
-      .or(page.getByTestId("finance-drawer-invoice"))
-      .or(page.getByTestId("finance-drawer-empty")),
+      .or(financeDrawer.getByTestId("finance-drawer-invoice")),
   ).toBeVisible({ timeout: 30_000 });
 });
