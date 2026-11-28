@@ -208,9 +208,17 @@ def test_correct_checked_in_and_completed_back_to_confirmed(ops) -> None:
         uuid.UUID(appt),
     )
     assert len(audit) == 2
-    assert audit[0]["details_json"]["from_status"] == "CHECKED_IN"
-    assert audit[1]["details_json"]["from_status"] == "COMPLETED"
-    assert audit[1]["details_json"]["facts_preserved"] is True
+    import json as _json
+
+    d0 = audit[0]["details_json"]
+    d1 = audit[1]["details_json"]
+    if isinstance(d0, str):
+        d0 = _json.loads(d0)
+    if isinstance(d1, str):
+        d1 = _json.loads(d1)
+    assert d0["from_status"] == "CHECKED_IN"
+    assert d1["from_status"] == "COMPLETED"
+    assert d1["facts_preserved"] is True
 
 
 def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
