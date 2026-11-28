@@ -30,6 +30,9 @@ const TARGET_FILTERS = [
   { value: "staff", label: "کارمند" },
   { value: "account", label: "حساب" },
   { value: "demo_dataset", label: "دادهٔ نمونه" },
+  { value: "waitlist_entry", label: "لیست انتظار" },
+  { value: "department", label: "بخش" },
+  { value: "invoice", label: "صورتحساب" },
 ];
 
 export function AuditView() {
