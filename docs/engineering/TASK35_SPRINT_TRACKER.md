@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-28  
+**Last updated:** 2026-11-29 · tip `31a4c71`  
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -24,7 +24,7 @@
 | WS08 | Appointment lifecycle | PARTIALLY COMPLETED | Prior tip coverage | 06a3cac |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
-| WS11 | Online booking ops | PARTIALLY COMPLETED | Review ack only refreshes on success | |
+| WS11 | Online booking ops | PARTIALLY COMPLETED | Review ack + online closures config | |
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
@@ -35,7 +35,7 @@
 | WS19 | Roles / access / session | NOT STARTED | | |
 | WS20 | Service catalog | NOT STARTED | | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | PARTIALLY COMPLETED | Department create form; closures still missing UI | |
+| WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | PARTIALLY COMPLETED | Notification deep_link uses router.push | |
 | WS24 | Reporting / audit | NOT STARTED | | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Waitlist/finance enum localization | |
@@ -72,4 +72,7 @@
 | checkpoint-3 | 6fc69c7 | Finance drawer CASH/POS pay; course enroll UI |
 | checkpoint-4 | dc530ba | Historical onChanged; billable/cart truthfulness; ops department create |
 | checkpoint-5 | edc4f2b | Orphan drawer cleanup; audit filters |
-| checkpoint-6 | pending | Finance workspace post + multi-line receipt pay |
+| checkpoint-6 | 8a7d5c7 | Finance workspace post + multi-line receipt pay |
+| checkpoint-7 | ac0d857 | Online closures form on ops config |
+| checkpoint-8 | 31a4c71 | Task 35 e2e dashboard/waitlist expansion |
+| checkpoint-9 | eb25dec | Multi-line receipt allocation unit tests |
