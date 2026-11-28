@@ -605,10 +605,19 @@
   .ds-topbar-identity {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
+    /* stretch so truncate children get a bounded width (flex-end shrink-wraps to content). */
+    align-items: stretch;
     justify-content: center;
     text-align: end;
     gap: 0.1rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .ds-topbar-identity > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ds-topbar-avatar {
     flex: none;
