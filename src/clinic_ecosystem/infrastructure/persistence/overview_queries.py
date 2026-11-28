@@ -270,15 +270,8 @@ class SqlOverviewQueries:
                 "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
                 "AND il.line_status = 'ACTIVE'), 0)"
             )
-            appt_refunded = (
-                "COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r "
-                "JOIN receipt_allocations ra ON ra.tenant_id = r.tenant_id "
-                "AND ra.id = r.original_allocation_id "
-                "JOIN invoice_lines il ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id "
-                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
-                "AND il.line_status = 'ACTIVE'), 0)"
-            )
-            net_paid = f"GREATEST(0, ({appt_allocated}) - ({appt_refunded}))"
+            # REVERSE already reduces the amount allocated to the service.
+            net_paid = f"GREATEST(0, ({appt_allocated}))"
             outstanding = f"GREATEST(0, ({appt_payable}) - ({net_paid}))"
             has_lines = (
                 "EXISTS (SELECT 1 FROM invoice_lines il "

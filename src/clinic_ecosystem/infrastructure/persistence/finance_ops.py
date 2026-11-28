@@ -168,7 +168,7 @@ class SqlFinanceOps:
         if int(line_count.mappings().one()["n"]) == 0:
             return None
         payable = int(row["payable"])
-        allocated = max(0, int(row["allocated"]) - int(row["refunded"]))
+        allocated = max(0, int(row["allocated"]))
         outstanding = max(0, payable - allocated)
         if allocated <= 0:
             status = "UNPAID"
@@ -222,14 +222,7 @@ class SqlFinanceOps:
                          )
                          FROM receipt_allocations ra
                          WHERE ra.tenant_id = il.tenant_id AND ra.invoice_line_id = il.id
-                       ), 0) AS allocated,
-                       COALESCE((
-                         SELECT SUM(r.amount_irr)
-                         FROM clinic_payment_refunds r
-                         JOIN receipt_allocations ra
-                           ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
-                         WHERE ra.tenant_id = il.tenant_id AND ra.invoice_line_id = il.id
-                       ), 0) AS refunded
+                       ), 0) AS allocated
                 FROM invoice_lines il
                 WHERE il.tenant_id = :tenant_id
                   AND il.appointment_id = :appointment_id
@@ -241,7 +234,7 @@ class SqlFinanceOps:
         )
         out: list[dict[str, Any]] = []
         for row in result.mappings().all():
-            net_paid = max(0, int(row["allocated"]) - int(row["refunded"]))
+            net_paid = max(0, int(row["allocated"]))
             outstanding = max(0, int(row["payable"]) - net_paid)
             if outstanding > 0:
                 out.append(

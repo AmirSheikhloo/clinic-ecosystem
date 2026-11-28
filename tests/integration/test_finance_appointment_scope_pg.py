@@ -206,6 +206,20 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             {"t": str(tenant_id)},
         )
 
+        await finance.quick_refund_for_appointment(
+            tenant_id=tenant_id, appointment_id=appt_a, patient_id=patient_id,
+            user_id=user_id, reason_code="PATIENT_REQUEST", note=None, now=now,
+            amount_irr=30_000,
+        )
+        partial = await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_a)
+        assert partial is not None
+        assert partial["allocated_total"] == 70_000
+        assert partial["outstanding"] == 30_000
+        partial_lines = await finance.appointment_line_outstandings(
+            tenant_id=tenant_id, appointment_id=appt_a,
+        )
+        assert sum(line["outstanding"] for line in partial_lines) == 30_000
+
         refunded = await finance.quick_refund_for_appointment(
             tenant_id=tenant_id,
             appointment_id=appt_a,
@@ -215,7 +229,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             note=None,
             now=now,
         )
-        assert int(refunded["amount_irr"]) == 100_000
+        assert int(refunded["amount_irr"]) == 70_000
         await session.commit()
         await session.execute(
             text("SELECT set_config('app.current_tenant_id', :t, true)"),
