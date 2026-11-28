@@ -2,16 +2,18 @@
 
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { CourseTemplatesStub } from "@/features/courses/CourseTemplatesStub";
 import { apiJson } from "@/lib/api";
+import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 
 type DeptList = { items: { id: string; department_code: string; department_name: string; is_active: boolean }[] };
 type InvList = { items: { id: string; item_code: string; item_name: string; quantity_on_hand: number }[] };
@@ -27,12 +29,22 @@ type LotList = {
   }>;
 };
 type EligList = { items: { id: string; service_name: string; practitioner_mapping_id: string; is_active: boolean }[] };
+type ServiceList =
+  | { items?: Array<{ id: string; service_name: string; is_active?: boolean }> }
+  | Array<{ id: string; service_name: string; is_active?: boolean }>;
+
+const HH_MM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function OpsConfigView() {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
   const canAny =
-    can(P.departmentsView) || can(P.departmentsManage) || can(P.eligibilityManage) || can(P.inventoryView) || can(P.coursesView);
+    can(P.departmentsView) ||
+    can(P.departmentsManage) ||
+    can(P.eligibilityManage) ||
+    can(P.inventoryView) ||
+    can(P.coursesView) ||
+    can(P.onlineClosureManage);
   const depts = useApiQuery<DeptList>(
     status === "ready" && can(P.departmentsView) ? "/api/v1/ops/departments" : null,
     "بارگذاری بخش‌ها ناموفق بود",
@@ -53,18 +65,37 @@ export function OpsConfigView() {
     "بارگذاری لات‌ها ناموفق بود",
     refresh,
   );
+  const services = useApiQuery<ServiceList>(
+    status === "ready" && can(P.onlineClosureManage) ? "/api/v1/catalog/services" : null,
+    "بارگذاری خدمات ناموفق بود",
+  );
+  const serviceOptions = useMemo(() => {
+    const raw = services.data;
+    const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+    return items
+      .filter((s) => s.is_active !== false)
+      .map((s) => ({ value: s.id, label: s.service_name }));
+  }, [services.data]);
   const [invError, setInvError] = useState<string | null>(null);
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
   const [deptBusy, setDeptBusy] = useState(false);
   const [deptMsg, setDeptMsg] = useState<string | null>(null);
+  const [closureServiceId, setClosureServiceId] = useState("");
+  const [closureDate, setClosureDate] = useState(() => tehranTodayYmd());
+  const [closureStart, setClosureStart] = useState("09:00");
+  const [closureEnd, setClosureEnd] = useState("12:00");
+  const [closureReason, setClosureReason] = useState("");
+  const [closureBusy, setClosureBusy] = useState(false);
+  const [closureMsg, setClosureMsg] = useState<string | null>(null);
+  const [closureError, setClosureError] = useState<string | null>(null);
 
   if (status === "loading") return <PageSkeleton />;
   if (!canAny) {
     return (
       <main data-testid="ops-page">
         <PageHeader title="پیکربندی عملیات" description="دسترسی ندارید." />
-        <EmptyState title="دسترسی ندارید" description="مجوز بخش‌ها، صلاحیت یا انبار لازم است." />
+        <EmptyState title="دسترسی ندارید" description="مجوز بخش‌ها، صلاحیت، انبار یا بستن ظرفیت آنلاین لازم است." />
       </main>
     );
   }
@@ -94,6 +125,59 @@ export function OpsConfigView() {
     setRefresh((v) => v + 1);
   }
 
+  async function createOnlineClosure(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.onlineClosureManage) || closureBusy) return;
+    if (!closureServiceId) {
+      setClosureError("انتخاب خدمت الزامی است");
+      setClosureMsg(null);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(closureDate)) {
+      setClosureError("تاریخ باید به صورت YYYY-MM-DD باشد");
+      setClosureMsg(null);
+      return;
+    }
+    if (!HH_MM.test(closureStart) || !HH_MM.test(closureEnd)) {
+      setClosureError("ساعت شروع و پایان باید به صورت HH:MM باشد");
+      setClosureMsg(null);
+      return;
+    }
+    if (!closureReason.trim()) {
+      setClosureError("دلیل بستن الزامی است");
+      setClosureMsg(null);
+      return;
+    }
+    const startsAtUtc = tehranLocalToUtcIso(`${closureDate}T${closureStart}`);
+    const endsAtUtc = tehranLocalToUtcIso(`${closureDate}T${closureEnd}`);
+    if (endsAtUtc <= startsAtUtc) {
+      setClosureError("پایان باید بعد از شروع باشد");
+      setClosureMsg(null);
+      return;
+    }
+    setClosureBusy(true);
+    setClosureError(null);
+    setClosureMsg(null);
+    const result = await apiJson("/api/v1/ops/online-closures", {
+      method: "POST",
+      body: {
+        service_id: closureServiceId,
+        closure_date: closureDate,
+        starts_at_utc: startsAtUtc,
+        ends_at_utc: endsAtUtc,
+        reason: closureReason.trim(),
+      },
+      fallbackMessage: "ثبت بستن ظرفیت آنلاین ناموفق بود",
+    });
+    setClosureBusy(false);
+    if (!result.ok) {
+      setClosureError(result.message);
+      return;
+    }
+    setClosureReason("");
+    setClosureMsg("بستن موقت ظرفیت آنلاین در سامانه ثبت شد.");
+  }
+
   return (
     <main className="space-y-8" data-testid="ops-page">
       <PageHeader
@@ -105,8 +189,8 @@ export function OpsConfigView() {
           </Button>
         }
       />
-      {depts.error || elig.error || inv.error ? (
-        <Alert>{depts.error?.message || elig.error?.message || inv.error?.message}</Alert>
+      {depts.error || elig.error || inv.error || services.error ? (
+        <Alert>{depts.error?.message || elig.error?.message || inv.error?.message || services.error?.message}</Alert>
       ) : null}
 
       {can(P.departmentsView) || can(P.departmentsManage) ? (
@@ -150,6 +234,86 @@ export function OpsConfigView() {
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {can(P.onlineClosureManage) ? (
+        <section data-testid="ops-closures" className="space-y-3">
+          <h2 className="ds-section-title mb-3">بستن موقت ظرفیت آنلاین</h2>
+          <p className="ds-hint">
+            ثبت بستن موقت برای یک خدمت در بازهٔ زمانی مشخص (تقویم تهران). این فرم فقط رکورد بستن را در سامانه ذخیره می‌کند.
+          </p>
+          {closureError ? <Alert testId="ops-closure-error">{closureError}</Alert> : null}
+          {closureMsg ? (
+            <Alert tone="ok" testId="ops-closure-msg">
+              {closureMsg}
+            </Alert>
+          ) : null}
+          <form
+            className="ds-card grid gap-3 p-4 sm:grid-cols-2"
+            onSubmit={(e) => void createOnlineClosure(e)}
+            data-testid="ops-closure-create"
+          >
+            <div className="sm:col-span-2">
+              <SearchableCombobox
+                label="خدمت"
+                options={serviceOptions}
+                value={closureServiceId}
+                onChange={setClosureServiceId}
+                testId="ops-closure-service"
+                required
+              />
+            </div>
+            <label className="text-sm">
+              تاریخ (تهران، YYYY-MM-DD)
+              <input
+                type="date"
+                className="ds-input mt-1"
+                value={closureDate}
+                onChange={(e) => setClosureDate(e.target.value)}
+                data-testid="ops-closure-date"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              دلیل
+              <input
+                className="ds-input mt-1"
+                value={closureReason}
+                onChange={(e) => setClosureReason(e.target.value)}
+                maxLength={200}
+                data-testid="ops-closure-reason"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              شروع (HH:MM تهران)
+              <input
+                type="time"
+                className="ds-input mt-1"
+                value={closureStart}
+                onChange={(e) => setClosureStart(e.target.value)}
+                data-testid="ops-closure-start"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              پایان (HH:MM تهران)
+              <input
+                type="time"
+                className="ds-input mt-1"
+                value={closureEnd}
+                onChange={(e) => setClosureEnd(e.target.value)}
+                data-testid="ops-closure-end"
+                required
+              />
+            </label>
+            <div className="sm:col-span-2 flex items-end">
+              <Button type="submit" loading={closureBusy} data-testid="ops-closure-submit">
+                ثبت بستن ظرفیت
+              </Button>
+            </div>
+          </form>
         </section>
       ) : null}
 
