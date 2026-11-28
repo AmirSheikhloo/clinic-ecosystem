@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `31a4c71`  
+**Last updated:** 2026-11-29 · tip `6c23133`  
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -32,7 +32,7 @@
 | WS16 | Finance workspace / reports | IMPLEMENTED | Persian labels; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | PARTIALLY COMPLETED | Prior tip + appointments refresh | 06a3cac |
 | WS18 | Staff / practitioners | NOT STARTED | | |
-| WS19 | Roles / access / session | NOT STARTED | | |
+| WS19 | Roles / access / session | IMPLEMENTED | Session reload after role/permission mutations | |
 | WS20 | Service catalog | NOT STARTED | | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
@@ -42,7 +42,7 @@
 | WS26 | Responsive layouts | NOT STARTED | | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | NOT STARTED | | |
-| WS29 | Windows preview / demo DX | NOT STARTED | | |
+| WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
 | WS30 | Acceptance / evidence / handoff | IN PROGRESS | Incremental e2e + unit tests | |
 
 ## Material assumptions
@@ -76,3 +76,5 @@
 | checkpoint-7 | ac0d857 | Online closures form on ops config |
 | checkpoint-8 | 31a4c71 | Task 35 e2e dashboard/waitlist expansion |
 | checkpoint-9 | eb25dec | Multi-line receipt allocation unit tests |
+| checkpoint-10 | 9843804 | Session reload after access mutations |
+| checkpoint-11 | 6c23133 | Finance drawer draft→post |
