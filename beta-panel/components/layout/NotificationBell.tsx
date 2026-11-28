@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { useSession } from "@/components/session/SessionProvider";
 import { apiJson } from "@/lib/api";
@@ -21,6 +22,7 @@ type ListResponse = { items: NotificationItem[]; unread_count: number };
 
 /** Restrained top-bar notification center. Reading ≠ booking review. */
 export function NotificationBell() {
+  const router = useRouter();
   const { status } = useSession();
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -82,7 +84,10 @@ export function NotificationBell() {
                   className="ds-notify-item"
                   onClick={() => {
                     if (!item.read) void markRead(item.id);
-                    if (item.deep_link) window.location.href = item.deep_link;
+                    if (item.deep_link) {
+                      if (item.deep_link.startsWith("/")) router.push(item.deep_link);
+                      else window.location.href = item.deep_link;
+                    }
                   }}
                 >
                   <span className="font-medium">{item.title}</span>

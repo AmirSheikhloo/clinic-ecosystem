@@ -24,12 +24,12 @@ import type { AppointmentDetails } from "./types";
 
 type Props = {
   appointmentId: string;
-  initialMode?: "view" | "reschedule";
+  initialMode?: "view" | "reschedule" | "cancel" | "outcome";
   onClose: () => void;
   onChanged: () => void;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
 };
-type Mode = "view" | "cancel" | "reschedule" | "correct";
+type Mode = "view" | "cancel" | "reschedule" | "correct" | "outcome";
 type LifecycleAction = "check-in" | "complete" | "no-show";
 
 const LIFECYCLE_COPY: Record<LifecycleAction, { done: string; replayed: string; fallback: string }> = {
@@ -50,7 +50,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", onClose, onChanged, onOpenFinance }: Props) {
   const { can } = useSession();
   const toast = useToast();
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const [mode, setMode] = useState<Mode>(initialMode === "outcome" ? "view" : initialMode);
+  const [outcomeHint, setOutcomeHint] = useState(initialMode === "outcome");
   const [busy, setBusy] = useState<LifecycleAction | null>(null);
   const [failure, setFailure] = useState<ApiFail | null>(null);
   const [histReason, setHistReason] = useState("");
@@ -186,6 +187,11 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             {mode === "view" || (mode === "reschedule" && !detail.can_reschedule) ? (
               <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" aria-label="عملیات نوبت">
                 <h3 className="ds-section-title">مدیریت نوبت</h3>
+                {outcomeHint ? (
+                  <Alert tone="warn" testId="appointment-outcome-hint">
+                    نتیجهٔ پذیرش را مشخص کنید: «عدم حضور» برای انجام‌نشده، یا سایر اقدامات مجاز.
+                  </Alert>
+                ) : null}
                 <div className="grid grid-cols-2 gap-2">
                   {onOpenFinance && can(P.financeInvoiceView) ? (
                     <Button
@@ -215,7 +221,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     </Button>
                   ) : null}
                   {detail.can_mark_no_show ? (
-                    <Button variant="subtle" icon="alert" className="!text-amber-700" loading={busy === "no-show"} disabled={!!busy} onClick={() => void runLifecycle("no-show")} data-testid="appointment-no-show">
+                    <Button variant="subtle" icon="alert" className="!text-amber-700" loading={busy === "no-show"} disabled={!!busy} onClick={() => { setOutcomeHint(false); void runLifecycle("no-show"); }} data-testid="appointment-no-show">
                       عدم حضور
                     </Button>
                   ) : null}

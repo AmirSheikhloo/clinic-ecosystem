@@ -47,7 +47,7 @@ export function DashboardView() {
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
-  const [detailMode, setDetailMode] = useState<"view" | "reschedule">("view");
+  const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome">("view");
   const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
   const [resolvedSearch, setResolvedSearch] = useState<{
     nameQ?: string;

@@ -28,7 +28,6 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
   const toast = useToast();
   const [busy, setBusy] = useState<BulkAction | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [groupId, setGroupId] = useState("");
 
   const selected = items.filter((i) => selectedIds.includes(i.appointment_id));
   const canComplete = can(P.appointmentsComplete);
@@ -63,13 +62,6 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
     onChanged();
     if (fail === 0) toast.success(`${ok} نوبت با موفقیت به‌روز شد`);
     else setError(`${ok} موفق · ${fail} ناموفق`);
-  }
-
-  function navigateGroup() {
-    const q = groupId.trim();
-    if (!q) return;
-    // Group reception navigation: filter list deep-link by reception group query param when known.
-    window.location.assign(`/appointments?view=list&group=${encodeURIComponent(q)}`);
   }
 
   if (!canComplete && !canNoShow && !canCancel) return null;
@@ -118,21 +110,6 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
           لغو گروهی
         </Button>
       ) : null}
-      <label className="ms-auto flex items-end gap-2 text-sm">
-        <span>
-          گروه پذیرش
-          <input
-            className="ds-input mt-1 w-40"
-            placeholder="شناسه گروه"
-            value={groupId}
-            onChange={(e) => setGroupId(e.target.value)}
-            data-testid="group-reception-id"
-          />
-        </span>
-        <Button size="sm" variant="ghost" disabled={!groupId.trim()} onClick={navigateGroup} data-testid="group-reception-nav">
-          نمایش گروه
-        </Button>
-      </label>
       {error ? <Alert tone="danger">{error}</Alert> : null}
     </section>
   );

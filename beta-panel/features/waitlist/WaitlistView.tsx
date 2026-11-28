@@ -73,7 +73,7 @@ export function WaitlistView() {
   const [notes, setNotes] = useState("");
   const [creating, setCreating] = useState(false);
 
-  const allowed = can(P.waitlistView);
+  const allowed = can(P.waitlistView) || can(P.waitlistManage);
   const listPath =
     status === "ready" && allowed
       ? `/api/v1/waitlist/entries${buildQuery({

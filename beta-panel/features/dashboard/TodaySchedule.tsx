@@ -42,7 +42,7 @@ type Props = {
   onOffsetChange: (value: number) => void;
   total: number;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
-  onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule") => void;
+  onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule" | "cancel" | "outcome") => void;
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
@@ -95,10 +95,15 @@ export function TodaySchedule({
   const advCount = countAdvFilters(adv);
 
   async function markReviewed(appointmentId: string) {
-    await apiJson(`/api/v1/dashboard/online-bookings/${appointmentId}/review`, {
+    const result = await apiJson(`/api/v1/dashboard/online-bookings/${appointmentId}/review`, {
       method: "POST",
       body: {},
+      fallbackMessage: "ثبت بررسی رزرو آنلاین ناموفق بود",
     });
+    if (!result.ok) {
+      window.alert(result.message);
+      return;
+    }
     onMutated?.();
   }
 
@@ -307,12 +312,13 @@ export function TodaySchedule({
                     aggregateVersion={row.aggregate_version}
                     status={row.status}
                     needsStatus={needsStatus(row, now)}
-                    canEdit={row.capacity_pool === "MANUAL" && ((row.status === "CHECKED_IN" && can(P.appointmentsComplete)) || (["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)))}
+                    canEdit={row.capacity_pool === "MANUAL" && ((row.status === "CONFIRMED" && can(P.appointmentsCheckIn)) || (row.status === "CHECKED_IN" && can(P.appointmentsComplete)) || (["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)))}
+                    canCheckIn={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsCheckIn)}
                     canComplete={row.capacity_pool === "MANUAL" && row.status === "CHECKED_IN" && can(P.appointmentsComplete)}
                     canCancel={row.capacity_pool === "MANUAL" && ["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)}
                     canReschedule={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsDetails) && can(P.appointmentsReschedule)}
                     onChanged={onMutated}
-                    onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode === "reschedule" ? mode : "view") : undefined}
+                    onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode ?? "view") : undefined}
                   />
                   {isOnline && row.online_reviewed !== true ? (
                     <button

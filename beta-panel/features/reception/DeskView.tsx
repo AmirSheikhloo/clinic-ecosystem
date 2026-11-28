@@ -251,7 +251,7 @@ export function DeskView() {
                 value={insuranceCode}
                 onChange={setInsuranceCode}
                 testId="desk-insurance"
-                hint="قرارداد کلینیک در فهرست مشخص است؛ تسویه بیمه‌گر زنده فعال نیست."
+                hint="انتخاب بیمه فقط برای یادداشت پذیرش است و فعلاً در پرونده بیمار ذخیره نمی‌شود؛ تسویه بیمه‌گر زنده فعال نیست."
               />
               <PatientQuickRegister
                 firstName={desk.firstName}
