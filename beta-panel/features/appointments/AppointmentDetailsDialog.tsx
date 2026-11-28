@@ -342,6 +342,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       }
                       setHistReason("");
                       hist.reload();
+                      onChanged();
                       toast.success("ثبت تاریخی ذخیره شد");
                     }}
                     data-testid="historical-save"

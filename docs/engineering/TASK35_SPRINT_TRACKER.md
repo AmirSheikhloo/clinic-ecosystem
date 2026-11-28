@@ -16,7 +16,7 @@
 |----|-------|--------|-------|-----|
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
-| WS03 | Reception desk | NOT STARTED | | |
+| WS03 | Reception desk | PARTIALLY COMPLETED | Insurance/billable/cart truthfulness clarified | |
 | WS04 | Patient registration / identification | NOT STARTED | | |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav contamination guard | |
 | WS06 | Appointment list | NOT STARTED | | |
@@ -35,7 +35,7 @@
 | WS19 | Roles / access / session | NOT STARTED | | |
 | WS20 | Service catalog | NOT STARTED | | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | NOT STARTED | | |
+| WS22 | Operational configuration | PARTIALLY COMPLETED | Department create form; closures still missing UI | |
 | WS23 | Global search / notifications / nav | PARTIALLY COMPLETED | Notification deep_link uses router.push | |
 | WS24 | Reporting / audit | NOT STARTED | | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Waitlist/finance enum localization | |
@@ -69,4 +69,5 @@
 | sprint-start | 06a3cac | Reconciled; CI previously green |
 | checkpoint-1 | 10f65fd | Waitlist management UI, finance reasons/caps, patient contamination guard |
 | checkpoint-2 | aad33b0 | Dashboard check-in/outcome/cancel fidelity; online review errors; notify SPA nav; remove dead group link |
-| checkpoint-3 | pending | Finance drawer CASH/POS pay; course enroll UI |
+| checkpoint-3 | 6fc69c7 | Finance drawer CASH/POS pay; course enroll UI |
+| checkpoint-4 | pending | Historical onChanged; billable/cart truthfulness; ops department create |

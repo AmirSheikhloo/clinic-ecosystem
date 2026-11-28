@@ -11,7 +11,7 @@ import { apiJson } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 
 type DeptList = { items: { id: string; department_code: string; department_name: string; is_active: boolean }[] };
 type InvList = { items: { id: string; item_code: string; item_name: string; quantity_on_hand: number }[] };
@@ -32,7 +32,7 @@ export function OpsConfigView() {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
   const canAny =
-    can(P.departmentsView) || can(P.eligibilityManage) || can(P.inventoryView) || can(P.coursesView);
+    can(P.departmentsView) || can(P.departmentsManage) || can(P.eligibilityManage) || can(P.inventoryView) || can(P.coursesView);
   const depts = useApiQuery<DeptList>(
     status === "ready" && can(P.departmentsView) ? "/api/v1/ops/departments" : null,
     "بارگذاری بخش‌ها ناموفق بود",
@@ -54,6 +54,10 @@ export function OpsConfigView() {
     refresh,
   );
   const [invError, setInvError] = useState<string | null>(null);
+  const [deptCode, setDeptCode] = useState("");
+  const [deptName, setDeptName] = useState("");
+  const [deptBusy, setDeptBusy] = useState(false);
+  const [deptMsg, setDeptMsg] = useState<string | null>(null);
 
   if (status === "loading") return <PageSkeleton />;
   if (!canAny) {
@@ -63,6 +67,31 @@ export function OpsConfigView() {
         <EmptyState title="دسترسی ندارید" description="مجوز بخش‌ها، صلاحیت یا انبار لازم است." />
       </main>
     );
+  }
+
+  async function createDepartment(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.departmentsManage) || deptBusy) return;
+    if (!deptCode.trim() || !deptName.trim()) {
+      setDeptMsg("کد و نام بخش الزامی است");
+      return;
+    }
+    setDeptBusy(true);
+    setDeptMsg(null);
+    const result = await apiJson("/api/v1/ops/departments", {
+      method: "POST",
+      body: { department_code: deptCode.trim(), department_name: deptName.trim() },
+      fallbackMessage: "ایجاد بخش ناموفق بود",
+    });
+    setDeptBusy(false);
+    if (!result.ok) {
+      setDeptMsg(result.message);
+      return;
+    }
+    setDeptCode("");
+    setDeptName("");
+    setDeptMsg("بخش ایجاد شد");
+    setRefresh((v) => v + 1);
   }
 
   return (
@@ -80,9 +109,25 @@ export function OpsConfigView() {
         <Alert>{depts.error?.message || elig.error?.message || inv.error?.message}</Alert>
       ) : null}
 
-      {can(P.departmentsView) ? (
+      {can(P.departmentsView) || can(P.departmentsManage) ? (
         <section data-testid="ops-departments">
           <h2 className="ds-section-title mb-3">بخش‌ها</h2>
+          {can(P.departmentsManage) ? (
+            <form className="ds-card mb-3 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => void createDepartment(e)} data-testid="ops-dept-create">
+              <label className="text-sm">
+                کد بخش
+                <input className="ds-input mt-1" value={deptCode} onChange={(e) => setDeptCode(e.target.value)} data-testid="ops-dept-code" />
+              </label>
+              <label className="text-sm">
+                نام بخش
+                <input className="ds-input mt-1" value={deptName} onChange={(e) => setDeptName(e.target.value)} data-testid="ops-dept-name" />
+              </label>
+              <div className="flex items-end">
+                <Button type="submit" loading={deptBusy} data-testid="ops-dept-submit">افزودن بخش</Button>
+              </div>
+              {deptMsg ? <p className="sm:col-span-3 text-sm" data-testid="ops-dept-msg">{deptMsg}</p> : null}
+            </form>
+          ) : null}
           <ul className="space-y-2">
             {(depts.data?.items ?? []).map((d) => (
               <li key={d.id} className="ds-card px-4 py-3 text-sm">

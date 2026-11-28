@@ -158,6 +158,10 @@ export function MultiPatientCartPanel({
 
   return (
     <section className="ds-card space-y-3 p-4" aria-label="سبد چندبیمار موقت" data-testid="multi-patient-cart">
+      <Alert tone="info" testId="multi-cart-unlinked-hint">
+        تسویه سبد چندنفره فعلاً بدون پیوند نوبت انجام می‌شود (شارژ پذیرش دستی). برای صورتحساب متصل به نوبت از میز پذیرش تک‌بیمار استفاده کنید.
+      </Alert>
+
       <div>
         <h2 className="ds-section-title">سبد چندبیمار (موقت)</h2>
         <p className="ds-hint">

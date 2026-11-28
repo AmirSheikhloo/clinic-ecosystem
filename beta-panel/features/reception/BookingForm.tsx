@@ -187,8 +187,8 @@ export function BookingForm(props: Props) {
 
       {catalogTab === "items" ? (
         <div className="space-y-2" data-testid="billable-items-panel">
-          <p className="ds-hint">
-            اقلام غیرنوبتی از فهرست billable جدا از موجودی انبار نمایش داده می‌شوند. مصرف انبار از فضای عملیات انجام می‌شود.
+          <p className="ds-hint" data-testid="billable-items-readonly-hint">
+            فهرست اقلام فقط برای مشاهده است؛ افزودن به صورتحساب پذیرش از این زبانه فعال نیست. مصرف انبار و شارژ اقلام از فضای عملیات انجام می‌شود.
           </p>
           {billableItems.length === 0 ? (
             <p className="text-sm text-[var(--ds-text-muted)]">فهرست اقلام در دسترس نیست یا خالی است.</p>
