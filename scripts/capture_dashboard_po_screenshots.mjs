@@ -7,7 +7,7 @@ import path from "node:path";
 const BASE = process.env.BETA01B_PANEL_BASE_URL || "http://127.0.0.1:33319";
 const USER = process.env.BETA01B_RECEPTIONIST_LOGIN || "receptionist@beta01b.test";
 const PASS = process.env.BETA01B_RECEPTIONIST_PASSWORD || "Clinic123!";
-const OUT = process.env.DASH_SHOT_DIR || "/opt/cursor/artifacts/dashboard-po-f4475ad";
+const OUT = process.env.DASH_SHOT_DIR || "/opt/cursor/artifacts/dashboard-po-60b0069";
 
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -56,14 +56,15 @@ if (await page.getByTestId("dashboard-online").count()) {
   await page.screenshot({ path: path.join(OUT, "dashboard-online-metric.png"), fullPage: true });
 }
 
-if (await page.getByTestId("schedule-filter-toggle").count()) {
-  await page.getByTestId("schedule-filter-toggle").click();
-  await page.waitForTimeout(400);
+if (await page.getByTestId("filter-toggle").count()) {
+  await page.getByTestId("filter-toggle").click();
+  await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(OUT, "dashboard-filters-open.png"), fullPage: true });
-} else if (await page.getByRole("button", { name: /فیلتر/ }).count()) {
-  await page.getByRole("button", { name: /فیلتر/ }).first().click();
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(OUT, "dashboard-filters-open.png"), fullPage: true });
+}
+if (await page.getByTestId("dashboard-open-finance").count()) {
+  await page.getByTestId("dashboard-open-finance").first().click();
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(OUT, "dashboard-finance-popover.png"), fullPage: false });
 }
 
 if (await page.getByTestId("notification-bell").count()) {
