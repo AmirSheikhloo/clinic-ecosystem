@@ -58,7 +58,9 @@ export function OpsStatusMenu({
   if (!editable) {
     return (
       <span className="ds-ops-readonly" data-testid="ops-status-readonly">
-        {badge}
+        {terminal && onOpenDetail ? (
+          <button type="button" className="ds-ops-menu-trigger is-editable" data-testid="ops-status-details" aria-label="جزئیات نوبت نهایی‌شده" onClick={() => onOpenDetail("view")}>{badge}<Icon name="info" size="sm" /></button>
+        ) : badge}
       </span>
     );
   }

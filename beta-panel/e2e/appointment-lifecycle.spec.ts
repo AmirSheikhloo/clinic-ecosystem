@@ -61,6 +61,10 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(completedRow.getByTestId("ops-status-badge")).toHaveAttribute("data-presentation", "completed");
   await expect(completedRow.getByTestId("ops-status-readonly")).toBeVisible();
   await expect(completedRow.getByTestId("ops-status-trigger")).toHaveCount(0);
+  await completedRow.getByTestId("ops-status-details").click();
+  await expect(page.getByTestId("appointment-dialog")).toBeVisible();
+  await expect(page.getByTestId("appointment-status")).toContainText("انجام‌شده");
+  await page.getByRole("button", { name: "بستن", exact: true }).click();
   // Upcoming may be empty once today's visits finish; the region itself must still render.
   await expect(page.getByRole("region", { name: "برنامهٔ امروز" })).toBeVisible();
   await expect(

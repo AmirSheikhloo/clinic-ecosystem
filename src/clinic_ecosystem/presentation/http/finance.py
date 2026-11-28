@@ -195,7 +195,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         text(
             """
             SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
-                   ra.amount_irr, pr.payment_method, pr.receipt_number,
+                   ra.amount_irr, pr.payment_method, pr.receipt_number, ra.occurred_at_utc,
                    CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
                        COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
                                  WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id), 0)
@@ -220,9 +220,37 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             "amount_irr": int(a["amount_irr"]),
             "payment_method": a["payment_method"],
             "receipt_number": a["receipt_number"],
+            "occurred_at_utc": a["occurred_at_utc"].isoformat(),
             "refundable_irr": int(a["refundable_irr"]),
         }
         for a in alloc_rows.mappings().all()
+    ]
+    refund_rows = await uow.session.execute(
+        text(
+            """
+            SELECT r.id, r.invoice_line_id, r.refund_number, r.amount_irr,
+                   r.refund_method, r.reason_code, r.occurred_at_utc
+            FROM clinic_payment_refunds r
+            JOIN invoice_lines il
+              ON il.tenant_id = r.tenant_id AND il.id = r.invoice_line_id
+              AND il.invoice_id = r.invoice_id
+            WHERE r.tenant_id = :tenant_id AND r.invoice_id = :invoice_id
+            ORDER BY r.occurred_at_utc DESC, r.id DESC
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    refunds = [
+        {
+            "id": str(r["id"]),
+            "invoice_line_id": str(r["invoice_line_id"]),
+            "refund_number": r["refund_number"],
+            "amount_irr": int(r["amount_irr"]),
+            "refund_method": r["refund_method"],
+            "reason_code": r["reason_code"],
+            "occurred_at_utc": r["occurred_at_utc"].isoformat(),
+        }
+        for r in refund_rows.mappings().all()
     ]
     return {
         "id": str(row["id"]),
@@ -252,6 +280,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             for ln in lines
         ],
         "allocations": allocations,
+        "refunds": refunds,
         **bal,
     }
 

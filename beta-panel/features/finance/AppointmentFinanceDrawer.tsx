@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
+import { formatTehran } from "@/lib/client";
 import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -75,7 +76,9 @@ type InvoiceDetail = {
     amount_irr: number;
     payment_method: string;
     receipt_number?: string;
+    occurred_at_utc?: string;
   }>;
+  refunds?: Array<{ id: string; invoice_line_id: string; refund_number: string; amount_irr: number; refund_method: string; reason_code: string; occurred_at_utc: string }>;
 };
 
 type Props = {
@@ -147,6 +150,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const [selectedLine, setSelectedLine] = useState("");
   const serviceLine = appointmentLines.find((line) => line.id === selectedLine) ?? appointmentLines[0];
   const history = detail.data?.allocations.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
+  const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundable = history.filter((item) => item.refundable_irr > 0 && ["POS", "CASH"].includes(item.payment_method));
   const [selectedAllocation, setSelectedAllocation] = useState("");
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
@@ -296,7 +300,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
       open={!!target}
       placement="drawer"
       size="lg"
-      title="جزئیات مالی نوبت"
+      title="مدیریت مالی نوبت"
+      closeTone="danger"
       description={
         target
           ? `بیمار: ${target.patientName}${target.serviceName ? ` — خدمت: ${target.serviceName}` : ""}`
@@ -344,7 +349,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                   <StatusBadge tone={tone(paymentStatus)} testId="finance-drawer-status">
                     {financialStatusFa(paymentStatus)}
                   </StatusBadge>
-                  <span className="text-xs text-[var(--ds-text-muted)]">{invoiceLifecycleFa(detail.data.status)}</span>
+                  <span className="text-xs text-[var(--ds-text-muted)]">صورتحساب: {invoiceLifecycleFa(detail.data.status)}</span>
                 </div>
                 {appointmentLines.length > 1 ? (
                   <SelectField label="ردیف خدمت" value={serviceLine.id} onChange={(e) => { resetOp(); setSelectedLine(e.target.value); }}>
@@ -352,13 +357,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                   </SelectField>
                 ) : null}
                 <div>
-                  <h4 className="ds-section-title">مبالغ ردیف خدمت</h4>
+                  <h4 className="ds-section-title">خلاصه مالی خدمت</h4>
                   <p className="ds-hint">{serviceLine.description}</p>
                 </div>
-                <dl className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--ds-surface-muted)] p-3 text-sm">
-                  <div><dt>سهم بیمار</dt><dd>{formatCount(payable)} ریال</dd></div>
-                  <div><dt>مبلغ پرداخت‌شده (خالص)</dt><dd>{formatCount(paid)} ریال</dd></div>
-                  <div><dt>مانده قابل پرداخت</dt><dd data-testid="finance-drawer-outstanding">{formatCount(outstanding)} ریال</dd></div>
+                <dl className="space-y-3 rounded-xl border border-[var(--ds-border)] p-4 text-sm">
+                  <div className="flex justify-between gap-2"><dt>سهم بیمار</dt><dd className="font-semibold tabular-nums">{formatCount(payable)} ریال</dd></div>
+                  <div className="flex justify-between gap-2"><dt>پرداخت خالص تخصیص‌یافته</dt><dd className="font-semibold tabular-nums text-emerald-700">{formatCount(paid)} ریال</dd></div>
+                  <div className="flex justify-between gap-2 border-t border-[var(--ds-border)] pt-3"><dt className="font-semibold">مانده قابل پرداخت</dt><dd className="font-bold tabular-nums" data-testid="finance-drawer-outstanding">{formatCount(outstanding)} ریال</dd></div>
                 </dl>
                 <div>
                   <h4 className="ds-section-title mb-2">تاریخچهٔ پرداخت</h4>
@@ -367,27 +372,42 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                   ) : (
                     <ul className="space-y-1 text-sm" data-testid="finance-drawer-payments">
                       {history.map((a) => (
-                        <li key={a.id} className="flex justify-between gap-2">
-                          <span>
-                            {a.allocation_kind === "REVERSE" ? "برگشت تخصیص · " : ""}{methodLabel(a.payment_method)}
-                            {a.receipt_number ? ` · ${a.receipt_number}` : ""}
-                          </span>
-                          <span className="tabular-nums">{formatCount(a.amount_irr)}</span>
+                        <li key={a.id} className="rounded-lg border border-[var(--ds-border)] p-3 space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-medium">{a.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "دریافت"} · {methodLabel(a.payment_method)}</span>
+                            <span className={a.allocation_kind === "REVERSE" ? "tabular-nums text-amber-700" : "tabular-nums text-emerald-700"}>{formatCount(a.amount_irr)} ریال</span>
+                          </div>
+                          {a.occurred_at_utc ? <p className="ds-hint">{formatTehran(a.occurred_at_utc)}</p> : null}
+                          {a.receipt_number ? <details className="text-xs"><summary className="cursor-pointer text-[var(--ds-text-muted)]">شماره رسید</summary><span dir="ltr" className="break-all">{a.receipt_number}</span></details> : null}
                         </li>
                       ))}
                     </ul>
                   )}
                 </div>
 
+                <section className="space-y-2" aria-label="سوابق استرداد">
+                  <h4 className="ds-section-title">سوابق استرداد وجه</h4>
+                  {detail.data.refunds === undefined ? <p className="ds-hint">اطلاعات استرداد از سرور دریافت نشده است.</p> : refundHistory.length === 0 ? <p className="ds-hint">استردادی برای این ردیف ثبت نشده است.</p> : (
+                    <ul className="space-y-2" data-testid="finance-drawer-refund-history">
+                      {refundHistory.map((r) => <li key={r.id} className="rounded-lg border border-[var(--ds-border)] p-3 text-sm space-y-1">
+                        <div className="flex justify-between gap-2 font-semibold"><span>استرداد · {methodLabel(r.refund_method)}</span><span className="text-[var(--ds-danger)] tabular-nums">{formatCount(r.amount_irr)} ریال</span></div>
+                        <p>دلیل: {REFUND_REASONS.find((reason) => reason.code === r.reason_code)?.labelFa ?? (r.reason_code === "PATIENT_REQUEST" ? "درخواست بیمار" : "دلیل ثبت‌شده: " + r.reason_code)}</p>
+                        <p className="ds-hint">{formatTehran(r.occurred_at_utc)}</p>
+                        <details className="text-xs"><summary className="cursor-pointer text-[var(--ds-text-muted)]">شماره استرداد</summary><span dir="ltr" className="break-all">{r.refund_number}</span></details>
+                      </li>)}
+                    </ul>
+                  )}
+                </section>
                 {op === "refund" && !refundEligible ? (
                   <p className="ds-hint" role="status">برای این خدمت، مبلغ برگشت‌خورده‌ای که هنوز مسترد نشده باشد وجود ندارد.</p>
                 ) : null}
                 {!op || (op === "refund" && !refundEligible) ? (
-                  <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
+                  <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
+                    <h4 className="ds-section-title">عملیات مالی</h4>
+                    <div className="grid grid-cols-2 gap-2">
                     {can(P.financeDiscount) && detail.data.status === "DRAFT" ? (
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="subtle" icon="edit"
                         onClick={() => {
                           setOpOverride("discount");
                           setAmount(0);
@@ -399,11 +419,10 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     ) : null}
                     {can(P.financeAdjustment) && detail.data.status !== "DRAFT" ? (
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="subtle" icon="edit"
                         onClick={() => {
                           setOpOverride("adjust");
-                          setAmount(10_000);
+                          setAmount(0);
                         }}
                         data-testid="finance-drawer-adjust"
                       >
@@ -412,11 +431,10 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     ) : null}
                     {can(P.financeRefund) && refundEligible > 0 ? (
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="danger" icon="refresh"
                         onClick={() => {
                           setOpOverride("refund");
-                          setAmount(Math.min(10_000, refundEligible));
+                          setAmount(0);
                         }}
                         data-testid="finance-drawer-refund"
                       >
@@ -432,11 +450,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                         پرونده بیمار
                       </Link>
                     ) : null}
+                    </div>
                   </div>
                 ) : (
                   <section className="space-y-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] p-3" data-testid="finance-drawer-op">
                     <h4 className="ds-section-title">
-                      {op === "discount" ? "تخفیف" : op === "adjust" ? "تعدیل/اصلاح" : "استرداد تأییدشده"}
+                      {op === "discount" ? "ثبت تخفیف" : op === "adjust" ? "اصلاح مبلغ خدمت" : "ثبت استرداد وجه"}
                     </h4>
                     {op === "refund" ? (
                       <SelectField label="رسید قابل استرداد" value={apply?.id ?? ""} onChange={(e) => setSelectedAllocation(e.target.value)}>
@@ -500,8 +519,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     ) : null}
                     {error ? <Alert tone="danger">{error}</Alert> : null}
                     <div className="flex flex-wrap gap-2">
-                      <Button disabled={op === "refund" && !refundEligible} loading={busy} onClick={() => void submitOp()} data-testid="finance-drawer-submit">
-                        تأیید عملیات
+                      <Button variant={op === "refund" ? "danger-solid" : "primary"} disabled={op === "refund" && !refundEligible} loading={busy} onClick={() => void submitOp()} data-testid="finance-drawer-submit">
+                        {op === "refund" ? "تأیید استرداد" : op === "discount" ? "ثبت تخفیف" : "ثبت اصلاح مبلغ"}
                       </Button>
                       <Button variant="ghost" disabled={busy} onClick={resetOp}>
                         انصراف

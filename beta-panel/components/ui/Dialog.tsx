@@ -15,6 +15,7 @@ type Props = {
   placement?: "center" | "drawer" | "drawer-start";
   description?: string;
   footer?: ReactNode;
+  closeTone?: "default" | "danger";
 };
 
 const FOCUSABLE =
@@ -23,7 +24,7 @@ const FOCUSABLE =
 /** Open dialogs, innermost last: only the top one handles Escape and focus trapping. */
 const openStack: symbol[] = [];
 
-export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer }: Props) {
+export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer, closeTone = "default" }: Props) {
   const descriptionId = useId();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -119,7 +120,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
           </div>
           <button
             type="button"
-            className="ds-btn ds-btn-subtle ds-btn-sm ds-btn-icon !text-[var(--ds-text-muted)]"
+            className={`ds-btn ds-btn-subtle ds-btn-sm ds-btn-icon ${closeTone === "danger" ? "!text-[var(--ds-danger)]" : "!text-[var(--ds-text-muted)]"}`}
             aria-label="بستن"
             onClick={onClose}
           >
