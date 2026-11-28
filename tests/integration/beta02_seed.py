@@ -93,12 +93,17 @@ class Beta02Seed:
     tenant_b_role_id: UUID
 
 
-async def _grant(conn, tenant: UUID, role: UUID, codes, now) -> None:
+async def _grant(conn, tenant: UUID, role: UUID, codes, now, *, created_by_user_id: UUID | None = None) -> None:
+    from tests.integration.permission_grant import grant_permission
+
     for code in codes:
-        await conn.execute(
-            "INSERT INTO role_permission_assignments "
-            "(id, tenant_id, role_id, permission_code, granted_at_utc) VALUES ($1,$2,$3,$4,$5)",
-            new_uuid7(), tenant, role, code, now,
+        await grant_permission(
+            conn,
+            tenant_id=tenant,
+            role_id=role,
+            permission_code=code,
+            now=now,
+            created_by_user_id=created_by_user_id,
         )
 
 
@@ -185,11 +190,26 @@ async def seed_beta02_operations(conn: asyncpg.Connection) -> Beta02Seed:
             " created_at_utc) VALUES ($1,$2,$3,$4,$5,$6)",
             roles[key], tenant, code, name_text, system, now,
         )
-    await _grant(conn, tenant, roles["owner"], ALL_PERMISSIONS, now)
-    await _grant(conn, tenant, roles["manager"], MANAGER_PERMISSIONS, now)
-    await _grant(conn, tenant, roles["deputy"], DEPUTY_PERMISSIONS, now)
-    await _grant(conn, tenant, roles["custom"], ("BETA01B_PATIENTS_SEARCH",), now)
-    await _grant(conn, tenant, base.role_recv_id, RECEPTIONIST_EXTRA, now)
+    await _grant(
+        conn, tenant, roles["owner"], ALL_PERMISSIONS, now,
+        created_by_user_id=accounts["owner"],
+    )
+    await _grant(
+        conn, tenant, roles["manager"], MANAGER_PERMISSIONS, now,
+        created_by_user_id=accounts["owner"],
+    )
+    await _grant(
+        conn, tenant, roles["deputy"], DEPUTY_PERMISSIONS, now,
+        created_by_user_id=accounts["owner"],
+    )
+    await _grant(
+        conn, tenant, roles["custom"], ("BETA01B_PATIENTS_SEARCH",), now,
+        created_by_user_id=accounts["owner"],
+    )
+    await _grant(
+        conn, tenant, base.role_recv_id, RECEPTIONIST_EXTRA, now,
+        created_by_user_id=accounts["owner"],
+    )
     for name, role in (("owner", "owner"), ("manager", "manager"), ("deputy", "deputy")):
         await conn.execute(
             "INSERT INTO user_role_assignments (id, tenant_id, user_account_id, role_id,"
