@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `77df3c4`
+**Tip at last draft update:** `3d3b0af`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -62,3 +62,11 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 Warm disposable preview medians (domcontentloaded→main, n=3) on demo dataset: see `TASK35_PERF_PREVIEW_MEDIANS.json`. Not a dense 100k profile.
 
 - Additional local Playwright on rebuilt preview: ops-admin + ops-authorization **7 PASS**; panel-workspaces + reception **3 PASS**.
+
+
+### Snapshot
+
+- Tip: `3d3b0af485d05f4da20550442d4b44cdb56e2d2e`
+- Commits since `06a3cac`: 61
+- PR: https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10
+- Merge/deploy: not performed
