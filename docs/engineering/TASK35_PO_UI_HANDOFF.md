@@ -1,0 +1,28 @@
+# Task 35 — Product Owner UI handoff (ChatGPT)
+
+Status: IMPLEMENTED ON ISOLATED BRANCH; NOT RUNTIME-VERIFIED; NOT INTEGRATED.
+Baseline PR #10 at snapshot: `23fd8a5edf374adea3036daa0a5c77db080a1f73`.
+Isolated branch: `chatgpt/task35-po-ui-polish`.
+Source changes: `107ccd3da66530fc76acf2b8e33eb5ae162a11c3`, `17520e43bc7ee4dffc54bf5b8a2da691c112af9f`, and the follow-up handoff/test commit.
+
+## PO UI freeze additions (2026-11-29)
+
+- Bell and metric count chips centered; keep compact badges, Latin digits and overflow for 99+.
+- Dashboard search placeholder exactly «نام، تماس یا کد ملی»; full accessible label retained.
+- Dashboard toolbar has equal breathing room above and below when filters closed; filter animation retained; no redundant grid gap.
+- Terminal operational badges remain without an ordinary dropdown. Detail info icon INSIDE badge, not detached; detail access remains permission-aware.
+- Appointment details must use the SAME OperationalStatusBadge and due-state helper as dashboard. CHECKED_IN is an internal status, not a visible green «حضور ثبت‌شده» badge. Never reintroduce that label as an appointment badge. Real check-in action/facts are not removed.
+- Replace four timestamps in the primary detail card with one clearly scheduled «زمان نوبت»; never imply scheduled values are actual service start/end.
+- Practitioner name visible; use «درمانگر» not «ارائه‌دهنده» in drawer; display only real allocated/projection names.
+- Financial management filled teal; exceptional correction filled dark amber; cancellation filled red/white; correction cancel red/white. Existing command semantics unchanged.
+- Historical late entry is separate from exceptional correction; collapsed, explained; existing validated capability retained for now.
+- SelectMenu selection is persistent, hover is transient, keyboard focus distinct. Do not restore an is-active filled background on pointer movement.
+- Preserve all prior approved UI decisions.
+
+## Integration protocol
+
+Cursor must finish a coherent checkpoint and push it before integration. Fetch the isolated branch, reconcile all three commits in order (cherry-pick is preferred; do not overwrite whole files). Resolve conflicts preserving both latest functional work and the above PO UI requirements. Record resulting commit(s) in Task35 tracker. Run typecheck, FE unit, targeted Playwright (dashboard-roles, appointment-lifecycle, relevant finance and responsive suites), full CI on integrated PR tip. Capture actual desktop/mobile UI screenshots. Do not report unexecuted tests as passed. If a regression requires adapting a protected UI requirement, document why and preserve its intent.
+
+## Finance handoff — separate functional scope
+
+PO requests manual CARD_TO_CARD registration (no bank confirmation), payment method correction (not a second payment), correct cancellation/unpaid status, final-state financial drawer/refund visibility and nonblank states. Check authoritative finance contract, schema, permission, idempotency, append-only facts, allocations and effective receipt methods before implementing. Never simply UPDATE a posted receipt or fabricate a new payment/refund; if a safe correction or payment method is not supported by the approved contract, report the exact blocker and proposal. Cancelled with proven no recorded payment/financial liability: «بدون پرداخت»; unknown/unavailable data stays explicitly unknown; posted debt must not disappear merely because appointment cancelled. Refund enabled only for actual authorized refundable balance. Keep separate operational status. No unapproved migrations, merge, deploy, real data or provider integrations. Known B-D09-10 remains unresolved.

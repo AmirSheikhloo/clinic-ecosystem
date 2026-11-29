@@ -119,3 +119,24 @@ test("finance status opens Persian quick popover not English drawer first", asyn
   await expect(page.getByTestId("finance-quick-POS")).toContainText("پوز");
   await expect(page.getByTestId("appointment-finance-drawer")).toHaveCount(0);
 });
+
+
+test("PO dashboard UI: short search hint and no stale second selected page size", async ({ page }) => {
+  await loginAs(page, receptionistCreds(), "receptionist");
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("dashboard-day-search")).toHaveAttribute("placeholder", "نام، تماس یا کد ملی");
+  const select = page.getByTestId("dashboard-day-page-size-select");
+  await select.getByRole("button").click();
+  const panel = page.getByTestId("dashboard-day-page-size-select-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[aria-selected="true"]')).toHaveCount(1);
+  const unselected = panel.locator('[role="option"][aria-selected="false"]').first();
+  await unselected.hover();
+  await page.mouse.move(0, 0);
+  await expect(unselected).not.toHaveClass(/is-active|is-selected/);
+  await expect(unselected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(panel.locator('[aria-selected="true"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
