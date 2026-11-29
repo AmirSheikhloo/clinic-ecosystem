@@ -198,7 +198,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           <Button
             type="submit"
             loading={enrolling}
-            disabled={blocked || !serviceId || !validCoursePolicy(policy)}
+            disabled={blocked || !serviceId || services.loading || !!services.error || !validCoursePolicy(policy)}
             title={!serviceId ? "انتخاب خدمت دوره الزامی است" : undefined}
             data-testid="courses-enroll-submit"
           >

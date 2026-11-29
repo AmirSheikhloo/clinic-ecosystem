@@ -42,14 +42,16 @@ class SqlTreatmentCourseStore:
             text(
                 """
                 INSERT INTO treatment_courses (
-                  id, tenant_id, patient_id, service_id, template_version_id,
+                  id, tenant_id, patient_id, service_id, template_id, template_version_id,
                   planned_sessions, completed_session_count, status, scheduling_mode,
                   interval_kind, interval_value, reminder_lead_days,
                   billing_mode, prepaid_entitlement_enabled,
                   current_schedule_version, aggregate_version,
                   created_at_utc, updated_at_utc
                 ) VALUES (
-                  :id, :tenant_id, :patient_id, :service_id, :template_version_id,
+                  :id, :tenant_id, :patient_id, :service_id,
+                  (SELECT template_id FROM service_course_template_versions WHERE tenant_id=:tenant_id AND id=:template_version_id),
+                  :template_version_id,
                   :planned, 0, 'ACTIVE', 'ROLLING',
                   :interval_kind, :interval_value, :lead,
                   :billing_mode, FALSE,

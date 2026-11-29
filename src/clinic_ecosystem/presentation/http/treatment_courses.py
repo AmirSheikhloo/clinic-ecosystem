@@ -147,6 +147,7 @@ async def list_patient_courses(
                 "id": str(r["id"]),
                 "service_id": str(r["service_id"]),
                 "service_name": r.get("service_name"),
+                "template_version_id": str(r["template_version_id"]) if r.get("template_version_id") else None,
                 "planned_sessions": r["planned_sessions"],
                 "completed_session_count": r["completed_session_count"],
                 "status": r["status"],

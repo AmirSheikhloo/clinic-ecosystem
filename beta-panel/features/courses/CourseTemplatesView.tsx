@@ -75,7 +75,7 @@ export function CourseTemplatesView() {
       {editing === "new" ? <>
         {services.error ? <Alert>{services.error.message}</Alert> : null}
         <SearchableCombobox label="خدمت" options={items.filter((s) => s.is_active !== false).map((s) => ({value:s.id,label:s.service_name}))} value={service} onChange={setService} testId="course-template-service" />
-        <label className="block text-sm">کد قالب<input required maxLength={64} pattern="[A-Za-z0-9_\-]+" className="ds-input mt-1" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} data-testid="course-template-code" /></label>
+        <label className="block text-sm">کد قالب<input required maxLength={64} className="ds-input mt-1" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} data-testid="course-template-code" /></label>
       </> : <p className="ds-hint">کد: {code} — خدمت قالب ثابت می‌ماند.</p>}
       <label className="block text-sm">نام قالب<input required maxLength={120} className="ds-input mt-1" value={name} onChange={(e) => setName(e.target.value)} data-testid="course-template-name" /></label>
       <CoursePolicyFields value={policy} onChange={setPolicy} disabled={busy} prefix="course-template" />

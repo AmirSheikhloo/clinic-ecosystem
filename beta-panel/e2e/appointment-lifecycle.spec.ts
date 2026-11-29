@@ -92,7 +92,9 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await page.getByRole("button", { name: "بستن", exact: true }).click();
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
-  await gotoNav(page, "داشبورد", "dashboard-page");
+  // Enter the all-status dashboard explicitly rather than inheriting a prior hash/filter.
+  await page.goto("/dashboard#dash-today");
+  await expect(page.getByTestId("dashboard-page")).toBeVisible();
   await expect(page.getByTestId("dashboard-count")).toHaveText(/^\d+$/, { timeout: 30_000 });
   // Enlarge page size so a completed row is not stranded beyond the first page.
   const pageSize = page.getByTestId("dashboard-day-page-size-select");
