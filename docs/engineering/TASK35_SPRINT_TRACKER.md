@@ -175,7 +175,7 @@
 
 | checkpoint-87 | 5182470 | r067: overlap a11y + VOIDED soft-nav; harden appointment-lifecycle flake; Task35 **41** + lifecycle PASS |
 
-| checkpoint-88 | pending | r068: resource create ROOM|DEVICE e2e; lifecycle page-size select fix; Task35 **42 PASS** + lifecycle |
+| checkpoint-88 | d3343f4 | r068: resource create ROOM|DEVICE e2e; lifecycle page-size select fix; Task35 **42 PASS** + lifecycle |
 
 ## Residual follow-ups (non-blocking for tip)
 
