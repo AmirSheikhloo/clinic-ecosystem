@@ -12,11 +12,12 @@ type Props = {
   dayCounts?: Record<string, number>;
   todayYmd: string;
   onPickDay: (ymd: string) => void;
+  onOpen?: ((item: CalendarItem) => void) | null;
 };
 
 const PREVIEW = 3;
 
-export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDay }: Props) {
+export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDay, onOpen }: Props) {
   const currentMonth = jalaliParts(anchor).jm;
   const days = rangeDays(range);
   return (
@@ -52,8 +53,25 @@ export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDa
               <ul className="mt-1 space-y-0.5 text-xs">
                 {items.slice(0, PREVIEW).map((item) => (
                   <li key={item.appointment_id} className="truncate text-[var(--ds-text-muted)]">
-                    <span className="tabular-nums">{formatTehranTime(item.scheduled_start_at_utc)}</span>{" "}
-                    {item.patient_last_name}
+                    {onOpen ? (
+                      <button
+                        type="button"
+                        className="w-full truncate text-start hover:text-[var(--ds-primary)]"
+                        data-testid="month-preview-open"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onOpen(item);
+                        }}
+                      >
+                        <span className="tabular-nums">{formatTehranTime(item.scheduled_start_at_utc)}</span>{" "}
+                        {item.patient_last_name}
+                      </button>
+                    ) : (
+                      <>
+                        <span className="tabular-nums">{formatTehranTime(item.scheduled_start_at_utc)}</span>{" "}
+                        {item.patient_last_name}
+                      </>
+                    )}
                   </li>
                 ))}
                 {count > PREVIEW && (

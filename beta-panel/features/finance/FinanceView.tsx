@@ -520,7 +520,9 @@ export function FinanceView() {
             {detail.data.lines.map((ln) => (
               <li key={ln.id} className="flex justify-between gap-2">
                 <span>{ln.description}</span>
-                <span className="tabular-nums">{formatCount(ln.patient_payable_amount)}</span>
+                <span className="tabular-nums">
+                  {formatCount(ln.patient_payable_amount + (ln.adjustment_delta_irr ?? 0))}
+                </span>
               </li>
             ))}
           </ul>

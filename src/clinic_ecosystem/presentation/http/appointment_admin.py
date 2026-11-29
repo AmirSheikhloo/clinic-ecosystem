@@ -432,6 +432,28 @@ async def appointment_details(
         for r in requirements
         if r.required_resource_type not in allocated_types
     ]
+    online_reviewed = False
+    if str(row.get("booking_channel") or "").startswith("ONLINE"):
+        from sqlalchemy import text as sa_text
+
+        reviews_ready = await uow.session.execute(
+            sa_text(
+                "SELECT to_regclass('public.online_booking_reviews') IS NOT NULL AS ok"
+            )
+        )
+        if bool(reviews_ready.mappings().one()["ok"]):
+            reviewed_row = await uow.session.execute(
+                sa_text(
+                    """
+                    SELECT 1 FROM online_booking_reviews
+                    WHERE tenant_id = :tenant_id AND appointment_id = :appointment_id
+                    LIMIT 1
+                    """
+                ),
+                {"tenant_id": tenant_id, "appointment_id": appointment_id},
+            )
+            online_reviewed = reviewed_row.first() is not None
+
     return {
         "appointment_id": str(row["appointment_id"]),
         "patient_profile_id": str(row["patient_profile_id"]),
@@ -442,6 +464,7 @@ async def appointment_details(
         "status": status_now,
         "booking_channel": row["booking_channel"],
         "capacity_pool": row["capacity_pool"],
+        "online_reviewed": online_reviewed,
         "scheduled_start_at_utc": _iso(row["scheduled_start_at_utc"]),
         "scheduled_end_at_utc": _iso(row["scheduled_end_at_utc"]),
         "aggregate_version": int(row["aggregate_version"]),

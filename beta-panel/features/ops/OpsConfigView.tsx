@@ -53,11 +53,12 @@ const HH_MM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export function OpsConfigView() {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
+  const canInventory = can(P.inventoryView) || can(P.inventoryAdjust);
   const canAny =
     can(P.departmentsView) ||
     can(P.departmentsManage) ||
     can(P.eligibilityManage) ||
-    can(P.inventoryView) ||
+    canInventory ||
     can(P.coursesView) ||
     can(P.onlineClosureManage);
   const depts = useApiQuery<DeptList>(
@@ -71,12 +72,12 @@ export function OpsConfigView() {
     refresh,
   );
   const inv = useApiQuery<InvList>(
-    status === "ready" && can(P.inventoryView) ? "/api/v1/ops/inventory/items" : null,
+    status === "ready" && canInventory ? "/api/v1/ops/inventory/items" : null,
     "بارگذاری انبار ناموفق بود",
     refresh,
   );
   const lots = useApiQuery<LotList>(
-    status === "ready" && can(P.inventoryView) ? "/api/v1/ops/inventory/lots" : null,
+    status === "ready" && canInventory ? "/api/v1/ops/inventory/lots" : null,
     "بارگذاری لات‌ها ناموفق بود",
     refresh,
   );
@@ -464,7 +465,7 @@ export function OpsConfigView() {
       ) : null}
       <CourseTemplatesStub />
 
-      {can(P.inventoryView) ? (
+      {canInventory ? (
         <section data-testid="ops-inventory" className="space-y-3">
           <h2 className="ds-section-title mb-3">انبار و FEFO</h2>
           {invError ? <Alert>{invError}</Alert> : null}

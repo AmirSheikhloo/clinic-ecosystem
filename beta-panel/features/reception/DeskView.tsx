@@ -81,10 +81,24 @@ export function DeskView() {
   const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
+  const prevPatientIdRef = useRef<string | null>(null);
+  const preserveInsuranceOnPatientChange = useRef(false);
 
   useEffect(() => {
     if (desk.selectedPatient) setStage((s) => (s === 1 ? 2 : s));
   }, [desk.selectedPatient]);
+
+  // Deep-link / register patient switches must reset insurance+preferred (cart restores intentionally).
+  useEffect(() => {
+    const nextId = desk.selectedPatient?.patient_profile_id ?? null;
+    const prevId = prevPatientIdRef.current;
+    if (prevId && nextId && prevId !== nextId && !preserveInsuranceOnPatientChange.current) {
+      setInsuranceCode("NONE");
+      setPreferredPractitionerId("");
+    }
+    preserveInsuranceOnPatientChange.current = false;
+    prevPatientIdRef.current = nextId;
+  }, [desk.selectedPatient?.patient_profile_id]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -424,6 +438,7 @@ export function DeskView() {
               onSelectPatient={(id) => {
                 const slot = cartSlots.find((s) => s.patient.patient_profile_id === id);
                 if (slot) {
+                  preserveInsuranceOnPatientChange.current = true;
                   desk.selectPatient(slot.patient);
                   setInsuranceCode(slot.insuranceCode);
                   setStage(2);

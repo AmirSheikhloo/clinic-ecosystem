@@ -311,6 +311,7 @@ export function AppointmentsView() {
                   : undefined
               }
               todayYmd={tehranTodayYmd()}
+              onOpen={canOpen ? open : null}
               onPickDay={(ymd) => {
                 setAnchor(ymd);
                 setMode("day");

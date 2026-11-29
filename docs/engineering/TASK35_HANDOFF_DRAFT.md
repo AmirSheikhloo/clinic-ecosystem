@@ -52,6 +52,11 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - B-032: `/finance/receipts|refunds|adjustments` wrapped in `run_idempotent` (header or body key)
 - U-001: opening finance closes appointment details (no nested Escape conflict)
 - B-035: NotificationBell only when `can(APPOINTMENTS_LIST)`
+- Desk: clear drafts + reset insurance on deep-link/register patient switch
+- Ops inventory nav/list accepts VIEW|ADJUST; month preview opens details
+- Appointment details: online review ack + `online_reviewed` projection
+- Audit FA labels for payment_receipt / payment_refund / financial_adjustment
+- Finance line display uses effective payable (incl. adjustment_delta)
 - Treatment courses list joins `service_name` for profile labels
 - Bulk selection clears on list query change; eligibility counts + disabled titles
 - Patient profile → `/appointments?view=list&patient=` with clearable banner

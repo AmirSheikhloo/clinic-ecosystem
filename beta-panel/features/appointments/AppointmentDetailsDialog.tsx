@@ -60,6 +60,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [histMsg, setHistMsg] = useState<string | null>(null);
   const [correctReason, setCorrectReason] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
   const hist = useApiQuery<{ entry: { late_entry_reason: string; recorded_at_utc: string } | null }>(
@@ -78,6 +79,25 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     setMode("view");
     setFailure(null);
     if (reload) query.reload();
+  }
+
+  async function markOnlineReviewed() {
+    if (!detail || reviewBusy) return;
+    setReviewBusy(true);
+    setFailure(null);
+    const result = await apiJson(`/api/v1/dashboard/online-bookings/${detail.appointment_id}/review`, {
+      method: "POST",
+      body: {},
+      fallbackMessage: "ثبت بررسی رزرو آنلاین ناموفق بود",
+    });
+    setReviewBusy(false);
+    if (!result.ok) {
+      setFailure(result);
+      return;
+    }
+    toast.success("بررسی رزرو آنلاین ثبت شد");
+    query.reload();
+    onChanged();
   }
 
   async function runLifecycle(action: LifecycleAction) {
@@ -154,6 +174,11 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="appointment-detail">
               <Row label="خدمت">{detail.service_name}</Row>
               <Row label="روش نوبت‌گیری">{bookingChannelLabel(detail.booking_channel)}</Row>
+              {String(detail.booking_channel || "").startsWith("ONLINE") ? (
+                <Row label="وضعیت بررسی آنلاین">
+                  {detail.online_reviewed ? "بررسی‌شده" : "بررسی‌نشده"}
+                </Row>
+              ) : null}
               <Row label="زمان شروع"><span className="tabular-nums">{formatTehran(detail.scheduled_start_at_utc)}</span></Row>
               <Row label="زمان پایان"><span className="tabular-nums">{formatTehran(detail.scheduled_end_at_utc)}</span></Row>
               <Row label="زمان ثبت"><span className="tabular-nums">{formatTehran(detail.created_at_utc)}</span></Row>
@@ -196,7 +221,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   {onOpenFinance && can(P.financeInvoiceView) ? (
                     <Button
                       variant="subtle" icon="wallet"
-                      disabled={!!busy}
+                      disabled={!!busy || reviewBusy}
                       data-testid="appointment-open-finance"
                       onClick={() =>
                         onOpenFinance({
@@ -208,6 +233,19 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       }
                     >
                       مدیریت مالی
+                    </Button>
+                  ) : null}
+                  {String(detail.booking_channel || "").startsWith("ONLINE") &&
+                  detail.online_reviewed !== true &&
+                  can(P.appointmentsList) ? (
+                    <Button
+                      variant="subtle"
+                      loading={reviewBusy}
+                      disabled={!!busy || reviewBusy}
+                      data-testid="appointment-online-mark-reviewed"
+                      onClick={() => void markOnlineReviewed()}
+                    >
+                      بررسی شد
                     </Button>
                   ) : null}
                   {detail.can_check_in ? (

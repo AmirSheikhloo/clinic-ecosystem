@@ -14,7 +14,7 @@ from clinic_ecosystem.application.shared.errors import Conflict, ValidationFaile
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.presentation.http.common import load_granted, require
+from clinic_ecosystem.presentation.http.common import load_granted, require, require_any
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -238,7 +238,7 @@ async def upsert_eligibility(principal: Principal, uow: Uow, body: EligibilityIn
 @router.get("/inventory/items")
 async def list_inventory(principal: Principal, uow: Uow) -> dict:
     granted = await load_granted(principal, uow)
-    require(granted, perm.INVENTORY_VIEW)
+    require_any(granted, perm.INVENTORY_VIEW, perm.INVENTORY_ADJUST)
     if not await _ops_table(uow, "inventory_items"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     result = await uow.session.execute(
@@ -484,7 +484,7 @@ async def list_lots(
     item_id: Annotated[UUID | None, Query()] = None,
 ) -> dict:
     granted = await load_granted(principal, uow)
-    require(granted, perm.INVENTORY_VIEW)
+    require_any(granted, perm.INVENTORY_VIEW, perm.INVENTORY_ADJUST)
     if not await _ops_table(uow, "inventory_lots"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     clauses = ["l.tenant_id = :tenant_id"]

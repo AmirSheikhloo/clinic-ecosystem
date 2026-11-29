@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useDeskBookingState } from "./useDeskBookingState";
 import { useDeskCatalog } from "./useDeskCatalog";
 import { useDeskDraftLines } from "./useDeskDraftLines";
@@ -26,6 +26,21 @@ export function useReceptionDesk() {
     replaceDraftLines: drafts.replaceDraftLines,
     ensureDraftLine: drafts.ensureDraftLine,
   });
+
+  // Deep-link (?patient=) and register bypass selectPatient — still clear drafts on id change.
+  const prevPatientIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const nextId = patients.selectedPatient?.patient_profile_id ?? null;
+    const prevId = prevPatientIdRef.current;
+    if (prevId && nextId && prevId !== nextId) {
+      drafts.clearDraftLines();
+      feedback.setMessage(null);
+      feedback.setError(null);
+    }
+    prevPatientIdRef.current = nextId;
+    // Intentionally only patient id — draft/feedback identities change every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patients.selectedPatient?.patient_profile_id]);
 
   /** Switching patients must drop draft/queued lines so the next patient is never charged. */
   function selectPatient(patient: Patient) {

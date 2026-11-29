@@ -74,6 +74,9 @@ const TARGET_LABELS: Record<string, string> = {
   thermal_print_job: "کار چاپ",
   receipt: "رسید",
   refund: "استرداد",
+  payment_receipt: "رسید پرداخت",
+  payment_refund: "استرداد پرداخت",
+  financial_adjustment: "تعدیل مالی",
 };
 
 const ACTOR_TYPE_LABELS: Record<string, string> = {

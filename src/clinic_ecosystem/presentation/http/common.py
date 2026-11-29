@@ -39,6 +39,14 @@ def require(granted: set[str], code: str) -> None:
         )
 
 
+def require_any(granted: set[str], *codes: str) -> None:
+    if not any(code in granted for code in codes):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "permission_denied", "message": "Permission denied"},
+        )
+
+
 def set_etag(response: Response, version: int) -> None:
     response.headers["ETag"] = etag(version)
 
