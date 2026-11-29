@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r068: `task35-resource-create-scope` (ROOM|DEVICE only); lifecycle uses `dashboard-day-page-size-select`; Task35 **42 PASS** + lifecycle (2026-11-29 11:30 UTC)
 - r067: DayTimeline/OverlapDialog a11y; finance VOIDED soft-nav e2e; hardened `appointment-lifecycle` dashboard search flake; local Task35 **41 PASS** + lifecycle (2026-11-29 11:28 UTC)
 - r066: `task35-finance-refund` + `task35-lifecycle-sync`; scenarios **14/15 VERIFIED**, **25/26 deepened**; local Task35 **39 PASS** (2026-11-29 11:12 UTC)
 - Waitlist management UI + desk booking deep-link (convert API still blocked)

@@ -78,13 +78,12 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
 
   await gotoNav(page, "داشبورد", "dashboard-page");
   await expect(page.getByTestId("dashboard-count")).toHaveText(/^\d+$/, { timeout: 30_000 });
-  // Reset metric + page size so a completed row is not stranded beyond the first page.
-  const pageSize = page.getByTestId("dashboard-page-size");
+  // Enlarge page size so a completed row is not stranded beyond the first page.
+  const pageSize = page.getByTestId("dashboard-day-page-size-select");
   if (await pageSize.isVisible().catch(() => false)) {
-    await pageSize.selectOption({ index: -1 }).catch(async () => {
-      const opts = await pageSize.locator("option").allTextContents();
-      if (opts.length) await pageSize.selectOption({ label: opts[opts.length - 1]! });
-    });
+    await pageSize.click();
+    const largest = page.getByRole("option").last();
+    if (await largest.isVisible().catch(() => false)) await largest.click();
   }
   // The actual completed appointment must remain visible but not offer a status menu.
   const search = page.getByTestId("dashboard-day-search");

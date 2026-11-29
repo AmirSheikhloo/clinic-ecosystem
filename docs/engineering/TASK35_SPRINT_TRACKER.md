@@ -175,9 +175,11 @@
 
 | checkpoint-87 | 5182470 | r067: overlap a11y + VOIDED soft-nav; harden appointment-lifecycle flake; Task35 **41** + lifecycle PASS |
 
+| checkpoint-88 | pending | r068: resource create ROOM|DEVICE e2e; lifecycle page-size select fix; Task35 **42 PASS** + lifecycle |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: **41 PASS** (+ appointment-lifecycle) (2026-11-29 11:28 UTC) — overlap a11y, VOIDED deeplink, lifecycle flake harden.
+Last local Task35 batch: **42 PASS** (+ appointment-lifecycle) (2026-11-29 11:30 UTC) — resource create scope e2e + lifecycle page-size harden.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision
