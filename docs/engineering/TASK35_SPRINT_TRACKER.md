@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `9769bf1`
+**Last updated:** 2026-11-29 · tip `b7841bd`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -31,9 +31,9 @@
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter; Persian labels; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | PARTIALLY COMPLETED | Prior tip + appointments refresh | 06a3cac |
-| WS18 | Staff / practitioners | PARTIALLY COMPLETED | Existing CRUD appears wired; no sprint defects found | |
-| WS19 | Roles / access / session | IMPLEMENTED | Session reload after role/permission mutations | |
-| WS20 | Service catalog | PARTIALLY COMPLETED | Soft-nav q sync; manage deep-link carries search | |
+| WS18 | Staff / practitioners | TESTED | Digit-normalize search; ops-admin Playwright PASS on preview | b7841bd |
+| WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
+| WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links + Persian digit normalize in global/desk/directory/list/dashboard search | a33dd19 |
@@ -101,3 +101,5 @@
 | checkpoint-21 | a33dd19 | Cross-workspace Persian digit normalize for search inputs |
 
 | checkpoint-22 | 9769bf1 | Audit details expander; digit normalize across search surfaces |
+
+| checkpoint-23 | b7841bd | ops-admin + ops-authorization Playwright 7 PASS on preview |

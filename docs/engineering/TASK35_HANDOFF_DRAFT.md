@@ -60,3 +60,5 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 ## Performance (interim)
 
 Warm disposable preview medians (domcontentloaded→main, n=3) on demo dataset: see `TASK35_PERF_PREVIEW_MEDIANS.json`. Not a dense 100k profile.
+
+- Additional local Playwright on rebuilt preview: ops-admin + ops-authorization **7 PASS**; panel-workspaces + reception **3 PASS**.
