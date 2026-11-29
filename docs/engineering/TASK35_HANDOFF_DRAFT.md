@@ -59,6 +59,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Finance line display uses effective payable (incl. adjustment_delta)
 - finance-quick / draft / discount idempotency; post UPDATE version race fix
 - R-042: catalog `q` soft-nav writeback; Services/Resources admin initialQuery sync; Ops depts VIEW|MANAGE fetch; global search staff_kind FA; patients `?register=` sync; desk stage reset on patient switch; desk catalog reload on focus
+- Finance workspace partial `finance-pay-amount` + money-out approval parity with drawer; scenario 13 VERIFIED
 - R-056–R-060: dashboard financial_status includes adjustments; print snapshot line adj parity; payment method FA; staff kind/status + catalog type soft-nav; Task35 **34 PASS**
 - Waitlist create mutation persists after reload (`task35-waitlist-mutation`); Task35 **32 PASS**
 - R-055: catalog services `status` URL soft-nav; scenarios 25/26 VERIFIED (`task35-dashboard-sync`); Task35 **31 PASS**

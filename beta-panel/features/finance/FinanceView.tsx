@@ -25,6 +25,7 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import {
   ADJUSTMENT_REASONS,
+  MONEY_OUT_APPROVAL_THRESHOLD_IRR,
   REFUND_REASONS,
   reasonRequiresExplanation,
 } from "./finance-reasons";
@@ -132,6 +133,8 @@ export function FinanceView() {
   const [refundAmount, setRefundAmount] = useState(10_000);
   const [refundReason, setRefundReason] = useState(REFUND_REASONS[0].code);
   const [refundExplain, setRefundExplain] = useState("");
+  const [payAmount, setPayAmount] = useState(0);
+  const [moneyOutApproved, setMoneyOutApproved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -193,6 +196,12 @@ export function FinanceView() {
   }, [selectedId, maxRefundable]);
 
   useEffect(() => {
+    const outstanding = detail.data?.outstanding ?? 0;
+    setPayAmount(outstanding > 0 ? outstanding : 0);
+    setMoneyOutApproved(false);
+  }, [selectedId, detail.data?.outstanding, detail.data?.id]);
+
+  useEffect(() => {
     if (detail.error?.status === 404) {
       setSelectedId(null);
       setActionError("صورتحساب انتخاب‌شده یافت نشد؛ فهرست را تازه کنید.");
@@ -218,6 +227,10 @@ export function FinanceView() {
     }
     if (!Number.isInteger(adjDelta) || adjDelta === 0) {
       setActionError("مبلغ تعدیل باید عدد صحیح غیرصفر باشد");
+      return;
+    }
+    if (Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
+      setActionError(`مبالغ از ${formatCount(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} ریال نیاز به تأیید صریح دارند`);
       return;
     }
     setBusy(true);
@@ -254,6 +267,10 @@ export function FinanceView() {
     const amount = Math.min(Math.max(0, Math.trunc(refundAmount)), maxRefundable);
     if (amount <= 0) {
       setActionError("مبلغ استرداد باید مثبت و حداکثر برابر مبلغ قابل استرداد باشد");
+      return;
+    }
+    if (amount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
+      setActionError(`مبالغ از ${formatCount(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} ریال نیاز به تأیید صریح دارند`);
       return;
     }
     setBusy(true);
@@ -324,8 +341,13 @@ export function FinanceView() {
       setActionError("مانده‌ای برای دریافت وجود ندارد");
       return;
     }
-    // Allocate full outstanding across lines in order (integer IRR, no float).
-    let remaining = outstanding;
+    const amount = Math.min(Math.max(0, Math.trunc(payAmount)), outstanding);
+    if (amount <= 0) {
+      setActionError("مبلغ دریافت باید مثبت و حداکثر برابر مانده باشد");
+      return;
+    }
+    // Allocate requested amount across lines in order (integer IRR, no float).
+    let remaining = amount;
     const allocations: Array<{ invoice_line_id: string; amount_irr: number }> = [];
     for (const line of detail.data.lines) {
       if (remaining <= 0) break;
@@ -344,18 +366,18 @@ export function FinanceView() {
       }
     }
     if (allocations.length === 0 || remaining !== 0) {
-      setActionError("تخصیص مانده به ردیف‌های خدمت ممکن نیست؛ جزئیات را تازه کنید");
+      setActionError("تخصیص مبلغ به ردیف‌های خدمت ممکن نیست؛ جزئیات را تازه کنید");
       return;
     }
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
-    const receiptKey = `ui-receipt-${detail.data.id}-${outstanding}-${method}`;
+    const receiptKey = `ui-receipt-${detail.data.id}-${amount}-${method}`;
     const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
       body: {
         invoice_id: detail.data.id,
-        amount_irr: outstanding,
+        amount_irr: amount,
         payment_method: method,
         allocations,
         idempotency_key: receiptKey,
@@ -368,7 +390,11 @@ export function FinanceView() {
       setActionError(result.message);
       return;
     }
-    setActionMsg(method === "CASH" ? "دریافت نقدی ثبت شد" : "دریافت کارتخوان ثبت شد");
+    setActionMsg(
+      method === "CASH"
+        ? `دریافت نقدی ${formatCount(amount)} ریال ثبت شد`
+        : `دریافت کارتخوان ${formatCount(amount)} ریال ثبت شد`,
+    );
     setRefresh((v) => v + 1);
   }
 
@@ -576,13 +602,59 @@ export function FinanceView() {
           detail.data.status === "POSTED" &&
           detail.data.outstanding > 0 &&
           !blockRepayAfterRefund(detail.data) ? (
-            <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
-              <Button loading={busy} onClick={() => void recordReceipt("CASH")} data-testid="finance-pay-cash">
-                دریافت نقدی مانده
-              </Button>
-              <Button loading={busy} variant="subtle" onClick={() => void recordReceipt("POS")} data-testid="finance-pay-pos">
-                دریافت کارتخوان مانده
-              </Button>
+            <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
+              <label className="text-sm">
+                مبلغ دریافت (ریال، حداکثر {formatCount(detail.data.outstanding)})
+                <input
+                  type="number"
+                  className="ds-input mt-1"
+                  min={1}
+                  max={detail.data.outstanding}
+                  value={payAmount || ""}
+                  onChange={(e) =>
+                    setPayAmount(
+                      Math.min(
+                        detail.data!.outstanding,
+                        Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                      ),
+                    )
+                  }
+                  data-testid="finance-pay-amount"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  loading={busy}
+                  disabled={busy || payAmount <= 0 || payAmount > detail.data.outstanding}
+                  title={
+                    payAmount <= 0
+                      ? "مبلغ دریافت باید مثبت باشد"
+                      : payAmount > detail.data.outstanding
+                        ? "مبلغ دریافت از مانده بیشتر است"
+                        : undefined
+                  }
+                  onClick={() => void recordReceipt("CASH")}
+                  data-testid="finance-pay-cash"
+                >
+                  دریافت نقدی
+                </Button>
+                <Button
+                  loading={busy}
+                  variant="subtle"
+                  disabled={busy || payAmount <= 0 || payAmount > detail.data.outstanding}
+                  title={
+                    payAmount <= 0
+                      ? "مبلغ دریافت باید مثبت باشد"
+                      : payAmount > detail.data.outstanding
+                        ? "مبلغ دریافت از مانده بیشتر است"
+                        : undefined
+                  }
+                  onClick={() => void recordReceipt("POS")}
+                  data-testid="finance-pay-pos"
+                >
+                  دریافت کارتخوان
+                </Button>
+              </div>
             </div>
           ) : null}
           {detail.data.status === "POSTED" && blockRepayAfterRefund(detail.data) ? (
@@ -639,19 +711,33 @@ export function FinanceView() {
                     />
                   </label>
                 ) : null}
+                {Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={moneyOutApproved}
+                      onChange={(e) => setMoneyOutApproved(e.target.checked)}
+                      data-testid="finance-money-out-approve"
+                    />
+                    تأیید خروج وجه بالای آستانهٔ تصویب
+                  </label>
+                ) : null}
                 <Button
                   loading={busy}
                   disabled={
                     busy ||
                     adjDelta === 0 ||
-                    (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim())
+                    (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) ||
+                    (Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
                   }
                   title={
                     adjDelta === 0
                       ? "مبلغ تعدیل نمی‌تواند صفر باشد"
                       : reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()
                         ? "برای این دلیل، توضیح الزامی است"
-                        : undefined
+                        : Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
+                          ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
+                          : undefined
                   }
                   onClick={() => void applyAdjustment()}
                   data-testid="finance-adjust"
@@ -720,19 +806,33 @@ export function FinanceView() {
                     />
                   </label>
                 ) : null}
+                {refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={moneyOutApproved}
+                      onChange={(e) => setMoneyOutApproved(e.target.checked)}
+                      data-testid="finance-money-out-approve"
+                    />
+                    تأیید خروج وجه بالای آستانهٔ تصویب
+                  </label>
+                ) : null}
                 <Button
                   loading={busy}
                   variant="danger"
                   disabled={
                     maxRefundable <= 0 ||
-                    (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim())
+                    (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) ||
+                    (refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
                   }
                   title={
                     maxRefundable <= 0
                       ? "مبلغ قابل استرداد صفر است"
                       : reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()
                         ? "برای این دلیل، توضیح الزامی است"
-                        : undefined
+                        : refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
+                          ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
+                          : undefined
                   }
                   onClick={() => void applyRefund()}
                   data-testid="finance-refund"

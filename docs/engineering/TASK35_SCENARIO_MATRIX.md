@@ -17,7 +17,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 11 | Full cash payment | VERIFIED | Desk cashier + finance drawer/workspace; draft≠checkout parity; desk-cashier e2e |
 | 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` opens `appointment-dialog`; Task35 dashboard-lifecycle e2e |
 | 12 | Full POS payment | VERIFIED | Finance workspace `finance-pay-pos` (کارتخوان) when outstanding; task35-finance-pos e2e |
-| 13 | Partial payment | SUPPORTED | Cashier pay amount; finance receive |
+| 13 | Partial payment | VERIFIED | Cashier pay amount; finance workspace `finance-pay-amount` + proportional line alloc |
 | 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund; repay UI blocked after refund |
 | 15 | Full refund + over-refund prevention | SUPPORTED | Cap + reverse-before-refund math tests; repay gate |
 | 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |

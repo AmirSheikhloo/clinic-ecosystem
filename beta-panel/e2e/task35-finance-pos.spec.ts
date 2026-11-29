@@ -39,6 +39,7 @@ test("Task 35: finance workspace shows POS pay affordance when outstanding", asy
     await expect(payPos).toBeVisible();
     await expect(payPos).toContainText("کارتخوان");
     await expect(detail.getByTestId("finance-pay-cash")).toBeVisible();
+    await expect(detail.getByTestId("finance-pay-amount")).toBeVisible();
     return;
   }
   // Fully paid / refund-blocked invoices omit POS — soft-skip.
