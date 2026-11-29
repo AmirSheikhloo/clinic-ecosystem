@@ -81,13 +81,16 @@ class SqlTreatmentCourseStore:
             text(
                 """
                 SELECT
-                  id, service_id, planned_sessions, completed_session_count,
-                  status, billing_mode, next_suggested_date_tehran,
-                  last_completion_date_tehran, interval_kind, interval_value,
-                  reminder_lead_days, aggregate_version
-                FROM treatment_courses
-                WHERE tenant_id = :t AND patient_id = :p
-                ORDER BY created_at_utc DESC, id
+                  c.id, c.service_id, s.service_name, c.planned_sessions,
+                  c.completed_session_count, c.status, c.billing_mode,
+                  c.next_suggested_date_tehran, c.last_completion_date_tehran,
+                  c.interval_kind, c.interval_value, c.reminder_lead_days,
+                  c.aggregate_version
+                FROM treatment_courses c
+                JOIN services s
+                  ON s.tenant_id = c.tenant_id AND s.id = c.service_id
+                WHERE c.tenant_id = :t AND c.patient_id = :p
+                ORDER BY c.created_at_utc DESC, c.id
                 """
             ),
             {"t": tenant_id, "p": patient_id},

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { useSession } from "@/components/session/SessionProvider";
@@ -110,6 +110,16 @@ export function FinanceView() {
   const allowed = can(P.financeInvoiceView);
   const today = tehranTodayYmd();
   const bounds = tehranDayBoundsUtc(today);
+
+  // Patient deep-link must reset paging/selection so a prior page does not look empty.
+  useEffect(() => {
+    setOffset(0);
+    setSelectedId(null);
+    setAdjLineId("");
+    setRefundAllocId("");
+    setActionMsg(null);
+    setActionError(null);
+  }, [patientIdFilter]);
   const summary = useApiQuery<FinanceSummary>(
     status === "ready" && can(P.financeSummary)
       ? `/api/v1/finance/summary${buildQuery({ start_at_utc: bounds.start, end_at_utc: bounds.end })}`
@@ -154,7 +164,7 @@ export function FinanceView() {
   }
 
   async function applyAdjustment() {
-    if (!detail.data || !can(P.financeAdjustment) || detail.data.lines.length === 0) return;
+    if (busy || !detail.data || !can(P.financeAdjustment) || detail.data.lines.length === 0) return;
     const lineId = adjLineId || detail.data.lines[0].id;
     if (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) {
       setActionError("برای دلیل «سایر» توضیح الزامی است");
@@ -177,6 +187,7 @@ export function FinanceView() {
         reason_code: adjReason,
         reason_text: adjExplain.trim() || ADJUSTMENT_REASONS.find((r) => r.code === adjReason)?.labelFa || "تعدیل",
       },
+      idempotencyKey: `ui-adj-${detail.data.id}-${lineId}-${adjDelta}-${adjReason}`,
       fallbackMessage: "ثبت تعدیل ناموفق بود",
     });
     setBusy(false);
@@ -189,7 +200,7 @@ export function FinanceView() {
   }
 
   async function applyRefund() {
-    if (!detail.data || !can(P.financeRefund) || !selectedApply) return;
+    if (busy || !detail.data || !can(P.financeRefund) || !selectedApply) return;
     if (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) {
       setActionError("برای دلیل «سایر» توضیح الزامی است");
       return;
@@ -227,7 +238,7 @@ export function FinanceView() {
   }
 
   async function postInvoice() {
-    if (!detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
+    if (busy || !detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
     const version = detail.data.aggregate_version;
     if (version == null) {
       setActionError("نسخه صورتحساب در دسترس نیست؛ صفحه را تازه کنید");
@@ -251,7 +262,7 @@ export function FinanceView() {
   }
 
   async function recordReceipt(method: "CASH" | "POS") {
-    if (!detail.data || !can(P.financeReceiptRecord)) return;
+    if (busy || !detail.data || !can(P.financeReceiptRecord)) return;
     if (detail.data.status !== "POSTED") {
       setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
       return;

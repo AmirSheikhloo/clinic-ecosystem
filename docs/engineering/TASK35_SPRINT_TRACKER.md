@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `560ab2c`
+**Last updated:** 2026-11-29 · tip pending (explore residuals R-FIN/COURSE/BULK/PAT/PAG)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -18,8 +18,8 @@
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
 | WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
-| WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance deep-link; courses list store method restored | |
-| WS06 | Appointment list | TESTED | Channel/pool SQL+URL filters; waiting-room CHECKED_IN; status/service/resource URL; terminal read-only | a978193 |
+| WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance+appointments patient deep-links; courses `service_name` | |
+| WS06 | Appointment list | TESTED | Channel/pool SQL+URL; patient filter deep-link; unrestricted count_calendar totals; bulk clear+hint | |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
@@ -29,7 +29,7 @@
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
-| WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter; Persian labels; refund/adjust UX | |
+| WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter+offset reset; busy guards; unrestricted count_invoices; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | IMPLEMENTED | Invoice labels; repay blocked after refund; pay/post/refund comprehension | |
 | WS18 | Staff / practitioners | TESTED | Digit-normalize search; ops-admin Playwright PASS on preview | b7841bd |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
@@ -40,10 +40,10 @@
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
-| WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
+| WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `560ab2c`; Task35 e2e batch **13 PASS** on disposable preview; FE 126; py 210+; CI in flight | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Explore residuals batch; FE 127; py 211/1s; deeplink e2e +1; CI pending tip | |
 
 ## Material assumptions
 
@@ -136,3 +136,4 @@
 | checkpoint-49 | a978193 | Unify CHECKED_IN FA label «حضور ثبت‌شده» |
 | checkpoint-50 | a46389d..560ab2c | Reception/catalog/waitlist disabled-submit explanations |
 | checkpoint-51 | 560ab2c | Local Task35 Playwright batch 13 PASS |
+| checkpoint-52 | pending | Explore residuals: finance busy/offset; courses service_name; bulk clear; patient appt deep-link; count_calendar/count_invoices |

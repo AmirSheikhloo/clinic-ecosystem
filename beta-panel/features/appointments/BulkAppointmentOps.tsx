@@ -102,11 +102,22 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
         {selectedIds.length > selected.length ? (
           <span className="ms-2 text-xs">(نوبت‌های نهایی‌شده در عملیات گروهی لحاظ نمی‌شوند)</span>
         ) : null}
+        {selected.length > 0 ? (
+          <span className="ms-2 text-xs tabular-nums" data-testid="bulk-eligibility-hint">
+            واجد شرایط: تکمیل {completeEligible.length} · عدم حضور {noShowEligible.length} · لغو{" "}
+            {cancelEligible.length}
+          </span>
+        ) : null}
       </p>
       {canComplete ? (
         <Button
           size="sm"
           disabled={!completeEligible.length || !!busy}
+          title={
+            selected.length && !completeEligible.length
+              ? "هیچ نوبت انتخاب‌شده‌ای برای تکمیل گروهی واجد شرایط نیست"
+              : undefined
+          }
           loading={busy === "complete"}
           onClick={() => void run("complete")}
           data-testid="bulk-complete"
@@ -119,6 +130,11 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
           size="sm"
           variant="danger"
           disabled={!noShowEligible.length || !!busy}
+          title={
+            selected.length && !noShowEligible.length
+              ? "هیچ نوبت انتخاب‌شده‌ای برای عدم حضور گروهی واجد شرایط نیست"
+              : undefined
+          }
           loading={busy === "no-show"}
           onClick={() => void run("no-show")}
           data-testid="bulk-no-show"
@@ -131,6 +147,11 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
           size="sm"
           variant="danger"
           disabled={!cancelEligible.length || !!busy}
+          title={
+            selected.length && !cancelEligible.length
+              ? "هیچ نوبت انتخاب‌شده‌ای برای لغو گروهی واجد شرایط نیست"
+              : undefined
+          }
           loading={busy === "cancel"}
           onClick={() => setConfirmCancel(true)}
           data-testid="bulk-cancel"

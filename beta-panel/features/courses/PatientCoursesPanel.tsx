@@ -18,6 +18,7 @@ import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 type CourseRow = {
   id: string;
   service_id: string;
+  service_name?: string | null;
   planned_sessions: number;
   completed_session_count: number;
   status: string;
@@ -201,8 +202,11 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           {(query.data?.items ?? []).map((c) => (
             <li key={c.id} className="ds-card px-4 py-3 text-sm" data-testid="patient-course-row">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-medium tabular-nums">
-                  {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? c.status}
+                <span className="font-medium">
+                  {c.service_name?.trim() || "خدمت دوره"}
+                  <span className="ms-2 tabular-nums text-[var(--ds-text-muted)]">
+                    {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? c.status}
+                  </span>
                 </span>
                 <span className="text-[var(--ds-text-muted)]">پرداخت هر جلسه</span>
               </div>

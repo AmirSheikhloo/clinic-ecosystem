@@ -76,8 +76,9 @@ export function AppointmentsView() {
   const requestedResource = params.get("resource");
   const requestedChannel = params.get("channel");
   const requestedPool = params.get("pool");
+  const requestedPatient = params.get("patient");
   const requestedOpen = params.get("open");
-  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedService ?? ""}|${requestedResource ?? ""}|${requestedChannel ?? ""}|${requestedPool ?? ""}|${requestedOpen ?? ""}`;
+  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedService ?? ""}|${requestedResource ?? ""}|${requestedChannel ?? ""}|${requestedPool ?? ""}|${requestedPatient ?? ""}|${requestedOpen ?? ""}`;
   const [mode, setMode] = useState<WorkspaceMode>(() => parseMode(requestedView));
   const [anchor, setAnchor] = useState(() => parseDateParam(requestedDate));
   const [filters, setFilters] = useState<CalendarFilters>({
@@ -87,6 +88,7 @@ export function AppointmentsView() {
   });
   const [listChannel, setListChannel] = useState(() => parseChannelParam(requestedChannel));
   const [listPool, setListPool] = useState(() => parsePoolParam(requestedPool));
+  const [listPatientId, setListPatientId] = useState(() => parseUuidQueryParam(requestedPatient) ?? "");
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
   const [sortKey, setSortKey] = useState<SortKey>("time");
   const [openId, setOpenId] = useState<string | null>(() =>
@@ -103,6 +105,7 @@ export function AppointmentsView() {
     });
     setListChannel(parseChannelParam(requestedChannel));
     setListPool(parsePoolParam(requestedPool));
+    setListPatientId(parseUuidQueryParam(requestedPatient) ?? "");
     setOpenId(parseUuidQueryParam(requestedOpen));
   }
   const [refresh, setRefresh] = useState(0);
@@ -119,6 +122,7 @@ export function AppointmentsView() {
     if (filters.resourceId) next.set("resource", filters.resourceId);
     if (listChannel) next.set("channel", listChannel);
     if (listPool) next.set("pool", listPool);
+    if (listPatientId) next.set("patient", listPatientId);
     if (openId) next.set("open", openId);
     const qs = next.toString();
     const current = params.toString();
@@ -133,6 +137,7 @@ export function AppointmentsView() {
     filters.resourceId,
     listChannel,
     listPool,
+    listPatientId,
     openId,
     router,
     params,
@@ -225,6 +230,8 @@ export function AppointmentsView() {
           onBookingChannelChange={setListChannel}
           initialCapacityPool={listPool}
           onCapacityPoolChange={setListPool}
+          patientProfileId={listPatientId}
+          onClearPatientFilter={() => setListPatientId("")}
           services={serviceOptions}
           resources={resourceOptions}
           canOpen={canOpen}

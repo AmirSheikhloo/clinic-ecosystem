@@ -21,3 +21,7 @@ export function appointmentsOpenHref(args: {
 export function financePatientHref(patientId: string): string {
   return `/finance?patient=${encodeURIComponent(patientId)}`;
 }
+
+export function appointmentsPatientListHref(patientId: string): string {
+  return `/appointments?view=list&patient=${encodeURIComponent(patientId)}`;
+}

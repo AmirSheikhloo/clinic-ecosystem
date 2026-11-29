@@ -40,6 +40,7 @@ def test_validate_management_channel_filters_rejects_unknown() -> None:
 
 
 def test_range_filters_include_channel_and_pool_sql() -> None:
+    patient_id = uuid4()
     where, params = SqlAppointmentAdmin._range_filters(
         tenant_id=uuid4(),
         start_at_utc=datetime.now(timezone.utc),
@@ -47,15 +48,17 @@ def test_range_filters_include_channel_and_pool_sql() -> None:
         service_id=None,
         resource_id=None,
         status=None,
-        patient_profile_id=None,
+        patient_profile_id=patient_id,
         q=None,
         booking_channel="ONLINE_WEB",
         capacity_pool="ONLINE",
     )
     assert any("a.booking_channel = :booking_channel" in clause for clause in where)
     assert any("a.capacity_pool = :capacity_pool" in clause for clause in where)
+    assert any("a.beneficiary_patient_id = :patient_id" in clause for clause in where)
     assert params["booking_channel"] == "ONLINE_WEB"
     assert params["capacity_pool"] == "ONLINE"
+    assert params["patient_id"] == patient_id
 
 
 def test_apply_management_channel_filters() -> None:

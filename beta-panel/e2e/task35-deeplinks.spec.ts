@@ -42,3 +42,13 @@ test("Task 35: finance patient deep-link shows filter banner for UUID query", as
     await expect(page.getByTestId("finance-patient-filter")).toBeVisible({ timeout: 10_000 });
   }
 });
+
+test("Task 35: appointments patient deep-link shows list patient filter banner", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  const syntheticPatient = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+  await page.goto(`/appointments?view=list&patient=${syntheticPatient}`);
+  await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("list-patient-filter")).toBeVisible({ timeout: 15_000 });
+});

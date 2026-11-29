@@ -68,6 +68,37 @@ class SqlFinanceOps:
         )
         return [dict(r) for r in result.mappings().all()]
 
+    async def count_invoices(
+        self,
+        *,
+        tenant_id: UUID,
+        patient_id: UUID | None = None,
+        appointment_id: UUID | None = None,
+        status: str | None = None,
+    ) -> int:
+        clauses = ["tenant_id = :tenant_id"]
+        params: dict[str, Any] = {"tenant_id": tenant_id}
+        if patient_id is not None:
+            clauses.append("beneficiary_patient_id = :patient_id")
+            params["patient_id"] = patient_id
+        if appointment_id is not None:
+            clauses.append("""EXISTS (
+                SELECT 1 FROM invoice_lines il
+                WHERE il.tenant_id = invoice_documents.tenant_id
+                  AND il.invoice_id = invoice_documents.id
+                  AND il.appointment_id = :appointment_id AND il.line_status = 'ACTIVE'
+            )""")
+            params["appointment_id"] = appointment_id
+        if status:
+            clauses.append("status = :status")
+            params["status"] = status
+        where = " AND ".join(clauses)
+        result = await self._session.execute(
+            text(f"SELECT count(*) FROM invoice_documents WHERE {where}"),
+            params,
+        )
+        return int(result.scalar_one())
+
     async def invoice_balance(self, *, tenant_id: UUID, invoice_id: UUID) -> dict[str, Any]:
         payable = await self._session.execute(
             text(

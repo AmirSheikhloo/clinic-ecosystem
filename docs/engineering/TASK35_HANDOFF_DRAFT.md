@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `560ab2c`
+**Tip at last draft update:** pending (explore residuals R-FIN/COURSE/BULK/PAT/PAG on top of `ed2333c`)
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -47,6 +47,11 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Waitlist expire/reopen; course terminate/reassess; Persian operator enums
 - Global search includes bookable resources with Persian type subtitles
 - Appointment list “اتاق انتظار” quick filter → CHECKED_IN + today
+- Finance workspace: busy-guard + adjustment Idempotency-Key; reset offset/selection on `?patient=`
+- Treatment courses list joins `service_name` for profile labels
+- Bulk selection clears on list query change; eligibility counts + disabled titles
+- Patient profile → `/appointments?view=list&patient=` with clearable banner
+- Unrestricted scopes: management `count_calendar` + finance `count_invoices` true OFFSET totals
 
 ## Blockers (unchanged authority)
 
@@ -59,13 +64,13 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Local verification (session update)
 
-- Frontend unit: **126 PASS**
+- Frontend unit: **127 PASS** (+ appointmentsPatientListHref)
 - Typecheck: clean
-- Python unit: **210 PASS, 1 SKIP** (`tests/unit`; +3 management channel filter tests)
-- Playwright Task35 focused (disposable preview tip `560ab2c`): **13 PASS** (dashboard lifecycle 3, deeplinks 2, desk cashier/mobile 2, notifications 2, ops eligibility 1, waiting-room/courses 2, waitlist-finance 1); waiting-room asserts URL `status`/`pool`/`channel`
+- Python unit: **211 PASS, 1 SKIP** (`tests/unit`)
+- Playwright Task35 deeplinks: + appointments `?patient=` banner case (batch was **13 PASS** on `560ab2c`)
 - API smoke: management `capacity_pool=MANUAL` → 200 all MANUAL; `capacity_pool=HYBRID` → 400 `invalid_capacity_pool`
 - Playwright BETA-01B `reception.spec.ts`: **2 PASS** after `cd3353c` queuedCount fix (local disposable preview)
-- CI: tip `560ab2c` in flight; earlier tips M0 SUCCESS; Screenshots **87+** under `/opt/cursor/artifacts/task35-screenshots`
+- CI: tip pending push; earlier tips M0 SUCCESS; Screenshots **87+** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
 ## Next unfinished workstreams

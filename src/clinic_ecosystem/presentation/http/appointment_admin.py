@@ -26,6 +26,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_authenticated_principal,
     get_uow,
 )
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.presentation.http.scope_access import (
     filter_rows_by_scope,
     load_scopes,
@@ -259,15 +260,45 @@ async def management_list(
     term = (q or "").strip() or None
     admin = SqlAppointmentAdmin(uow.session)
     tenant_id = principal.claims.tenant_id
-    # Scope before pagination: fetch bounded window, filter, then slice.
-    fetch_limit = min(2000, max(limit + offset, limit) * 4)
-    rows = await admin.list_calendar(
-        tenant_id=tenant_id, start_at_utc=start, end_at_utc=end,
-        service_id=service_id, resource_id=resource_id, status=status_filter,
-        patient_profile_id=patient_profile_id, q=term, sort=sort,
-        booking_channel=booking_channel, capacity_pool=capacity_pool,
-        limit=fetch_limit, offset=0,
+    list_kwargs = dict(
+        tenant_id=tenant_id,
+        start_at_utc=start,
+        end_at_utc=end,
+        service_id=service_id,
+        resource_id=resource_id,
+        status=status_filter,
+        patient_profile_id=patient_profile_id,
+        q=term,
+        sort=sort,
+        booking_channel=booking_channel,
+        capacity_pool=capacity_pool,
     )
+    # Unrestricted ALL scopes: authoritative SQL count + true OFFSET pagination.
+    if SqlPermissionService(session=None).is_unrestricted(scopes):  # type: ignore[arg-type]
+        total = await admin.count_calendar(
+            tenant_id=tenant_id,
+            start_at_utc=start,
+            end_at_utc=end,
+            service_id=service_id,
+            resource_id=resource_id,
+            status=status_filter,
+            patient_profile_id=patient_profile_id,
+            q=term,
+            booking_channel=booking_channel,
+            capacity_pool=capacity_pool,
+        )
+        rows = await admin.list_calendar(**list_kwargs, limit=limit, offset=offset)
+        page = [dict(r) for r in rows]
+        return {
+            "items": [_item(r) for r in page],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "truncated": (offset + len(page)) < total,
+        }
+    # Restricted FILTER scopes: fetch bounded window, filter, then slice.
+    fetch_limit = min(2000, max(limit + offset, limit) * 4)
+    rows = await admin.list_calendar(**list_kwargs, limit=fetch_limit, offset=0)
     # SQL already applies channel/pool; keep helper as a defensive post-filter.
     scoped = apply_management_channel_filters(
         filter_rows_by_scope(scopes, [dict(r) for r in rows]),

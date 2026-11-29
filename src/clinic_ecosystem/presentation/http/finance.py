@@ -20,6 +20,7 @@ from clinic_ecosystem.application.shared.idempotent import run_idempotent, valid
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.services_catalog import (
     SqlServicesCatalogRepository,
 )
@@ -128,25 +129,32 @@ async def list_invoices(
         return {"items": [], "limit": limit, "offset": offset, "total": 0}
     finance = SqlFinanceOps(uow.session)
     await _require_ops(finance)
-    # Fetch a bounded window then apply object-level scopes before pagination slice.
-    fetch_limit = min(500, max(limit + offset, limit) * 4)
-    rows = await finance.list_invoices(
+    list_kwargs = dict(
         tenant_id=principal.claims.tenant_id,
         patient_id=patient_id,
         appointment_id=appointment_id,
         status=status,
-        limit=fetch_limit,
-        offset=0,
     )
-    scoped = filter_rows_by_scope(
-        scopes,
-        [dict(r) for r in rows],
-        department_key="department_id",
-        service_key="service_id",
-        provider_key="provider_resource_id",
-    )
-    total = len(scoped)
-    page = scoped[offset : offset + limit]
+    # Unrestricted ALL scopes: authoritative SQL count + true OFFSET pagination.
+    if SqlPermissionService(session=None).is_unrestricted(scopes):  # type: ignore[arg-type]
+        total = await finance.count_invoices(**list_kwargs)
+        page = [
+            dict(r)
+            for r in await finance.list_invoices(**list_kwargs, limit=limit, offset=offset)
+        ]
+    else:
+        # Restricted FILTER scopes: fetch bounded window, filter, then slice.
+        fetch_limit = min(500, max(limit + offset, limit) * 4)
+        rows = await finance.list_invoices(**list_kwargs, limit=fetch_limit, offset=0)
+        scoped = filter_rows_by_scope(
+            scopes,
+            [dict(r) for r in rows],
+            department_key="department_id",
+            service_key="service_id",
+            provider_key="provider_resource_id",
+        )
+        total = len(scoped)
+        page = scoped[offset : offset + limit]
     balances = await finance.balances_for_invoices(
         tenant_id=principal.claims.tenant_id,
         invoice_ids=[row["id"] for row in page],

@@ -31,6 +31,7 @@ class _Session:
                 {
                     "id": uuid4(),
                     "service_id": uuid4(),
+                    "service_name": "فیزیوتراپی",
                     "planned_sessions": 4,
                     "completed_session_count": 1,
                     "status": "ACTIVE",
@@ -55,10 +56,13 @@ async def test_list_courses_for_patient_scopes_by_tenant_and_patient() -> None:
     rows = await store.list_courses_for_patient(tenant_id=tenant_id, patient_id=patient_id)
     assert len(rows) == 1
     assert rows[0]["status"] == "ACTIVE"
+    assert rows[0]["service_name"] == "فیزیوتراپی"
     assert len(session.executed) == 1
     _stmt, params = session.executed[0]
     assert params["t"] == tenant_id
     assert params["p"] == patient_id
     sql = str(_stmt)
     assert "treatment_courses" in sql
+    assert "JOIN services" in sql or "join services" in sql.lower()
+    assert "s.service_name" in sql
     assert "patient_id" in sql

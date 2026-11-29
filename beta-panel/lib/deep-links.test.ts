@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appointmentsOpenHref, financePatientHref, parseUuidQueryParam } from "./deep-links";
+import {
+  appointmentsOpenHref,
+  appointmentsPatientListHref,
+  financePatientHref,
+  parseUuidQueryParam,
+} from "./deep-links";
 
 test("parseUuidQueryParam accepts canonical UUIDs", () => {
   assert.equal(
@@ -30,5 +35,12 @@ test("financePatientHref builds patient filter links", () => {
   assert.equal(
     financePatientHref("a1b2c3d4-e5f6-7890-abcd-ef1234567890"),
     "/finance?patient=a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  );
+});
+
+test("appointmentsPatientListHref builds patient-scoped list links", () => {
+  assert.equal(
+    appointmentsPatientListHref("a1b2c3d4-e5f6-7890-abcd-ef1234567890"),
+    "/appointments?view=list&patient=a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   );
 });

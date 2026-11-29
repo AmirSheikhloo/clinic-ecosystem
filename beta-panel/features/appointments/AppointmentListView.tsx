@@ -55,6 +55,8 @@ type Props = {
   onBookingChannelChange?: (channel: string) => void;
   initialCapacityPool?: string;
   onCapacityPoolChange?: (pool: string) => void;
+  patientProfileId?: string;
+  onClearPatientFilter?: () => void;
   services: Option[];
   resources: Option[];
   canOpen: boolean;
@@ -91,6 +93,8 @@ export function AppointmentListView({
   onBookingChannelChange,
   initialCapacityPool = "",
   onCapacityPoolChange,
+  patientProfileId = "",
+  onClearPatientFilter,
   services,
   resources,
   canOpen,
@@ -181,6 +185,7 @@ export function AppointmentListView({
         end_at_utc: bounds.end,
         service_id: serviceId,
         resource_id: resourceId,
+        patient_profile_id: patientProfileId,
         status,
         booking_channel: bookingChannel,
         capacity_pool: capacityPool,
@@ -194,6 +199,7 @@ export function AppointmentListView({
       bounds.end,
       serviceId,
       resourceId,
+      patientProfileId,
       status,
       bookingChannel,
       capacityPool,
@@ -203,6 +209,11 @@ export function AppointmentListView({
       offset,
     ],
   );
+
+  // Drop stale bulk selection when the list query context changes.
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [path]);
 
   const query = useApiQuery<ManagementResponse>(
     path,
@@ -360,6 +371,17 @@ export function AppointmentListView({
           پاک‌کردن فیلترها
         </Button>
       </div>
+
+      {patientProfileId ? (
+        <p className="ds-hint text-sm" data-testid="list-patient-filter">
+          فهرست محدود به بیمار انتخاب‌شده از پرونده است.{" "}
+          {onClearPatientFilter ? (
+            <button type="button" className="underline" onClick={onClearPatientFilter}>
+              پاک کردن فیلتر بیمار
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       <BulkAppointmentOps
         items={displayItems}
