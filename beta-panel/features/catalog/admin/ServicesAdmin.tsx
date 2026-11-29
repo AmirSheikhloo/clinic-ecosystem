@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
@@ -23,10 +24,18 @@ type Modal = { kind: "form"; service: ServiceAdminRow | null } | { kind: "requir
 
 export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) {
   const { can } = useSession();
+  const router = useRouter();
   const toast = useToast();
   const [draft, setDraft] = useState(initialQuery);
   const [filters, setFilters] = useState({ q: initialQuery, status: "all" });
   const [offset, setOffset] = useState(0);
+  const [seenInitial, setSeenInitial] = useState(initialQuery);
+  if (seenInitial !== initialQuery) {
+    setSeenInitial(initialQuery);
+    setDraft(initialQuery);
+    setFilters((c) => ({ ...c, q: initialQuery }));
+    setOffset(0);
+  }
   const [refresh, setRefresh] = useState(0);
   const [modal, setModal] = useState<Modal>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -57,8 +66,13 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
 
   function search(event: FormEvent) {
     event.preventDefault();
+    const q = draft.trim();
     setOffset(0);
-    setFilters((c) => ({ ...c, q: draft.trim() }));
+    setFilters((c) => ({ ...c, q }));
+    const next = new URLSearchParams();
+    if (q) next.set("q", q);
+    const qs = next.toString();
+    router.replace(qs ? `/catalog/manage?${qs}` : "/catalog/manage");
   }
 
   const data = query.data;

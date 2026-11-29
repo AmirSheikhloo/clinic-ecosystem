@@ -62,7 +62,9 @@ export function OpsConfigView() {
     can(P.coursesView) ||
     can(P.onlineClosureManage);
   const depts = useApiQuery<DeptList>(
-    status === "ready" && can(P.departmentsView) ? "/api/v1/ops/departments" : null,
+    status === "ready" && (can(P.departmentsView) || can(P.departmentsManage))
+      ? "/api/v1/ops/departments"
+      : null,
     "بارگذاری بخش‌ها ناموفق بود",
     refresh,
   );

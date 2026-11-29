@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `7137851`
+**Tip at last draft update:** `2179874`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -58,6 +58,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Audit FA labels for payment_receipt / payment_refund / financial_adjustment
 - Finance line display uses effective payable (incl. adjustment_delta)
 - finance-quick / draft / discount idempotency; post UPDATE version race fix
+- R-042: catalog `q` soft-nav writeback; Services/Resources admin initialQuery sync; Ops depts VIEW|MANAGE fetch; global search staff_kind FA; patients `?register=` sync; desk stage reset on patient switch; desk catalog reload on focus
 - patient_balance pages all POSTED invoices; invoice list projects service_id for scope
 - Desk strips `?patient=` on clear; service deep-link clears when param removed
 - Day GET rejects raw national_id/phone; FA maps for waitlist/finance codes

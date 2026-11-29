@@ -712,10 +712,23 @@ async def global_search(
                 "subtitle": r["dossier_number"],
             })
     if perm.STAFF_VIEW in granted:
+        staff_kind_fa = {
+            "DOCTOR": "پزشک",
+            "PRACTITIONER": "ارائه‌دهنده",
+            "NURSE": "پرستار",
+            "RECEPTIONIST": "منشی",
+            "CASHIER": "صندوق‌دار",
+            "MANAGER": "مدیر",
+            "ADMIN": "اداری",
+            "OTHER": "سایر",
+        }
         for r in await queries.search_staff(tenant_id=tenant_id, q=term, limit=5):
+            kind = str(r.get("staff_kind") or "")
             results.append({
-                "kind": "staff", "id": str(r["id"]),
-                "title": f"{r['first_name']} {r['last_name']}", "subtitle": r["staff_kind"],
+                "kind": "staff",
+                "id": str(r["id"]),
+                "title": f"{r['first_name']} {r['last_name']}",
+                "subtitle": staff_kind_fa.get(kind, "کارمند"),
             })
     if perm.CATALOG_SERVICES_READ in granted:
         for r in await queries.search_services(tenant_id=tenant_id, q=term, limit=5):

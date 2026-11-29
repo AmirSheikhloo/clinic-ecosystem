@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `7137851` (finance-quick/draft/discount idempotency)
+**Last updated:** 2026-11-29 · tip `2179874` (R-042 soft-nav/desk/catalog residuals)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -16,8 +16,8 @@
 |----|-------|--------|-------|-----|
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
-| WS03 | Reception desk | TESTED | Safe appointment bind; afterCheckoutCleared drops lastBooking; stage gates; insurance FA | a435562 |
-| WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
+| WS03 | Reception desk | TESTED | Stage resets on patient switch; catalog reloads on window focus/visibility | |
+| WS04 | Patient registration / identification | TESTED | `?register=` soft-nav sync + URL writeback; phone/national-id validation | |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance+appointments patient deep-links; courses `service_name` | |
 | WS06 | Appointment list | TESTED | Channel/pool SQL+URL; patient filter deep-link; unrestricted count_calendar totals; bulk clear+hint | |
 | WS07 | Calendar (D/W/M) | TESTED | Soft-nav sync; day now-indicator; channel/pool filters apply to calendar API | |
@@ -33,17 +33,17 @@
 | WS17 | Finance drawer comprehension | TESTED | Nested details close before finance drawer; repay after refund blocked | |
 | WS18 | Staff / practitioners | TESTED | Digit-normalize search; StaffFormDialog trim names; ops-admin PASS | a435562 |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
-| WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
+| WS20 | Service catalog | TESTED | Catalog/admin `q` soft-nav writeback; ServicesAdmin+ResourcesAdmin initialQuery sync | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | TESTED | Eligibility `available_mappings`; inventory return via `last_write_off_movement_id`; closures | |
-| WS23 | Global search / notifications / nav | TESTED | Bell gated on `APPOINTMENTS_LIST`; BFF allowlist; deep-links | |
+| WS22 | Operational configuration | TESTED | Depts fetch VIEW\|MANAGE; eligibility mappings; inventory return; closures | |
+| WS23 | Global search / notifications / nav | TESTED | staff_kind Persian subtitles; bell gate; BFF allowlist; deep-links | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit waitlist.created/updated FA; VOIDED status; expandedId clear on filter | a435562 |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `7137851` CI in flight | 7137851 |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; R-042 soft-nav residuals | |
 
 ## Material assumptions
 
@@ -155,3 +155,4 @@
 | checkpoint-68 | 9286954 | Invoice line `adjustment_delta_irr` for receipt alloc parity; FE unit 135 |
 | checkpoint-69 | e476b1e | Desk deep-link draft/insurance isolation; inventory VIEW\|ADJUST; month open; online review in details; audit FA targets |
 | checkpoint-70 | 7137851 | finance-quick/draft/discount idempotency; post version race; patient_balance paging; invoice service_id scope; desk URL sync |
+| checkpoint-71 | 2179874 | R-042: catalog q soft-nav; depts VIEW\|MANAGE; staff_kind FA; patients register sync; desk stage+catalog refresh |

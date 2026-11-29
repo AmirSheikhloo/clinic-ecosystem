@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -71,11 +72,19 @@ function ResourceDialog({ resource, onClose, onSaved }: { resource: ResourceAdmi
   );
 }
 
-export function ResourcesAdmin() {
+export function ResourcesAdmin({ initialQuery = "" }: { initialQuery?: string }) {
+  const router = useRouter();
   const toast = useToast();
-  const [draft, setDraft] = useState("");
-  const [filters, setFilters] = useState({ q: "", type: "", status: "all" });
+  const [draft, setDraft] = useState(initialQuery);
+  const [filters, setFilters] = useState({ q: initialQuery, type: "", status: "all" });
   const [offset, setOffset] = useState(0);
+  const [seenInitial, setSeenInitial] = useState(initialQuery);
+  if (seenInitial !== initialQuery) {
+    setSeenInitial(initialQuery);
+    setDraft(initialQuery);
+    setFilters((c) => ({ ...c, q: initialQuery }));
+    setOffset(0);
+  }
   const [refresh, setRefresh] = useState(0);
   const [modal, setModal] = useState<{ resource: ResourceAdminRow | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -101,7 +110,19 @@ export function ResourcesAdmin() {
   const data = query.data;
   return (
     <div className="space-y-4" role="tabpanel" id="panel-resources" aria-labelledby="tab-resources">
-      <form onSubmit={(e) => { e.preventDefault(); setOffset(0); setFilters((c) => ({ ...c, q: draft.trim() })); }} className="ds-card flex flex-wrap items-end gap-3 p-3">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = draft.trim();
+          setOffset(0);
+          setFilters((c) => ({ ...c, q }));
+          const next = new URLSearchParams();
+          if (q) next.set("q", q);
+          const qs = next.toString();
+          router.replace(qs ? `/catalog/manage?${qs}` : "/catalog/manage");
+        }}
+        className="ds-card flex flex-wrap items-end gap-3 p-3"
+      >
         <label className="block min-w-48 flex-1 space-y-1 text-sm">
           <span className="ds-field-label">نام منبع</span>
           <input className="ds-input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={120} data-testid="resources-search" aria-label="جستجوی منابع" />

@@ -84,17 +84,21 @@ export function DeskView() {
   const prevPatientIdRef = useRef<string | null>(null);
   const preserveInsuranceOnPatientChange = useRef(false);
 
-  useEffect(() => {
-    if (desk.selectedPatient) setStage((s) => (s === 1 ? 2 : s));
-  }, [desk.selectedPatient]);
-
-  // Deep-link / register patient switches must reset insurance+preferred (cart restores intentionally).
+  // Deep-link / register patient switches must reset insurance+preferred and leave checkout stage
+  // (cart restores intentionally). Selecting a patient from stage 1 advances to booking.
   useEffect(() => {
     const nextId = desk.selectedPatient?.patient_profile_id ?? null;
     const prevId = prevPatientIdRef.current;
-    if (prevId && nextId && prevId !== nextId && !preserveInsuranceOnPatientChange.current) {
-      setInsuranceCode("NONE");
-      setPreferredPractitionerId("");
+    if (!nextId) {
+      setStage(1);
+    } else if (prevId && prevId !== nextId) {
+      if (!preserveInsuranceOnPatientChange.current) {
+        setInsuranceCode("NONE");
+        setPreferredPractitionerId("");
+      }
+      setStage(2);
+    } else if (!prevId) {
+      setStage((s) => (s === 1 ? 2 : s));
     }
     preserveInsuranceOnPatientChange.current = false;
     prevPatientIdRef.current = nextId;

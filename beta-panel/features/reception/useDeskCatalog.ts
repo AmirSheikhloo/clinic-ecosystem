@@ -49,14 +49,26 @@ export function useDeskCatalog(onServiceChange: () => void) {
         if (cancelled) return;
         setServices(svcData.items || []);
         setResources(resData.items || []);
+        setCatalogError(null);
         setCatalogReady(true);
       } catch {
         if (!cancelled) setCatalogError("ارتباط برای آماده‌سازی میز پذیرش برقرار نشد");
       }
     }
     void boot();
+
+    function onVisible() {
+      if (document.visibilityState === "visible") void boot();
+    }
+    function onFocus() {
+      void boot();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
     };
   }, [router, status]);
 

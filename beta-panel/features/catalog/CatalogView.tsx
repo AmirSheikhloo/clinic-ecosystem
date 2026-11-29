@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
@@ -10,7 +10,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { formatCount } from "@/lib/format/numbers";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { P } from "@/lib/permissions";
@@ -23,6 +23,7 @@ type Resource = { id: string; resource_name: string; resource_type: string; is_a
 
 export function CatalogView() {
   const { can } = useSession();
+  const router = useRouter();
   const params = useSearchParams();
   const urlQuery = params.get("q") ?? "";
   const [draft, setDraft] = useState(urlQuery);
@@ -31,6 +32,20 @@ export function CatalogView() {
     setSeenUrlQuery(urlQuery);
     setDraft(urlQuery);
   }
+
+  useEffect(() => {
+    const trimmed = draft.trim();
+    const current = (params.get("q") ?? "").trim();
+    if (trimmed === current) return;
+    const handle = window.setTimeout(() => {
+      const next = new URLSearchParams(params.toString());
+      if (trimmed) next.set("q", trimmed);
+      else next.delete("q");
+      const qs = next.toString();
+      router.replace(qs ? `/catalog?${qs}` : "/catalog");
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [draft, params, router]);
   const [type, setType] = useState("");
   const [refresh, setRefresh] = useState(0);
   const services = useApiQuery<{ items: Service[] }>("/api/catalog/services", "بارگذاری خدمات ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
