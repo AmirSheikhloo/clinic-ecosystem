@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `15d2594`
+**Tip at last draft update:** `fe8874f`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -27,6 +27,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Audit target column uses type label (UUID in tooltip only)
 - Persian operator copy polish (waitlist, multi-cart, print history time, invoice “بدون شماره”)
 - Extra FA error maps for management/dashboard filter codes
+- CHECKED_IN label unified to «حضور ثبت‌شده»
+- Reception queue/disabled-submit explanations; catalog requirements invalid-row hint
+- Management channel/pool filters pushed into SQL before fetch-limit
 - Soft-nav deep links: catalog `q`, appointments `view/date/status/open`, finance `patient`
 - Audit operation + target filters + Persian labels for finance/waitlist/ops
 - Phone Persian/Arabic digit normalization; insurance local-note honesty

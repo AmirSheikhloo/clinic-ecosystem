@@ -57,7 +57,14 @@ function ResourceDialog({ resource, onClose, onSaved }: { resource: ResourceAdmi
         {failure && <Alert testId="resource-error">{failure.message}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>انصراف</Button>
-          <Button type="submit" disabled={busy || !name.trim()} data-testid="resource-submit">{busy ? "در حال ذخیره…" : "ذخیره"}</Button>
+          <Button
+            type="submit"
+            disabled={busy || !name.trim()}
+            title={!name.trim() ? "نام منبع الزامی است" : undefined}
+            data-testid="resource-submit"
+          >
+            {busy ? "در حال ذخیره…" : "ذخیره"}
+          </Button>
         </div>
       </form>
     </Dialog>
