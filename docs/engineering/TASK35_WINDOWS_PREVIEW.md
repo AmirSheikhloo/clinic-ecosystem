@@ -30,4 +30,18 @@ npm run build
 npx playwright test
 ```
 
-Demo roles come from the synthetic dataset seeded by the preview stack. Do not use real patient data.
+Demo roles come from the synthetic dataset seeded by the preview stack (`preview.env` after launch). Do not use real patient data.
+
+```powershell
+# 6) After pulling new UI commits, rebuild the panel before re-testing in the browser
+cd beta-panel
+npm run build
+cd ..
+# Then re-run .\scripts\start_preview.ps1 (or restart the preview stack)
+
+# 7) Confirm tip matches the PR head
+git rev-parse --short HEAD
+```
+
+Acceptance checklist: `docs/engineering/TASK35_PO_ACCEPTANCE_CHECKLIST.md`  
+Screenshot index (from agent session artifacts): `docs/engineering/TASK35_SCREENSHOT_INDEX.md`
