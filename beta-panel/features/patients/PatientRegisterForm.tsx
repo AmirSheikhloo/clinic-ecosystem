@@ -6,6 +6,7 @@ import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizePhoneInput } from "@/lib/phone";
 import { tehranTodayYmd } from "@/lib/tehran";
 
 export type IdentityType = "IR_NATIONAL_ID" | "FOREIGN_FIDA_CODE" | "FOREIGN_PASSPORT" | "EXCEPTION";
@@ -109,7 +110,7 @@ export function PatientRegisterForm({
       <TextField
         label="تلفن (اختیاری)"
         value={phone}
-        onChange={(e) => onPhoneChange(e.target.value)}
+        onChange={(e) => onPhoneChange(normalizePhoneInput(e.target.value))}
         inputMode="tel"
         maxLength={20}
         autoComplete="off"

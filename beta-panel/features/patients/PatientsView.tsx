@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { apiJson } from "@/lib/api";
+import { normalizePhoneInput } from "@/lib/phone";
 import { P } from "@/lib/permissions";
 import { PatientDirectory } from "./PatientDirectory";
 import { PatientRegisterForm, type IdentityType } from "./PatientRegisterForm";
@@ -49,7 +50,7 @@ export function PatientsView() {
         birth_date: birthDate || null,
         identity_type: identityType,
         national_id: identityType === "EXCEPTION" ? null : nationalId.trim() || null,
-        phone: phone.trim() || null,
+        phone: normalizePhoneInput(phone) || null,
         identity_exception_reason: identityType === "EXCEPTION" ? identityExceptionReason.trim() || null : null,
       },
       fallbackMessage: "ثبت بیمار ناموفق بود",
@@ -123,7 +124,7 @@ export function PatientsView() {
           onLastNameChange={setLastName}
           onBirthDateChange={setBirthDate}
           onNationalIdChange={setNationalId}
-          onPhoneChange={setPhone}
+          onPhoneChange={(value) => setPhone(normalizePhoneInput(value))}
           onIdentityTypeChange={setIdentityType}
           onIdentityExceptionReasonChange={setIdentityExceptionReason}
           busy={busy}
