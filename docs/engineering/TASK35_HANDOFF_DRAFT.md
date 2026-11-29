@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `0b38044` (waiting-room/courses e2e; courses list + resource search; CI green on `2e882a4`)
+**Tip at last draft update:** `b9a672c`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -35,6 +35,8 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - BFF allowlist for `notifications` + `courses`; courses health `schema_ready` fix
 - Working-day workspace smoke 18/18 on disposable preview
 - Restored `SqlTreatmentCourseStore.list_courses_for_patient` (profile courses no longer AttributeError)
+- D01–D05: cashier patient-switch clear; list status sync; bulk eligibility; dossier remount; print FA
+- Waitlist expire/reopen; course terminate/reassess; Persian operator enums
 - Global search includes bookable resources with Persian type subtitles
 - Appointment list “اتاق انتظار” quick filter → CHECKED_IN + today
 
@@ -49,7 +51,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Local verification (session update)
 
-- Frontend unit: **123 PASS**
+- Frontend unit: **126 PASS**
 - Typecheck: clean
 - Python unit: **206 PASS, 1 SKIP** (`tests/unit`)
 - Playwright Task35 focused (disposable preview): **11 PASS** (notifications 2, ops eligibility 1, deeplinks 2, dashboard lifecycle 3, waitlist-finance 1, desk cashier/mobile logout 2)

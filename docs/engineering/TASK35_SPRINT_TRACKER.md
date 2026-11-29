@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `65e9c33`+waitlist expire
+**Last updated:** 2026-11-29 · tip `b9a672c`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -124,3 +124,6 @@
 
 | checkpoint-38 | 0b38044 | waiting-room/courses e2e 2 PASS; Task35 batch 11 PASS |
 | checkpoint-39 | 62cd4a5 | Patient dossier invoice financialStatusFa + empty state |
+| checkpoint-40 | 65e9c33 | D01–D05 cashier/list/bulk/dossier/print FA |
+| checkpoint-41 | fc52025 | Waitlist expire/reopen + Persian empty copy |
+| checkpoint-42 | 7c5b283..b9a672c | Course terminate/reassess; Persian billing_mode; e2e 9 PASS |
