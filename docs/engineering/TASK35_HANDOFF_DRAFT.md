@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `857b34d`
+**Tip at last draft update:** `d71b340`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -63,6 +63,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Calendar GET honors `booking_channel` / `capacity_pool` (parity with list)
 - Desk clear-patient also resets insurance + preferred practitioner UI state
 - Operator-facing labels use Latin digits (CashierPanel % hint and related copy) for BETA-01B digit gate
+- Desk: stamped appointmentId on booked lines; service/time change no longer drops binds; group book remaps cashier lines
+- Finance: refundable uses server `refundable_irr`; drawer adjust accepts signed patient_delta
+- Online toasts deep-link to dashboard `#dash-online`; waitlist search scoped honestly to current page
 
 ## Blockers (unchanged authority)
 
