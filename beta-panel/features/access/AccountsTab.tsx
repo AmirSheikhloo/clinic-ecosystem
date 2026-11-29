@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -116,7 +117,7 @@ export function AccountsTab() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={(value) => { setSubmitted(null); setOffset(0); setDraft(value); }}
+            onValueChange={(value) => { setSubmitted(null); setOffset(0); setDraft(normalizeInputDigits(value)); }}
             maxLength={120}
             busy={query.loading || query.refreshing}
             placeholder="نام یا شناسهٔ ورود"
