@@ -60,13 +60,15 @@ export function AppointmentsView() {
   const requestedDate = params.get("date");
   const requestedView = params.get("view");
   const requestedStatus = params.get("status") ?? "";
+  const requestedService = params.get("service");
+  const requestedResource = params.get("resource");
   const requestedOpen = params.get("open");
-  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedOpen ?? ""}`;
+  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedService ?? ""}|${requestedResource ?? ""}|${requestedOpen ?? ""}`;
   const [mode, setMode] = useState<WorkspaceMode>(() => parseMode(requestedView));
   const [anchor, setAnchor] = useState(() => parseDateParam(requestedDate));
   const [filters, setFilters] = useState<CalendarFilters>({
-    serviceId: "",
-    resourceId: "",
+    serviceId: parseUuidQueryParam(requestedService) ?? "",
+    resourceId: parseUuidQueryParam(requestedResource) ?? "",
     status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
   });
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
@@ -78,10 +80,11 @@ export function AppointmentsView() {
     setSeenUrlKey(urlKey);
     setMode(parseMode(requestedView));
     setAnchor(parseDateParam(requestedDate));
-    setFilters((current) => ({
-      ...current,
+    setFilters({
+      serviceId: parseUuidQueryParam(requestedService) ?? "",
+      resourceId: parseUuidQueryParam(requestedResource) ?? "",
       status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
-    }));
+    });
     setOpenId(parseUuidQueryParam(requestedOpen));
   }
   const [refresh, setRefresh] = useState(0);
@@ -94,13 +97,15 @@ export function AppointmentsView() {
     next.set("view", mode);
     next.set("date", anchor);
     if (filters.status) next.set("status", filters.status);
+    if (filters.serviceId) next.set("service", filters.serviceId);
+    if (filters.resourceId) next.set("resource", filters.resourceId);
     if (openId) next.set("open", openId);
     const qs = next.toString();
     const current = params.toString();
     if (qs !== current) {
       router.replace(`/appointments?${qs}`, { scroll: false });
     }
-  }, [mode, anchor, filters.status, openId, router, params]);
+  }, [mode, anchor, filters.status, filters.serviceId, filters.resourceId, openId, router, params]);
   const allowed = can(P.appointmentsList);
   const calendarMode = mode !== "list";
 
@@ -181,6 +186,10 @@ export function AppointmentsView() {
           onDateChange={setAnchor}
           initialStatus={listStatus || filters.status}
           onStatusChange={(status) => setFilters((current) => ({ ...current, status }))}
+          initialServiceId={filters.serviceId}
+          onServiceChange={(serviceId) => setFilters((current) => ({ ...current, serviceId }))}
+          initialResourceId={filters.resourceId}
+          onResourceChange={(resourceId) => setFilters((current) => ({ ...current, resourceId }))}
           services={serviceOptions}
           resources={resourceOptions}
           canOpen={canOpen}

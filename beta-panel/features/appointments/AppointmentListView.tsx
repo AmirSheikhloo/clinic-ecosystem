@@ -47,6 +47,10 @@ type Props = {
   onDateChange: (ymd: string) => void;
   initialStatus: string;
   onStatusChange?: (status: string) => void;
+  initialServiceId?: string;
+  onServiceChange?: (serviceId: string) => void;
+  initialResourceId?: string;
+  onResourceChange?: (resourceId: string) => void;
   services: Option[];
   resources: Option[];
   canOpen: boolean;
@@ -75,6 +79,10 @@ export function AppointmentListView({
   onDateChange,
   initialStatus,
   onStatusChange,
+  initialServiceId = "",
+  onServiceChange,
+  initialResourceId = "",
+  onResourceChange,
   services,
   resources,
   canOpen,
@@ -89,8 +97,8 @@ export function AppointmentListView({
   const [forceCustom, setForceCustom] = useState(false);
   const preset: DatePreset = forceCustom ? "custom" : resolvePreset(dateYmd, today);
   const [status, setStatus] = useState(initialStatus);
-  const [serviceId, setServiceId] = useState("");
-  const [resourceId, setResourceId] = useState("");
+  const [serviceId, setServiceId] = useState(initialServiceId);
+  const [resourceId, setResourceId] = useState(initialResourceId);
   const [bookingChannel, setBookingChannel] = useState("");
   const [capacityPool, setCapacityPool] = useState("");
   const [sort, setSort] = useState<SortKey>("time");
@@ -101,16 +109,38 @@ export function AppointmentListView({
   const [opsTick, setOpsTick] = useState(0);
   const q = useDebouncedValue(qDraft.trim(), 350);
 
-  // Soft-nav / parent URL may change status after mount — keep local filter aligned.
+  // Soft-nav / parent URL may change filters after mount — keep local state aligned.
   useEffect(() => {
     setStatus(initialStatus);
     setOffset(0);
   }, [initialStatus]);
 
+  useEffect(() => {
+    setServiceId(initialServiceId);
+    setOffset(0);
+  }, [initialServiceId]);
+
+  useEffect(() => {
+    setResourceId(initialResourceId);
+    setOffset(0);
+  }, [initialResourceId]);
+
   function applyStatus(next: string) {
     setStatus(next);
     setOffset(0);
     onStatusChange?.(next);
+  }
+
+  function applyService(next: string) {
+    setServiceId(next);
+    setOffset(0);
+    onServiceChange?.(next);
+  }
+
+  function applyResource(next: string) {
+    setResourceId(next);
+    setOffset(0);
+    onResourceChange?.(next);
   }
 
   const bounds = tehranDayBoundsUtc(dateYmd);
@@ -222,11 +252,11 @@ export function AppointmentListView({
             data-testid="list-search"
           />
         </div>
-        <SelectField label="خدمت" value={serviceId} data-testid="filter-service" onChange={(e) => { setServiceId(e.target.value); setOffset(0); }}>
+        <SelectField label="خدمت" value={serviceId} data-testid="filter-service" onChange={(e) => applyService(e.target.value)}>
           <option value="">همه خدمت‌ها</option>
           {services.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </SelectField>
-        <SelectField label="منبع" value={resourceId} data-testid="filter-resource" onChange={(e) => { setResourceId(e.target.value); setOffset(0); }}>
+        <SelectField label="منبع" value={resourceId} data-testid="filter-resource" onChange={(e) => applyResource(e.target.value)}>
           <option value="">همه منابع</option>
           {resources.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </SelectField>
@@ -291,8 +321,8 @@ export function AppointmentListView({
           icon="close"
           disabled={!filtered}
           onClick={() => {
-            setServiceId("");
-            setResourceId("");
+            applyService("");
+            applyResource("");
             applyStatus("");
             setBookingChannel("");
             setCapacityPool("");
