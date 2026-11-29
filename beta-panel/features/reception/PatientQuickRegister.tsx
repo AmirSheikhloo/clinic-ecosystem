@@ -120,22 +120,24 @@ export function PatientQuickRegister({
         maxLength={20}
         autoComplete="off"
       />
-      <label className="block text-sm">
-        بیمه
-        <select
-          className="ds-input mt-1"
-          value={insuranceCode}
-          onChange={(e) => onInsuranceCodeChange?.(e.target.value)}
-          data-testid="patient-insurance"
-        >
-          {PERSIAN_INSURANCE_CATALOG.map((entry) => (
-            <option key={entry.code} value={entry.code} disabled={!entry.clinicContractActive && entry.code !== "NONE" && entry.code !== "OTHER"}>
-              {entry.nameFa}
-              {!entry.clinicContractActive ? " (بدون قرارداد فعال)" : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+      {onInsuranceCodeChange ? (
+        <label className="block text-sm">
+          بیمه
+          <select
+            className="ds-input mt-1"
+            value={insuranceCode}
+            onChange={(e) => onInsuranceCodeChange(e.target.value)}
+            data-testid="patient-insurance"
+          >
+            {PERSIAN_INSURANCE_CATALOG.map((entry) => (
+              <option key={entry.code} value={entry.code} disabled={!entry.clinicContractActive && entry.code !== "NONE" && entry.code !== "OTHER"}>
+                {entry.nameFa}
+                {!entry.clinicContractActive ? " (بدون قرارداد فعال)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <JalaliDateField
         label="تاریخ تولد (اختیاری)"
         value={birthDate}
