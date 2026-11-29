@@ -7,6 +7,7 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { useSession } from "@/components/session/SessionProvider";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { normalizePhoneInput } from "@/lib/phone";
 import type { DeskFeedback } from "./useDeskFeedback";
 import type { Patient } from "./types";
@@ -270,7 +271,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
 
   return {
     query,
-    setQuery,
+    setQuery: (value: string) => setQuery(normalizeInputDigits(value)),
     patients,
     searching,
     searched: searchState?.q === term && searchable,
