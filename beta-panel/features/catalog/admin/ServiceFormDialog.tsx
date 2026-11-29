@@ -68,14 +68,14 @@ export function ServiceFormDialog({ service, onClose, onSaved }: Props) {
           <TextField label="مدت پیش‌فرض (دقیقه)" inputMode="numeric" value={duration} onChange={(e) => setDuration(normalizeInputDigits(e.target.value))} required data-testid="service-duration" />
           <TextField label="تعرفهٔ پیش‌فرض (ریال)" inputMode="numeric" value={price} onChange={(e) => setPrice(normalizeInputDigits(e.target.value))} required data-testid="service-price" />
         </div>
-        {!valid && <p className="text-xs text-[var(--ds-text-muted)]">نام، مدت (۱ تا ۱۴۴۰ دقیقه) و تعرفهٔ عددی الزامی است.</p>}
+        {!valid && <p className="text-xs text-[var(--ds-text-muted)]">نام، مدت (1 تا 1440 دقیقه) و تعرفهٔ عددی الزامی است.</p>}
         {failure && <Alert testId="service-error">{failure.status === 412 ? "این خدمت در این فاصله تغییر کرده است؛ پنجره را ببندید و دوباره باز کنید." : failure.message}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>انصراف</Button>
           <Button
             type="submit"
             disabled={busy || !valid}
-            title={!valid ? "نام، مدت (۱ تا ۱۴۴۰ دقیقه) و تعرفهٔ عددی الزامی است" : undefined}
+            title={!valid ? "نام، مدت (1 تا 1440 دقیقه) و تعرفهٔ عددی الزامی است" : undefined}
             data-testid="service-submit"
           >
             {busy ? "در حال ذخیره…" : "ذخیره"}

@@ -27,7 +27,7 @@ export function PaginationFooter({
   return (
     <div className="ds-pagination-footer" data-testid="pagination-footer">
       <p className="ds-pagination-range tabular-nums" data-testid="pagination-range">
-        {total === 0 ? "۰ نتیجه" : `${from}–${to} از ${total}`}
+        {total === 0 ? "0 نتیجه" : `${from}–${to} از ${total}`}
       </p>
       <nav className="ds-pagination-pages" aria-label="صفحه‌بندی">
         <button

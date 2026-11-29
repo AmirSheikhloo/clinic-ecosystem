@@ -115,7 +115,7 @@ export function PatientRegisterForm({
         maxLength={20}
         autoComplete="off"
         data-testid="patients-phone"
-        hint="مثال: ۰۹۱۲۱۲۳۴۵۶۷ — اعضای خانواده می‌توانند یک شماره مشترک داشته باشند."
+        hint="مثال: 09121234567 — اعضای خانواده می‌توانند یک شماره مشترک داشته باشند."
       />
       <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} testId="patients-birth-date" allowClear />
       <div className="flex flex-wrap gap-2">

@@ -257,7 +257,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
             />
           </label>
           <label className="block text-sm">
-            تخفیف درصدی (۱۰۰۰۰ = ۱۰۰٪)
+            تخفیف درصدی (10000 = 100%)
             <input
               type="number"
               min={0}

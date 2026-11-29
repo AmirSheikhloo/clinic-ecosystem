@@ -509,7 +509,7 @@ export function OpsConfigView() {
                     }}
                     data-testid="lot-write-off"
                   >
-                    خروج از رده ۱ واحد
+                    خروج از رده 1 واحد
                   </Button>
                 ) : null}
                 {can(P.inventoryAdjust) &&

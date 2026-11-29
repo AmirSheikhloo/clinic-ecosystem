@@ -93,7 +93,7 @@ export function RequirementsDialog({ serviceId, onClose, onSaved }: Props) {
           {failure && <Alert testId="requirements-error">{failure.status === 412 ? "خدمت در این فاصله تغییر کرده است؛ پنجره را دوباره باز کنید." : failure.message}</Alert>}
           {!valid ? (
             <p className="text-xs text-[var(--ds-text-muted)]" data-testid="requirements-invalid-hint">
-              هر ردیف باید گروه داشته باشد و تعداد بین ۱ تا ۲۰ باشد.
+              هر ردیف باید گروه داشته باشد و تعداد بین 1 تا 20 باشد.
             </p>
           ) : null}
           <div className="flex justify-end gap-2">

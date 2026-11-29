@@ -286,7 +286,7 @@ export function WaitlistView() {
                   setSelectedPatient(hit ?? null);
                 }}
                 testId="waitlist-patient-select"
-                hint={selectedPatient ? `${selectedPatient.first_name} ${selectedPatient.last_name}` : "حداقل ۲ حرف جستجو کنید"}
+                hint={selectedPatient ? `${selectedPatient.first_name} ${selectedPatient.last_name}` : "حداقل 2 حرف جستجو کنید"}
               />
             </div>
             <SearchableCombobox
@@ -297,7 +297,7 @@ export function WaitlistView() {
               testId="waitlist-service-select"
             />
             <label className="text-sm">
-              اولویت (۱–۱۰۰۰، کمتر = زودتر)
+              اولویت (1–1000، کمتر = زودتر)
               <input
                 type="number"
                 className="ds-input mt-1"

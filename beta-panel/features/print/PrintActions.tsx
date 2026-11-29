@@ -149,7 +149,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const enrolled = profile.health === "ENROLLED";
 
   const widthLabel = useMemo(
-    () => (profile.widthMm === 58 ? "۵۸ میلی‌متر" : "۸۰ میلی‌متر (پیش‌فرض)"),
+    () => (profile.widthMm === 58 ? "58 میلی‌متر" : "80 میلی‌متر (پیش‌فرض)"),
     [profile.widthMm],
   );
 
@@ -381,8 +381,8 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
             }
             data-testid="printer-width"
           >
-            <option value={80}>۸۰ میلی‌متر (پیش‌فرض)</option>
-            <option value={58}>۵۸ میلی‌متر</option>
+            <option value={80}>80 میلی‌متر (پیش‌فرض)</option>
+            <option value={58}>58 میلی‌متر</option>
           </select>
         </label>
       </div>
