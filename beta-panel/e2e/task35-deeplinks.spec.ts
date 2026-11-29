@@ -145,3 +145,34 @@ test("Task 35: catalog manage resources type soft-nav", async ({ page }) => {
   await expect(page.getByTestId("resources-type-filter")).toHaveValue("ROOM");
   await expect(page.getByTestId("resources-status-filter")).toHaveValue("active");
 });
+
+test("Task 35: catalog manage services status soft-nav", async ({ page }) => {
+  requireCreds();
+  const managerLogin = process.env.BETA02_MANAGER_LOGIN || "";
+  const managerPassword = process.env.BETA02_MANAGER_PASSWORD || "";
+  if (!managerLogin || !managerPassword) {
+    test.skip();
+    return;
+  }
+  await page.goto("/login");
+  await page.evaluate(async () => {
+    await fetch("/api/auth/csrf", { method: "GET", credentials: "same-origin" });
+  });
+  await expect
+    .poll(async () => {
+      const cookies = await page.context().cookies();
+      return cookies.some((c) => c.name === "ce_beta_csrf" && c.value.length > 0);
+    })
+    .toBe(true);
+  await page.getByTestId("login-identifier").fill(managerLogin);
+  await page.getByTestId("login-password").fill(managerPassword);
+  await page.getByTestId("login-submit").click();
+  await expect(page).toHaveURL(/\/(dashboard|desk)/, { timeout: 45_000 });
+
+  await page.goto("/catalog/manage?tab=services&status=active");
+  const pageRoot = page.getByTestId("catalog-admin-page");
+  const denied = page.getByTestId("access-denied");
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (!(await pageRoot.isVisible().catch(() => false))) return;
+  await expect(page.getByTestId("services-status")).toHaveValue("active");
+});

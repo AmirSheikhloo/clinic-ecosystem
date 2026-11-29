@@ -59,6 +59,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Finance line display uses effective payable (incl. adjustment_delta)
 - finance-quick / draft / discount idempotency; post UPDATE version race fix
 - R-042: catalog `q` soft-nav writeback; Services/Resources admin initialQuery sync; Ops depts VIEW|MANAGE fetch; global search staff_kind FA; patients `?register=` sync; desk stage reset on patient switch; desk catalog reload on focus
+- R-055: catalog services `status` URL soft-nav; scenarios 25/26 VERIFIED (`task35-dashboard-sync`); Task35 **31 PASS**
 - R-053: audit `target_type`/`operation` URL soft-nav (Suspense boundary); finance adjust disabled titles; persistence reload e2e (finance/waitlist/patients/audit); Task35 Playwright **27 PASS**
 - Soft-nav e2e for finance/waitlist status + patients `q`; Task35 Playwright batch **23 PASS**
 - WS28: appointment SQL benches +1k/+10k/+100k (page_day_limit_50 ≤8.2 ms at 110k); preview nav + BFF API medians; `TASK35_PERF_REPORT.md`

@@ -22,18 +22,33 @@ import { ADMIN_PAGE_SIZE, type ServiceAdminRow } from "./types";
 
 type Modal = { kind: "form"; service: ServiceAdminRow | null } | { kind: "requirements"; id: string } | null;
 
-export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) {
+function writeServiceFilters(router: ReturnType<typeof useRouter>, q: string, status: string) {
+  const next = new URLSearchParams();
+  next.set("tab", "services");
+  if (q) next.set("q", q);
+  if (status && status !== "all") next.set("status", status);
+  router.replace(`/catalog/manage?${next.toString()}`);
+}
+
+export function ServicesAdmin({
+  initialQuery = "",
+  initialStatus = "all",
+}: {
+  initialQuery?: string;
+  initialStatus?: string;
+}) {
   const { can } = useSession();
   const router = useRouter();
   const toast = useToast();
+  const safeStatus = ["all", "active", "inactive"].includes(initialStatus) ? initialStatus : "all";
   const [draft, setDraft] = useState(initialQuery);
-  const [filters, setFilters] = useState({ q: initialQuery, status: "all" });
+  const [filters, setFilters] = useState({ q: initialQuery, status: safeStatus });
   const [offset, setOffset] = useState(0);
-  const [seenInitial, setSeenInitial] = useState(initialQuery);
-  if (seenInitial !== initialQuery) {
-    setSeenInitial(initialQuery);
+  const [seenInitial, setSeenInitial] = useState(`${initialQuery}\0${safeStatus}`);
+  if (seenInitial !== `${initialQuery}\0${safeStatus}`) {
+    setSeenInitial(`${initialQuery}\0${safeStatus}`);
     setDraft(initialQuery);
-    setFilters((c) => ({ ...c, q: initialQuery }));
+    setFilters({ q: initialQuery, status: safeStatus });
     setOffset(0);
   }
   const [refresh, setRefresh] = useState(0);
@@ -69,10 +84,7 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
     const q = draft.trim();
     setOffset(0);
     setFilters((c) => ({ ...c, q }));
-    const next = new URLSearchParams();
-    next.set("tab", "services");
-    if (q) next.set("q", q);
-    router.replace(`/catalog/manage?${next.toString()}`);
+    writeServiceFilters(router, q, filters.status);
   }
 
   const data = query.data;
@@ -89,7 +101,17 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
           <span className="ds-field-label">نام یا کد خدمت</span>
           <input className="ds-input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={120} data-testid="services-search" aria-label="جستجوی خدمات" />
         </label>
-        <SelectField label="وضعیت" value={filters.status} onChange={(e) => { setOffset(0); setFilters((c) => ({ ...c, status: e.target.value })); }} data-testid="services-status">
+        <SelectField
+          label="وضعیت"
+          value={filters.status}
+          data-testid="services-status"
+          onChange={(e) => {
+            const status = e.target.value;
+            setOffset(0);
+            setFilters((c) => ({ ...c, status }));
+            writeServiceFilters(router, filters.q, status);
+          }}
+        >
           <option value="all">همه</option>
           <option value="active">فعال</option>
           <option value="inactive">غیرفعال</option>

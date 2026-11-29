@@ -44,7 +44,9 @@ export function CatalogAdminView() {
         actions={<Link href="/catalog" className="ds-btn ds-btn-ghost" data-testid="catalog-back">نمای مرجع</Link>}
       />
       <Tabs tabs={tabs} active={active} onChange={selectTab} label="بخش‌های مدیریت کاتالوگ" />
-      {active === "services" && <ServicesAdmin initialQuery={params.get("q") ?? ""} />}
+      {active === "services" && (
+        <ServicesAdmin initialQuery={params.get("q") ?? ""} initialStatus={params.get("status") ?? "all"} />
+      )}
       {active === "resources" && (
         <ResourcesAdmin
           initialQuery={params.get("q") ?? ""}

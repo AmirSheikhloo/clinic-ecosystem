@@ -29,8 +29,8 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters survive reload (finance/waitlist/patients/catalog/audit); `task35-persistence` e2e PASS |
 | 23 | Duplicate submission prevention | VERIFIED | Idempotency keys on money mutations + finance busy guards + desk submitting guards |
 | 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
-| 25 | Dashboard/appointments sync after finance | PARTIAL | onChanged refresh paths; expand e2e |
-| 26 | Dashboard/list sync after lifecycle | PARTIAL | refreshKey / reload; expand e2e |
+| 25 | Dashboard/appointments sync after finance | VERIFIED | `task35-dashboard-sync` after finance drawer → appointments list still loads |
+| 26 | Dashboard/list sync after lifecycle | VERIFIED | `task35-dashboard-sync` details open/close → dashboard today-schedule |
 | 27 | Combined filters + pagination totals | VERIFIED | Channel/pool SQL+URL; unrestricted count_calendar/count_invoices; Task35 waiting-room URL e2e |
 | 28 | Tehran midnight / Jalali boundaries | SUPPORTED | jalali-grid + tehran helpers + unit tests |
 | 29 | Mobile reception usability | VERIFIED | overflow e2e; desk mobile logout/review; waiting-room mobile screenshot |
