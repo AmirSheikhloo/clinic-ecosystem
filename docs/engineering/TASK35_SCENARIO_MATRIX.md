@@ -24,13 +24,13 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
 | 20 | Unauthorized mutation via API | VERIFIED | ops-authorization e2e; require() server-side |
-| 21 | Switch patient without prior PHI flash | SUPPORTED | PatientProfile soft-nav guard |
+| 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset |
 | 22 | Browser reload after mutation | SUPPORTED | Persist via API; reload reads server |
-| 23 | Duplicate submission prevention | SUPPORTED | Idempotency keys + submitting guards |
+| 23 | Duplicate submission prevention | SUPPORTED | Idempotency keys + finance busy guards + submitting guards |
 | 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
 | 25 | Dashboard/appointments sync after finance | PARTIAL | onChanged refresh paths; expand e2e |
 | 26 | Dashboard/list sync after lifecycle | PARTIAL | refreshKey / reload; expand e2e |
-| 27 | Combined filters + pagination totals | SUPPORTED | List + dashboard filters; channel/pool client-side |
+| 27 | Combined filters + pagination totals | VERIFIED | Channel/pool SQL+URL; unrestricted count_calendar/count_invoices; Task35 waiting-room URL e2e |
 | 28 | Tehran midnight / Jalali boundaries | SUPPORTED | jalali-grid + tehran helpers + unit tests |
 | 29 | Mobile reception usability | VERIFIED | overflow e2e; desk mobile logout/review; waiting-room mobile screenshot |
 | 30 | Exceptional correction + history facts | PARTIAL | UI/API exist; **B-D09-10** PO decision |
