@@ -7,6 +7,7 @@ import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { apiFetch, ensureCsrf, formatApiError, type ApiErrorBody } from "@/lib/client";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { clearQueryCache } from "@/lib/query-cache";
 
 type DemoRole = { alias: string; label_fa: string };
@@ -129,7 +130,7 @@ function LoginForm() {
           label="شناسهٔ ورود"
           data-testid="login-identifier"
           value={login}
-          onChange={(e) => setLogin(e.target.value)}
+          onChange={(e) => setLogin(normalizeInputDigits(e.target.value))}
           autoComplete="username"
           dir="ltr"
           className="text-right"
