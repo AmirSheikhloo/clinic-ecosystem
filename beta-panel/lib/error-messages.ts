@@ -69,6 +69,20 @@ const ERROR_FA: Record<string, string> = {
   validation_error: "ورودی نامعتبر است",
   upstream_error: "پاسخ نامعتبر از سرور دریافت شد",
   internal_error: "خطای غیرمنتظره؛ دوباره تلاش کنید",
+  invoice_not_found: "صورتحساب یافت نشد",
+  invoice_not_posted: "صورتحساب هنوز ثبت نهایی نشده است",
+  invoice_not_draft: "فقط صورتحساب پیش‌نویس قابل این عملیات است",
+  ops_schema_unavailable: "طرح عملیاتی در این محیط در دسترس نیست",
+  receipt_exceeds_outstanding: "مبلغ دریافت از مانده بیشتر است",
+  allocation_mismatch: "تخصیص رسید با اقلام صورتحساب هم‌خوان نیست",
+  refund_exceeds_apply: "مبلغ استرداد از مبلغ قابل برگشت بیشتر است",
+  version_conflict: "این رکورد در این میان تغییر کرده است؛ صفحه را تازه کنید",
+  print_privacy_blocked: "تصویر چاپ شامل فیلدهای حساس مجاز نیست",
+  false_hardware_claim: "آداپتر شبیه‌سازی‌شده نمی‌تواند موفقیت سخت‌افزاری ادعا کند",
+  auto_print_duplicate: "چاپ خودکار تکراری پس از تازه‌سازی مسدود شد؛ از چاپ مجدد صریح استفاده کنید",
+  department_code_taken: "این کد بخش قبلاً استفاده شده است",
+  waitlist_entry_not_found: "رکورد لیست انتظار یافت نشد",
+  charge_without_service_reason_required: "برای شارژ بدون خدمت، ذکر دلیل الزامی است",
 };
 
 const PERSIAN_LETTER = /[\u0600-\u06FF]/;
