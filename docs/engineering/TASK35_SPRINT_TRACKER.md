@@ -149,3 +149,4 @@
 | checkpoint-62 | 25c3a0c | R-032 booking-bind clear + finance FA codes; Task35 e2e 16 PASS |
 | checkpoint-63 | 24392e1 | EXPIRED_HOLD terminal ops; screenshots 91 (desk stage-3 + finance VOIDED) |
 | checkpoint-64 | 56c3a29 | CancelPanel scenario-07 e2e; py unit 211+1s; screenshots 91 |
+| checkpoint-65 | ce937a6 | Refund-aware balances; repay gates; desk stage-3 queued lines; depts VIEW|MANAGE; e2e 18 PASS |

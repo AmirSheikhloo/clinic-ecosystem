@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `56c3a29`
+**Tip at last draft update:** `ce937a6`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
