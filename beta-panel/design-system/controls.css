@@ -1001,6 +1001,27 @@
     border-bottom: 1px solid var(--ds-border);
   }
 
+  .ds-day-now {
+    position: absolute;
+    z-index: 2;
+    inset-inline: 0;
+    height: 0;
+    border-top: 2px solid var(--ds-danger);
+    pointer-events: none;
+  }
+
+  .ds-day-now::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -0.2rem;
+    inset-block-start: -0.35rem;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--ds-danger);
+  }
+
+
   .ds-day-event {
     position: absolute;
     display: flex;

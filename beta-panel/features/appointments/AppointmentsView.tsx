@@ -201,7 +201,7 @@ export function AppointmentsView() {
             ) : (
               <>
                 <AppointmentTable items={dayItems} onOpen={canOpen ? open : null} />
-                <DayTimeline items={dayItems} onOpen={canOpen ? open : null} />
+                <DayTimeline items={dayItems} dateYmd={anchor} onOpen={canOpen ? open : null} />
               </>
             )
           )}
