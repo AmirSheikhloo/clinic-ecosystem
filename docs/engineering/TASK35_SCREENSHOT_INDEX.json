@@ -1,6 +1,6 @@
 {
-  "commit": "5182470",
-  "count": 112,
+  "commit": "pending",
+  "count": 117,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -124,6 +124,28 @@
     {
       "file": "r066-dashboard.png",
       "notes": "Dashboard after r066 e2e batch"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "r069-dash-online-reviewed.png",
+      "notes": "Dashboard #dash-online?review=reviewed soft-nav"
+    },
+    {
+      "file": "r069-audit-receipt-op.png",
+      "notes": "Audit finance.receipt_recorded operation filter"
+    },
+    {
+      "file": "r069-ops.png",
+      "notes": "Ops config workspace after r069 titles/busy"
+    },
+    {
+      "file": "r069-appointments-week.png",
+      "notes": "Week view overlap a11y surface"
+    },
+    {
+      "file": "r069-access-q.png",
+      "notes": "Access accounts ?q= soft-nav"
     }
   ]
 }

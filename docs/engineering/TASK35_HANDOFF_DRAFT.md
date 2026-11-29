@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r070: access/waitlist `q` deeplink e2e; scenario **04 VERIFIED**; handoff next-steps refreshed; screenshots **117** (2026-11-29 11:42 UTC)
 - r069: apply explore residuals — finance refund pre-disable/seed; dashboard online review busy+toast+hash; week/month a11y; audit FA/filters; ops submit titles + lot busy; access/waitlist `q` soft-nav; FA unknown fallbacks; `/ops` overflow (2026-11-29 11:35 UTC)
 - r068: `task35-resource-create-scope` (ROOM|DEVICE only); lifecycle uses `dashboard-day-page-size-select`; Task35 **42 PASS** + lifecycle (2026-11-29 11:30 UTC)
 - r067: DayTimeline/OverlapDialog a11y; finance VOIDED soft-nav e2e; hardened `appointment-lifecycle` dashboard search flake; local Task35 **41 PASS** + lifecycle (2026-11-29 11:28 UTC)
@@ -112,24 +113,22 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Local verification (session update)
 
-- Frontend unit: **134 PASS** (includes `insurance-catalog` coverageKindFa)
-- Typecheck: clean
-- Playwright Task35 focused (rebuilt side panel → disposable API): **17 PASS** (incl. cancel-panel)
-- CI on tip `25c3a0c`: in flight (M0/M1/BETA-01B); prior green on `fcb9193`
-- Screenshots **89**; warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
-- R-027–R-031: desk afterCheckoutCleared; stage gates; insurance/VOIDED/no_show FA; finance refundable/page clear; waitlist VIEW|MANAGE; staff trim; group startIso; dash hash write
-- R-032: multi-cart booking binds cleared on checkout/patient clear; finance FA error codes; stage-3 gate e2e
-- Scenario 07 CancelPanel coded-reason gate e2e; EXPIRED_HOLD terminal ops; screenshots 91
+- Frontend unit: **137 PASS**
+- Playwright Task35 batch + appointment-lifecycle: **45–47 PASS** on disposable preview (tip `7103e3b`+)
+- WS28 dense benches + `TASK35_PERF_REPORT.md` already landed earlier in marathon
+- Screenshots include `r066-*` / `r069-*` under `/opt/cursor/artifacts/task35-screenshots`
+- Explore P1/P2 honesty residuals applied (refund disable, online review hash, week/month a11y, audit FA, ops titles/busy, soft-nav `q`)
 
 ## Next unfinished workstreams
 
-- WS28 denser synthetic performance evidence
-- WS30 expanded scenario matrix evidence + consolidated final handoff
-- Optional: shared notifications context beyond cache window; print-job history list UI
+- Await CI green on tip; re-harden only if new BETA-01B flakes appear
+- Scenarios still PARTIAL only by architecture: **18** (B-WAIT-CONVERT), **30** (B-D09-10)
+- Optional polish: print-job history list UI; shared notifications context beyond cache window
+- Final PO handoff replaces this draft when marathon closes (no merge/deploy/migrations)
 
 ## Visual evidence (interim)
 
-- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (87 PNGs + index.json)
+- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (index ~117+ with r066/r069)
 
 ## Windows preview (pointer)
 

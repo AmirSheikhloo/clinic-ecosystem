@@ -179,9 +179,11 @@
 
 | checkpoint-89 | 7103e3b | r069: explore P1/P2 residuals — refund disable, online review hash/toast, week/month a11y, audit FA/filters, ops titles/busy, soft-nav q |
 
+| checkpoint-90 | pending | r070: access/waitlist q deeplinks; scenario 04 VERIFIED; handoff polish; screenshots 117 |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: **44 PASS** (+ appointment-lifecycle) (2026-11-29 11:39 UTC) — explore P1/P2 residuals applied (r069).
+Last local Task35 batch: deeplink subset **18 PASS** (2026-11-29 11:42 UTC); prior tip Task35 **44+** + lifecycle.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision

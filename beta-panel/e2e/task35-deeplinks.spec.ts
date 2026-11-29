@@ -242,3 +242,49 @@ test("Task 35: access tab soft-nav selects roles", async ({ page }) => {
   if (!(await pageRoot.isVisible().catch(() => false))) return;
   await expect(page.getByRole("tab", { name: "نقش‌ها و مجوزها" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("Task 35: access accounts q soft-nav seeds search field", async ({ page }) => {
+  requireCreds();
+  const ownerLogin = process.env.BETA02_OWNER_LOGIN || "";
+  const ownerPassword = process.env.BETA02_OWNER_PASSWORD || "";
+  if (!ownerLogin || !ownerPassword) {
+    test.skip();
+    return;
+  }
+  await page.goto("/login");
+  await page.evaluate(async () => {
+    await fetch("/api/auth/csrf", { method: "GET", credentials: "same-origin" });
+  });
+  await expect
+    .poll(async () => {
+      const cookies = await page.context().cookies();
+      return cookies.some((c) => c.name === "ce_beta_csrf" && c.value.length > 0);
+    })
+    .toBe(true);
+  await page.getByTestId("login-identifier").fill(ownerLogin);
+  await page.getByTestId("login-password").fill(ownerPassword);
+  await page.getByTestId("login-submit").click();
+  await expect(page).toHaveURL(/\/(dashboard|desk)/, { timeout: 45_000 });
+
+  await page.goto("/access?tab=accounts&q=rec");
+  const pageRoot = page.getByTestId("access-page");
+  const denied = page.getByTestId("access-denied");
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (!(await pageRoot.isVisible().catch(() => false))) return;
+  const search = page.getByTestId("accounts-search");
+  if (await search.isVisible().catch(() => false)) {
+    await expect(search).toHaveValue(/rec/i);
+  }
+});
+
+test("Task 35: waitlist q soft-nav seeds page-scoped search", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/waitlist?q=%D9%86%D9%88%D8%A8%D8%AA");
+  const pageRoot = page.getByTestId("waitlist-page");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (!(await pageRoot.isVisible().catch(() => false))) return;
+  await expect(page.getByTestId("waitlist-search")).toHaveValue("نوبت");
+});

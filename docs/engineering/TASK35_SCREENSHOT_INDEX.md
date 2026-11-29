@@ -1,7 +1,7 @@
 # Task 35 — Screenshot index
 
 **Commit:** `21acc4c`
-**Count:** 112
+**Count:** 117
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
 | File | Notes |
@@ -117,3 +117,8 @@
 | `r066-finance-invoice-detail.png` | Invoice detail refund/repay surface |
 | `r066-appointments-confirmed.png` | Appointments list CONFIRMED for lifecycle sync |
 | `r066-dashboard.png` | Dashboard after r066 e2e batch |
+| `r069-dash-online-reviewed.png` | Dashboard #dash-online?review=reviewed soft-nav |
+| `r069-audit-receipt-op.png` | Audit finance.receipt_recorded operation filter |
+| `r069-ops.png` | Ops config workspace after r069 titles/busy |
+| `r069-appointments-week.png` | Week view overlap a11y surface |
+| `r069-access-q.png` | Access accounts ?q= soft-nav |

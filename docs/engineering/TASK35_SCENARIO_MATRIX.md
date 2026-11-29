@@ -7,7 +7,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 01 | New patient registration → booking | VERIFIED | Desk register + schedule; phone/national-id normalize; reception.spec PASS |
 | 02 | Existing patient lookup → booking | VERIFIED | Desk search + book; reception.spec PASS |
 | 03 | Multiple services one patient | SUPPORTED | Draft lines / group submit |
-| 04 | Manual overlap with acknowledgement | SUPPORTED | OverlapDialog + acknowledge_overlap |
+| 04 | Manual overlap with acknowledgement | VERIFIED | OverlapDialog a11y + acknowledge_overlap; Day/Week lane aria; reception/ops-clinical overlap paths |
 | 05 | Reject invalid online capacity conflict | SUPPORTED | Backend ONLINE single-slot; e2e/domain coverage prior tip |
 | 06 | Check-in and completion | VERIFIED | Details dialog + dashboard ops menu; task35-dashboard-lifecycle e2e |
 | 07 | Cancellation + capacity release | VERIFIED | CancelPanel coded-reason gate e2e (`task35-cancel-panel`); capacity release covered by ops-clinical |
@@ -15,7 +15,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
 | 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
 | 11 | Full cash payment | VERIFIED | Desk cashier + finance drawer/workspace; draft≠checkout parity; desk-cashier e2e |
-| 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` opens `appointment-dialog`; Task35 dashboard-lifecycle e2e |
+| 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` + `#dash-online?review=` soft-nav (`task35-online-review-hash`); dashboard-lifecycle e2e |
 | 12 | Full POS payment | VERIFIED | Finance workspace `finance-pay-pos` (کارتخوان) when outstanding; task35-finance-pos e2e |
 | 13 | Partial payment | VERIFIED | Cashier pay amount; finance workspace `finance-pay-amount` + proportional line alloc |
 | 14 | Partial refund + balance | VERIFIED | `task35-finance-refund` surfaces refund controls or `finance-repay-blocked`; unit reverse-before-refund |
