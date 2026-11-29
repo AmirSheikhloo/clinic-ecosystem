@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
+import { EmptyState } from "@/components/feedback/EmptyState";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
+import { financialStatusFa } from "@/lib/format/operational-status";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -140,6 +142,9 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
               {formatCount(balance.data.patient_credit_irr)} · {formatCount(balance.data.posted_invoices)} صورتحساب
             </p>
           ) : null}
+          {!invoices.loading && (invoices.data?.items.length ?? 0) === 0 ? (
+            <EmptyState title="صورتحسابی نیست" description="برای این بیمار هنوز صورتحساب ثبت‌شده‌ای وجود ندارد." />
+          ) : null}
           <ul className="space-y-2" data-testid="patient-invoice-list">
             {(invoices.data?.items ?? []).map((inv) => {
               const open = expandedInvoice === inv.id;
@@ -153,7 +158,9 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
                     onClick={() => setExpandedInvoice(open ? null : inv.id)}
                   >
                     <span className="tabular-nums">{inv.invoice_number ?? inv.id.slice(0, 8)}</span>
-                    <StatusBadge tone={inv.outstanding === 0 ? "ok" : "warn"}>{inv.financial_status}</StatusBadge>
+                    <StatusBadge tone={inv.outstanding === 0 ? "ok" : "warn"}>
+                      {financialStatusFa(inv.financial_status)}
+                    </StatusBadge>
                   </button>
                   {open ? (
                     <div
