@@ -163,3 +163,4 @@
 | checkpoint-76 | 85fab04 | R-043–R-052: balance count, dossier POSTED, catalog tab, patients q, courses VIEW|MANAGE, print/desk titles, specialist FA |
 | checkpoint-77 | 68604b2 | Soft-nav status/q e2e (+3); patient_balance COUNT unit guard; Task35 e2e **23 PASS** |
 | checkpoint-78 | 68604b2 | WS28 benches 1k/10k/100k; perf report; screenshots 106; softnav+dense shots |
+| checkpoint-79 | pending | R-053: audit target_type/operation soft-nav + Suspense; persistence e2e (4); finance adjust disabled titles; Task35 **27 PASS** |

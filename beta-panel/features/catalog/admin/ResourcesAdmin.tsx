@@ -72,17 +72,36 @@ function ResourceDialog({ resource, onClose, onSaved }: { resource: ResourceAdmi
   );
 }
 
-export function ResourcesAdmin({ initialQuery = "" }: { initialQuery?: string }) {
+function writeResourceFilters(router: ReturnType<typeof useRouter>, q: string, type: string, status: string) {
+  const next = new URLSearchParams();
+  next.set("tab", "resources");
+  if (q) next.set("q", q);
+  if (type) next.set("type", type);
+  if (status && status !== "all") next.set("status", status);
+  router.replace(`/catalog/manage?${next.toString()}`);
+}
+
+export function ResourcesAdmin({
+  initialQuery = "",
+  initialType = "",
+  initialStatus = "all",
+}: {
+  initialQuery?: string;
+  initialType?: string;
+  initialStatus?: string;
+}) {
   const router = useRouter();
   const toast = useToast();
+  const safeType = (RESOURCE_TYPES as string[]).includes(initialType) ? initialType : "";
+  const safeStatus = ["all", "active", "inactive"].includes(initialStatus) ? initialStatus : "all";
   const [draft, setDraft] = useState(initialQuery);
-  const [filters, setFilters] = useState({ q: initialQuery, type: "", status: "all" });
+  const [filters, setFilters] = useState({ q: initialQuery, type: safeType, status: safeStatus });
   const [offset, setOffset] = useState(0);
-  const [seenInitial, setSeenInitial] = useState(initialQuery);
-  if (seenInitial !== initialQuery) {
-    setSeenInitial(initialQuery);
+  const [seenInitial, setSeenInitial] = useState(`${initialQuery}\0${safeType}\0${safeStatus}`);
+  if (seenInitial !== `${initialQuery}\0${safeType}\0${safeStatus}`) {
+    setSeenInitial(`${initialQuery}\0${safeType}\0${safeStatus}`);
     setDraft(initialQuery);
-    setFilters((c) => ({ ...c, q: initialQuery }));
+    setFilters({ q: initialQuery, type: safeType, status: safeStatus });
     setOffset(0);
   }
   const [refresh, setRefresh] = useState(0);
@@ -116,10 +135,7 @@ export function ResourcesAdmin({ initialQuery = "" }: { initialQuery?: string })
           const q = draft.trim();
           setOffset(0);
           setFilters((c) => ({ ...c, q }));
-          const next = new URLSearchParams();
-          next.set("tab", "resources");
-          if (q) next.set("q", q);
-          router.replace(`/catalog/manage?${next.toString()}`);
+          writeResourceFilters(router, q, filters.type, filters.status);
         }}
         className="ds-card flex flex-wrap items-end gap-3 p-3"
       >
@@ -127,11 +143,31 @@ export function ResourcesAdmin({ initialQuery = "" }: { initialQuery?: string })
           <span className="ds-field-label">نام منبع</span>
           <input className="ds-input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={120} data-testid="resources-search" aria-label="جستجوی منابع" />
         </label>
-        <SelectField label="نوع" value={filters.type} onChange={(e) => { setOffset(0); setFilters((c) => ({ ...c, type: e.target.value })); }}>
+        <SelectField
+          label="نوع"
+          value={filters.type}
+          data-testid="resources-type-filter"
+          onChange={(e) => {
+            const type = e.target.value;
+            setOffset(0);
+            setFilters((c) => ({ ...c, type }));
+            writeResourceFilters(router, filters.q, type, filters.status);
+          }}
+        >
           <option value="">همه</option>
           {RESOURCE_TYPES.map((t) => <option key={t} value={t}>{RESOURCE_TYPE_LABEL[t]}</option>)}
         </SelectField>
-        <SelectField label="وضعیت" value={filters.status} onChange={(e) => { setOffset(0); setFilters((c) => ({ ...c, status: e.target.value })); }}>
+        <SelectField
+          label="وضعیت"
+          value={filters.status}
+          data-testid="resources-status-filter"
+          onChange={(e) => {
+            const status = e.target.value;
+            setOffset(0);
+            setFilters((c) => ({ ...c, status }));
+            writeResourceFilters(router, filters.q, filters.type, status);
+          }}
+        >
           <option value="all">همه</option>
           <option value="active">فعال</option>
           <option value="inactive">غیرفعال</option>

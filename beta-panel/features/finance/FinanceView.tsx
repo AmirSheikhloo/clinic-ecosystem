@@ -624,7 +624,23 @@ export function FinanceView() {
                     />
                   </label>
                 ) : null}
-                <Button loading={busy} onClick={() => void applyAdjustment()} data-testid="finance-adjust">
+                <Button
+                  loading={busy}
+                  disabled={
+                    busy ||
+                    adjDelta === 0 ||
+                    (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim())
+                  }
+                  title={
+                    adjDelta === 0
+                      ? "مبلغ تعدیل نمی‌تواند صفر باشد"
+                      : reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()
+                        ? "برای این دلیل، توضیح الزامی است"
+                        : undefined
+                  }
+                  onClick={() => void applyAdjustment()}
+                  data-testid="finance-adjust"
+                >
                   ثبت تعدیل
                 </Button>
               </div>

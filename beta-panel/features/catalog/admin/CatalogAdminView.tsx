@@ -45,7 +45,13 @@ export function CatalogAdminView() {
       />
       <Tabs tabs={tabs} active={active} onChange={selectTab} label="بخش‌های مدیریت کاتالوگ" />
       {active === "services" && <ServicesAdmin initialQuery={params.get("q") ?? ""} />}
-      {active === "resources" && <ResourcesAdmin initialQuery={params.get("q") ?? ""} />}
+      {active === "resources" && (
+        <ResourcesAdmin
+          initialQuery={params.get("q") ?? ""}
+          initialType={params.get("type") ?? ""}
+          initialStatus={params.get("status") ?? "all"}
+        />
+      )}
     </main>
   );
 }

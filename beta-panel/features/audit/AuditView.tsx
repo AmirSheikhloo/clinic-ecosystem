@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -56,13 +57,45 @@ const OPERATION_FILTERS = [
   { value: "ops.department_created", label: "ایجاد بخش" },
 ];
 
+function allowedTarget(raw: string | null): string {
+  if (!raw) return "";
+  return TARGET_FILTERS.some((t) => t.value === raw) ? raw : "";
+}
+
+function allowedOperation(raw: string | null): string {
+  if (!raw) return "";
+  return OPERATION_FILTERS.some((t) => t.value === raw) ? raw : "";
+}
+
 export function AuditView() {
   const { can, status } = useSession();
-  const [targetType, setTargetType] = useState("");
-  const [operation, setOperation] = useState("");
+  const router = useRouter();
+  const params = useSearchParams();
+  const initialTarget = allowedTarget(params.get("target_type"));
+  const initialOperation = allowedOperation(params.get("operation"));
+  const [targetType, setTargetType] = useState(initialTarget);
+  const [operation, setOperation] = useState(initialOperation);
   const [offset, setOffset] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [seenUrl, setSeenUrl] = useState(`${initialTarget}\0${initialOperation}`);
+  if (seenUrl !== `${initialTarget}\0${initialOperation}`) {
+    setSeenUrl(`${initialTarget}\0${initialOperation}`);
+    setTargetType(initialTarget);
+    setOperation(initialOperation);
+    setOffset(0);
+    setExpandedId(null);
+  }
   const allowed = can(P.auditView);
+
+  function writeFilters(nextTarget: string, nextOperation: string) {
+    const qs = new URLSearchParams(params.toString());
+    if (nextTarget) qs.set("target_type", nextTarget);
+    else qs.delete("target_type");
+    if (nextOperation) qs.set("operation", nextOperation);
+    else qs.delete("operation");
+    const encoded = qs.toString();
+    router.replace(encoded ? `/audit?${encoded}` : "/audit");
+  }
 
   const query = useApiQuery<Page<AuditEntry>>(
     allowed
@@ -93,9 +126,11 @@ export function AuditView() {
           data-testid="audit-target-filter"
           value={targetType}
           onChange={(event) => {
-            setTargetType(event.target.value);
+            const next = event.target.value;
+            setTargetType(next);
             setOffset(0);
             setExpandedId(null);
+            writeFilters(next, operation);
           }}
         >
           {TARGET_FILTERS.map((opt) => (
@@ -109,9 +144,11 @@ export function AuditView() {
           data-testid="audit-operation-filter"
           value={operation}
           onChange={(event) => {
-            setOperation(event.target.value);
+            const next = event.target.value;
+            setOperation(next);
             setOffset(0);
             setExpandedId(null);
+            writeFilters(targetType, next);
           }}
         >
           {OPERATION_FILTERS.map((opt) => (
