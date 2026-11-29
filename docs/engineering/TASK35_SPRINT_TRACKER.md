@@ -183,7 +183,7 @@
 
 | checkpoint-91 | 917d1d1 | r071: lifecycle affordance + finance patient isolation e2e; scenarios 08/09/17 VERIFIED; Task35 **49 PASS** |
 
-| checkpoint-92 | pending | r072: multi-service + stale-version e2e; scenarios 03/16/24/28 VERIFIED |
+| checkpoint-92 | b4cfe9d | r072: multi-service + stale-version e2e; scenarios 03/16/24/28 VERIFIED |
 
 ## Residual follow-ups (non-blocking for tip)
 
