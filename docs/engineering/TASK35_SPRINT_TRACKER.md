@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `dc8d21e`
+**Last updated:** 2026-11-29 · tip `e9f14be`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -86,4 +86,4 @@
 
 | checkpoint-14 | dc8d21e | Phone digit normalization on desk + FE unit 116 |
 
-| checkpoint-15 | (pending) | Responsive overflow-x clip + expanded overflow e2e paths |
+| checkpoint-15 | e9f14be | Responsive overflow-x clip + expanded overflow e2e paths |
