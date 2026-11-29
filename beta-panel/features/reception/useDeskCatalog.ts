@@ -29,7 +29,13 @@ export function useDeskCatalog(onServiceChange: () => void) {
   useEffect(() => {
     if (status !== "ready") return;
     let cancelled = false;
-    async function boot() {
+    let lastLoadAt = 0;
+    async function boot(force = false) {
+      const now = Date.now();
+      // Focus/visibility refresh is helpful after catalog admin edits, but must not
+      // storm the API on every tab switch while the receptionist is booking.
+      if (!force && now - lastLoadAt < 30_000) return;
+      lastLoadAt = now;
       try {
         const [svcRes, resRes] = await Promise.all([
           apiFetch("/api/catalog/services"),
@@ -55,7 +61,7 @@ export function useDeskCatalog(onServiceChange: () => void) {
         if (!cancelled) setCatalogError("ارتباط برای آماده‌سازی میز پذیرش برقرار نشد");
       }
     }
-    void boot();
+    void boot(true);
 
     function onVisible() {
       if (document.visibilityState === "visible") void boot();
