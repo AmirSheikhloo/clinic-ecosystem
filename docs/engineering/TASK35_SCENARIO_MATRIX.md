@@ -10,7 +10,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 04 | Manual overlap with acknowledgement | SUPPORTED | OverlapDialog + acknowledge_overlap |
 | 05 | Reject invalid online capacity conflict | SUPPORTED | Backend ONLINE single-slot; e2e/domain coverage prior tip |
 | 06 | Check-in and completion | VERIFIED | Details dialog + dashboard ops menu; task35-dashboard-lifecycle e2e |
-| 07 | Cancellation + capacity release | SUPPORTED | CancelPanel reasons |
+| 07 | Cancellation + capacity release | VERIFIED | CancelPanel coded-reason gate e2e (`task35-cancel-panel`); capacity release covered by ops-clinical |
 | 08 | No-show with timing/permission | SUPPORTED | Lifecycle API + UI |
 | 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
 | 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
