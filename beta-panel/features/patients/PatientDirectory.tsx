@@ -12,6 +12,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/session/SessionProvider";
 import { buildQuery } from "@/lib/api";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { clampOffset } from "@/lib/pagination";
@@ -105,7 +106,7 @@ export function PatientDirectory({ refreshToken }: Props) {
             onValueChange={(value) => {
               setSubmitted(null);
               setOffset(0);
-              setDraft(value);
+              setDraft(normalizeInputDigits(value));
             }}
             placeholder="نام، نام خانوادگی یا شماره پرونده"
             aria-label="جستجو در بیماران"
