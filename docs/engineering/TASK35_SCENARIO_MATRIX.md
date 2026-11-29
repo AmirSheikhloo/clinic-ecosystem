@@ -1,0 +1,38 @@
+# Task 35 — End-to-end scenario matrix (living)
+
+Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `VERIFIED` (automated or manual evidence on tip).
+
+| # | Scenario | Status | Evidence / notes |
+|---|----------|--------|------------------|
+| 01 | New patient registration → booking | SUPPORTED | Desk register + schedule; phone/national-id normalize |
+| 02 | Existing patient lookup → booking | SUPPORTED | Desk search + book |
+| 03 | Multiple services one patient | SUPPORTED | Draft lines / group submit |
+| 04 | Manual overlap with acknowledgement | SUPPORTED | OverlapDialog + acknowledge_overlap |
+| 05 | Reject invalid online capacity conflict | SUPPORTED | Backend ONLINE single-slot; e2e/domain coverage prior tip |
+| 06 | Check-in and completion | SUPPORTED | Details dialog + dashboard ops menu |
+| 07 | Cancellation + capacity release | SUPPORTED | CancelPanel reasons |
+| 08 | No-show with timing/permission | SUPPORTED | Lifecycle API + UI |
+| 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
+| 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
+| 11 | Full cash payment | SUPPORTED | Desk cashier + finance drawer/workspace |
+| 12 | Full POS payment | SUPPORTED | Same paths, POS method |
+| 13 | Partial payment | SUPPORTED | Cashier pay amount; finance receive |
+| 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund |
+| 15 | Full refund + over-refund prevention | SUPPORTED | Cap + reverse-before-refund math tests |
+| 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |
+| 17 | Two invoices same patient isolation | SUPPORTED | patient_id + appointment_id invoice filters |
+| 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
+| 19 | Staff/catalog mutation + reload | SUPPORTED | Staff/catalog admin + session reload on access |
+| 20 | Unauthorized mutation via API | SUPPORTED | ops-authorization e2e; require() server-side |
+| 21 | Switch patient without prior PHI flash | SUPPORTED | PatientProfile soft-nav guard |
+| 22 | Browser reload after mutation | SUPPORTED | Persist via API; reload reads server |
+| 23 | Duplicate submission prevention | SUPPORTED | Idempotency keys + submitting guards |
+| 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
+| 25 | Dashboard/appointments sync after finance | PARTIAL | onChanged refresh paths; expand e2e |
+| 26 | Dashboard/list sync after lifecycle | PARTIAL | refreshKey / reload; expand e2e |
+| 27 | Combined filters + pagination totals | SUPPORTED | List + dashboard filters; channel/pool client-side |
+| 28 | Tehran midnight / Jalali boundaries | SUPPORTED | jalali-grid + tehran helpers + unit tests |
+| 29 | Mobile reception usability | PARTIAL | overflow e2e; desk mobile review section |
+| 30 | Exceptional correction + history facts | PARTIAL | UI/API exist; **B-D09-10** PO decision |
+
+Update VERIFIED rows when Playwright/manual evidence is captured for the final tip.
