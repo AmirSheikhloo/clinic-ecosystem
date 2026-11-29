@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `b9a672c`
+**Tip at last draft update:** `46e721e`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -21,7 +21,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Dashboard lifecycle fidelity; management metric cards keep real Links
 - Mobile logout via shared LogoutButton; topbar overflow visible for NotificationBell
 - Session reload after access mutations
-- Appointment channel/pool client filters; terminal rows read-only
+- Appointment channel/pool **server** filters on management list (accurate totals); terminal rows read-only
+- List status filter writeback into appointments URL (including اتاق انتظار)
+- Persian operator copy polish (waitlist, multi-cart, print history time, invoice “بدون شماره”)
 - Soft-nav deep links: catalog `q`, appointments `view/date/status/open`, finance `patient`
 - Audit operation + target filters + Persian labels for finance/waitlist/ops
 - Phone Persian/Arabic digit normalization; insurance local-note honesty
@@ -53,11 +55,12 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 - Frontend unit: **126 PASS**
 - Typecheck: clean
-- Python unit: **206 PASS, 1 SKIP** (`tests/unit`)
-- Playwright Task35 focused (disposable preview): **11 PASS** (notifications 2, ops eligibility 1, deeplinks 2, dashboard lifecycle 3, waitlist-finance 1, desk cashier/mobile logout 2)
+- Python unit: **210 PASS, 1 SKIP** (`tests/unit`; +3 management channel filter tests)
+- Playwright Task35 focused (disposable preview): waiting-room/courses + dashboard lifecycle **5 PASS**; waiting-room asserts URL `status=CHECKED_IN`
+- API smoke: management `capacity_pool=MANUAL` → 200 all MANUAL; `capacity_pool=HYBRID` → 400 `invalid_capacity_pool`
 - Playwright BETA-01B `reception.spec.ts`: **2 PASS** after `cd3353c` queuedCount fix (local disposable preview)
-- CI tip `7496f0f`: M0 + M1 + BETA-01B **SUCCESS** (72 Playwright including ops-clinical search)
-- Screenshots: **87** under `/opt/cursor/artifacts/task35-screenshots`
+- CI tip `7496f0f`: M0 + M1 + BETA-01B **SUCCESS** (72 Playwright including ops-clinical search); tip `46e721e` CI in flight
+- Screenshots: **87+** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
 ## Next unfinished workstreams
