@@ -8,10 +8,12 @@ import { useToast } from "@/components/feedback/Toast";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
 import { apiJson, type ApiFail } from "@/lib/api";
 import { formatTehran } from "@/lib/client";
-import { appointmentStatusLabel, appointmentStatusTone, bookingChannelLabel } from "@/lib/format/status";
+import { bookingChannelLabel } from "@/lib/format/status";
+import { needsOperationalStatus } from "@/lib/format/operational-status";
+import { useNow } from "@/lib/use-now";
 import { P } from "@/lib/permissions";
 import { resourceTypeLabel } from "@/lib/resources";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -49,6 +51,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", onClose, onChanged, onOpenFinance }: Props) {
   const { can } = useSession();
+  const now = useNow();
   const toast = useToast();
   const [mode, setMode] = useState<Mode>(initialMode === "outcome" ? "view" : initialMode);
   const [outcomeHint, setOutcomeHint] = useState(initialMode === "outcome");
@@ -159,9 +162,9 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   `${detail.patient_first_name} ${detail.patient_last_name}`
                 )}
               </p>
-              <StatusBadge tone={detail.status === "COMPLETED" ? "ok" : detail.status === "CONFIRMED" ? "info" : appointmentStatusTone(detail.status)} testId="appointment-status">
-                {appointmentStatusLabel(detail.status)}
-              </StatusBadge>
+              <span data-testid="appointment-status">
+                <OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} />
+              </span>
             </div>
             {["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED_HOLD"].includes(detail.status) ? (
               <p className="ds-hint" data-testid="appointment-terminal-hint">
@@ -179,22 +182,21 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   {detail.online_reviewed ? "بررسی‌شده" : "بررسی‌نشده"}
                 </Row>
               ) : null}
-              <Row label="زمان شروع"><span className="tabular-nums">{formatTehran(detail.scheduled_start_at_utc)}</span></Row>
-              <Row label="زمان پایان"><span className="tabular-nums">{formatTehran(detail.scheduled_end_at_utc)}</span></Row>
-              <Row label="زمان ثبت"><span className="tabular-nums">{formatTehran(detail.created_at_utc)}</span></Row>
-              <Row label="آخرین تغییر"><span className="tabular-nums">{formatTehran(detail.updated_at_utc)}</span></Row>
+              <Row label="زمان نوبت"><span className="tabular-nums">{formatTehran(detail.scheduled_start_at_utc)}</span></Row>
             </dl>
             </section>
             <section className="rounded-xl border border-[var(--ds-border)] p-4" aria-label="منابع تخصیص‌یافته">
-              <h3 className="ds-section-title mb-2">پزشک و منابع نوبت</h3>
+              <h3 className="ds-section-title mb-2">درمانگر و منابع نوبت</h3>
               <ul className="space-y-1 text-sm" data-testid="appointment-allocations">
-                {detail.allocations.map((a) => (
+                {[...detail.allocations].sort((a, b) => Number(b.resource_type === "PRACTITIONER") - Number(a.resource_type === "PRACTITIONER")).map((a) => (
                   <li key={a.resource_id} className="flex items-center gap-2" data-resource-type={a.resource_type}>
-                    <span className="text-[var(--ds-text-muted)]">{resourceTypeLabel(a.resource_type)}:</span>
+                    <span className="text-[var(--ds-text-muted)]">{a.resource_type === "PRACTITIONER" ? "درمانگر" : resourceTypeLabel(a.resource_type)}:</span>
                     <span className="font-medium">{a.resource_name}</span>
                   </li>
                 ))}
-                {!detail.allocations.length ? <li className="text-[var(--ds-text-muted)]">منبعی ثبت نشده است</li> : null}
+                {!detail.allocations.some((a) => a.resource_type === "PRACTITIONER") ? (
+                  <li className="text-[var(--ds-text-muted)]">درمانگر: {detail.practitioner_names?.filter(Boolean).join("، ") || detail.practitioner_name || "تخصیص ثبت نشده"}</li>
+                ) : null}
               </ul>
               {detail.missing_required_resources && detail.missing_required_resources.length > 0 ? (
                 <div className="mt-3">
@@ -220,7 +222,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <div className="grid grid-cols-2 gap-2">
                   {onOpenFinance && can(P.financeInvoiceView) ? (
                     <Button
-                      variant="subtle" icon="wallet"
+                      variant="primary" icon="wallet"
                       disabled={!!busy || reviewBusy}
                       data-testid="appointment-open-finance"
                       onClick={() =>
@@ -269,13 +271,14 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     </Button>
                   ) : null}
                   {detail.can_cancel ? (
-                    <Button variant="danger" icon="close" disabled={!!busy} onClick={() => setMode("cancel")} data-testid="appointment-cancel">
+                    <Button variant="danger-solid" icon="close" disabled={!!busy} onClick={() => setMode("cancel")} data-testid="appointment-cancel">
                       لغو نوبت
                     </Button>
                   ) : null}
                   {canCorrect ? (
                     <Button
-                      variant="subtle"
+                      variant="primary"
+                      className="ds-appointment-correct-action"
                       icon="refresh"
                       disabled={!!busy}
                       onClick={() => { setMode("correct"); setCorrectReason(""); setFailure(null); }}
@@ -326,7 +329,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   >
                     بازگردانی به در انتظار
                   </Button>
-                  <Button variant="ghost" disabled={correctBusy} onClick={() => backToView(false)}>
+                  <Button variant="danger-solid" disabled={correctBusy} onClick={() => backToView(false)}>
                     انصراف
                   </Button>
                 </div>
@@ -343,11 +346,11 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             {mode === "view" ? (
             <section className="space-y-2 border-t border-[var(--ds-border)] pt-4" data-testid="historical-entry">
               <button type="button" className="ds-btn ds-btn-subtle w-full justify-between" aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)} data-testid="historical-toggle">
-                ثبت دیرهنگام و سوابق ثبت
+                سوابق و ثبت با تأخیر
                 <span aria-hidden="true">{historyOpen ? "−" : "+"}</span>
               </button>
               {historyOpen ? <div className="space-y-2">
-              <p className="ds-hint">برای ثبت نوبتی که اطلاعات آن با تأخیر وارد سامانه شده است؛ این بخش وضعیت پذیرش را تغییر نمی‌دهد.</p>
+              <p className="ds-hint">فقط وقتی اطلاعات یک نوبت گذشته دیرتر وارد سامانه شده است، دلیل تأخیر را ثبت کنید. این کار وضعیت پذیرش را تغییر نمی‌دهد و جایگزین اصلاح وضعیت نیست.</p>
               {hist.data?.entry ? (
                 <p className="text-sm">
                   دلیل: {hist.data.entry.late_entry_reason}

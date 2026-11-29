@@ -5,6 +5,7 @@ import {
   identityTypeFa,
   inventoryLotStatusFa,
   invoiceLifecycleFa,
+  needsOperationalStatus,
   operationalPresentation,
   operationalStatusLabel,
   paymentMethodFa,
@@ -20,6 +21,16 @@ describe("operational presentation", () => {
       operationalStatusLabel(operationalPresentation("CONFIRMED", { needsStatus: true })),
       "نیازمند تعیین وضعیت",
     );
+  });
+
+  it("uses the same due-state rule for the row and detail drawer", () => {
+    const end = "2026-11-29T08:30:00Z";
+    const now = Date.parse("2026-11-29T09:00:00Z");
+    assert.equal(needsOperationalStatus("CONFIRMED", end, now), true);
+    assert.equal(needsOperationalStatus("CONFIRMED", end, now - 3600000), false);
+    assert.equal(needsOperationalStatus("CHECKED_IN", end, now), true);
+    assert.equal(needsOperationalStatus("CANCELLED", end, now), false);
+    assert.equal(operationalPresentation("CHECKED_IN"), "needs_status");
   });
 
   it("localizes financial codes and never returns raw UNPAID as the label", () => {
