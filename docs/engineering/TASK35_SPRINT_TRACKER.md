@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip pending follow-up (desk/cashier/refund/responsive)
+**Last updated:** 2026-11-29 · tip `71900c4` + print persist pending
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -111,4 +111,5 @@
 | checkpoint-26 | 7b6872a | Eligibility upsert form; cashier disabled hints |
 
 | checkpoint-27 | de67456 | ops eligibility e2e PASS on preview |
-| checkpoint-28 | (pending) | Management metric Links; mobile logout; cashier preview≡submit; repay gate; responsive CSS |
+| checkpoint-28 | 71900c4 | Management metric Links; mobile logout; cashier preview≡submit; repay gate; responsive CSS |
+| checkpoint-29 | (pending) | Server print-job persist (UUID invoices); insurance local-note on register; FE unit 122 |

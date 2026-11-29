@@ -122,7 +122,7 @@ export function PatientQuickRegister({
       />
       {onInsuranceCodeChange ? (
         <label className="block text-sm">
-          بیمه
+          بیمه (یادداشت محلی)
           <select
             className="ds-input mt-1"
             value={insuranceCode}
@@ -136,6 +136,7 @@ export function PatientQuickRegister({
               </option>
             ))}
           </select>
+          <span className="ds-hint mt-1 block">فعلاً در پرونده بیمار ذخیره نمی‌شود.</span>
         </label>
       ) : null}
       <JalaliDateField

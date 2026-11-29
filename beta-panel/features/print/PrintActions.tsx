@@ -5,6 +5,7 @@ import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
 import { createPrintJobStore, reprintJob, submitBatchPrintJobs, submitPrintJob } from "./printJobs";
+import { isUuid, persistServerPrintJob } from "./persistPrintJob";
 import type { ThermalReceiptInput, ThermalWidth } from "./thermalReceipt";
 import {
   canAutoPrint,
@@ -104,7 +105,6 @@ async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceR
 }
 
 /** Thermal print / reprint / batch / workstation enrollment — no checkout mutation. */
-// T35-14 blocked: POST /api/v1/finance/print-jobs needs UUID invoice/batch/parent ids; local pj-/batch- ids + TEST placeholders are incompatible — keep simulated store only.
 export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const storeRef = useRef(createPrintJobStore());
   const [profile, setProfile] = useState<WorkstationPrinterProfile>(() =>
@@ -114,6 +114,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lastJobId, setLastJobId] = useState<string | null>(null);
+  const [lastServerJobId, setLastServerJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
   const enrolled = profile.health === "ENROLLED";
@@ -127,6 +128,25 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     if (!preferServerSnapshot) return inv;
     const snap = await fetchServerSnapshot(inv.invoiceId);
     return snap ?? inv;
+  }
+
+  async function maybePersist(
+    job: Awaited<ReturnType<typeof submitPrintJob>>,
+    opts?: { batchId?: string | null; parentJobId?: string | null; autoIntentKey?: string | null },
+  ): Promise<string | null> {
+    if (job.status !== "SPOOLED") return null;
+    const persisted = await persistServerPrintJob({
+      job,
+      batchId: opts?.batchId,
+      parentJobId: opts?.parentJobId,
+      autoIntentKey: opts?.autoIntentKey,
+    });
+    if (persisted.ok) {
+      setLastServerJobId(persisted.serverJobId);
+      return persisted.serverJobId;
+    }
+    // Local spool remains authoritative for the UI; server record is best-effort.
+    return null;
   }
 
   async function runTestPrint() {
@@ -155,6 +175,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     });
     setPreview(job.renderedText);
     setLastJobId(job.jobId);
+    const serverId = await maybePersist(job);
     if (job.status === "SPOOLED") {
       const next = markEnrolledAfterTestPrint(
         { ...profile, printerName: profile.printerName || "Simulated Thermal" },
@@ -162,7 +183,11 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
       );
       saveWorkstationPrinterProfile(next);
       setProfile(next);
-      setMessage(`چاپ آزمایشی موفق (شبیه‌سازی) · کار ${job.jobId}`);
+      setMessage(
+        serverId
+          ? `چاپ آزمایشی موفق (شبیه‌سازی) · سرور ${serverId}`
+          : `چاپ آزمایشی موفق (شبیه‌سازی محلی) · کار ${job.jobId}`,
+      );
     } else {
       const next = markDisconnected(profile);
       saveWorkstationPrinterProfile(next);
@@ -178,19 +203,30 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     setMessage(null);
     const resolved = await resolveInvoice(inv);
     const snapshot = toThermalInput(resolved, profile.widthMm);
+    const autoIntentKey = asReprint ? undefined : `auto:${resolved.invoiceId}`;
     const job = await submitPrintJob({
       store: storeRef.current,
       snapshot,
       invoiceId: resolved.invoiceId,
       workstationId: profile.workstationId,
       kind: asReprint ? "REPRINT" : "RECEIPT",
-      autoIntentKey: asReprint ? undefined : `auto:${resolved.invoiceId}`,
+      autoIntentKey,
+      parentJobId: asReprint ? lastJobId ?? undefined : undefined,
       scenario: profile.health === "DISCONNECTED" ? "disconnected" : "success",
     });
     setPreview(job.renderedText);
     setLastJobId(job.jobId);
+    const serverId = await maybePersist(job, {
+      parentJobId: asReprint ? lastServerJobId : null,
+      autoIntentKey,
+    });
     if (job.status === "SPOOLED") {
-      setMessage(`چاپ ${asReprint ? "مجدد" : ""} ثبت شد · ${job.jobId} — بدون تغییر مالی`);
+      const label = asReprint ? "مجدد" : "";
+      setMessage(
+        serverId
+          ? `چاپ ${label} ثبت شد · سرور ${serverId} — بدون تغییر مالی`
+          : `چاپ ${label} ثبت شد · محلی ${job.jobId} — بدون تغییر مالی`,
+      );
     } else {
       setError(job.adapterDetail);
     }
@@ -216,11 +252,26 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     );
     setPreview(jobs.map((j) => j.renderedText).join("\n\n=== برش ===\n\n"));
     setLastJobId(jobs.at(-1)?.jobId ?? null);
+    const serverBatchId = crypto.randomUUID();
+    let persisted = 0;
+    for (const job of jobs) {
+      if (job.status !== "SPOOLED") continue;
+      if (!isUuid(job.invoiceId)) continue;
+      const result = await persistServerPrintJob({ job, batchId: serverBatchId });
+      if (result.ok) {
+        persisted += 1;
+        setLastServerJobId(result.serverJobId);
+      }
+    }
     const failed = jobs.filter((j) => j.status !== "SPOOLED");
     if (failed.length) {
       setError(`دسته ${batchId}: ${failed.length} مورد ناموفق — پرداخت تکرار نشده`);
     } else {
-      setMessage(`چاپ دسته‌ای ${jobs.length} رسید مستقل · ${batchId}`);
+      setMessage(
+        persisted > 0
+          ? `چاپ دسته‌ای ${jobs.length} رسید · سرور ${persisted}/${jobs.length} · ${serverBatchId}`
+          : `چاپ دسته‌ای ${jobs.length} رسید مستقل · ${batchId}`,
+      );
     }
     setBusy(false);
   }
@@ -233,7 +284,12 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
       const job = await reprintJob(storeRef.current, lastJobId);
       setPreview(job.renderedText);
       setLastJobId(job.jobId);
-      setMessage(`چاپ مجدد از تصویر ثابت · ${job.jobId} — صندوق دست‌نخورده`);
+      const serverId = await maybePersist(job, { parentJobId: lastServerJobId });
+      setMessage(
+        serverId
+          ? `چاپ مجدد از تصویر ثابت · سرور ${serverId} — صندوق دست‌نخورده`
+          : `چاپ مجدد از تصویر ثابت · محلی ${job.jobId} — صندوق دست‌نخورده`,
+      );
     } catch {
       setError("کار چاپ برای تجدید یافت نشد");
     }

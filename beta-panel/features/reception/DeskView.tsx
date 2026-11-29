@@ -278,6 +278,8 @@ export function DeskView() {
                 birthDate={desk.birthDate}
                 nationalId={desk.nationalId}
                 phone={desk.phone}
+                insuranceCode={insuranceCode}
+                onInsuranceCodeChange={setInsuranceCode}
                 identityType={desk.identityType}
                 identityExceptionReason={desk.identityExceptionReason}
                 onFirstNameChange={desk.setFirstName}
