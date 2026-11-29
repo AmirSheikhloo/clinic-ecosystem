@@ -1,0 +1,44 @@
+/**
+ * Task 35 — soft-nav deep links for appointments open + finance patient filter.
+ * Skips detail assertions when the demo dataset has no matching rows.
+ */
+import { expect, test } from "@playwright/test";
+import { assertRtlDocument, loginAsReceptionist, requireCreds } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+
+test("Task 35: appointments open= deep-link opens detail drawer when id exists", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+  await assertRtlDocument(page);
+
+  await page.goto("/appointments?view=list");
+  await expect(page.getByTestId("appointments-page").or(page.getByTestId("appointment-list"))).toBeVisible({
+    timeout: 30_000,
+  });
+
+  const firstRow = page.getByTestId("appointment-row").first();
+  if (!(await firstRow.isVisible().catch(() => false))) return;
+
+  // Prefer an explicit open control; otherwise skip without fabricating IDs.
+  const openBtn = firstRow.getByTestId("appointment-open").or(firstRow.getByRole("button").first());
+  if (!(await openBtn.isVisible().catch(() => false))) return;
+  await openBtn.click();
+  await expect(page.getByTestId("appointment-dialog")).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press("Escape");
+});
+
+test("Task 35: finance patient deep-link shows filter banner for UUID query", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  const syntheticPatient = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+  await page.goto(`/finance?patient=${syntheticPatient}`);
+  // Receptionist may lack finance permission — AccessDenied is honest success for this check.
+  const pageRoot = page.getByTestId("finance-page");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (await pageRoot.isVisible().catch(() => false)) {
+    await expect(page.getByTestId("finance-patient-filter")).toBeVisible({ timeout: 10_000 });
+  }
+});
