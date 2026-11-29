@@ -72,7 +72,10 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
 
   if (!allowed) return null;
 
-  async function pauseOrResume(course: CourseRow, next: "PAUSED" | "ACTIVE") {
+  async function pauseOrResume(
+    course: CourseRow,
+    next: "PAUSED" | "ACTIVE" | "TERMINATED" | "REASSESSMENT_REQUIRED",
+  ) {
     if (!can(P.coursesManage) || busyId) return;
     setBusyId(course.id);
     setError(null);
@@ -218,8 +221,9 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   پیشنهاد مراجعه بعدی: {formatJalaliFromTehranYmd(c.next_suggested_date_tehran)}
                 </p>
               ) : null}
-              {can(P.coursesManage) && (c.status === "ACTIVE" || c.status === "PAUSED") ? (
-                <div className="mt-2 flex gap-2">
+              {can(P.coursesManage) &&
+              (c.status === "ACTIVE" || c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED") ? (
+                <div className="mt-2 flex flex-wrap gap-2">
                   {c.status === "ACTIVE" ? (
                     <Button
                       variant="ghost"
@@ -228,7 +232,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                     >
                       توقف
                     </Button>
-                  ) : (
+                  ) : c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED" ? (
                     <Button
                       variant="ghost"
                       disabled={busyId === c.id}
@@ -236,7 +240,27 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                     >
                       ادامه
                     </Button>
-                  )}
+                  ) : null}
+                  {c.status === "ACTIVE" || c.status === "PAUSED" ? (
+                    <>
+                      <Button
+                        variant="ghost"
+                        disabled={busyId === c.id}
+                        onClick={() => void pauseOrResume(c, "REASSESSMENT_REQUIRED")}
+                        data-testid="course-reassess"
+                      >
+                        نیاز به بازنگری
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={busyId === c.id}
+                        onClick={() => void pauseOrResume(c, "TERMINATED")}
+                        data-testid="course-terminate"
+                      >
+                        خاتمه
+                      </Button>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
             </li>

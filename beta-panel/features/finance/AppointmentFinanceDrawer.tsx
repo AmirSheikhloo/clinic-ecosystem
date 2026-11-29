@@ -270,7 +270,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     if (op === "discount") {
       if (!can(P.financeDiscount) || detail.data.status !== "DRAFT") {
         setBusy(false);
-        setError(detail.data.status !== "DRAFT" ? "تخفیف پیش‌نویس فقط روی DRAFT مجاز است" : "مجوز تخفیف ندارید");
+        setError(detail.data.status !== "DRAFT" ? "تخفیف فقط روی صورتحساب پیش‌نویس مجاز است" : "مجوز تخفیف ندارید");
         return;
       }
       result = await apiJson("/api/v1/finance/discounts", {
@@ -383,7 +383,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
       testId="appointment-finance-drawer"
     >
       {!allowed ? (
-        <Alert tone="danger">مشاهدهٔ وضعیت مالی نیازمند مجوز FINANCE است.</Alert>
+        <Alert tone="danger">مشاهدهٔ وضعیت مالی نیازمند مجوز مالی است.</Alert>
       ) : (
         <QueryBoundary loading={invoices.loading} error={invoices.error} deniedWhat="مشاهدهٔ مالی" onRetry={invoices.reload}>
           <div className="space-y-4" data-testid="finance-drawer-body">

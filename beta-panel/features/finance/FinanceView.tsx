@@ -148,7 +148,7 @@ export function FinanceView() {
     return (
       <main data-testid="finance-page">
         <PageHeader title="امور مالی" description="مشاهدهٔ این بخش نیازمند مجوز مالی است." />
-        <EmptyState title="دسترسی ندارید" description="مجوز FINANCE لازم است." />
+        <EmptyState title="دسترسی ندارید" description="مجوز امور مالی لازم است." />
       </main>
     );
   }
