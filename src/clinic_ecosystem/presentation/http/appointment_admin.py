@@ -265,8 +265,10 @@ async def management_list(
         tenant_id=tenant_id, start_at_utc=start, end_at_utc=end,
         service_id=service_id, resource_id=resource_id, status=status_filter,
         patient_profile_id=patient_profile_id, q=term, sort=sort,
+        booking_channel=booking_channel, capacity_pool=capacity_pool,
         limit=fetch_limit, offset=0,
     )
+    # SQL already applies channel/pool; keep helper as a defensive post-filter.
     scoped = apply_management_channel_filters(
         filter_rows_by_scope(scopes, [dict(r) for r in rows]),
         booking_channel=booking_channel,

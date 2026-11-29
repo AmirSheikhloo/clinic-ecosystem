@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from uuid import uuid4
+
 import pytest
 
 from clinic_ecosystem.application.shared.errors import ValidationFailed
+from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
 from clinic_ecosystem.presentation.http.appointment_admin import (
     BOOKING_CHANNEL_FILTERS,
     CAPACITY_POOL_FILTERS,
@@ -33,6 +37,25 @@ def test_validate_management_channel_filters_rejects_unknown() -> None:
     validate_management_channel_filters(None, None)
     validate_management_channel_filters("MANUAL_STAFF", "MANUAL")
     validate_management_channel_filters("ONLINE_WEB", "ONLINE")
+
+
+def test_range_filters_include_channel_and_pool_sql() -> None:
+    where, params = SqlAppointmentAdmin._range_filters(
+        tenant_id=uuid4(),
+        start_at_utc=datetime.now(timezone.utc),
+        end_at_utc=datetime.now(timezone.utc),
+        service_id=None,
+        resource_id=None,
+        status=None,
+        patient_profile_id=None,
+        q=None,
+        booking_channel="ONLINE_WEB",
+        capacity_pool="ONLINE",
+    )
+    assert any("a.booking_channel = :booking_channel" in clause for clause in where)
+    assert any("a.capacity_pool = :capacity_pool" in clause for clause in where)
+    assert params["booking_channel"] == "ONLINE_WEB"
+    assert params["capacity_pool"] == "ONLINE"
 
 
 def test_apply_management_channel_filters() -> None:

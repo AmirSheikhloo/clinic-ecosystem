@@ -57,6 +57,8 @@ class SqlAppointmentAdmin:
         status: str | None,
         patient_profile_id: UUID | None,
         q: str | None,
+        booking_channel: str | None = None,
+        capacity_pool: str | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
         where = [
             "a.tenant_id = :tenant_id",
@@ -84,6 +86,12 @@ class SqlAppointmentAdmin:
                 "AND f.resource_id = :resource_id)"
             )
             params["resource_id"] = resource_id
+        if booking_channel:
+            where.append("a.booking_channel = :booking_channel")
+            params["booking_channel"] = booking_channel
+        if capacity_pool:
+            where.append("a.capacity_pool = :capacity_pool")
+            params["capacity_pool"] = capacity_pool
         if q:
             where.append(
                 "(tp.first_name || ' ' || tp.last_name) ILIKE :pat ESCAPE '\\'"
@@ -105,6 +113,8 @@ class SqlAppointmentAdmin:
         offset: int = 0,
         sort: str = "time",
         q: str | None = None,
+        booking_channel: str | None = None,
+        capacity_pool: str | None = None,
     ) -> list[dict[str, Any]]:
         where, params = self._range_filters(
             tenant_id=tenant_id,
@@ -115,6 +125,8 @@ class SqlAppointmentAdmin:
             status=status,
             patient_profile_id=patient_profile_id,
             q=q,
+            booking_channel=booking_channel,
+            capacity_pool=capacity_pool,
         )
         order = _SORT_SQL.get(sort, _SORT_SQL["time"])
         params["limit"] = limit
@@ -139,6 +151,8 @@ class SqlAppointmentAdmin:
         status: str | None = None,
         patient_profile_id: UUID | None = None,
         q: str | None = None,
+        booking_channel: str | None = None,
+        capacity_pool: str | None = None,
     ) -> int:
         where, params = self._range_filters(
             tenant_id=tenant_id,
@@ -149,6 +163,8 @@ class SqlAppointmentAdmin:
             status=status,
             patient_profile_id=patient_profile_id,
             q=q,
+            booking_channel=booking_channel,
+            capacity_pool=capacity_pool,
         )
         # Joins needed when q filters on person name; always join for a single path.
         result = await self._session.execute(
