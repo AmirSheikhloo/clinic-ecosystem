@@ -130,3 +130,4 @@ Docs tip after checkpoint: `cdfbbd3`.
 | R-023 | P2 | DONE | PatientHistory reset offset on patientId change |
 | R-024 | P2 | DONE | Waitlist search resets pagination offset |
 | R-025 | P2 | DONE | Disabled-submit titles: reschedule, patient register, finance refund |
+| R-026 | P2 | DONE | Multi-cart settle + CancelPanel disabled titles / reason gate |

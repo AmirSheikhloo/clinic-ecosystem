@@ -248,6 +248,15 @@ export function MultiPatientCartPanel({
       <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
         <Button
           disabled={!canCheckout || busy || slots.every((s) => s.lines.length === 0)}
+          title={
+            busy
+              ? undefined
+              : slots.every((s) => s.lines.length === 0)
+                ? "حداقل یک خدمت در سبد چندبیماره لازم است"
+                : !canCheckout
+                  ? "بیمار، خدمت و نوبت‌های سبد را کامل کنید"
+                  : undefined
+          }
           loading={busy}
           onClick={() => void settleSeparately()}
           data-testid="multi-patient-settle-separate"

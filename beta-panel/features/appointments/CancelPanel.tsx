@@ -89,7 +89,20 @@ export function CancelPanel({ appointment, onDone, onStale, onBack }: Props) {
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button variant="danger-solid" loading={busy} onClick={() => void submit()} data-testid="cancel-confirm">
+        <Button
+          variant="danger-solid"
+          loading={busy}
+          disabled={!reasonCode || (reasonRequiresExplanation(CANCEL_REASONS, reasonCode) && !reason.trim())}
+          title={
+            !reasonCode
+              ? "انتخاب دلیل لغو الزامی است"
+              : reasonRequiresExplanation(CANCEL_REASONS, reasonCode) && !reason.trim()
+                ? "برای این دلیل، توضیح الزامی است"
+                : undefined
+          }
+          onClick={() => void submit()}
+          data-testid="cancel-confirm"
+        >
           {busy ? "در حال لغو…" : "تأیید لغو نوبت"}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onBack}>بازگشت</Button>
