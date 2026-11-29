@@ -129,3 +129,4 @@ Docs tip after checkpoint: `cdfbbd3`.
 | R-022 | P1 | DONE | Online toast/bell prefer dashboard online href (not appointments list deep_link) |
 | R-023 | P2 | DONE | PatientHistory reset offset on patientId change |
 | R-024 | P2 | DONE | Waitlist search resets pagination offset |
+| R-025 | P2 | DONE | Disabled-submit titles: reschedule, patient register, finance refund |
