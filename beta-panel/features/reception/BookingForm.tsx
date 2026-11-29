@@ -132,11 +132,11 @@ export function BookingForm(props: Props) {
     [allResources, eligibleResources],
   );
 
-  // Bidirectional soft filter: preferred practitioner narrows service list when eligibility unknown.
-  const visibleServices = useMemo(() => {
-    if (!preferredPractitionerId) return services.filter((s) => s.is_active !== false);
-    return services.filter((s) => s.is_active !== false);
-  }, [services, preferredPractitionerId]);
+  // Preferred practitioner is a resource preselect — service list stays full (eligibility is per-service).
+  const visibleServices = useMemo(
+    () => services.filter((s) => s.is_active !== false),
+    [services],
+  );
 
   const serviceOptions = visibleServices.map((s) => ({
     value: s.id,
@@ -217,7 +217,7 @@ export function BookingForm(props: Props) {
         <>
           {onPreferredPractitionerChange ? (
             <SearchableCombobox
-              label="ارائه‌دهنده (پالایه دوطرفه)"
+              label="ارائه‌دهندهٔ ترجیحی"
               options={practitionerOptions}
               value={preferredPractitionerId}
               onChange={(id) => {
@@ -227,7 +227,7 @@ export function BookingForm(props: Props) {
               placeholder="جستجوی ارائه‌دهنده…"
               disabled={!!pendingConflicts}
               testId="practitioner-combobox"
-              hint="انتخاب ارائه‌دهنده، منابع واجد شرایط خدمت را محدود می‌کند."
+              hint="پیش‌انتخاب ارائه‌دهنده در منابع خدمت؛ فهرست خدمات کامل می‌ماند."
             />
           ) : null}
 

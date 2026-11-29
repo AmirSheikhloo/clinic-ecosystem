@@ -49,6 +49,11 @@ export function useDeskDraftLines() {
     setDraftLines([]);
   }
 
+  /** Replace the queue (e.g. group book → booked-* cashier lines). */
+  function replaceDraftLines(lines: DraftServiceLine[]) {
+    setDraftLines(lines);
+  }
+
   /** Queue an explicit booked line for cashier without clearing the live form. */
   function ensureDraftLine(line: DraftServiceLine) {
     setDraftLines((prev) => (prev.some((item) => item.key === line.key) ? prev : [...prev, line]));
@@ -68,6 +73,7 @@ export function useDeskDraftLines() {
     ensureDraftLine,
     removeDraftLine,
     clearDraftLines,
+    replaceDraftLines,
     liveDraftLine,
     setWalkInNow,
     canSubmitGroup: draftLines.length > 0,

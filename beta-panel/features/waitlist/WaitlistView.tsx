@@ -380,7 +380,7 @@ export function WaitlistView() {
           ))}
         </SelectField>
         <label className="text-sm">
-          جستجو در نتایج
+          جستجو در صفحهٔ جاری
           <input
             className="ds-input mt-1"
             value={search}
@@ -389,6 +389,11 @@ export function WaitlistView() {
             data-testid="waitlist-search"
           />
         </label>
+        {debouncedSearch ? (
+          <p className="ds-hint w-full" data-testid="waitlist-search-scope-hint">
+            جستجو فقط روی همین صفحه اعمال می‌شود؛ برای دیدن همهٔ نتایج صفحه‌بندی را مرور کنید.
+          </p>
+        ) : null}
       </div>
 
       {!query.loading && filteredItems.length === 0 ? (
@@ -493,7 +498,7 @@ export function WaitlistView() {
         </ul>
       )}
 
-      {query.data && (query.data.total ?? 0) > 0 ? (
+      {query.data && (query.data.total ?? 0) > 0 && !debouncedSearch ? (
         <Pagination
           total={query.data.total ?? query.data.items.length}
           limit={WAITLIST_PAGE_SIZE}

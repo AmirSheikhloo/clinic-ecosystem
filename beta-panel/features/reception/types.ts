@@ -27,6 +27,8 @@ export type DraftServiceLine = {
   localStart: string;
   durationMinutes: number;
   priceIrr: number;
+  /** Set when the line was queued from a successful booking — survives form invalidation. */
+  appointmentId?: string | null;
 };
 
 export type RequirementsState =

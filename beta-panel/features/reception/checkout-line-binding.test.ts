@@ -15,6 +15,17 @@ function line(partial: Partial<DraftServiceLine> & { key: string; serviceId: str
   };
 }
 
+test("appointmentIdForLine prefers stamped appointmentId on the draft line", () => {
+  const id = appointmentIdForLine(
+    line({ key: "k1", serviceId: "svc-a", appointmentId: "stamped" }),
+    {
+      appointmentId: "appt-fallback",
+      lines: [{ clientLineId: "k1", serviceId: "svc-a", appointmentId: "from-booking" }],
+    },
+  );
+  assert.equal(id, "stamped");
+});
+
 test("appointmentIdForLine matches by service id", () => {
   const id = appointmentIdForLine(line({ key: "k1", serviceId: "svc-a" }), {
     appointmentId: "appt-fallback",

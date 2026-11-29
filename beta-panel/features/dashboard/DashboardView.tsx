@@ -38,12 +38,19 @@ type CatalogServices = { items: Array<{ id: string; service_name: string }> };
 export function DashboardView() {
   const { can, status, me } = useSession();
   const [refresh, setRefresh] = useState(0);
-  const [activeFilter, setActiveFilter] = useState<string>("today");
+  const [activeFilter, setActiveFilter] = useState<string>(() => {
+    if (typeof window === "undefined") return "today";
+    const hash = window.location.hash.replace(/^#/, "");
+    return hash.startsWith("dash-") ? hash.slice("dash-".length).split("?")[0] || "today" : "today";
+  });
   const [pageSize, setPageSize] = useState<(typeof DAY_PAGE_SIZES)[number]>(DAY_PAGE_DEFAULT);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
-  const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">("all");
+  const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">(() => {
+    if (typeof window === "undefined") return "all";
+    return window.location.hash.includes("dash-online") ? "unreviewed" : "all";
+  });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
@@ -68,6 +75,19 @@ export function DashboardView() {
     Boolean(search.trim()) ||
     countAdvFilters(adv) > 0;
   useOnlineBookingToasts(ready && can(P.appointmentsList), refresh);
+
+  useEffect(() => {
+    function syncHash() {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (!hash.startsWith("dash-")) return;
+      const key = hash.slice("dash-".length).split("?")[0] || "today";
+      setActiveFilter(key);
+      if (key === "online") setOnlineReview("unreviewed");
+      setOffset(0);
+    }
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQ(search.trim()), 300);

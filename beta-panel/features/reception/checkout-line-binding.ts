@@ -14,6 +14,7 @@ export function appointmentIdForLine(
   line: DraftServiceLine,
   lastBooking: BookingLineBind | null | undefined,
 ): string | null {
+  if (line.appointmentId) return line.appointmentId;
   if (!lastBooking) return null;
   const booked = lastBooking.lines ?? [];
   const byClient = booked.find((item) => item.clientLineId === line.key);

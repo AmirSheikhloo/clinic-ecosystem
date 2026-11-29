@@ -55,8 +55,8 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
       const href =
         fresh[0].deep_link ||
         (fresh[0].related_appointment_id
-          ? `/appointments?view=list&open=${encodeURIComponent(fresh[0].related_appointment_id)}`
-          : "/appointments?view=list&channel=ONLINE_WEB");
+          ? `/dashboard#dash-online?open=${encodeURIComponent(fresh[0].related_appointment_id)}`
+          : "/dashboard#dash-online");
       toast.notify(
         "info",
         `${fresh[0].title || "رزرو آنلاین جدید"} — ${fresh[0].body || "یک نوبت جدید ثبت شد."}`,
@@ -64,7 +64,7 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
       );
     } else {
       toast.notify("info", `رزروهای آنلاین جدید — ${fresh.length} رزرو آنلاین جدید ثبت شد.`, {
-        href: "/appointments?view=list&channel=ONLINE_WEB",
+        href: "/dashboard#dash-online",
       });
     }
   }, [query.data, toast]);

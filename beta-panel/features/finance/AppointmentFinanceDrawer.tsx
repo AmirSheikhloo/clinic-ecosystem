@@ -254,11 +254,15 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
       setError("برای «سایر» توضیح الزامی است");
       return;
     }
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      setError(op === "adjust" ? "تغییر مبلغ نباید صفر باشد" : "مبلغ باید بزرگ‌تر از صفر باشد");
+      return;
+    }
+    if (op !== "adjust" && amount <= 0) {
       setError("مبلغ باید بزرگ‌تر از صفر باشد");
       return;
     }
-    if (op !== "discount" && amount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !approved) {
+    if (op !== "discount" && Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !approved) {
       setError(`مبالغ از ${formatCount(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} ریال نیاز به تأیید صریح دارند`);
       return;
     }
@@ -306,7 +310,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
           invoice_id: detail.data.id,
           invoice_line_id: serviceLine.id,
           adjustment_kind: amount < 0 ? "POST_PAYMENT_DISCOUNT" : "CORRECTION",
-          patient_delta_irr: -Math.abs(amount),
+          patient_delta_irr: amount,
           reason_code: reasonCode,
           reason_text: reasonText.trim() || catalog.find((r) => r.code === reasonCode)?.labelFa || "",
         },
@@ -612,13 +616,16 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                       />
                     )}
                     <label className="block text-sm">
-                      مبلغ (ریال)
+                      {op === "adjust" ? "تغییر مبلغ بیمار (ریال، منفی = کاهش)" : "مبلغ (ریال)"}
                       <input
                         type="number"
-                        min={1}
+                        min={op === "adjust" ? undefined : 1}
                         className="ds-input mt-1"
                         value={amount || ""}
-                        onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))}
+                        onChange={(e) => {
+                          const next = Number(e.target.value) || 0;
+                          setAmount(op === "adjust" ? Math.trunc(next) : Math.max(0, next));
+                        }}
                         data-testid="finance-drawer-amount"
                       />
                     </label>

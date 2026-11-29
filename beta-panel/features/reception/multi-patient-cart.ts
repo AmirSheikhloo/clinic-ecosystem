@@ -16,6 +16,8 @@ export type MultiPatientSettlementResult = {
   invoiceId?: string;
   invoiceNumber?: string | null;
   outstanding?: number;
+  /** Snapshot for thermal print after cart clear. */
+  printLines?: Array<{ description: string; amountIrr: number }>;
 };
 
 export function createCartSlot(patient: Patient, insuranceCode = "NONE"): CartPatientSlot {

@@ -23,6 +23,7 @@ export function useReceptionDesk() {
     selectedPatient: patients.selectedPatient,
     draftLines: drafts.draftLines,
     clearDraftLines: drafts.clearDraftLines,
+    replaceDraftLines: drafts.replaceDraftLines,
     ensureDraftLine: drafts.ensureDraftLine,
   });
 

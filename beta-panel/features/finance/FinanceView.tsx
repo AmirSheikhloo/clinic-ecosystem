@@ -58,6 +58,7 @@ type AllocationRow = {
   allocation_kind: string;
   amount_irr: number;
   payment_method: string;
+  refundable_irr?: number;
 };
 
 type InvoiceDetail = {
@@ -72,13 +73,10 @@ type InvoiceDetail = {
   financial_status: string;
 };
 
-function refundableForApply(detail: InvoiceDetail, apply: AllocationRow): number {
-  const reversed = detail.allocations
-    .filter((a) => a.allocation_kind === "REVERSE" && a.invoice_line_id === apply.invoice_line_id)
-    .reduce((sum, a) => sum + a.amount_irr, 0);
-  // Refund rows appear as separate refund receipts; remaining is APPLY − REVERSE
-  // (server auto-REVERSE closes the gap). Cap at APPLY amount.
-  return Math.max(0, apply.amount_irr - reversed);
+function refundableForApply(apply: AllocationRow): number {
+  // Prefer authoritative server remaining; fall back only when older payloads omit it.
+  if (typeof apply.refundable_irr === "number") return Math.max(0, apply.refundable_irr);
+  return Math.max(0, apply.amount_irr);
 }
 
 function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
@@ -146,12 +144,15 @@ export function FinanceView() {
   );
 
   const applyAllocations = useMemo(
-    () => (detail.data?.allocations ?? []).filter((a) => a.allocation_kind === "APPLY"),
+    () =>
+      (detail.data?.allocations ?? []).filter(
+        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0,
+      ),
     [detail.data],
   );
 
   const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
-  const maxRefundable = selectedApply && detail.data ? refundableForApply(detail.data, selectedApply) : 0;
+  const maxRefundable = selectedApply ? refundableForApply(selectedApply) : 0;
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed && !can(P.financeSummary)) {
@@ -573,7 +574,7 @@ export function FinanceView() {
                     setRefundAllocId(e.target.value);
                     const next = applyAllocations.find((a) => a.id === e.target.value);
                     if (next && detail.data) {
-                      setRefundAmount(Math.min(refundAmount, refundableForApply(detail.data, next)) || 0);
+                      setRefundAmount(Math.min(refundAmount, refundableForApply(next)) || 0);
                     }
                   }}
                 >

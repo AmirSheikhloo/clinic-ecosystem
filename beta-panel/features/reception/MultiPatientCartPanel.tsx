@@ -127,6 +127,7 @@ export function MultiPatientCartPanel({
       invoiceId: response.data.id,
       invoiceNumber: response.data.invoice_number,
       outstanding: response.data.outstanding,
+      printLines: slot.lines.map((l) => ({ description: l.serviceName, amountIrr: l.priceIrr })),
     };
   }
 
@@ -149,13 +150,16 @@ export function MultiPatientCartPanel({
     if (!okResults.length) return;
     const texts = okResults.map((r) => {
       const slot = slots.find((s) => s.patient.patient_profile_id === r.patientId);
+      const lines =
+        r.printLines ??
+        (slot?.lines ?? []).map((l) => ({ description: l.serviceName, amountIrr: l.priceIrr }));
       return buildThermalReceiptText({
         clinicName: "کلینیک نمونه",
         invoiceNumber: r.invoiceNumber ?? r.invoiceId ?? "—",
         jalaliDate: formatJalaliFromTehranYmd(tehranTodayYmd()),
         patientDisplay: r.patientName,
-        lines: (slot?.lines ?? []).map((l) => ({ description: l.serviceName, amountIrr: l.priceIrr })),
-        totalPayableIrr: (slot?.lines ?? []).reduce((s, l) => s + l.priceIrr, 0),
+        lines,
+        totalPayableIrr: lines.reduce((s, l) => s + l.amountIrr, 0),
         methodLabel: "نقدی (جداگانه)",
         synthetic: true,
       });

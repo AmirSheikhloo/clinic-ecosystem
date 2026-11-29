@@ -28,6 +28,7 @@ type Inputs = {
   selectedPatient: Patient | null;
   draftLines?: DraftServiceLine[];
   clearDraftLines?: () => void;
+  replaceDraftLines?: (lines: DraftServiceLine[]) => void;
   ensureDraftLine?: (line: DraftServiceLine) => void;
 };
 
@@ -41,8 +42,34 @@ export function useDeskSubmit({
   selectedPatient,
   draftLines = [],
   clearDraftLines,
+  replaceDraftLines,
   ensureDraftLine,
 }: Inputs) {
+  function remapGroupLinesToCashier(
+    lines: Array<{ client_line_id: string; appointment_id: string }>,
+  ) {
+    const remapped: DraftServiceLine[] = lines.map((line) => {
+      const draft = draftLines.find((d) => d.key === line.client_line_id);
+      return {
+        key: `booked-${line.appointment_id}`,
+        serviceId: draft?.serviceId ?? "",
+        serviceName: draft?.serviceName ?? "",
+        resourceIds: draft?.resourceIds ?? [],
+        resourceNames: draft?.resourceNames ?? [],
+        localStart: draft?.localStart ?? "",
+        durationMinutes: draft?.durationMinutes ?? 0,
+        priceIrr: draft?.priceIrr ?? 0,
+        appointmentId: line.appointment_id,
+      };
+    });
+    if (replaceDraftLines) replaceDraftLines(remapped);
+    else clearDraftLines?.();
+    return remapped.map((line) => ({
+      clientLineId: line.key,
+      serviceId: line.serviceId,
+      appointmentId: line.appointmentId ?? "",
+    }));
+  }
   const router = useRouter();
   const { setError, setMessage } = feedback;
   const {
@@ -110,6 +137,7 @@ export function useDeskSubmit({
       localStart: startLocal,
       durationMinutes,
       priceIrr: service.default_price_irr ?? 0,
+      appointmentId,
     };
     ensureDraftLine(line);
     return { clientLineId, serviceId, appointmentId };
@@ -292,8 +320,8 @@ export function useDeskSubmit({
         setPendingConflicts(null);
         setPendingConflictLineId(null);
         setPendingLineConflicts(null);
-        clearDraftLines?.();
         const ids = (data.lines ?? []).map((line) => line.appointment_id);
+        const bookedLinks = remapGroupLinesToCashier(data.lines ?? []);
         setMessage(
           `گروه پذیرش با تأیید تداخل ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}`,
         );
@@ -301,14 +329,7 @@ export function useDeskSubmit({
           recordBooking(data.lines[0].appointment_id, "", {
             overlapAcknowledged: true,
             replayed: data.replayed,
-            lines: (data.lines ?? []).map((line) => {
-              const draft = draftLines.find((d) => d.key === line.client_line_id);
-              return {
-                clientLineId: line.client_line_id,
-                serviceId: draft?.serviceId ?? "",
-                appointmentId: line.appointment_id,
-              };
-            }),
+            lines: bookedLinks,
           });
         }
         return;
@@ -407,8 +428,8 @@ export function useDeskSubmit({
       setPendingConflicts(null);
       setPendingConflictLineId(null);
       setPendingLineConflicts(null);
-      clearDraftLines?.();
       const ids = (data.lines ?? []).map((line) => line.appointment_id);
+      const bookedLinks = remapGroupLinesToCashier(data.lines ?? []);
       const checkedIn = (data.lines ?? []).some((line) => line.status === "CHECKED_IN");
       setMessage(
         `گروه پذیرش ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}${
@@ -419,14 +440,7 @@ export function useDeskSubmit({
         recordBooking(data.lines[0].appointment_id, "", {
           overlapAcknowledged: false,
           replayed: data.replayed,
-          lines: (data.lines ?? []).map((line) => {
-            const draft = draftLines.find((d) => d.key === line.client_line_id);
-            return {
-              clientLineId: line.client_line_id,
-              serviceId: draft?.serviceId ?? "",
-              appointmentId: line.appointment_id,
-            };
-          }),
+          lines: bookedLinks,
         });
       }
     } catch {

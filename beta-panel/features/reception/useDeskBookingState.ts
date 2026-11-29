@@ -36,17 +36,23 @@ export function useDeskBookingState() {
   const [lastBooking, setLastBooking] = useState<BookedSummary | null>(null);
   const keyStore = useRef(new IdempotencyKeyStore());
 
-  function invalidate() {
+  /** Clear pending overlap/idempotency without dropping cashier booking binds. */
+  function clearPendingIntent() {
     setPendingConflicts(null);
     setPendingConflictLineId(null);
     setPendingLineConflicts(null);
-    setLastBooking(null);
     keyStore.current.clear();
+  }
+
+  /** Full invalidation including lastBooking — patient switch / checkout completion. */
+  function invalidate() {
+    clearPendingIntent();
+    setLastBooking(null);
   }
 
   function resetForServiceChange() {
     setSelectedResourceIds([]);
-    invalidate();
+    clearPendingIntent();
   }
 
   function toggleResource(id: string) {
@@ -61,13 +67,13 @@ export function useDeskBookingState() {
   function setLocalStart(value: string) {
     setLocalStartRaw(value);
     setImmediateCheckIn(false);
-    invalidate();
+    clearPendingIntent();
   }
 
   function markWalkInNow(value: string) {
     setLocalStartRaw(value);
     setImmediateCheckIn(true);
-    invalidate();
+    clearPendingIntent();
   }
 
   return {
