@@ -217,11 +217,12 @@
   .ds-appointment-correct-action.ds-btn-primary {
     background: #f97316;
     border-color: #f97316;
-    color: #321004;
+    color: #fff;
   }
   .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
     background: #ea580c;
     border-color: #ea580c;
+    color: #fff;
   }
 
   .ds-spinner {

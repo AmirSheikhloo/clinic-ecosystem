@@ -54,7 +54,7 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-complete")).toHaveCSS("background-color", "rgb(4, 120, 87)");
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCSS("background-color", "rgb(220, 38, 38)");
   await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("background-color", "rgb(249, 115, 22)");
-  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("color", "rgb(50, 16, 4)");
+  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("color", "rgb(255, 255, 255)");
   const financeAction = dialog.getByTestId("appointment-open-finance");
   if (await financeAction.isVisible()) {
     await expect(financeAction).toHaveCSS("background-color", "rgb(14, 116, 144)");
