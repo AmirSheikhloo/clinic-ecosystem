@@ -85,3 +85,7 @@
 - Dashboard finance quick CASH/POS ↔ `finance-quick` + `onChanged` refresh.  
 - Staff / access / audit / catalog admin CRUD broadly wired.  
 - Preferences local-only by design.
+
+## Explore residual batch (post-0b38044)
+
+Closed on tip `2f0c51e`: D01 cashier patient-switch clear; D02 list status sync; D03 bulk eligibility; D04 dossier remount; D05/D07 print+dossier FA; D06 waitlist expire/reopen; D08 Persian operator enums; D09 course terminate/reassess; D10 server print-job history; D11 technical JSON export label; D12 desk `?patient=` UUID gate.
