@@ -9,16 +9,36 @@ import { useApiQuery } from "@/lib/use-api-query";
 
 type NotificationItem = {
   id: string;
-  notification_type: string;
+  notification_kind?: string;
+  notification_type?: string;
   title: string;
   body: string;
   deep_link?: string | null;
   related_appointment_id?: string | null;
   created_at_utc: string;
-  read: boolean;
+  is_read?: boolean;
+  read?: boolean;
 };
 
-type ListResponse = { items: NotificationItem[]; unread_count: number };
+type ListResponse = {
+  items: NotificationItem[];
+  unread_count?: number;
+  total?: number;
+};
+
+function itemIsRead(item: NotificationItem): boolean {
+  if (typeof item.is_read === "boolean") return item.is_read;
+  if (typeof item.read === "boolean") return item.read;
+  return false;
+}
+
+function itemDeepLink(item: NotificationItem): string | null {
+  if (item.deep_link && item.deep_link.startsWith("/")) return item.deep_link;
+  if (item.related_appointment_id) {
+    return `/appointments?view=list&open=${encodeURIComponent(item.related_appointment_id)}`;
+  }
+  return null;
+}
 
 /** Restrained top-bar notification center. Reading ≠ booking review. */
 export function NotificationBell() {
@@ -27,32 +47,49 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [tick, setTick] = useState(0);
   const query = useApiQuery<ListResponse>(
     status === "ready" ? "/api/v1/notifications?limit=30" : null,
     "بارگذاری اعلان‌ها ناموفق بود",
     tick,
   );
-  const unread = query.data?.unread_count ?? 0;
   const items = query.data?.items ?? [];
+  const unread =
+    query.data?.unread_count ??
+    items.reduce((count, item) => count + (itemIsRead(item) ? 0 : 1), 0);
 
   useEffect(() => {
     if (!open) return;
     function onDoc(ev: MouseEvent) {
       if (!rootRef.current?.contains(ev.target as Node)) setOpen(false);
     }
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   async function markRead(id: string) {
-    await apiJson(`/api/v1/notifications/${id}/read`, { method: "POST" });
-    setTick((v) => v + 1);
+    const result = await apiJson(`/api/v1/notifications/${id}/read`, {
+      method: "POST",
+      fallbackMessage: "خواندن اعلان ناموفق بود",
+    });
+    if (result.ok) setTick((v) => v + 1);
   }
 
   return (
     <div className="ds-notify" ref={rootRef} data-testid="notification-bell">
       <button
+        ref={triggerRef}
         type="button"
         className="ds-notify-trigger"
         aria-expanded={open}
@@ -77,24 +114,30 @@ export function NotificationBell() {
             </p>
           ) : null}
           <ul className="ds-notify-list">
-            {items.map((item) => (
-              <li key={item.id} className={item.read ? "is-read" : "is-unread"} data-testid="notification-item">
-                <button
-                  type="button"
-                  className="ds-notify-item"
-                  onClick={() => {
-                    if (!item.read) void markRead(item.id);
-                    if (item.deep_link) {
-                      if (item.deep_link.startsWith("/")) router.push(item.deep_link);
-                      else window.location.href = item.deep_link;
-                    }
-                  }}
+            {items.map((item) => {
+              const read = itemIsRead(item);
+              const href = itemDeepLink(item);
+              return (
+                <li
+                  key={item.id}
+                  className={read ? "is-read" : "is-unread"}
+                  data-testid="notification-item"
                 >
-                  <span className="font-medium">{item.title}</span>
-                  <span className="block text-xs text-[var(--ds-text-muted)]">{item.body}</span>
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    className="ds-notify-item"
+                    onClick={() => {
+                      if (!read) void markRead(item.id);
+                      if (href) router.push(href);
+                      setOpen(false);
+                    }}
+                  >
+                    <span className="font-medium">{item.title}</span>
+                    <span className="block text-xs text-[var(--ds-text-muted)]">{item.body}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}

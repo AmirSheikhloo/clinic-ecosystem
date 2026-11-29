@@ -22,6 +22,8 @@ export const PROXY_ROOTS = [
   "finance",
   "waitlist",
   "ops",
+  "notifications",
+  "courses",
 ] as const;
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;

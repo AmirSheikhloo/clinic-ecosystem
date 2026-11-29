@@ -66,6 +66,8 @@
 | T35-39 | Pay-per-session stub flags | P2 | stub | `payPerSession.ts` always `prepaidEntitlementEnabled: false`; backend rejects prepaid (`treatment_courses.py:121–125`). | Leave fail-closed; do not expose redemption UI. |
 | T35-40 | Upcoming appointments endpoint | P2 | missing | `GET /appointments/upcoming` (`appointment_admin.py:251`) unused; dashboard uses `/dashboard/day` + metrics. | Optional; prefer dashboard day unless list needs dedicated upcoming feed. |
 
+| T35-41 | Notifications BFF allowlist | P0 | DONE | `NotificationBell` called `/api/v1/notifications` but `PROXY_ROOTS` omitted `notifications`/`courses` → 404 Unknown resource; FE fields mismatched API (`is_read`/`notification_kind`). | Allowlist roots; map response; unread_count + deep_link; Escape closes panel. |
+
 ## Highest-leverage next slices (suggested WS order)
 
 1. **Finance continuity (T35-01, T35-02, T35-21, T35-30)** — pay intent + workspace receive/post + line-accurate adjust/refund.  

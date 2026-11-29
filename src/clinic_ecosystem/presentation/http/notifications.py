@@ -44,25 +44,40 @@ async def list_notifications(
         limit=limit,
         offset=offset,
     )
-    return {
-        "items": [
+    unread_count = await ops.count_unread_notifications(
+        tenant_id=principal.claims.tenant_id,
+        reader_user_id=principal.account.id,
+    )
+    items = []
+    for r in rows:
+        is_read = bool(r["is_read"])
+        related = (
+            str(r["related_appointment_id"])
+            if r.get("related_appointment_id")
+            else None
+        )
+        items.append(
             {
                 "id": str(r["id"]),
                 "notification_kind": r["notification_kind"],
+                # Alias retained for panel clients that still read notification_type.
+                "notification_type": r["notification_kind"],
                 "title": r["title"],
                 "body": r.get("body"),
-                "related_appointment_id": (
-                    str(r["related_appointment_id"])
-                    if r.get("related_appointment_id")
-                    else None
+                "related_appointment_id": related,
+                "deep_link": (
+                    f"/appointments?view=list&open={related}" if related else None
                 ),
                 "created_at_utc": r["created_at_utc"].isoformat(),
-                "is_read": bool(r["is_read"]),
+                "is_read": is_read,
+                "read": is_read,
                 "read_at_utc": r["read_at_utc"].isoformat() if r.get("read_at_utc") else None,
             }
-            for r in rows
-        ],
+        )
+    return {
+        "items": items,
         "total": total,
+        "unread_count": unread_count,
         "limit": limit,
         "offset": offset,
     }

@@ -149,6 +149,29 @@ class SqlDashboardOps:
         )
         return [dict(r) for r in result.mappings().all()], int(total.scalar_one())
 
+    async def count_unread_notifications(
+        self,
+        *,
+        tenant_id: UUID,
+        reader_user_id: UUID,
+    ) -> int:
+        result = await self._session.execute(
+            text(
+                """
+                SELECT count(*) FROM clinic_staff_notifications n
+                WHERE n.tenant_id = :t
+                  AND NOT EXISTS (
+                    SELECT 1 FROM clinic_notification_reads r
+                    WHERE r.tenant_id = n.tenant_id
+                      AND r.notification_id = n.id
+                      AND r.reader_user_id = :reader
+                  )
+                """
+            ),
+            {"t": tenant_id, "reader": reader_user_id},
+        )
+        return int(result.scalar_one())
+
     async def mark_notification_read(
         self,
         *,

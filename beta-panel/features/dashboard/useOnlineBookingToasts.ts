@@ -6,14 +6,19 @@ import { useApiQuery } from "@/lib/use-api-query";
 
 type NotificationItem = {
   id: string;
-  notification_type: string;
+  notification_kind?: string;
+  notification_type?: string;
   title: string;
   body: string;
 };
 
-type ListResponse = { items: NotificationItem[]; unread_count: number };
+type ListResponse = { items: NotificationItem[]; unread_count?: number };
 
 const SEEN_KEY = "clinic.notify.toastSeen.v1";
+
+function kindOf(item: NotificationItem): string {
+  return (item.notification_kind || item.notification_type || "").toUpperCase();
+}
 
 /** Surface new ONLINE booking notifications as non-blocking toasts (no focus steal). */
 export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
@@ -30,7 +35,7 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
     const items = query.data?.items ?? [];
     if (!items.length) return;
     const online = items.filter(
-      (i) => i.notification_type.toUpperCase().includes("ONLINE") || i.title.includes("آنلاین"),
+      (i) => kindOf(i).includes("ONLINE") || i.title.includes("آنلاین"),
     );
     if (!primed.current) {
       for (const item of online) seen.current.add(item.id);

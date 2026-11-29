@@ -55,7 +55,7 @@ class LifecycleIn(BaseModel):
 
 async def _require_courses_schema(uow: Uow) -> None:
     store = SqlTreatmentCourseStore(uow.session)
-    if not await store.schema_present():
+    if not await store.schema_ready():
         raise Conflict(
             "Treatment courses schema unavailable",
             code="ops_schema_unavailable",
@@ -249,30 +249,46 @@ async def synthetic_reminder_health(principal: Principal, uow: Uow) -> dict[str,
     granted = await load_granted(principal, uow)
     require(granted, perm.COURSES_VIEW)
     await _require_courses_schema(uow)
-    pending = await uow.session.execute(
+    pending_n = 0
+    delivered_n = 0
+    outbox_ready = await uow.session.execute(
         text(
-            """
-            SELECT COUNT(*)::INT AS n
-            FROM notification_outbox_synthetic
-            WHERE tenant_id = :tenant_id
-              AND work_state IN ('PENDING', 'RETRYABLE', 'CLAIMED')
-            """
-        ),
-        {"tenant_id": principal.claims.tenant_id},
+            "SELECT to_regclass('public.notification_outbox_synthetic') IS NOT NULL"
+        )
     )
-    delivered = await uow.session.execute(
+    if bool(outbox_ready.scalar()):
+        pending = await uow.session.execute(
+            text(
+                """
+                SELECT COUNT(*)::INT AS n
+                FROM notification_outbox_synthetic
+                WHERE tenant_id = :tenant_id
+                  AND work_state IN ('PENDING', 'RETRYABLE', 'CLAIMED')
+                """
+            ),
+            {"tenant_id": principal.claims.tenant_id},
+        )
+        pending_n = pending.mappings().one()["n"]
+    deliveries_ready = await uow.session.execute(
         text(
-            """
-            SELECT COUNT(*)::INT AS n
-            FROM synthetic_notification_deliveries
-            WHERE tenant_id = :tenant_id
-            """
-        ),
-        {"tenant_id": principal.claims.tenant_id},
+            "SELECT to_regclass('public.synthetic_notification_deliveries') IS NOT NULL"
+        )
     )
+    if bool(deliveries_ready.scalar()):
+        delivered = await uow.session.execute(
+            text(
+                """
+                SELECT COUNT(*)::INT AS n
+                FROM synthetic_notification_deliveries
+                WHERE tenant_id = :tenant_id
+                """
+            ),
+            {"tenant_id": principal.claims.tenant_id},
+        )
+        delivered_n = delivered.mappings().one()["n"]
     return {
-        "pending_jobs": pending.mappings().one()["n"],
-        "synthetic_deliveries": delivered.mappings().one()["n"],
+        "pending_jobs": pending_n,
+        "synthetic_deliveries": delivered_n,
         "real_sms_enabled": False,
         "real_bot_enabled": False,
         "as_of_utc": datetime.utcnow().isoformat() + "Z",

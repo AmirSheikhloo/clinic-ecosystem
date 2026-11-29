@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `3d3b0af`
+**Tip at last draft update:** pending (notifications BFF)
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -26,6 +26,8 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Day timeline Tehran “now” indicator
 - Responsive: `overflow-x: clip` on html/body; expanded overflow e2e paths
 - Windows PowerShell preview instructions
+- BFF allowlist for `notifications` + `courses`; notification unread/deep_link; courses health `schema_ready` fix
+- Working-day workspace smoke 18/18 on disposable preview
 
 ## Blockers (unchanged authority)
 
@@ -40,7 +42,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 - Frontend unit: **120 PASS**
 - Python unit: **206 PASS, 1 SKIP** (full `tests/unit` from repo root)
-- Playwright focused on disposable preview (post-rebuild): task35-deeplinks + ops-audit **4 PASS**; task35 dashboard/waitlist **4 PASS**; responsive-overflow **2 PASS**
+- Playwright focused on disposable preview: notifications **2 PASS**; prior deeplinks/ops/lifecycle suites green; working-day journey **18/18**
 - Screenshots: **83** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
