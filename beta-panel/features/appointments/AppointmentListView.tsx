@@ -258,6 +258,7 @@ export function AppointmentListView({
     status ||
     bookingChannel ||
     capacityPool ||
+    patientProfileId ||
     qDraft.trim() ||
     preset !== "today"
   );
@@ -361,6 +362,7 @@ export function AppointmentListView({
             applyStatus("");
             applyBookingChannel("");
             applyCapacityPool("");
+            onClearPatientFilter?.();
             setQDraft("");
             setSort("time");
             setForceCustom(false);
