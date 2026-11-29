@@ -54,7 +54,12 @@ export function CourseTemplatesStub() {
                 {t.template_code} · v{t.version_no}
               </span>
               <p className="mt-1 text-[var(--ds-text-muted)]">
-                {t.planned_sessions ?? "—"} جلسه · {t.billing_mode}
+                {t.planned_sessions ?? "—"} جلسه ·{" "}
+                {t.billing_mode === "PAY_PER_SESSION"
+                  ? "پرداخت هر جلسه"
+                  : t.billing_mode === "PREPAID_DISABLED"
+                    ? "پیش‌پرداخت غیرفعال"
+                    : "شیوهٔ صورتحساب"}
                 {t.is_active ? "" : " · غیرفعال"}
               </p>
             </li>
