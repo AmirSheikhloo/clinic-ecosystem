@@ -58,6 +58,8 @@ test("buildQuery skips empty values and encodes", () => {
 test("describeError maps codes to Persian and never leaks raw English text", async () => {
   const { describeError } = await import("./error-messages.ts");
   assert.match(describeError("privilege_escalation_denied", "Cannot grant", "x"), /مجوزی/);
+  assert.match(describeError("invoice_not_found", "Invoice not found", "x"), /صورتحساب/);
+  assert.match(describeError("refund_exceeds_apply", "too much", "x"), /استرداد/);
   assert.equal(describeError("unknown_code", "Some English text", "پیام عمومی"), "پیام عمومی");
   assert.equal(describeError("unknown_code", "خطای فارسی", "x"), "خطای فارسی");
   assert.equal(describeError(undefined, undefined, "fallback"), "fallback");
