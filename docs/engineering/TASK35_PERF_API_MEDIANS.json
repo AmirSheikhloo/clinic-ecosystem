@@ -1,0 +1,154 @@
+{
+  "base": "http://127.0.0.1:40273",
+  "kind": "bff_api_warm_medians",
+  "tip": "0b38044",
+  "window": {
+    "start_at_utc": "2026-11-28T20:30:00Z",
+    "end_at_utc": "2026-11-29T20:30:00Z"
+  },
+  "report": [
+    {
+      "name": "dashboard-summary",
+      "path": "/api/v1/dashboard/summary",
+      "status": 422,
+      "samplesMs": [
+        6,
+        5,
+        4,
+        5,
+        5
+      ],
+      "medianMs": 5
+    },
+    {
+      "name": "dashboard-day",
+      "path": "/api/v1/dashboard/day?start_at_utc=2026-11-28T20:30:00Z&end_at_utc=2026-11-29T20:30:00Z&metric=today&limit=25&offset=0",
+      "status": 200,
+      "samplesMs": [
+        86,
+        89,
+        73,
+        77,
+        86
+      ],
+      "medianMs": 86
+    },
+    {
+      "name": "appointments-mgmt",
+      "path": "/api/v1/appointments/management?start_at_utc=2026-11-28T20:30:00Z&end_at_utc=2026-11-29T20:30:00Z&limit=50&offset=0",
+      "status": 200,
+      "samplesMs": [
+        31,
+        32,
+        33,
+        34,
+        42
+      ],
+      "medianMs": 33
+    },
+    {
+      "name": "patients-dir",
+      "path": "/api/v1/patients/directory?limit=50&offset=0",
+      "status": 200,
+      "samplesMs": [
+        8,
+        8,
+        14,
+        9,
+        9
+      ],
+      "medianMs": 9
+    },
+    {
+      "name": "finance-invoices",
+      "path": "/api/v1/finance/invoices?limit=50&offset=0",
+      "status": 200,
+      "samplesMs": [
+        10,
+        10,
+        10,
+        11,
+        9
+      ],
+      "medianMs": 10
+    },
+    {
+      "name": "search-patient",
+      "path": "/api/v1/search?q=Al",
+      "status": 200,
+      "samplesMs": [
+        8,
+        7,
+        7,
+        7,
+        7
+      ],
+      "medianMs": 7
+    },
+    {
+      "name": "search-resource",
+      "path": "/api/v1/search?q=%D8%A7%D8%AA%D8%A7%D9%82",
+      "status": 200,
+      "samplesMs": [
+        7,
+        6,
+        6,
+        6,
+        7
+      ],
+      "medianMs": 6
+    },
+    {
+      "name": "waitlist",
+      "path": "/api/v1/waitlist/entries?status=OPEN&limit=50",
+      "status": 200,
+      "samplesMs": [
+        6,
+        6,
+        6,
+        6,
+        5
+      ],
+      "medianMs": 6
+    },
+    {
+      "name": "staff",
+      "path": "/api/v1/staff?limit=50&offset=0",
+      "status": 200,
+      "samplesMs": [
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "medianMs": 6
+    },
+    {
+      "name": "notifications",
+      "path": "/api/v1/notifications?limit=20",
+      "status": 200,
+      "samplesMs": [
+        6,
+        6,
+        6,
+        6,
+        5
+      ],
+      "medianMs": 6
+    },
+    {
+      "name": "catalog-services",
+      "path": "/api/v1/catalog/services",
+      "status": 200,
+      "samplesMs": [
+        5,
+        17,
+        6,
+        6,
+        5
+      ],
+      "medianMs": 6
+    }
+  ]
+}

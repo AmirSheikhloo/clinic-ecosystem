@@ -1,50 +1,78 @@
 {
-  "base": "http://127.0.0.1:40263",
+  "base": "http://127.0.0.1:40273",
   "report": [
     {
       "href": "/dashboard",
       "samplesMs": [
-        73,
-        84,
-        102
+        4,
+        2,
+        1
       ],
-      "medianMs": 84
+      "medianMs": 2
     },
     {
       "href": "/appointments?view=list",
       "samplesMs": [
-        61,
-        81,
-        92
+        2,
+        1,
+        1
       ],
-      "medianMs": 81
+      "medianMs": 1
     },
     {
       "href": "/patients",
       "samplesMs": [
-        77,
-        77,
-        87
+        1,
+        1,
+        1
       ],
-      "medianMs": 77
+      "medianMs": 1
     },
     {
       "href": "/finance",
       "samplesMs": [
-        66,
-        66,
-        78
+        1,
+        1,
+        1
       ],
-      "medianMs": 66
+      "medianMs": 1
     },
     {
       "href": "/desk",
       "samplesMs": [
-        112,
-        132,
-        133
+        1,
+        1,
+        1
       ],
-      "medianMs": 132
+      "medianMs": 1
+    },
+    {
+      "href": "/waitlist",
+      "samplesMs": [
+        1,
+        1,
+        1
+      ],
+      "medianMs": 1
+    },
+    {
+      "href": "/staff",
+      "samplesMs": [
+        1,
+        2,
+        1
+      ],
+      "medianMs": 1
+    },
+    {
+      "href": "/catalog",
+      "samplesMs": [
+        1,
+        1,
+        2
+      ],
+      "medianMs": 1
     }
-  ]
+  ],
+  "tip": "0b38044"
 }
