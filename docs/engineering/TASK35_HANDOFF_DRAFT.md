@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `bdefd7d`
+**Tip at last draft update:** `857b34d`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -62,6 +62,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Multi-cart unbound hint only when lines lack appointment binds
 - Calendar GET honors `booking_channel` / `capacity_pool` (parity with list)
 - Desk clear-patient also resets insurance + preferred practitioner UI state
+- Operator-facing labels use Latin digits (CashierPanel % hint and related copy) for BETA-01B digit gate
 
 ## Blockers (unchanged authority)
 

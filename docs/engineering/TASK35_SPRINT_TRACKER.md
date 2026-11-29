@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `bdefd7d`
+**Last updated:** 2026-11-29 · tip `857b34d`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -141,3 +141,4 @@
 | checkpoint-54 | 9be38b5 | Clear-all filters also clears patient deep-link; reception.spec 2 PASS on rebuilt panel |
 | checkpoint-55 | ef01355 | R-001 desk draft clear on patient switch; R-002/003/005/010 soft-nav contamination |
 | checkpoint-56 | bdefd7d | R-004 waitlist total/pagination; R-006 available_mappings; R-007 lot write-off id; R-008 toast href; R-009 multi-cart hint; R-011 preferred window; R-012 calendar channel/pool |
+| checkpoint-57 | 857b34d | Latin digits in operator labels (CashierPanel % hint) — BETA-01B assertNoNonLatinDigits |
