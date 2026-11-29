@@ -14,6 +14,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { buildQuery } from "@/lib/api";
 import { formatTehran, shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatTehranTime } from "@/lib/format/jalali";
 import {
   appointmentStatusLabel,
@@ -193,7 +194,7 @@ export function AppointmentListView({
             label="جستجو"
             value={qDraft}
             onValueChange={(value) => {
-              setQDraft(value);
+              setQDraft(normalizeInputDigits(value));
               setOffset(0);
             }}
             busy={query.refreshing}
