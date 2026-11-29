@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `a00fc55` (+ pending FA/e2e polish)
+**Last updated:** 2026-11-29 · tip `e0a5c17` (+ management channel/pool server filters pending)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -19,7 +19,7 @@
 | WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance deep-link; courses list store method restored | |
-| WS06 | Appointment list | TESTED | Channel/pool filters; waiting-room CHECKED_IN quick filter; list status→URL writeback; terminal rows read-only | a00fc55 |
+| WS06 | Appointment list | TESTED | Channel/pool server filters (accurate totals); waiting-room CHECKED_IN; list status→URL; terminal read-only | e0a5c17 |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
@@ -128,4 +128,5 @@
 | checkpoint-41 | fc52025 | Waitlist expire/reopen + Persian empty copy |
 | checkpoint-42 | 7c5b283..b9a672c | Course terminate/reassess; Persian billing_mode; e2e 9 PASS |
 | checkpoint-43 | 2f0c51e..a00fc55 | Explore D01–D12 closed; list status URL sync; print history; dossier JSON label |
-| checkpoint-44 | (pending) | Waitlist/multi-cart FA enums; print history Tehran time; waiting-room URL e2e |
+| checkpoint-44 | e0a5c17 | Waitlist/multi-cart FA; print Tehran time; waiting-room URL e2e |
+| checkpoint-45 | (pending) | Management GET booking_channel/capacity_pool; FE list uses server filters |

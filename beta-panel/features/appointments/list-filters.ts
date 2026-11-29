@@ -1,4 +1,4 @@
-/** Client-side list filters for appointment management (page-local only). */
+/** Allowed booking_channel / capacity_pool values for management list filters. */
 
 export const BOOKING_CHANNEL_FILTERS = ["MANUAL_STAFF", "ONLINE_WEB", "ONLINE_BOT"] as const;
 export const CAPACITY_POOL_FILTERS = ["MANUAL", "ONLINE"] as const;
@@ -16,9 +16,9 @@ export type ListChannelFields = {
 };
 
 /**
- * Filter loaded management-list rows by channel/pool.
- * Management GET has no booking_channel/capacity_pool query params — callers must
- * only apply this to the current page payload (pagination totals stay unscoped).
+ * Pure helper mirroring server-side management list channel/pool filtering.
+ * Prefer passing booking_channel / capacity_pool query params to GET /management
+ * so pagination totals stay accurate.
  */
 export function filterAppointmentsByChannelFields<T extends ListChannelFields>(
   items: T[],

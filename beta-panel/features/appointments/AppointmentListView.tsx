@@ -30,7 +30,6 @@ import { BulkAppointmentOps } from "./BulkAppointmentOps";
 import {
   BOOKING_CHANNEL_FILTERS,
   CAPACITY_POOL_FILTERS,
-  filterAppointmentsByChannelFields,
   isTerminalAppointmentStatus,
 } from "./list-filters";
 import {
@@ -123,12 +122,26 @@ export function AppointmentListView({
         service_id: serviceId,
         resource_id: resourceId,
         status,
+        booking_channel: bookingChannel,
+        capacity_pool: capacityPool,
         q,
         sort,
         limit,
         offset,
       })}`,
-    [bounds.start, bounds.end, serviceId, resourceId, status, q, sort, limit, offset],
+    [
+      bounds.start,
+      bounds.end,
+      serviceId,
+      resourceId,
+      status,
+      bookingChannel,
+      capacityPool,
+      q,
+      sort,
+      limit,
+      offset,
+    ],
   );
 
   const query = useApiQuery<ManagementResponse>(
@@ -167,14 +180,7 @@ export function AppointmentListView({
 
   const data = query.data;
   const safeOffset = data ? clampOffset(data.total, limit, offset) : offset;
-  const items = data?.items ?? [];
-  // Management API has no booking_channel/capacity_pool query params. Payload rows
-  // already include those fields, so we filter the loaded page only — totals and
-  // pagination still reflect the server window without channel/pool scope.
-  const displayItems = useMemo(
-    () => filterAppointmentsByChannelFields(items, { bookingChannel, capacityPool }),
-    [items, bookingChannel, capacityPool],
-  );
+  const displayItems = data?.items ?? [];
   const filtered = !!(
     serviceId ||
     resourceId ||

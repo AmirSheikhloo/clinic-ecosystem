@@ -43,6 +43,8 @@ CALENDAR_STATUSES = (
     "CANCELLED", "EXPIRED_HOLD", "NO_SHOW",
 )
 SORT_OPTIONS = ("time", "patient", "service")
+BOOKING_CHANNEL_FILTERS = ("MANUAL_STAFF", "ONLINE_WEB", "ONLINE_BOT")
+CAPACITY_POOL_FILTERS = ("MANUAL", "ONLINE")
 
 
 class CancelBody(BaseModel):
@@ -90,6 +92,32 @@ def _item(r: dict[str, Any]) -> dict[str, Any]:
         "resource_names": list(r["resource_names"]),
         "aggregate_version": int(r["aggregate_version"]),
     }
+
+
+def validate_management_channel_filters(
+    booking_channel: str | None,
+    capacity_pool: str | None,
+) -> None:
+    """Reject unknown booking_channel / capacity_pool query values."""
+    if booking_channel and booking_channel not in BOOKING_CHANNEL_FILTERS:
+        raise ValidationFailed("Unknown booking_channel filter", code="invalid_booking_channel")
+    if capacity_pool and capacity_pool not in CAPACITY_POOL_FILTERS:
+        raise ValidationFailed("Unknown capacity_pool filter", code="invalid_capacity_pool")
+
+
+def apply_management_channel_filters(
+    rows: list[dict[str, Any]],
+    *,
+    booking_channel: str | None,
+    capacity_pool: str | None,
+) -> list[dict[str, Any]]:
+    """Filter scoped management rows by optional channel/pool (before pagination)."""
+    scoped = rows
+    if booking_channel:
+        scoped = [r for r in scoped if r.get("booking_channel") == booking_channel]
+    if capacity_pool:
+        scoped = [r for r in scoped if r.get("capacity_pool") == capacity_pool]
+    return scoped
 
 
 def _parse_range(start_at_utc: datetime, end_at_utc: datetime) -> tuple[datetime, datetime]:
@@ -211,6 +239,8 @@ async def management_list(
     resource_id: UUID | None = None,
     patient_profile_id: UUID | None = None,
     status_filter: Annotated[str | None, Query(alias="status", max_length=32)] = None,
+    booking_channel: Annotated[str | None, Query(max_length=32)] = None,
+    capacity_pool: Annotated[str | None, Query(max_length=16)] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
     sort: Annotated[str, Query(max_length=16)] = "time",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
@@ -223,6 +253,7 @@ async def management_list(
     start, end = _parse_range(start_at_utc, end_at_utc)
     if status_filter and status_filter not in CALENDAR_STATUSES:
         raise ValidationFailed("Unknown status filter", code="invalid_status")
+    validate_management_channel_filters(booking_channel, capacity_pool)
     if sort not in SORT_OPTIONS:
         raise ValidationFailed("Unknown sort", code="invalid_sort")
     term = (q or "").strip() or None
@@ -236,7 +267,11 @@ async def management_list(
         patient_profile_id=patient_profile_id, q=term, sort=sort,
         limit=fetch_limit, offset=0,
     )
-    scoped = filter_rows_by_scope(scopes, [dict(r) for r in rows])
+    scoped = apply_management_channel_filters(
+        filter_rows_by_scope(scopes, [dict(r) for r in rows]),
+        booking_channel=booking_channel,
+        capacity_pool=capacity_pool,
+    )
     total = len(scoped)
     page = scoped[offset : offset + limit]
     return {
