@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `beeefc5`  
+**Tip at last draft update:** `77df3c4`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -36,11 +36,14 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 | B-CASHIER-SHIFT | Shift open/close/reconcile API absent |
 | B-MIG | Unapproved schema migrations |
 
-## Local verification (latest known)
+## Local verification (session update)
 
-- Frontend unit: **116 PASS** (tip around phone/deep-link work)
-- Python unit: **206 PASS, 1 SKIP** (no PG required)
-- CI: re-run on each push batch; record final run IDs at session end
+- Frontend unit: **120 PASS**
+- Python unit: **206 PASS, 1 SKIP** (full `tests/unit` from repo root)
+- Playwright focused on disposable preview (post-rebuild): task35-deeplinks + ops-audit **4 PASS**; task35 dashboard/waitlist **4 PASS**; responsive-overflow **2 PASS**
+- Screenshots: **83** under `/opt/cursor/artifacts/task35-screenshots`
+- Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
+
 
 ## Next unfinished workstreams
 

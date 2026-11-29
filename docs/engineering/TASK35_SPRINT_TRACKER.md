@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `5152a23`
+**Last updated:** 2026-11-29 · tip `77df3c4`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Warm preview medians recorded (small demo dataset); 100k bench tooling exists | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit 120; 83 screenshots; scenario matrix; CI pending tip | beeefc5 |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE 120; e2e focused 10 PASS local; 83 screenshots; CI on tip | 77df3c4 |
 
 ## Material assumptions
 
@@ -95,3 +95,5 @@
 | checkpoint-18 | beeefc5 | Bulk cancel confirm; 83 screenshots artifact |
 
 | checkpoint-19 | 5152a23 | Inventory return; PO checklist; perf medians; 83 screenshots |
+
+| checkpoint-20 | 77df3c4 | Focused Playwright PASS on rebuilt preview; overflow PASS |
