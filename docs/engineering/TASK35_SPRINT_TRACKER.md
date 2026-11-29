@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `e9f14be`
+**Last updated:** 2026-11-29 · tip `e6eb637`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -20,7 +20,7 @@
 | WS04 | Patient registration / identification | IMPLEMENTED | Phone Persian/Arabic digit normalize; national-id checksum; string-safe phones | |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
-| WS07 | Calendar (D/W/M) | PARTIALLY COMPLETED | Soft-nav sync for view/date/status/open deep links | |
+| WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | PARTIALLY COMPLETED | Prior tip coverage | 06a3cac |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
@@ -87,3 +87,5 @@
 | checkpoint-14 | dc8d21e | Phone digit normalization on desk + FE unit 116 |
 
 | checkpoint-15 | e9f14be | Responsive overflow-x clip + expanded overflow e2e paths |
+
+| checkpoint-16 | e6eb637 | Day timeline now-indicator |
