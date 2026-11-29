@@ -58,3 +58,15 @@ def test_finance_quick_allocates_only_appointment_lines() -> None:
     assert "active[0]" not in overview
     assert "refund_note_required" in overview
     assert "card_to_card_disabled" in overview
+
+
+def test_patient_balance_uses_count_for_posted_invoices() -> None:
+    """posted_invoices must not be len(last_page); use COUNT across all POSTED rows."""
+    src = (ROOT / "src/clinic_ecosystem/presentation/http/finance.py").read_text(
+        encoding="utf-8"
+    )
+    fn = src[src.index("async def patient_balance") :]
+    assert "count_invoices" in fn
+    assert 'status="POSTED"' in fn
+    assert '"posted_invoices": posted_count' in fn
+    assert '"posted_invoices": len(rows)' not in fn

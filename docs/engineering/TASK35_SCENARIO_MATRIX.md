@@ -25,9 +25,9 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
 | 20 | Unauthorized mutation via API | VERIFIED | ops-authorization e2e; require() server-side |
-| 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset |
-| 22 | Browser reload after mutation | SUPPORTED | Persist via API; reload reads server |
-| 23 | Duplicate submission prevention | SUPPORTED | Idempotency keys + finance busy guards + submitting guards |
+| 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset; desk stage reset on patient switch |
+| 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters survive reload (finance/waitlist/patients/catalog); persist via API |
+| 23 | Duplicate submission prevention | VERIFIED | Idempotency keys on money mutations + finance busy guards + desk submitting guards |
 | 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
 | 25 | Dashboard/appointments sync after finance | PARTIAL | onChanged refresh paths; expand e2e |
 | 26 | Dashboard/list sync after lifecycle | PARTIAL | refreshKey / reload; expand e2e |

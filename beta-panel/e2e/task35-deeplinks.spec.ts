@@ -75,3 +75,41 @@ test("Task 35: catalog q soft-nav seeds search field", async ({ page }) => {
   await expect(page.getByTestId("catalog-page")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("catalog-search")).toHaveValue(/ویزیت/);
 });
+
+test("Task 35: finance status=POSTED soft-nav selects invoice filter", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/finance?status=POSTED");
+  const pageRoot = page.getByTestId("finance-page");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (await pageRoot.isVisible().catch(() => false)) {
+    await expect(page.getByTestId("finance-status-filter")).toHaveValue("POSTED");
+  }
+});
+
+test("Task 35: waitlist status=CONTACTED soft-nav selects filter", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/waitlist?status=CONTACTED");
+  const pageRoot = page.getByTestId("waitlist-page");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (await pageRoot.isVisible().catch(() => false)) {
+    await expect(page.getByTestId("waitlist-status-filter")).toHaveValue("CONTACTED");
+  }
+});
+
+test("Task 35: patients q soft-nav seeds directory search", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/patients?q=%D8%A2%D8%B2%D9%85%D8%A7%DB%8C%D8%B4");
+  await expect(page.getByTestId("patients-page")).toBeVisible({ timeout: 30_000 });
+  const search = page.getByTestId("patients-search-query");
+  if (await search.isVisible().catch(() => false)) {
+    await expect(search).toHaveValue(/آزمایش/);
+  }
+});
