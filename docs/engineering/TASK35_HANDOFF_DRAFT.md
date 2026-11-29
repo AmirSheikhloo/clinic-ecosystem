@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** see git `HEAD` / sprint tracker  
+**Tip at last draft update:** `beeefc5`  
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -47,3 +47,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - WS25 a11y polish (shared components)
 - WS28 performance evidence with synthetic profiles
 - WS30 screenshots (≥80), working-day scenario matrix, consolidated final handoff
+
+
+## Visual evidence (interim)
+
+- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (83 PNGs + index.json)
+- Repo index: `docs/engineering/TASK35_SCREENSHOT_INDEX.md`

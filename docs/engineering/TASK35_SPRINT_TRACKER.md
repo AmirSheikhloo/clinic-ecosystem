@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `4db90cc`
+**Last updated:** 2026-11-29 · tip `beeefc5`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -38,12 +38,12 @@
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links: appointments open, finance patient, catalog q, notifications | |
 | WS24 | Reporting / audit | PARTIALLY COMPLETED | Audit operation+target filters; operational reports remain dashboard/finance summary | |
-| WS25 | Design system / a11y | PARTIALLY COMPLETED | Enum localization; reduced-motion already present | |
-| WS26 | Responsive layouts | PARTIALLY COMPLETED | html/body overflow-x clip; overflow e2e paths expanded | |
+| WS25 | Design system / a11y | PARTIALLY COMPLETED | Dialog focus trap exists; overflow/clip; continue shared a11y | |
+| WS26 | Responsive layouts | TESTED | overflow-x clip; expanded overflow e2e; 83 screenshots across viewports | beeefc5 |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | NOT STARTED | | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit 116; deep-link + audit e2e; CI on tip | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit 120; 83 screenshots; scenario matrix; CI pending tip | beeefc5 |
 
 ## Material assumptions
 
@@ -91,3 +91,5 @@
 | checkpoint-16 | e6eb637 | Day timeline now-indicator |
 
 | checkpoint-17 | 4db90cc | Multi-patient cart binds appointment ids; FE unit 120 |
+
+| checkpoint-18 | beeefc5 | Bulk cancel confirm; 83 screenshots artifact |
