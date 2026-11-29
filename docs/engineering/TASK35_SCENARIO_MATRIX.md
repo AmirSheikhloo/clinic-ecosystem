@@ -26,7 +26,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
 | 20 | Unauthorized mutation via API | VERIFIED | ops-authorization e2e; require() server-side |
 | 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset; desk stage reset on patient switch |
-| 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters survive reload (finance/waitlist/patients/catalog/audit); `task35-persistence` e2e PASS |
+| 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters + waitlist create→reload (`task35-persistence`, `task35-waitlist-mutation`) |
 | 23 | Duplicate submission prevention | VERIFIED | Idempotency keys on money mutations + finance busy guards + desk submitting guards |
 | 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
 | 25 | Dashboard/appointments sync after finance | VERIFIED | `task35-dashboard-sync` after finance drawer → appointments list still loads |
