@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -103,14 +103,26 @@ function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
   return "neutral";
 }
 
+const FINANCE_STATUS_VALUES = new Set(["DRAFT", "POSTED", "VOIDED"]);
+
 export function FinanceView() {
   const { can, status } = useSession();
+  const router = useRouter();
   const params = useSearchParams();
   const patientIdFilter = parseUuidQueryParam(params.get("patient")) ?? "";
+  const urlStatus = params.get("status") ?? "";
+  const initialStatus = FINANCE_STATUS_VALUES.has(urlStatus) ? urlStatus : "";
   const [refresh, setRefresh] = useState(0);
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [seenUrlStatus, setSeenUrlStatus] = useState(initialStatus);
+  if (seenUrlStatus !== initialStatus) {
+    setSeenUrlStatus(initialStatus);
+    setStatusFilter(initialStatus);
+    setOffset(0);
+    setSelectedId(null);
+  }
   const [adjDelta, setAdjDelta] = useState(-10_000);
   const [adjLineId, setAdjLineId] = useState("");
   const [adjReason, setAdjReason] = useState(ADJUSTMENT_REASONS[0].code);
@@ -412,9 +424,15 @@ export function FinanceView() {
               value={statusFilter}
               data-testid="finance-status-filter"
               onChange={(e) => {
-                setStatusFilter(e.target.value);
+                const next = e.target.value;
+                setStatusFilter(next);
                 setOffset(0);
                 setSelectedId(null);
+                const qs = new URLSearchParams(params.toString());
+                if (next) qs.set("status", next);
+                else qs.delete("status");
+                const encoded = qs.toString();
+                router.replace(encoded ? `/finance?${encoded}` : "/finance");
               }}
             >
               <option value="">همه</option>

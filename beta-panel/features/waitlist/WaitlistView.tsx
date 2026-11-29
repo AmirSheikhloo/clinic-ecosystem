@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -68,14 +69,31 @@ const STATUS_FILTERS = [
  * Future waitlist workspace — create / contact / cancel within ACR waitlist contract.
  * Booking conversion has no dedicated API; desk deep-link is the authorized path.
  */
+const WAITLIST_STATUS_VALUES = new Set<string>(["OPEN", "CONTACTED", "EXPIRED", "CANCELLED"]);
+
+function waitlistStatusFromUrl(raw: string | null): string {
+  if (raw == null) return "OPEN";
+  if (raw === "" || raw === "ALL") return "";
+  return WAITLIST_STATUS_VALUES.has(raw) ? raw : "OPEN";
+}
+
 export function WaitlistView() {
   const { can, status } = useSession();
+  const router = useRouter();
+  const params = useSearchParams();
+  const initialStatus = waitlistStatusFromUrl(params.get("status"));
   const [refresh, setRefresh] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>("OPEN");
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
   const [offset, setOffset] = useState(0);
+  const [seenUrlStatus, setSeenUrlStatus] = useState(initialStatus);
+  if (seenUrlStatus !== initialStatus) {
+    setSeenUrlStatus(initialStatus);
+    setStatusFilter(initialStatus);
+    setOffset(0);
+  }
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 200);
 
@@ -369,8 +387,14 @@ export function WaitlistView() {
           value={statusFilter}
           data-testid="waitlist-status-filter"
           onChange={(e) => {
-            setStatusFilter(e.target.value);
+            const next = e.target.value;
+            setStatusFilter(next);
             setOffset(0);
+            const qs = new URLSearchParams(params.toString());
+            if (next) qs.set("status", next);
+            else qs.set("status", "ALL");
+            const encoded = qs.toString();
+            router.replace(encoded ? `/waitlist?${encoded}` : "/waitlist");
           }}
         >
           {STATUS_FILTERS.map((s) => (
