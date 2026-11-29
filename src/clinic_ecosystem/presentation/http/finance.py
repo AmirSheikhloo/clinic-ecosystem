@@ -41,6 +41,17 @@ router = APIRouter(prefix="/api/v1/finance", tags=["finance"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
 Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
 
+FINANCIAL_STATUS_FA: dict[str, str] = {
+    "UNPAID": "پرداخت‌نشده",
+    "PARTIAL": "پرداخت ناقص",
+    "PAID": "پرداخت‌شده",
+    "ZERO_PAYABLE": "بدون مبلغ قابل پرداخت",
+    "FULL_REFUND": "عودت کامل",
+    "PARTIAL_REFUND": "عودت جزئی",
+    "UNKNOWN": "وضعیت مالی نامشخص",
+    "NONE": "وضعیت مالی نامشخص",
+}
+
 
 class DraftLineIn(BaseModel):
     line_kind: Literal["SERVICE", "ITEM"]
@@ -453,7 +464,10 @@ async def invoice_print_snapshot(
         "total_payable_irr": int(bal.get("patient_payable_total") or 0),
         "paid_irr": paid_irr,
         "method_label": method_label,
-        "financial_status": bal.get("financial_status"),
+        "financial_status": FINANCIAL_STATUS_FA.get(
+            str(bal.get("financial_status") or ""),
+            "وضعیت مالی نامشخص",
+        ),
         "course_session_hint": course_hint,
         "next_suggested_hint": next_hint,
         "synthetic": True,

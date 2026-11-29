@@ -153,10 +153,14 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
                 }}
                 onStale={reload}
               />
-              {can(P.patientsViewHistory) ? <PatientHistory patientId={patientId} /> : <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />}
+              {can(P.patientsViewHistory) ? (
+                <PatientHistory key={patientId} patientId={patientId} />
+              ) : (
+                <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />
+              )}
             </div>
-            <PatientCoursesPanel patientId={patientId} />
-            <PatientDossierOps patientId={patientId} />
+            <PatientCoursesPanel key={patientId} patientId={patientId} />
+            <PatientDossierOps key={patientId} patientId={patientId} />
           </>
         )}
       </QueryBoundary>

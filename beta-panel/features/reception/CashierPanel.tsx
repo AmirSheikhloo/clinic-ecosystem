@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -60,6 +60,20 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   >([]);
   const [resultDiscountIrr, setResultDiscountIrr] = useState(0);
   const [resultPayMethod, setResultPayMethod] = useState<"CASH" | "POS" | "NONE">("NONE");
+
+  // Clear success card when the desk switches patients — never show prior checkout as current.
+  useEffect(() => {
+    setResult(null);
+    setResultPatientDisplay("بیمار");
+    setResultLines([]);
+    setResultDiscountIrr(0);
+    setResultPayMethod("NONE");
+    setError(null);
+    setDiscountFixed(0);
+    setDiscountBps(0);
+    setPayAmount("");
+    setAcceptCredit(false);
+  }, [patient?.patient_profile_id]);
 
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
   const canPay = canPost && can(P.financeReceiptRecord);
@@ -392,7 +406,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                       : resultPayMethod === "POS"
                         ? "کارتخوان"
                         : "بدون دریافت",
-                  financialStatus: result.financial_status,
+                  financialStatus: financialStatusFa(result.financial_status),
                 },
               ]}
             />

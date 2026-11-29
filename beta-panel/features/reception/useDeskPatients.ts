@@ -7,6 +7,7 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { useSession } from "@/components/session/SessionProvider";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { parseUuidQueryParam } from "@/lib/deep-links";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { normalizePhoneInput } from "@/lib/phone";
 import type { DeskFeedback } from "./useDeskFeedback";
@@ -30,7 +31,7 @@ type IdentifierLookup = {
 export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () => void) {
   const router = useRouter();
   const { status } = useSession();
-  const requestedPatientId = useSearchParams().get("patient");
+  const requestedPatientId = parseUuidQueryParam(useSearchParams().get("patient"));
   const { setError, setMessage } = feedback;
   const [query, setQuery] = useState("");
   const [searchState, setSearchState] = useState<SearchState>(null);

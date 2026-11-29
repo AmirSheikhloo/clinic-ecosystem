@@ -100,6 +100,12 @@ export function AppointmentListView({
   const [opsTick, setOpsTick] = useState(0);
   const q = useDebouncedValue(qDraft.trim(), 350);
 
+  // Soft-nav / parent URL may change status after mount — keep local filter aligned.
+  useEffect(() => {
+    setStatus(initialStatus);
+    setOffset(0);
+  }, [initialStatus]);
+
   const bounds = tehranDayBoundsUtc(dateYmd);
   const path = useMemo(
     () =>

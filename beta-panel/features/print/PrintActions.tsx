@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
+import { financialStatusFa } from "@/lib/format/operational-status";
 import { createPrintJobStore, reprintJob, submitBatchPrintJobs, submitPrintJob } from "./printJobs";
 import { isUuid, persistServerPrintJob } from "./persistPrintJob";
 import type { ThermalReceiptInput, ThermalWidth } from "./thermalReceipt";
@@ -98,7 +99,7 @@ async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceR
     totalPayableIrr: s.total_payable_irr,
     paidIrr: s.paid_irr,
     methodLabel: s.method_label ?? undefined,
-    financialStatus: s.financial_status,
+    financialStatus: financialStatusFa(s.financial_status),
     courseSessionHint: s.course_session_hint ?? undefined,
     nextHint: s.next_suggested_hint ?? undefined,
   };

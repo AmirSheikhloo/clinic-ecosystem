@@ -10,6 +10,7 @@ import { CANCEL_REASONS } from "@/features/finance/finance-reasons";
 import { apiJson } from "@/lib/api";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
+import { isEligibleForBulkAction } from "./bulk-eligibility";
 import { isTerminalAppointmentStatus } from "./list-filters";
 import type { CalendarItem } from "./types";
 
@@ -42,15 +43,23 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
   const canComplete = can(P.appointmentsComplete);
   const canNoShow = can(P.appointmentsMarkNoShow);
   const canCancel = can(P.appointmentsCancel);
+  const completeEligible = selected.filter((row) => isEligibleForBulkAction("complete", row));
+  const noShowEligible = selected.filter((row) => isEligibleForBulkAction("no-show", row));
+  const cancelEligible = selected.filter((row) => isEligibleForBulkAction("cancel", row));
 
   async function run(action: BulkAction) {
-    if (!selected.length || busy) return;
+    const targets = selected.filter((row) => isEligibleForBulkAction(action, row));
+    if (!targets.length || busy) {
+      if (selected.length && !targets.length) {
+        setError("هیچ نوبت واجد شرایطی برای این عملیات گروهی انتخاب نشده است");
+      }
+      return;
+    }
     setBusy(action);
     setError(null);
     let ok = 0;
     let fail = 0;
-    for (const row of selected) {
-      if (isTerminalAppointmentStatus(row.status)) continue;
+    for (const row of targets) {
       const path =
         action === "complete"
           ? `/api/v1/appointments/${row.appointment_id}/complete`
@@ -97,7 +106,7 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
       {canComplete ? (
         <Button
           size="sm"
-          disabled={!selected.length || !!busy}
+          disabled={!completeEligible.length || !!busy}
           loading={busy === "complete"}
           onClick={() => void run("complete")}
           data-testid="bulk-complete"
@@ -109,7 +118,7 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
         <Button
           size="sm"
           variant="danger"
-          disabled={!selected.length || !!busy}
+          disabled={!noShowEligible.length || !!busy}
           loading={busy === "no-show"}
           onClick={() => void run("no-show")}
           data-testid="bulk-no-show"
@@ -121,7 +130,7 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
         <Button
           size="sm"
           variant="danger"
-          disabled={!selected.length || !!busy}
+          disabled={!cancelEligible.length || !!busy}
           loading={busy === "cancel"}
           onClick={() => setConfirmCancel(true)}
           data-testid="bulk-cancel"
