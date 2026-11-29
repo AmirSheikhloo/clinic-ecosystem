@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `09aa405`
+**Last updated:** 2026-11-29 · tip `2e882a4` (+ waiting-room/courses e2e pending)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -19,7 +19,7 @@
 | WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance deep-link; courses list store method restored | |
-| WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
+| WS06 | Appointment list | TESTED | Channel/pool filters; waiting-room CHECKED_IN quick filter; terminal rows read-only | |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | CI tip `7496f0f` M0+M1+BETA-01B SUCCESS (72 Playwright); courses list + resource search next tip | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | CI tip `2e882a4` M0+M1+BETA-01B SUCCESS; local waiting-room/courses e2e 2 PASS | |
 
 ## Material assumptions
 
