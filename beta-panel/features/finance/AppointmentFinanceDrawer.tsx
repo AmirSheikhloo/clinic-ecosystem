@@ -93,10 +93,11 @@ type Props = {
   onChanged?: () => void;
 };
 
-function tone(fs: string) {
-  if (fs === "PAID") return "ok" as const;
-  if (fs === "PARTIAL") return "warn" as const;
-  return "danger" as const;
+function tone(fs: string): "ok" | "warn" | "danger" | "neutral" {
+  if (fs === "PAID" || fs === "ZERO_PAYABLE") return "ok";
+  if (fs === "PARTIAL" || fs === "PARTIAL_REFUND") return "warn";
+  if (fs === "FULL_REFUND" || fs === "UNPAID") return "danger";
+  return "neutral";
 }
 
 /**
@@ -648,8 +649,31 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     <div className="flex flex-wrap gap-2">
                       <Button
                         variant={op === "refund" ? "danger-solid" : "primary"}
-                        disabled={op === "refund" && !refundEligible}
-                        title={op === "refund" && !refundEligible ? "پرداخت قابل استرداد برای این ردیف وجود ندارد" : undefined}
+                        disabled={
+                          busy ||
+                          !reasonCode ||
+                          (reasonRequiresExplanation(reasons, reasonCode) && !reasonText.trim()) ||
+                          amount === 0 ||
+                          (op === "refund" && !refundEligible) ||
+                          (op !== "discount" && Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !approved)
+                        }
+                        title={
+                          !reasonCode
+                            ? "انتخاب دلیل الزامی است"
+                            : reasonRequiresExplanation(reasons, reasonCode) && !reasonText.trim()
+                              ? "برای این دلیل، توضیح الزامی است"
+                              : amount === 0
+                                ? op === "adjust"
+                                  ? "تغییر مبلغ نباید صفر باشد"
+                                  : "مبلغ باید بزرگ‌تر از صفر باشد"
+                                : op === "refund" && !refundEligible
+                                  ? "پرداخت قابل استرداد برای این ردیف وجود ندارد"
+                                  : op !== "discount" &&
+                                      Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR &&
+                                      !approved
+                                    ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
+                                    : undefined
+                        }
                         loading={busy}
                         onClick={() => void submitOp()}
                         data-testid="finance-drawer-submit"

@@ -1,4 +1,8 @@
-import { MANAGEABLE_RESOURCE_TYPES, RESOURCE_TYPE_LABEL } from "@/lib/resources";
+import {
+  ALL_RESOURCE_TYPES,
+  MANAGEABLE_RESOURCE_TYPES,
+  RESOURCE_TYPE_LABEL,
+} from "@/lib/resources";
 
 export type ServiceAdminRow = {
   service_id: string;
@@ -30,7 +34,10 @@ export type ResourceAdminRow = {
 };
 
 export { RESOURCE_TYPE_LABEL };
-export const RESOURCE_TYPES = [...MANAGEABLE_RESOURCE_TYPES];
+/** Filter / requirement pickers — includes PRACTITIONER for existing rows. */
+export const RESOURCE_TYPES = [...ALL_RESOURCE_TYPES];
+/** Create dialog only — practitioners come from staff catalog. */
+export const CREATABLE_RESOURCE_TYPES = [...MANAGEABLE_RESOURCE_TYPES];
 
 export const ADMIN_PAGE_SIZE = 25;
 

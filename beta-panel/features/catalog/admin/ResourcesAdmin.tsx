@@ -17,7 +17,13 @@ import { apiJson, buildQuery, type ApiFail } from "@/lib/api";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { ADMIN_PAGE_SIZE, RESOURCE_TYPES, RESOURCE_TYPE_LABEL, type ResourceAdminRow } from "./types";
+import {
+  ADMIN_PAGE_SIZE,
+  CREATABLE_RESOURCE_TYPES,
+  RESOURCE_TYPES,
+  RESOURCE_TYPE_LABEL,
+  type ResourceAdminRow,
+} from "./types";
 
 function ResourceDialog({ resource, onClose, onSaved }: { resource: ResourceAdminRow | null; onClose: () => void; onSaved: (m: string) => void }) {
   const editing = resource !== null;
@@ -52,9 +58,15 @@ function ResourceDialog({ resource, onClose, onSaved }: { resource: ResourceAdmi
       <form onSubmit={submit} className="space-y-3">
         <TextField label="نام منبع" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} data-testid="resource-name" />
         <SelectField label="نوع منبع" value={type} disabled={editing} onChange={(e) => setType(e.target.value)} data-testid="resource-type">
-          {RESOURCE_TYPES.map((t) => <option key={t} value={t}>{RESOURCE_TYPE_LABEL[t]}</option>)}
+          {(editing ? RESOURCE_TYPES : CREATABLE_RESOURCE_TYPES).map((t) => (
+            <option key={t} value={t}>{RESOURCE_TYPE_LABEL[t]}</option>
+          ))}
         </SelectField>
-        {editing && <p className="text-xs text-[var(--ds-text-muted)]">نوع منبع پس از ایجاد قابل تغییر نیست.</p>}
+        {editing ? (
+          <p className="text-xs text-[var(--ds-text-muted)]">نوع منبع پس از ایجاد قابل تغییر نیست.</p>
+        ) : (
+          <p className="text-xs text-[var(--ds-text-muted)]">ارائه‌دهنده از مسیر کارکنان تعریف می‌شود؛ اینجا فقط اتاق و دستگاه.</p>
+        )}
         {failure && <Alert testId="resource-error">{failure.message}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>انصراف</Button>

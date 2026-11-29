@@ -169,3 +169,4 @@
 | checkpoint-82 | 2cbadea | R-056–R-060: adjustment-aware dash finance filter; print line adj; payment FA; staff/catalog soft-nav; Task35 **34 PASS** |
 | checkpoint-83 | 89b06f8 | Access tab soft-nav; finance detail QueryBoundary + 404 clear; Task35 **34 PASS** |
 | checkpoint-84 | 149254a | Finance partial pay amount + money-out approval gates; scenario 13 VERIFIED; Task35 **34 PASS** |
+| checkpoint-85 | pending | Explore leftovers: print JOB_STATUS FA; governance/courses titles; ROOM/DEVICE-only create; drawer submit gates + tone; billable formatCount; cashier-partial e2e; Task35 **36 PASS** |

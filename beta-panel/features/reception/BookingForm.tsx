@@ -207,7 +207,7 @@ export function BookingForm(props: Props) {
                       <span className="font-medium">{item.item_name}</span>
                       <span className="ms-2 text-xs text-[var(--ds-text-muted)]">{item.item_code}</span>
                     </span>
-                    <span className="tabular-nums text-[var(--ds-text-muted)]">{item.default_price_irr}</span>
+                    <span className="tabular-nums text-[var(--ds-text-muted)]">{formatCount(item.default_price_irr)}</span>
                   </li>
                 ))}
             </ul>

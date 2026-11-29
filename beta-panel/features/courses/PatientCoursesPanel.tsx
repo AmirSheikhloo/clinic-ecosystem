@@ -187,7 +187,13 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
               />
             </label>
           </div>
-          <Button type="submit" loading={enrolling} data-testid="courses-enroll-submit">
+          <Button
+            type="submit"
+            loading={enrolling}
+            disabled={enrolling || !serviceId}
+            title={!serviceId ? "انتخاب خدمت دوره الزامی است" : undefined}
+            data-testid="courses-enroll-submit"
+          >
             ثبت دوره پرداخت-هر-جلسه
           </Button>
         </form>

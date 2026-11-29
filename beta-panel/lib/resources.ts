@@ -8,8 +8,11 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   DEFAULT_ONLINE_SLOT_STREAM: "جریان نوبت آنلاین",
 };
 
-/** Resource types the admin create/edit UI may offer (matches catalog_admin.RESOURCE_TYPES). */
-export const MANAGEABLE_RESOURCE_TYPES = ["PRACTITIONER", "ROOM", "DEVICE"] as const;
+/** Resource types shown in labels / requirement pickers. */
+export const ALL_RESOURCE_TYPES = ["PRACTITIONER", "ROOM", "DEVICE"] as const;
+
+/** Creatable admin resource types — practitioners are owned by the staff catalog. */
+export const MANAGEABLE_RESOURCE_TYPES = ["ROOM", "DEVICE"] as const;
 
 export function resourceTypeLabel(type: string): string {
   return RESOURCE_TYPE_LABEL[type] ?? type;

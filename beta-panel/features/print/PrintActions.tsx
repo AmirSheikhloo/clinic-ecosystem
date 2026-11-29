@@ -186,9 +186,12 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     REPRINT: "چاپ مجدد",
   };
   const JOB_STATUS_FA: Record<string, string> = {
-    SPOOLED: "صف",
+    QUEUED: "در صف",
+    SPOOLED: "ارسال‌شده",
     PRINTED: "چاپ‌شده",
     FAILED: "ناموفق",
+    UNKNOWN: "نامشخص",
+    CANCELLED: "لغوشده",
   };
 
   async function runTestPrint() {

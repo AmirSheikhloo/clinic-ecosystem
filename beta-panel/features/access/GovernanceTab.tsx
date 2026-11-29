@@ -122,6 +122,7 @@ export function GovernanceTab() {
           <Button
             variant="ghost"
             disabled={!pick}
+            title={!pick ? "ابتدا کاربر را انتخاب کنید" : undefined}
             onClick={() => {
               const account = accounts.data?.items.find((a) => a.person_id === pick);
               if (account) setTarget({ person_id: account.person_id, name: accountDisplayName(account), roles: account.governance_roles });
