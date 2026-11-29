@@ -14,6 +14,7 @@ const PATHS = [
   "/catalog/manage",
   "/staff",
   "/access",
+  "/ops",
   "/preferences",
 ];
 const WIDTHS = [390, 768, 1024, 1280];

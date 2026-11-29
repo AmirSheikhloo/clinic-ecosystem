@@ -15,7 +15,7 @@ export const ALL_RESOURCE_TYPES = ["PRACTITIONER", "ROOM", "DEVICE"] as const;
 export const MANAGEABLE_RESOURCE_TYPES = ["ROOM", "DEVICE"] as const;
 
 export function resourceTypeLabel(type: string): string {
-  return RESOURCE_TYPE_LABEL[type] ?? type;
+  return RESOURCE_TYPE_LABEL[type] ?? "نامشخص";
 }
 
 export type Resource = {

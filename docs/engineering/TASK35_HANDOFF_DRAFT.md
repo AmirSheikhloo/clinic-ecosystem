@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r069: apply explore residuals — finance refund pre-disable/seed; dashboard online review busy+toast+hash; week/month a11y; audit FA/filters; ops submit titles + lot busy; access/waitlist `q` soft-nav; FA unknown fallbacks; `/ops` overflow (2026-11-29 11:35 UTC)
 - r068: `task35-resource-create-scope` (ROOM|DEVICE only); lifecycle uses `dashboard-day-page-size-select`; Task35 **42 PASS** + lifecycle (2026-11-29 11:30 UTC)
 - r067: DayTimeline/OverlapDialog a11y; finance VOIDED soft-nav e2e; hardened `appointment-lifecycle` dashboard search flake; local Task35 **41 PASS** + lifecycle (2026-11-29 11:28 UTC)
 - r066: `task35-finance-refund` + `task35-lifecycle-sync`; scenarios **14/15 VERIFIED**, **25/26 deepened**; local Task35 **39 PASS** (2026-11-29 11:12 UTC)

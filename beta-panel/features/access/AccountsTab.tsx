@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
@@ -28,8 +29,11 @@ type Modal = { kind: "roles" | "effective" | "status"; account: AccountRow } | n
 export function AccountsTab() {
   const { can, me, reload: reloadSession } = useSession();
   const toast = useToast();
-  const [draft, setDraft] = useState("");
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const router = useRouter();
+  const params = useSearchParams();
+  const urlQ = params.get("q") ?? "";
+  const [draft, setDraft] = useState(urlQ);
+  const [submitted, setSubmitted] = useState<string | null>(urlQ || null);
   const [busy, setBusy] = useState(false);
   const debounced = useDebouncedValue(draft.trim(), 350);
   const q = submitted ?? debounced;
@@ -37,6 +41,26 @@ export function AccountsTab() {
   const [refresh, setRefresh] = useState(0);
   const [modal, setModal] = useState<Modal>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [seenUrlQ, setSeenUrlQ] = useState(urlQ);
+  if (seenUrlQ !== urlQ) {
+    setSeenUrlQ(urlQ);
+    setDraft(urlQ);
+    setSubmitted(urlQ || null);
+    setOffset(0);
+  }
+
+  const paramsKey = params.toString();
+  useEffect(() => {
+    const next = new URLSearchParams(paramsKey);
+    next.set("tab", "accounts");
+    if (q) next.set("q", q);
+    else next.delete("q");
+    const qs = next.toString();
+    const href = qs ? `/access?${qs}` : "/access";
+    if (typeof window !== "undefined" && window.location.search.replace(/^\?/, "") !== qs) {
+      router.replace(href, { scroll: false });
+    }
+  }, [q, paramsKey, router]);
   const query = useApiQuery<Page<AccountRow>>(
     `/api/v1/access/accounts${buildQuery({ q, limit: ACCOUNT_PAGE_SIZE, offset })}`,
     "بارگذاری حساب‌ها ناموفق بود",

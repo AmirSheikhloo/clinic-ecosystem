@@ -177,9 +177,11 @@
 
 | checkpoint-88 | d3343f4 | r068: resource create ROOM|DEVICE e2e; lifecycle page-size select fix; Task35 **42 PASS** + lifecycle |
 
+| checkpoint-89 | pending | r069: explore P1/P2 residuals — refund disable, online review hash/toast, week/month a11y, audit FA/filters, ops titles/busy, soft-nav q |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: **42 PASS** (+ appointment-lifecycle) (2026-11-29 11:30 UTC) — resource create scope e2e + lifecycle page-size harden.
+Last local Task35 batch: **44 PASS** (+ appointment-lifecycle) (2026-11-29 11:39 UTC) — explore P1/P2 residuals applied (r069).
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision

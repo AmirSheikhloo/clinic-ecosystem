@@ -14,7 +14,7 @@ const STATUS_FA: Record<string, string> = {
 };
 
 export function appointmentStatusLabel(status: string): string {
-  return STATUS_FA[status] ?? status;
+  return STATUS_FA[status] ?? "نامشخص";
 }
 
 export type StatusTone = "neutral" | "ok" | "warn" | "danger" | "info";
@@ -56,7 +56,7 @@ const WAITLIST_STATUS_FA: Record<string, string> = {
 };
 
 export function waitlistStatusLabel(status: string): string {
-  return WAITLIST_STATUS_FA[status] ?? status;
+  return WAITLIST_STATUS_FA[status] ?? "نامشخص";
 }
 
 export function waitlistStatusTone(status: string): StatusTone {

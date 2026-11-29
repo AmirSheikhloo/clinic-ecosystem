@@ -94,8 +94,15 @@ export function WaitlistView() {
     setStatusFilter(initialStatus);
     setOffset(0);
   }
-  const [search, setSearch] = useState("");
+  const initialQ = params.get("q") ?? "";
+  const [search, setSearch] = useState(initialQ);
   const debouncedSearch = useDebouncedValue(search.trim(), 200);
+  const [seenUrlQ, setSeenUrlQ] = useState(initialQ);
+  if (seenUrlQ !== initialQ) {
+    setSeenUrlQ(initialQ);
+    setSearch(initialQ);
+    setOffset(0);
+  }
 
   const [showCreate, setShowCreate] = useState(false);
   const [patientQuery, setPatientQuery] = useState("");
@@ -409,8 +416,14 @@ export function WaitlistView() {
             className="ds-input mt-1"
             value={search}
             onChange={(e) => {
-              setSearch(normalizeInputDigits(e.target.value));
+              const next = normalizeInputDigits(e.target.value);
+              setSearch(next);
               setOffset(0);
+              const qs = new URLSearchParams(params.toString());
+              if (next.trim()) qs.set("q", next.trim());
+              else qs.delete("q");
+              const encoded = qs.toString();
+              router.replace(encoded ? `/waitlist?${encoded}` : "/waitlist", { scroll: false });
             }}
             placeholder="نام بیمار یا خدمت"
             data-testid="waitlist-search"

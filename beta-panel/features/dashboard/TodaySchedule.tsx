@@ -10,6 +10,8 @@ import { PaginationFooter } from "@/components/dashboard/PaginationFooter";
 import { DataTable } from "@/components/tables/DataTable";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Icon } from "@/components/ui/Icon";
+import { useState } from "react";
+import { useToast } from "@/components/feedback/Toast";
 import { apiJson } from "@/lib/api";
 import { formatTehran } from "@/lib/client";
 import { formatTehranTime } from "@/lib/format/jalali";
@@ -89,21 +91,27 @@ export function TodaySchedule({
   onMutated,
 }: Props) {
   const now = useNow();
+  const toast = useToast();
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const items = query.data?.items ?? [];
   const isOnline = filterKey === "online";
   const initialLoad = query.loading && !query.data;
   const advCount = countAdvFilters(adv);
 
   async function markReviewed(appointmentId: string) {
+    if (reviewBusyId) return;
+    setReviewBusyId(appointmentId);
     const result = await apiJson(`/api/v1/dashboard/online-bookings/${appointmentId}/review`, {
       method: "POST",
       body: {},
       fallbackMessage: "ثبت بررسی رزرو آنلاین ناموفق بود",
     });
+    setReviewBusyId(null);
     if (!result.ok) {
-      window.alert(result.message);
+      toast.failure(result.message);
       return;
     }
+    toast.success("بررسی رزرو آنلاین ثبت شد");
     onMutated?.();
   }
 
@@ -320,14 +328,21 @@ export function TodaySchedule({
                     onChanged={onMutated}
                     onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode ?? "view") : undefined}
                   />
+                  {isOnline && row.online_reviewed === true ? (
+                    <span className="ds-badge ds-badge-ok" data-testid="online-reviewed-chip">
+                      بررسی‌شده
+                    </span>
+                  ) : null}
                   {isOnline && row.online_reviewed !== true ? (
                     <button
                       type="button"
                       className="ds-btn ds-btn-sm ds-btn-subtle"
                       data-testid="online-mark-reviewed"
+                      disabled={reviewBusyId === row.appointment_id}
+                      title={reviewBusyId === row.appointment_id ? "در حال ثبت بررسی…" : undefined}
                       onClick={() => void markReviewed(row.appointment_id)}
                     >
-                      بررسی شد
+                      {reviewBusyId === row.appointment_id ? "در حال ثبت…" : "بررسی شد"}
                     </button>
                   ) : null}
                 </span>

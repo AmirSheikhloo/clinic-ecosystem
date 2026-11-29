@@ -1,6 +1,7 @@
 import { WEEKDAYS_SAT_FIRST, jalaliParts, type VisibleRange } from "@/lib/calendar/jalali-grid";
 import { formatCount } from "@/lib/format/numbers";
 import { formatTehranTime } from "@/lib/format/jalali";
+import { appointmentStatusLabel } from "@/lib/format/status";
 import { rangeDays } from "./calendar-model";
 import type { CalendarItem } from "./types";
 
@@ -58,6 +59,7 @@ export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDa
                         type="button"
                         className="w-full truncate text-start hover:text-[var(--ds-primary)]"
                         data-testid="month-preview-open"
+                        aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${item.patient_first_name} ${item.patient_last_name}، ${appointmentStatusLabel(item.status)}`}
                         onClick={(ev) => {
                           ev.stopPropagation();
                           onOpen(item);

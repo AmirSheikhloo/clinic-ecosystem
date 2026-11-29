@@ -88,11 +88,11 @@ const ACTOR_TYPE_LABELS: Record<string, string> = {
 };
 
 export function operationLabel(code: string): string {
-  return OPERATION_LABELS[code] ?? code;
+  return OPERATION_LABELS[code] ?? "عملیات نامشخص";
 }
 
 export function targetTypeLabel(code: string): string {
-  return TARGET_LABELS[code] ?? code;
+  return TARGET_LABELS[code] ?? "هدف نامشخص";
 }
 
 export function actorTypeLabel(code: string | null | undefined): string {

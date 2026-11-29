@@ -455,7 +455,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
           {serverHistory.map((job) => (
             <li key={job.id} className="flex flex-wrap gap-2 tabular-nums">
               <span>{JOB_KIND_FA[job.job_kind] ?? "چاپ"}</span>
-              <span>· {JOB_STATUS_FA[job.status] ?? job.status}</span>
+              <span>· {JOB_STATUS_FA[job.status] ?? "نامشخص"}</span>
               <span className="truncate" title={job.id}>
                 · {job.created_at_utc ? formatTehran(job.created_at_utc) : "—"}
               </span>

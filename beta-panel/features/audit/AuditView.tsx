@@ -49,12 +49,22 @@ const OPERATION_FILTERS = [
   { value: "appointment.status_corrected", label: "اصلاح وضعیت" },
   { value: "staff.created", label: "ثبت کارمند" },
   { value: "account.provisioned", label: "ایجاد حساب" },
+  { value: "finance.invoice_posted", label: "ثبت صورتحساب" },
   { value: "finance.receipt_recorded", label: "ثبت رسید دریافت" },
   { value: "finance.refund_recorded", label: "ثبت استرداد" },
+  { value: "finance.adjustment_recorded", label: "ثبت تعدیل مالی" },
+  { value: "finance.desk_checkout", label: "تسویه صندوق پذیرش" },
+  { value: "finance.discount_applied", label: "اعمال تخفیف" },
   { value: "finance.print_job_recorded", label: "ثبت کار چاپ" },
   { value: "waitlist.created", label: "ثبت لیست انتظار" },
   { value: "waitlist.updated", label: "ویرایش لیست انتظار" },
+  { value: "waitlist.entry_created", label: "ثبت ورودی لیست انتظار" },
+  { value: "waitlist.entry_updated", label: "ویرایش ورودی لیست انتظار" },
+  { value: "waitlist.entry_cancelled", label: "لغو ورودی لیست انتظار" },
   { value: "ops.department_created", label: "ایجاد بخش" },
+  { value: "ops.inventory_returned", label: "بازگشت موجودی" },
+  { value: "ops.inventory_written_off", label: "اسقاط موجودی" },
+  { value: "ops.inventory_quarantined", label: "قرنطینه موجودی" },
 ];
 
 function allowedTarget(raw: string | null): string {

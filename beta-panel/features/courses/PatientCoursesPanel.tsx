@@ -211,7 +211,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                 <span className="font-medium">
                   {c.service_name?.trim() || "خدمت دوره"}
                   <span className="ms-2 tabular-nums text-[var(--ds-text-muted)]">
-                    {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? c.status}
+                    {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? "نامشخص"}
                   </span>
                 </span>
                 <span className="text-[var(--ds-text-muted)]">پرداخت هر جلسه</span>

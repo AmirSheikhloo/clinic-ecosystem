@@ -110,6 +110,7 @@ export function OpsConfigView() {
       .map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
   const [invError, setInvError] = useState<string | null>(null);
+  const [lotBusyId, setLotBusyId] = useState<string | null>(null);
   /** Last successful write-off movement id per lot — enables an authorized return without inventing ids. */
   const [lastWriteOffByLot, setLastWriteOffByLot] = useState<Record<string, string>>({});
   const [deptCode, setDeptCode] = useState("");
@@ -289,7 +290,15 @@ export function OpsConfigView() {
                 <input className="ds-input mt-1" value={deptName} onChange={(e) => setDeptName(e.target.value)} data-testid="ops-dept-name" />
               </label>
               <div className="flex items-end">
-                <Button type="submit" loading={deptBusy} data-testid="ops-dept-submit">افزودن بخش</Button>
+                <Button
+                  type="submit"
+                  loading={deptBusy}
+                  disabled={deptBusy || !deptCode.trim() || !deptName.trim()}
+                  title={!deptCode.trim() || !deptName.trim() ? "کد و نام بخش الزامی است" : undefined}
+                  data-testid="ops-dept-submit"
+                >
+                  افزودن بخش
+                </Button>
               </div>
               {deptMsg ? <p className="sm:col-span-3 text-sm" data-testid="ops-dept-msg">{deptMsg}</p> : null}
             </form>
@@ -345,7 +354,13 @@ export function OpsConfigView() {
                 صلاحیت فعال باشد
               </label>
               <div className="sm:col-span-2">
-                <Button type="submit" loading={eligBusy} data-testid="ops-elig-submit">
+                <Button
+                  type="submit"
+                  loading={eligBusy}
+                  disabled={eligBusy || !eligMappingId || !eligServiceId}
+                  title={!eligMappingId || !eligServiceId ? "نگاشت درمانگر و خدمت الزامی است" : undefined}
+                  data-testid="ops-elig-submit"
+                >
                   ثبت یا به‌روزرسانی صلاحیت
                 </Button>
               </div>
@@ -435,7 +450,28 @@ export function OpsConfigView() {
               />
             </label>
             <div className="sm:col-span-2 flex items-end">
-              <Button type="submit" loading={closureBusy} data-testid="ops-closure-submit">
+              <Button
+                type="submit"
+                loading={closureBusy}
+                disabled={
+                  closureBusy ||
+                  !closureServiceId ||
+                  !closureDate.trim() ||
+                  !closureReason.trim() ||
+                  !closureStart ||
+                  !closureEnd
+                }
+                title={
+                  !closureServiceId ||
+                  !closureDate.trim() ||
+                  !closureReason.trim() ||
+                  !closureStart ||
+                  !closureEnd
+                    ? "خدمت، تاریخ، بازهٔ زمانی و دلیل الزامی است"
+                    : undefined
+                }
+                data-testid="ops-closure-submit"
+              >
                 ثبت بستن ظرفیت
               </Button>
             </div>
@@ -495,7 +531,11 @@ export function OpsConfigView() {
                   <Button
                     size="sm"
                     variant="danger"
+                    disabled={lotBusyId === lot.id}
+                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
                     onClick={async () => {
+                      if (lotBusyId) return;
+                      setLotBusyId(lot.id);
                       setInvError(null);
                       const result = await apiJson<{ id: string }>("/api/v1/ops/inventory/write-off", {
                         method: "POST",
@@ -506,6 +546,7 @@ export function OpsConfigView() {
                           reason_code: "DEMO_WO",
                         },
                       });
+                      setLotBusyId(null);
                       if (!result.ok) {
                         setInvError(result.message);
                         return;
@@ -523,10 +564,13 @@ export function OpsConfigView() {
                   <Button
                     size="sm"
                     variant="subtle"
+                    disabled={lotBusyId === lot.id}
+                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
                     onClick={async () => {
                       const original =
                         lastWriteOffByLot[lot.id] || lot.last_write_off_movement_id || null;
-                      if (!original) return;
+                      if (!original || lotBusyId) return;
+                      setLotBusyId(lot.id);
                       setInvError(null);
                       const result = await apiJson("/api/v1/ops/inventory/return", {
                         method: "POST",
@@ -539,6 +583,7 @@ export function OpsConfigView() {
                           reason_code: "DEMO_RETURN",
                         },
                       });
+                      setLotBusyId(null);
                       if (!result.ok) {
                         setInvError(result.message);
                         return;
@@ -559,12 +604,17 @@ export function OpsConfigView() {
                   <Button
                     size="sm"
                     variant="ghost"
+                    disabled={lotBusyId === lot.id}
+                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
                     onClick={async () => {
+                      if (lotBusyId) return;
+                      setLotBusyId(lot.id);
                       setInvError(null);
                       const result = await apiJson("/api/v1/ops/inventory/quarantine", {
                         method: "POST",
                         body: { item_id: lot.item_id, lot_id: lot.id, reason_code: "DEMO_Q" },
                       });
+                      setLotBusyId(null);
                       if (!result.ok) {
                         setInvError(result.message);
                         return;

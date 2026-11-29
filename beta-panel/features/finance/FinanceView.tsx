@@ -512,7 +512,7 @@ export function FinanceView() {
                         setSelectedId(inv.id);
                         setAdjLineId("");
                         setRefundAllocId("");
-                        setRefundAmount(10_000);
+                        setRefundAmount(0);
                         setActionError(null);
                         setActionMsg(null);
                       }}
@@ -822,17 +822,20 @@ export function FinanceView() {
                   variant="danger"
                   disabled={
                     maxRefundable <= 0 ||
+                    refundAmount <= 0 ||
                     (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) ||
                     (refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
                   }
                   title={
                     maxRefundable <= 0
                       ? "مبلغ قابل استرداد صفر است"
-                      : reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()
-                        ? "برای این دلیل، توضیح الزامی است"
-                        : refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
-                          ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
-                          : undefined
+                      : refundAmount <= 0
+                        ? "مبلغ استرداد باید مثبت باشد"
+                        : reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()
+                          ? "برای این دلیل، توضیح الزامی است"
+                          : refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
+                            ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
+                            : undefined
                   }
                   onClick={() => void applyRefund()}
                   data-testid="finance-refund"

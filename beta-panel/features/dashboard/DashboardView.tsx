@@ -21,7 +21,7 @@ import {
   type FinanceDrawerTarget,
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { sanitizeTimeRangeForFilter } from "@/components/forms/TimeRangeField";
-import { parseDashboardHash } from "./dash-hash";
+import { buildDashboardHash, parseDashboardHash } from "./dash-hash";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { resolveDashboardAudience } from "./dashboard-role";
 import { countAdvFilters, EMPTY_ADV_FILTERS, type DashboardAdvFilters } from "./filter-types";
@@ -49,7 +49,7 @@ export function DashboardView() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">(() => {
     if (typeof window === "undefined") return "all";
-    return parseDashboardHash(window.location.hash).filter === "online" ? "unreviewed" : "all";
+    return parseDashboardHash(window.location.hash).review;
   });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
@@ -81,10 +81,10 @@ export function DashboardView() {
 
   useEffect(() => {
     function syncHash() {
-      const { filter, openId } = parseDashboardHash(window.location.hash);
+      const { filter, openId, review } = parseDashboardHash(window.location.hash);
       if (!window.location.hash.replace(/^#/, "").startsWith("dash-")) return;
       setActiveFilter(filter);
-      if (filter === "online") setOnlineReview("unreviewed");
+      setOnlineReview(filter === "online" ? review : "all");
       setOffset(0);
       if (openId) {
         setDetailMode("view");
@@ -216,7 +216,10 @@ export function DashboardView() {
               const key = card.href.replace("#dash-", "");
               setActiveFilter(key);
               setOffset(0);
-              writeDashHash(key);
+              const nextReview = key === "online" ? "unreviewed" : "all";
+              if (key === "online") setOnlineReview(nextReview);
+              else setOnlineReview("all");
+              writeDashHash(key, nextReview);
             }
           : undefined,
   }));
@@ -224,9 +227,13 @@ export function DashboardView() {
   const nothingToShow = !loading && cards.length === 0 && actions.length === 0 && !can(P.appointmentsList);
   const serviceOptions = (services.data?.items ?? []).map((s) => ({ value: s.id, label: s.service_name }));
 
-  function writeDashHash(filter: string) {
+  function writeDashHash(filter: string, review: "all" | "unreviewed" | "reviewed" = "all") {
     if (typeof window === "undefined") return;
-    const next = `#dash-${filter || "today"}`;
+    const openId = detailAppointmentId;
+    const next = buildDashboardHash(filter || "today", {
+      openId: filter === activeFilter ? openId : null,
+      review: filter === "online" ? review : "all",
+    });
     if (window.location.hash !== next) {
       window.history.replaceState(null, "", next);
     }
@@ -240,7 +247,7 @@ export function DashboardView() {
     setAdv(EMPTY_ADV_FILTERS);
     setDebouncedAdv(EMPTY_ADV_FILTERS);
     setOffset(0);
-    writeDashHash("today");
+    writeDashHash("today", "all");
   }
 
   return (
@@ -257,13 +264,15 @@ export function DashboardView() {
           if (key === "today") {
             setActiveFilter("today");
             setOnlineReview("all");
-            writeDashHash("today");
+            writeDashHash("today", "all");
             return;
           }
           const next = key === activeFilter ? "today" : key;
           setActiveFilter(next);
+          const nextReview = next === "online" ? "unreviewed" : "all";
           if (next !== "online") setOnlineReview("all");
-          writeDashHash(next);
+          else setOnlineReview(nextReview);
+          writeDashHash(next, nextReview);
         }}
       />
 
@@ -314,7 +323,10 @@ export function DashboardView() {
           adv={adv}
           onAdvChange={setAdv}
           onlineReview={onlineReview}
-          onOnlineReviewChange={setOnlineReview}
+          onOnlineReviewChange={(v) => {
+            setOnlineReview(v);
+            if (activeFilter === "online") writeDashHash("online", v);
+          }}
           services={serviceOptions}
           onMutated={bump}
         />
@@ -335,8 +347,12 @@ export function DashboardView() {
             // Drop open= from hash so refresh does not reopen the same drawer.
             const raw = window.location.hash.replace(/^#/, "");
             if (raw.startsWith("dash-") && raw.includes("open=")) {
-              const { filter } = parseDashboardHash(window.location.hash);
-              window.history.replaceState(null, "", `#dash-${filter}`);
+              const { filter, review } = parseDashboardHash(window.location.hash);
+              window.history.replaceState(
+                null,
+                "",
+                buildDashboardHash(filter, { review: filter === "online" ? review : "all" }),
+              );
             }
           }}
           onChanged={bump}
