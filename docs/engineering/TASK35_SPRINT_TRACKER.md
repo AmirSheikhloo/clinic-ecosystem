@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip pending (explore residuals R-FIN/COURSE/BULK/PAT/PAG)
+**Last updated:** 2026-11-29 · tip `10b8b5f`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -136,4 +136,4 @@
 | checkpoint-49 | a978193 | Unify CHECKED_IN FA label «حضور ثبت‌شده» |
 | checkpoint-50 | a46389d..560ab2c | Reception/catalog/waitlist disabled-submit explanations |
 | checkpoint-51 | 560ab2c | Local Task35 Playwright batch 13 PASS |
-| checkpoint-52 | pending | Explore residuals: finance busy/offset; courses service_name; bulk clear; patient appt deep-link; count_calendar/count_invoices |
+| checkpoint-52 | 10b8b5f | Explore residuals: finance busy/offset; courses service_name; bulk clear; patient appt deep-link; count_calendar/count_invoices |
