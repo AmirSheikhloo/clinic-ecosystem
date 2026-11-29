@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** 41dbb8e
+**Tip at last draft update:** `c8b41b8`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -28,6 +28,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Windows PowerShell preview instructions
 - BFF allowlist for `notifications` + `courses`; notification unread/deep_link; courses health `schema_ready` fix
 - Working-day workspace smoke 18/18 on disposable preview
+- Post-booking `desk-open-list` deep-link; finance drawer invoice numbers; Collapsible region labels
 
 ## Blockers (unchanged authority)
 
@@ -43,7 +44,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Frontend unit: **120 PASS**
 - Python unit: **206 PASS, 1 SKIP** (full `tests/unit` from repo root)
 - Playwright focused on disposable preview: notifications **2 PASS**; prior deeplinks/ops/lifecycle suites green; working-day journey **18/18**
-- Screenshots: **83** under `/opt/cursor/artifacts/task35-screenshots`
+- Screenshots: **87** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
 
@@ -56,7 +57,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Visual evidence (interim)
 
-- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (83 PNGs + index.json)
+- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (87 PNGs + index.json)
 - Repo index: `docs/engineering/TASK35_SCREENSHOT_INDEX.md`
 
 ## Performance (interim)

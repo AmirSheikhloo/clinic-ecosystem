@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `41dbb8e`
+**Last updated:** 2026-11-29 · tip `c8b41b8`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Warm preview medians recorded (small demo dataset); 100k bench tooling exists | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Working-day 18/18; notifications e2e 2 PASS; FE 120; py unit 206/1s | 41dbb8e |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Working-day 18/18; notif+ux e2e PASS; 87 screenshots; FE 120; py 206/1s | c8b41b8 |
 
 ## Material assumptions
 
@@ -105,3 +105,5 @@
 | checkpoint-23 | b7841bd | ops-admin + ops-authorization Playwright 7 PASS on preview |
 
 | checkpoint-24 | 41dbb8e | BFF notifications+courses; courses schema_ready; notification unread/deep_link; Escape |
+
+| checkpoint-25 | c8b41b8 | desk-open-list; finance invoice labels; Collapsible a11y; 87 screenshots |
