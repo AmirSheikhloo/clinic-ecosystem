@@ -283,7 +283,13 @@ export function WaitlistView() {
               />
             </label>
           </div>
-          <Button type="submit" loading={creating} data-testid="waitlist-create-submit">
+          <Button
+            type="submit"
+            loading={creating}
+            disabled={creating || !selectedPatient || !serviceId}
+            title={!selectedPatient || !serviceId ? "بیمار و خدمت الزامی است" : undefined}
+            data-testid="waitlist-create-submit"
+          >
             ثبت در لیست انتظار
           </Button>
         </form>

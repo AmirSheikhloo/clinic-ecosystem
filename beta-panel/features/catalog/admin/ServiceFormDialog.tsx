@@ -72,7 +72,14 @@ export function ServiceFormDialog({ service, onClose, onSaved }: Props) {
         {failure && <Alert testId="service-error">{failure.status === 412 ? "این خدمت در این فاصله تغییر کرده است؛ پنجره را ببندید و دوباره باز کنید." : failure.message}</Alert>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>انصراف</Button>
-          <Button type="submit" disabled={busy || !valid} data-testid="service-submit">{busy ? "در حال ذخیره…" : "ذخیره"}</Button>
+          <Button
+            type="submit"
+            disabled={busy || !valid}
+            title={!valid ? "نام، مدت (۱ تا ۱۴۴۰ دقیقه) و تعرفهٔ عددی الزامی است" : undefined}
+            data-testid="service-submit"
+          >
+            {busy ? "در حال ذخیره…" : "ذخیره"}
+          </Button>
         </div>
       </form>
     </Dialog>
