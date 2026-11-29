@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useSession } from "@/components/session/SessionProvider";
 import { SelectField } from "@/components/forms/SelectField";
 import { Button } from "@/components/ui/Button";
@@ -190,6 +191,13 @@ export function FinanceView() {
     }
     setRefundAmount((prev) => Math.min(Math.max(0, prev || maxRefundable), maxRefundable));
   }, [selectedId, maxRefundable]);
+
+  useEffect(() => {
+    if (detail.error?.status === 404) {
+      setSelectedId(null);
+      setActionError("صورتحساب انتخاب‌شده یافت نشد؛ فهرست را تازه کنید.");
+    }
+  }, [detail.error]);
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed && !can(P.financeSummary)) {
@@ -525,7 +533,14 @@ export function FinanceView() {
         </section>
       ) : null}
 
-      {selectedId && detail.data ? (
+      {selectedId ? (
+        <QueryBoundary
+          loading={detail.loading && !detail.data}
+          error={detail.error}
+          deniedWhat="مشاهدهٔ جزئیات صورتحساب"
+          onRetry={detail.reload}
+        >
+          {detail.data ? (
         <section className="ds-card space-y-4 p-5" data-testid="finance-invoice-detail">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="ds-section-title">جزئیات صورتحساب</h2>
@@ -733,6 +748,8 @@ export function FinanceView() {
             </div>
           ) : null}
         </section>
+          ) : null}
+        </QueryBoundary>
       ) : null}
     </main>
   );
