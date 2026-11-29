@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `e476b1e` (desk isolation + ops/calendar residuals)
+**Last updated:** 2026-11-29 · tip `7137851` (finance-quick/draft/discount idempotency)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `e476b1e` CI in flight | e476b1e |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `7137851` CI in flight | 7137851 |
 
 ## Material assumptions
 
@@ -154,3 +154,4 @@
 | checkpoint-67 | 8f0ec2d | B-033 adjustments in payable; B-032 money idempotency; U-001 nested drawer; B-035 bell gate |
 | checkpoint-68 | 9286954 | Invoice line `adjustment_delta_irr` for receipt alloc parity; FE unit 135 |
 | checkpoint-69 | e476b1e | Desk deep-link draft/insurance isolation; inventory VIEW\|ADJUST; month open; online review in details; audit FA targets |
+| checkpoint-70 | 7137851 | finance-quick/draft/discount idempotency; post version race; patient_balance paging; invoice service_id scope; desk URL sync |
