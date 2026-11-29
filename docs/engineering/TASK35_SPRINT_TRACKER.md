@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `a33dd19`
+**Last updated:** 2026-11-29 · tip `9769bf1`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -99,3 +99,5 @@
 | checkpoint-20 | 77df3c4 | Focused Playwright PASS on rebuilt preview; overflow PASS |
 
 | checkpoint-21 | a33dd19 | Cross-workspace Persian digit normalize for search inputs |
+
+| checkpoint-22 | 9769bf1 | Audit details expander; digit normalize across search surfaces |
