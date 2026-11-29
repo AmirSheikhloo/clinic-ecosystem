@@ -214,6 +214,21 @@ export function AppointmentListView({
           <option value="">همه وضعیت‌ها</option>
           {CALENDAR_STATUSES.map((s) => <option key={s} value={s}>{appointmentStatusLabel(s)}</option>)}
         </SelectField>
+        <Button
+          variant={status === "CHECKED_IN" ? "primary" : "subtle"}
+          size="sm"
+          data-testid="waiting-room-filter"
+          onClick={() => {
+            setStatus("CHECKED_IN");
+            setOffset(0);
+            if (dateYmd !== today) {
+              setForceCustom(false);
+              onDateChange(today);
+            }
+          }}
+        >
+          اتاق انتظار
+        </Button>
         <SelectField
           label="کانال"
           value={bookingChannel}

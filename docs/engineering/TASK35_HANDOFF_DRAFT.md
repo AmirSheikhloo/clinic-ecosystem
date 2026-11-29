@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `cd3353c`
+**Tip at last draft update:** pending (courses list + resource search; prior green `7496f0f`)
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -34,6 +34,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Windows PowerShell preview instructions
 - BFF allowlist for `notifications` + `courses`; courses health `schema_ready` fix
 - Working-day workspace smoke 18/18 on disposable preview
+- Restored `SqlTreatmentCourseStore.list_courses_for_patient` (profile courses no longer AttributeError)
+- Global search includes bookable resources with Persian type subtitles
+- Appointment list “اتاق انتظار” quick filter → CHECKED_IN + today
 
 ## Blockers (unchanged authority)
 
@@ -51,7 +54,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Python unit: **206 PASS, 1 SKIP** (`tests/unit`)
 - Playwright Task35 focused (disposable preview): **11 PASS** (notifications 2, ops eligibility 1, deeplinks 2, dashboard lifecycle 3, waitlist-finance 1, desk cashier/mobile logout 2)
 - Playwright BETA-01B `reception.spec.ts`: **2 PASS** after `cd3353c` queuedCount fix (local disposable preview)
-- CI: M0 green on recent tips; M1 BETA-01B was red from `71900c4` reception gate — remediated in `cd3353c`; awaiting tip CI
+- CI tip `7496f0f`: M0 + M1 + BETA-01B **SUCCESS** (72 Playwright including ops-clinical search)
 - Screenshots: **87** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 

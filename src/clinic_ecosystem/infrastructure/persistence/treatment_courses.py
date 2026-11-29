@@ -73,6 +73,27 @@ class SqlTreatmentCourseStore:
         )
         return await self.get_course(tenant_id, course_id)
 
+    async def list_courses_for_patient(
+        self, *, tenant_id: UUID, patient_id: UUID
+    ) -> list[dict[str, Any]]:
+        """Return treatment courses for one patient (tenant-scoped, newest first)."""
+        row = await self._session.execute(
+            text(
+                """
+                SELECT
+                  id, service_id, planned_sessions, completed_session_count,
+                  status, billing_mode, next_suggested_date_tehran,
+                  last_completion_date_tehran, interval_kind, interval_value,
+                  reminder_lead_days, aggregate_version
+                FROM treatment_courses
+                WHERE tenant_id = :t AND patient_id = :p
+                ORDER BY created_at_utc DESC, id
+                """
+            ),
+            {"t": tenant_id, "p": patient_id},
+        )
+        return [dict(r) for r in row.mappings().all()]
+
     async def get_course(self, tenant_id: UUID, course_id: UUID) -> dict[str, Any]:
         row = await self._session.execute(
             text(

@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `cd3353c`
+**Last updated:** 2026-11-29 · tip pending (courses list + resource search)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -18,7 +18,7 @@
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
 | WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
-| WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
+| WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance deep-link; courses list store method restored | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
@@ -36,14 +36,14 @@
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert, closures, inventory return, reminder health | |
-| WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist for notifications+courses; bell maps API shape + Escape; unread_count | 41dbb8e |
+| WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist; resource search kind + FA subtitle; catalog deep-link | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Task35 Playwright 9 PASS on rebuilt preview; FE 123; py 206/1s; 87 screenshots | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | CI tip `7496f0f` M0+M1+BETA-01B SUCCESS (72 Playwright); courses list + resource search next tip | |
 
 ## Material assumptions
 
@@ -119,3 +119,5 @@
 | checkpoint-33 | 14b1949 | Task35 Playwright focused suites PASS on disposable preview |
 | checkpoint-34 | f95b719 | Desk cashier hint + mobile logout e2e (+2) |
 | checkpoint-35 | cd3353c | Fix BETA-01B reception gate: booked-* lines excluded from queuedCount; reception.spec 2 PASS local |
+| checkpoint-36 | 7496f0f | Docs tip; CI M0+M1+BETA-01B green (72 e2e) after reception fix |
+| checkpoint-37 | (pending) | Fix `list_courses_for_patient`; global search resources; waiting-room list filter |

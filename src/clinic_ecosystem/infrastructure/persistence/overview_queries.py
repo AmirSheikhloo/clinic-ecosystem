@@ -653,3 +653,17 @@ class SqlOverviewQueries:
             {"t": tenant_id, "pat": like_contains(q), "limit": limit},
         )
         return [dict(r._mapping) for r in result]
+
+    async def search_resources(self, *, tenant_id: UUID, q: str, limit: int) -> list[dict[str, Any]]:
+        result = await self._session.execute(
+            text(
+                """
+                SELECT id, resource_name, resource_type FROM bookable_resources
+                WHERE tenant_id = :t AND is_active
+                  AND resource_name ILIKE :pat ESCAPE '\\'
+                ORDER BY resource_name, id LIMIT :limit
+                """
+            ),
+            {"t": tenant_id, "pat": like_contains(q), "limit": limit},
+        )
+        return [dict(r._mapping) for r in result]

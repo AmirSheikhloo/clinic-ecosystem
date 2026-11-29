@@ -699,4 +699,18 @@ async def global_search(
                 "kind": "service", "id": str(r["id"]),
                 "title": r["service_name"], "subtitle": r["service_code"],
             })
+    if perm.CATALOG_RESOURCES_READ in granted:
+        resource_type_fa = {
+            "PRACTITIONER": "ارائه‌دهنده",
+            "ROOM": "اتاق",
+            "DEVICE": "دستگاه",
+            "DEFAULT_ONLINE_SLOT_STREAM": "جریان نوبت آنلاین",
+        }
+        for r in await queries.search_resources(tenant_id=tenant_id, q=term, limit=5):
+            rtype = str(r["resource_type"])
+            results.append({
+                "kind": "resource", "id": str(r["id"]),
+                "title": r["resource_name"],
+                "subtitle": resource_type_fa.get(rtype, "منبع"),
+            })
     return {"items": results}

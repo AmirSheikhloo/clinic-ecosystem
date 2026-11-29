@@ -45,6 +45,10 @@ test("search hit links encode untrusted text", () => {
     searchHitHref({ kind: "staff", id: "1", title: "علی & رضا?", subtitle: null }),
     `/staff?q=${encodeURIComponent("علی & رضا?")}`,
   );
+  assert.equal(
+    searchHitHref({ kind: "resource", id: "r1", title: "اتاق 2", subtitle: "ROOM" }),
+    `/catalog?q=${encodeURIComponent("اتاق 2")}`,
+  );
   assert.equal(isTypingTarget({ tagName: "input" } as unknown as EventTarget), true);
   assert.equal(isTypingTarget({ tagName: "DIV" } as unknown as EventTarget), false);
   assert.equal(isTypingTarget(null), false);
