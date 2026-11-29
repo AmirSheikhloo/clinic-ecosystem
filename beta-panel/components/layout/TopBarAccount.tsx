@@ -3,6 +3,7 @@
 import { useSession } from "@/components/session/SessionProvider";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Icon } from "@/components/ui/Icon";
+import { P } from "@/lib/permissions";
 import { NotificationBell } from "./NotificationBell";
 
 const ROLE_FA: Record<string, string> = {
@@ -17,17 +18,19 @@ const ROLE_FA: Record<string, string> = {
  * Never falls back to email as the ordinary second line.
  */
 export function TopBarAccount() {
-  const { me, status } = useSession();
+  const { me, status, can } = useSession();
   const displayName = me ? `${me.first_name} ${me.last_name}`.trim() || "کاربر" : "";
   const roleCode = me?.governance_roles?.[0];
   const secondLine =
     (me?.job_title && me.job_title.trim()) ||
     (roleCode ? ROLE_FA[roleCode] || null : null) ||
     "کاربر مجاز";
+  // Backend /notifications requires APPOINTMENTS_LIST — hide the bell otherwise.
+  const showNotifications = status === "ready" && can(P.appointmentsList);
 
   return (
     <div className="ds-topbar-account" data-testid="topbar-account">
-      <NotificationBell />
+      {showNotifications ? <NotificationBell /> : null}
       <div className="ds-topbar-user" data-testid={displayName ? "current-user" : undefined} title={undefined}>
         {status === "loading" ? (
           <>

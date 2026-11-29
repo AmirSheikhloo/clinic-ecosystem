@@ -124,6 +124,20 @@ class SqlFinanceOps:
             ),
             {"tenant_id": tenant_id, "invoice_id": invoice_id},
         )
+        adjustments = await self._session.execute(
+            text(
+                """
+                SELECT COALESCE(SUM(fa.patient_delta_irr), 0) AS adj
+                FROM financial_adjustments fa
+                JOIN invoice_lines il
+                  ON il.tenant_id = fa.tenant_id AND il.id = fa.invoice_line_id
+                WHERE fa.tenant_id = :tenant_id
+                  AND fa.invoice_id = :invoice_id
+                  AND il.line_status = 'ACTIVE'
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_id": invoice_id},
+        )
         allocated = await self._session.execute(
             text(
                 """
@@ -150,7 +164,9 @@ class SqlFinanceOps:
             ),
             {"tenant_id": tenant_id, "invoice_id": invoice_id},
         )
-        p = int(payable.mappings().one()["payable"])
+        base = int(payable.mappings().one()["payable"])
+        adj = int(adjustments.mappings().one()["adj"])
+        p = base + adj
         paid = int(allocated.mappings().one()["paid"])
         refunded = int(refunded_q.mappings().one()["refunded"])
         outstanding = max(0, p - paid)
@@ -159,6 +175,7 @@ class SqlFinanceOps:
         )
         return {
             "patient_payable_total": p,
+            "adjustment_delta_total": adj,
             "allocated_total": paid,
             "outstanding": outstanding,
             "refunded_total": refunded,
@@ -173,6 +190,7 @@ class SqlFinanceOps:
             return {}
         empty = {
             "patient_payable_total": 0,
+            "adjustment_delta_total": 0,
             "allocated_total": 0,
             "outstanding": 0,
             "refunded_total": 0,
@@ -194,6 +212,23 @@ class SqlFinanceOps:
         )
         for row in payable.mappings().all():
             out[row["invoice_id"]]["patient_payable_total"] = int(row["payable"])
+        adjustments = await self._session.execute(
+            text(
+                """
+                SELECT fa.invoice_id, COALESCE(SUM(fa.patient_delta_irr), 0) AS adj
+                FROM financial_adjustments fa
+                JOIN invoice_lines il
+                  ON il.tenant_id = fa.tenant_id AND il.id = fa.invoice_line_id
+                WHERE fa.tenant_id = :tenant_id
+                  AND fa.invoice_id = ANY(:invoice_ids)
+                  AND il.line_status = 'ACTIVE'
+                GROUP BY fa.invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
+        )
+        for row in adjustments.mappings().all():
+            out[row["invoice_id"]]["adjustment_delta_total"] = int(row["adj"])
         allocated = await self._session.execute(
             text(
                 """
@@ -229,7 +264,11 @@ class SqlFinanceOps:
         for row in refunded_rows.mappings().all():
             out[row["invoice_id"]]["refunded_total"] = int(row["refunded"])
         for bal in out.values():
-            p = int(bal["patient_payable_total"])
+            base = int(bal["patient_payable_total"])
+            adj = int(bal.get("adjustment_delta_total") or 0)
+            p = base + adj
+            bal["patient_payable_total"] = p
+            bal["adjustment_delta_total"] = adj
             paid = int(bal["allocated_total"])
             refunded = int(bal.get("refunded_total") or 0)
             outstanding = max(0, p - paid)
@@ -249,6 +288,15 @@ class SqlFinanceOps:
                 """
                 SELECT
                   COALESCE(SUM(il.patient_payable_amount), 0) AS payable,
+                  COALESCE((
+                    SELECT SUM(fa.patient_delta_irr)
+                    FROM financial_adjustments fa
+                    JOIN invoice_lines ila
+                      ON ila.tenant_id = fa.tenant_id AND ila.id = fa.invoice_line_id
+                    WHERE ila.tenant_id = :tenant_id
+                      AND ila.appointment_id = :appointment_id
+                      AND ila.line_status = 'ACTIVE'
+                  ), 0) AS adjustment_delta,
                   COALESCE((
                     SELECT SUM(
                       CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
@@ -297,7 +345,8 @@ class SqlFinanceOps:
         )
         if int(line_count.mappings().one()["n"]) == 0:
             return None
-        payable = int(row["payable"])
+        adj = int(row["adjustment_delta"])
+        payable = int(row["payable"]) + adj
         allocated = max(0, int(row["allocated"]))
         refunded = int(row["refunded"])
         outstanding = max(0, payable - allocated)
@@ -326,6 +375,7 @@ class SqlFinanceOps:
         method = method_row.mappings().one_or_none()
         return {
             "patient_payable_total": payable,
+            "adjustment_delta_total": adj,
             "allocated_total": allocated,
             "outstanding": outstanding,
             "refunded_total": int(row["refunded"]),
@@ -342,6 +392,12 @@ class SqlFinanceOps:
                 """
                 SELECT il.id AS invoice_line_id, il.invoice_id,
                        il.patient_payable_amount AS payable,
+                       COALESCE((
+                         SELECT SUM(fa.patient_delta_irr)
+                         FROM financial_adjustments fa
+                         WHERE fa.tenant_id = il.tenant_id
+                           AND fa.invoice_line_id = il.id
+                       ), 0) AS adjustment_delta,
                        COALESCE((
                          SELECT SUM(
                            CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
@@ -363,7 +419,8 @@ class SqlFinanceOps:
         out: list[dict[str, Any]] = []
         for row in result.mappings().all():
             net_paid = max(0, int(row["allocated"]))
-            outstanding = max(0, int(row["payable"]) - net_paid)
+            effective = int(row["payable"]) + int(row["adjustment_delta"])
+            outstanding = max(0, effective - net_paid)
             if outstanding > 0:
                 out.append(
                     {

@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `25c3a0c` (R-027–R-031 desk/finance/audit)
+**Last updated:** 2026-11-29 · tip pending B-032/B-033/U-001/B-035
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -26,24 +26,24 @@
 | WS10 | Waiting list | TESTED | Pagination+total; preferred window; desk service deep-link; list VIEW\|MANAGE; convert API BLOCKED | a435562 |
 | WS11 | Online booking ops | TESTED | Review ack; toast/bell → `#dash-online?open=`; dialog opens from hash; online closures | |
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
-| WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
-| WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
+| WS13 | Payments / receipts | TESTED | Receipts/refunds/adjustments `run_idempotent`; FE Idempotency-Key header | |
+| WS14 | Discounts / adjustments / refunds | TESTED | Payable includes `financial_adjustments.patient_delta`; repay gates | |
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter+offset reset; busy guards; unrestricted count_invoices; refund/adjust UX | |
-| WS17 | Finance drawer comprehension | IMPLEMENTED | Invoice labels; repay blocked after refund; refundable FA; page clears selection | a435562 |
+| WS17 | Finance drawer comprehension | TESTED | Nested details close before finance drawer; repay after refund blocked | |
 | WS18 | Staff / practitioners | TESTED | Digit-normalize search; StaffFormDialog trim names; ops-admin PASS | a435562 |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | TESTED | Eligibility `available_mappings`; inventory return via `last_write_off_movement_id`; closures | |
-| WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist; resource search kind + FA subtitle; catalog deep-link | |
+| WS23 | Global search / notifications / nav | TESTED | Bell gated on `APPOINTMENTS_LIST`; BFF allowlist; deep-links | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit waitlist.created/updated FA; VOIDED status; expandedId clear on filter | a435562 |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
-| WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
+| WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **134 PASS**; Task35 Playwright **15 PASS**; tip `25c3a0c` CI in flight | a435562 |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **134 PASS**; py unit **212+1s**; prior tip `ced2ef7` M0/M1 green, BETA-01B in flight | |
 
 ## Material assumptions
 
@@ -150,3 +150,5 @@
 | checkpoint-63 | 24392e1 | EXPIRED_HOLD terminal ops; screenshots 91 (desk stage-3 + finance VOIDED) |
 | checkpoint-64 | 56c3a29 | CancelPanel scenario-07 e2e; py unit 211+1s; screenshots 91 |
 | checkpoint-65 | ce937a6 | Refund-aware balances; repay gates; desk stage-3 queued lines; depts VIEW|MANAGE; e2e 18 PASS |
+| checkpoint-66 | ced2ef7 | Docs tip for refund-aware batch |
+| checkpoint-67 | (pending) | B-033 adjustments in payable; B-032 money idempotency; U-001 nested drawer; B-035 bell gate |

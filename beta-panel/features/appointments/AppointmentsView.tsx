@@ -263,14 +263,15 @@ export function AppointmentsView() {
           onTotalChange={onListTotal}
           onLoadingChange={onListLoading}
           canFinance={can(P.financeInvoiceView)}
-          onOpenFinance={(row) =>
+          onOpenFinance={(row) => {
+            setOpenId(null);
             setFinanceTarget({
               appointmentId: row.appointment_id,
               patientId: row.patient_profile_id,
               patientName: `${row.patient_first_name} ${row.patient_last_name}`,
               serviceName: row.service_name,
-            })
-          }
+            });
+          }}
         />
       ) : (
         <QueryBoundary loading={calendar.loading && !calendar.data} error={calendar.error} deniedWhat="مشاهدهٔ نوبت‌ها" onRetry={calendar.reload}>
@@ -324,7 +325,10 @@ export function AppointmentsView() {
           appointmentId={openId}
           onClose={() => setOpenId(null)}
           onChanged={() => setRefresh((v) => v + 1)}
-          onOpenFinance={(target) => setFinanceTarget(target)}
+          onOpenFinance={(target) => {
+            setOpenId(null);
+            setFinanceTarget(target);
+          }}
         />
       )}
       <AppointmentFinanceDrawer

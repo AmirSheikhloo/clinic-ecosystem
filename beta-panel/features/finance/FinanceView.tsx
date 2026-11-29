@@ -234,6 +234,7 @@ export function FinanceView() {
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
+    const refundKey = `ui-refund-${selectedApply.id}-${amount}-${refundReason}`;
     const result = await apiJson("/api/v1/finance/refunds", {
       method: "POST",
       body: {
@@ -245,8 +246,9 @@ export function FinanceView() {
         refund_method: selectedApply.payment_method === "POS" ? "POS" : "CASH",
         reason_code: refundReason,
         reason_text: refundExplain.trim() || REFUND_REASONS.find((r) => r.code === refundReason)?.labelFa || "استرداد",
-        idempotency_key: `ui-refund-${selectedApply.id}-${amount}-${refundReason}`,
+        idempotency_key: refundKey,
       },
+      idempotencyKey: refundKey,
       fallbackMessage: "ثبت استرداد ناموفق بود",
     });
     setBusy(false);
@@ -322,6 +324,7 @@ export function FinanceView() {
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
+    const receiptKey = `ui-receipt-${detail.data.id}-${outstanding}-${method}`;
     const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
       body: {
@@ -329,8 +332,9 @@ export function FinanceView() {
         amount_irr: outstanding,
         payment_method: method,
         allocations,
-        idempotency_key: `ui-receipt-${detail.data.id}-${outstanding}-${method}`,
+        idempotency_key: receiptKey,
       },
+      idempotencyKey: receiptKey,
       fallbackMessage: "ثبت دریافت ناموفق بود",
     });
     setBusy(false);

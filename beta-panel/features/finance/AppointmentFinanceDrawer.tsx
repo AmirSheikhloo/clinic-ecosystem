@@ -334,6 +334,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
         setError("مبلغ از مانده قابل استرداد این رسید بیشتر است");
         return;
       }
+      const refundKey = idem.keyFor({
+        op,
+        id: detail.data.id,
+        alloc: apply.id,
+        amount,
+        reasonCode,
+      });
       result = await apiJson("/api/v1/finance/refunds", {
         method: "POST",
         body: {
@@ -344,14 +351,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
           amount_irr: amount,
           refund_method: apply.payment_method === "POS" ? "POS" : "CASH",
           reason_code: reasonCode,
-          idempotency_key: idem.keyFor({
-            op,
-            id: detail.data.id,
-            alloc: apply.id,
-            amount,
-            reasonCode,
-          }),
+          idempotency_key: refundKey,
         },
+        idempotencyKey: refundKey,
         fallbackMessage: "ثبت استرداد ناموفق بود",
       });
     }

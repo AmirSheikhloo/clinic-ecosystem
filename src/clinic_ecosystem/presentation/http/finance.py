@@ -720,246 +720,292 @@ async def post_invoice(
 
 
 @router.post("/receipts")
-async def record_receipt(principal: Principal, uow: Uow, body: ReceiptIn) -> dict:
-    granted = await load_granted(principal, uow)
-    require(granted, perm.FINANCE_RECEIPT_RECORD)
-    finance = SqlFinanceOps(uow.session)
-    await _require_ops(finance)
-    inv = await finance.get_invoice(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if inv is None:
-        raise NotFound("Invoice not found", code="invoice_not_found")
-    if inv["status"] != "POSTED":
-        raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
-    alloc_sum = sum(a.amount_irr for a in body.allocations)
-    if alloc_sum != body.amount_irr:
-        raise ValidationFailed(
-            "Allocation sum must equal receipt amount", code="allocation_mismatch"
+async def record_receipt(
+    principal: Principal,
+    uow: Uow,
+    body: ReceiptIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
+
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
         )
-    bal = await finance.invoice_balance(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if body.amount_irr > bal["outstanding"]:
-        raise ValidationFailed(
-            "Receipt exceeds outstanding balance", code="receipt_exceeds_outstanding"
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        if inv["status"] != "POSTED":
+            raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
+        alloc_sum = sum(a.amount_irr for a in body.allocations)
+        if alloc_sum != body.amount_irr:
+            raise ValidationFailed(
+                "Allocation sum must equal receipt amount", code="allocation_mismatch"
+            )
+        bal = await finance.invoice_balance(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
         )
-    now = datetime.now(timezone.utc)
-    shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
-    receipt_id = await finance.record_cash_or_pos_receipt(
-        tenant_id=principal.claims.tenant_id,
-        patient_id=inv["beneficiary_patient_id"],
-        amount_irr=body.amount_irr,
-        payment_method=body.payment_method,
-        department_id=inv["department_id"],
-        shift_id=shift,
-        user_id=principal.account.id,
-        invoice_id=body.invoice_id,
-        allocations=[a.model_dump() for a in body.allocations],
-        now=now,
-    )
-    audit = SqlAuditStore(uow.session)
-    await audit.append(
-        tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="finance.receipt_recorded",
-        target_type="payment_receipt",
-        target_id=receipt_id,
-        details={
+        if body.amount_irr > bal["outstanding"]:
+            raise ValidationFailed(
+                "Receipt exceeds outstanding balance", code="receipt_exceeds_outstanding"
+            )
+        now = datetime.now(timezone.utc)
+        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+        receipt_id = await finance.record_cash_or_pos_receipt(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=inv["beneficiary_patient_id"],
+            amount_irr=body.amount_irr,
+            payment_method=body.payment_method,
+            department_id=inv["department_id"],
+            shift_id=shift,
+            user_id=principal.account.id,
+            invoice_id=body.invoice_id,
+            allocations=[a.model_dump() for a in body.allocations],
+            now=now,
+        )
+        audit = SqlAuditStore(uow.session)
+        await audit.append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.receipt_recorded",
+            target_type="payment_receipt",
+            target_id=receipt_id,
+            details={
+                "invoice_id": str(body.invoice_id),
+                "amount_irr": body.amount_irr,
+                "payment_method": body.payment_method,
+                "idempotency_key": key,
+            },
+        )
+        return {
+            "id": str(receipt_id),
             "invoice_id": str(body.invoice_id),
             "amount_irr": body.amount_irr,
             "payment_method": body.payment_method,
-            "idempotency_key": body.idempotency_key,
-        },
+            "replayed": False,
+        }
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.receipt",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    await uow.commit()
-    return {
-        "id": str(receipt_id),
-        "invoice_id": str(body.invoice_id),
-        "amount_irr": body.amount_irr,
-        "payment_method": body.payment_method,
-    }
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 @router.post("/refunds")
-async def record_refund(principal: Principal, uow: Uow, body: RefundIn) -> dict:
+async def record_refund(
+    principal: Principal,
+    uow: Uow,
+    body: RefundIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
     """Record a money-out refund linked to a verified APPLY allocation.
 
     ACR-D0.11 requires cumulative refund ≤ reverse ≤ APPLY. This endpoint
     appends a REVERSE for any shortfall (never mutates the original APPLY),
     then inserts the refund row. Historical receipt facts stay immutable.
     """
-    granted = await load_granted(principal, uow)
-    require(granted, perm.FINANCE_REFUND)
-    finance = SqlFinanceOps(uow.session)
-    await _require_ops(finance)
-    from sqlalchemy import text
+    key = validate_key(idempotency_key or body.idempotency_key)
 
-    now = datetime.now(timezone.utc)
-    refund_id = new_uuid7()
-    number = f"RF{str(refund_id).replace('-', '')[:30]}"
-    shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
-    dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
-    tenant_id = principal.claims.tenant_id
-    receipt = await uow.session.execute(
-        text(
-            """
-            SELECT id, payment_method, instrument_id, verification_evidence_ref
-            FROM payment_receipts
-            WHERE tenant_id = :tenant_id AND id = :receipt_id
-            """
-        ),
-        {
-            "tenant_id": tenant_id,
-            "receipt_id": body.original_receipt_id,
-        },
-    )
-    receipt_row = receipt.mappings().one_or_none()
-    if receipt_row is None:
-        raise NotFound("Original receipt not found", code="receipt_not_found")
-    apply_row = await uow.session.execute(
-        text(
-            """
-            SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
-                   ra.allocation_kind,
-                   COALESCE((
-                     SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
-                     WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
-                   ), 0) AS reversed_irr,
-                   COALESCE((
-                     SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
-                     WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
-                   ), 0) AS refunded_irr
-            FROM receipt_allocations ra
-            WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
-            """
-        ),
-        {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
-    )
-    apply = apply_row.mappings().one_or_none()
-    if apply is None or apply["allocation_kind"] != "APPLY":
-        raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
-    if (
-        apply["receipt_id"] != body.original_receipt_id
-        or apply["invoice_id"] != body.invoice_id
-        or apply["invoice_line_id"] != body.invoice_line_id
-    ):
-        raise ValidationFailed(
-            "Refund linkage does not match the APPLY allocation",
-            code="refund_linkage_mismatch",
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_REFUND)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        from sqlalchemy import text
+
+        now = datetime.now(timezone.utc)
+        refund_id = new_uuid7()
+        number = f"RF{str(refund_id).replace('-', '')[:30]}"
+        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+        dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
+        tenant_id = principal.claims.tenant_id
+        receipt = await uow.session.execute(
+            text(
+                """
+                SELECT id, payment_method, instrument_id, verification_evidence_ref
+                FROM payment_receipts
+                WHERE tenant_id = :tenant_id AND id = :receipt_id
+                """
+            ),
+            {
+                "tenant_id": tenant_id,
+                "receipt_id": body.original_receipt_id,
+            },
         )
-    remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
-    if body.amount_irr > remaining:
-        raise ValidationFailed(
-            "Refund exceeds remaining APPLY balance",
-            code="refund_exceeds_apply",
-            extra={"remaining_irr": remaining},
+        receipt_row = receipt.mappings().one_or_none()
+        if receipt_row is None:
+            raise NotFound("Original receipt not found", code="receipt_not_found")
+        apply_row = await uow.session.execute(
+            text(
+                """
+                SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
+                       ra.allocation_kind,
+                       COALESCE((
+                         SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                         WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
+                       ), 0) AS reversed_irr,
+                       COALESCE((
+                         SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                         WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
+                       ), 0) AS refunded_irr
+                FROM receipt_allocations ra
+                WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
+                """
+            ),
+            {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
         )
-    instrument_id = None
-    evidence = None
-    if body.refund_method == "POS":
-        instrument_id = receipt_row["instrument_id"]
-        if instrument_id is None:
+        apply = apply_row.mappings().one_or_none()
+        if apply is None or apply["allocation_kind"] != "APPLY":
+            raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
+        if (
+            apply["receipt_id"] != body.original_receipt_id
+            or apply["invoice_id"] != body.invoice_id
+            or apply["invoice_line_id"] != body.invoice_line_id
+        ):
             raise ValidationFailed(
-                "POS refund requires original POS instrument",
-                code="missing_pos_instrument",
+                "Refund linkage does not match the APPLY allocation",
+                code="refund_linkage_mismatch",
             )
-        evidence = f"pos-refund-evidence-{refund_id}"
-    # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
-    # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
-    # After this refund, cumulative reverse must be >= cumulative refunds.
-    target_reversed = int(apply["refunded_irr"]) + body.amount_irr
-    reverse_gap = target_reversed - int(apply["reversed_irr"])
-    try:
-        if reverse_gap > 0:
+        remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
+        if body.amount_irr > remaining:
+            raise ValidationFailed(
+                "Refund exceeds remaining APPLY balance",
+                code="refund_exceeds_apply",
+                extra={"remaining_irr": remaining},
+            )
+        instrument_id = None
+        evidence = None
+        if body.refund_method == "POS":
+            instrument_id = receipt_row["instrument_id"]
+            if instrument_id is None:
+                raise ValidationFailed(
+                    "POS refund requires original POS instrument",
+                    code="missing_pos_instrument",
+                )
+            evidence = f"pos-refund-evidence-{refund_id}"
+        # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
+        # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
+        # After this refund, cumulative reverse must be >= cumulative refunds.
+        target_reversed = int(apply["refunded_irr"]) + body.amount_irr
+        reverse_gap = target_reversed - int(apply["reversed_irr"])
+        try:
+            if reverse_gap > 0:
+                await uow.session.execute(
+                    text(
+                        """
+                        INSERT INTO receipt_allocations (
+                          id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
+                          reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
+                          reason_code, occurred_at_utc, created_at_utc
+                        ) VALUES (
+                          :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
+                          :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                        )
+                        """
+                    ),
+                    {
+                        "id": new_uuid7(),
+                        "tenant_id": tenant_id,
+                        "receipt_id": body.original_receipt_id,
+                        "invoice_id": body.invoice_id,
+                        "line_id": body.invoice_line_id,
+                        "alloc_id": body.original_allocation_id,
+                        "amount": reverse_gap,
+                        "user_id": principal.account.id,
+                        "corr": new_uuid7(),
+                        "reason": body.reason_code[:64],
+                        "now": now,
+                    },
+                )
             await uow.session.execute(
                 text(
                     """
-                    INSERT INTO receipt_allocations (
-                      id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
-                      reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
-                      reason_code, occurred_at_utc, created_at_utc
+                    INSERT INTO clinic_payment_refunds (
+                      id, tenant_id, refund_number, original_receipt_id, invoice_id,
+                      invoice_line_id, original_allocation_id, amount_irr, currency_code,
+                      refund_method, instrument_id, verification_evidence_ref, reason_code,
+                      operator_user_id, actor_type, actor_id, department_id, shift_id,
+                      correlation_id, occurred_at_utc, created_at_utc
                     ) VALUES (
-                      :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
-                      :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                      :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
+                      :amount, 'IRR', :method, :instrument, :evidence, :reason,
+                      :user_id, 'STAFF_USER', :user_id, :dept, :shift,
+                      :corr, :now, :now
                     )
                     """
                 ),
                 {
-                    "id": new_uuid7(),
+                    "id": refund_id,
                     "tenant_id": tenant_id,
+                    "number": number,
                     "receipt_id": body.original_receipt_id,
                     "invoice_id": body.invoice_id,
                     "line_id": body.invoice_line_id,
                     "alloc_id": body.original_allocation_id,
-                    "amount": reverse_gap,
+                    "amount": body.amount_irr,
+                    "method": body.refund_method,
+                    "instrument": instrument_id,
+                    "evidence": evidence,
+                    "reason": body.reason_code,
                     "user_id": principal.account.id,
+                    "dept": dept,
+                    "shift": shift,
                     "corr": new_uuid7(),
-                    "reason": body.reason_code[:64],
                     "now": now,
                 },
             )
-        await uow.session.execute(
-            text(
-                """
-                INSERT INTO clinic_payment_refunds (
-                  id, tenant_id, refund_number, original_receipt_id, invoice_id,
-                  invoice_line_id, original_allocation_id, amount_irr, currency_code,
-                  refund_method, instrument_id, verification_evidence_ref, reason_code,
-                  operator_user_id, actor_type, actor_id, department_id, shift_id,
-                  correlation_id, occurred_at_utc, created_at_utc
-                ) VALUES (
-                  :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
-                  :amount, 'IRR', :method, :instrument, :evidence, :reason,
-                  :user_id, 'STAFF_USER', :user_id, :dept, :shift,
-                  :corr, :now, :now
-                )
-                """
-            ),
-            {
-                "id": refund_id,
-                "tenant_id": tenant_id,
-                "number": number,
-                "receipt_id": body.original_receipt_id,
-                "invoice_id": body.invoice_id,
-                "line_id": body.invoice_line_id,
-                "alloc_id": body.original_allocation_id,
-                "amount": body.amount_irr,
-                "method": body.refund_method,
-                "instrument": instrument_id,
-                "evidence": evidence,
-                "reason": body.reason_code,
-                "user_id": principal.account.id,
-                "dept": dept,
-                "shift": shift,
-                "corr": new_uuid7(),
-                "now": now,
+        except Exception as exc:  # noqa: BLE001 — map DB guard failures
+            raise Conflict(
+                "Refund rejected by ledger guards",
+                code="refund_rejected",
+                extra={"detail": str(exc.__class__.__name__)},
+            ) from exc
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.refund_recorded",
+            target_type="payment_refund",
+            target_id=refund_id,
+            details={
+                "amount_irr": body.amount_irr,
+                "original_receipt_id": str(body.original_receipt_id),
+                "original_allocation_id": str(body.original_allocation_id),
+                "reverse_gap_irr": max(0, reverse_gap),
+                "idempotency_key": key,
             },
         )
-    except Exception as exc:  # noqa: BLE001 — map DB guard failures
-        raise Conflict(
-            "Refund rejected by ledger guards",
-            code="refund_rejected",
-            extra={"detail": str(exc.__class__.__name__)},
-        ) from exc
-    await SqlAuditStore(uow.session).append(
-        tenant_id=tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="finance.refund_recorded",
-        target_type="payment_refund",
-        target_id=refund_id,
-        details={
+        return {
+            "id": str(refund_id),
+            "refund_number": number,
             "amount_irr": body.amount_irr,
-            "original_receipt_id": str(body.original_receipt_id),
-            "original_allocation_id": str(body.original_allocation_id),
-            "reverse_gap_irr": max(0, reverse_gap),
-            "idempotency_key": body.idempotency_key,
-        },
+            "replayed": False,
+        }
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.refund",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    await uow.commit()
-    return {"id": str(refund_id), "refund_number": number, "amount_irr": body.amount_irr}
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 class DiscountIn(BaseModel):
@@ -985,6 +1031,7 @@ class AdjustmentIn(BaseModel):
     patient_delta_irr: int
     reason_code: str = Field(min_length=1, max_length=64)
     reason_text: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=64)
 
 
 class DeskCheckoutLineIn(BaseModel):
@@ -1145,86 +1192,106 @@ async def apply_discount(principal: Principal, uow: Uow, body: DiscountIn) -> di
 
 
 @router.post("/adjustments")
-async def create_adjustment(principal: Principal, uow: Uow, body: AdjustmentIn) -> dict:
-    granted = await load_granted(principal, uow)
-    require(granted, perm.FINANCE_ADJUSTMENT)
-    finance = SqlFinanceOps(uow.session)
-    await _require_ops(finance)
-    from sqlalchemy import text
+async def create_adjustment(
+    principal: Principal,
+    uow: Uow,
+    body: AdjustmentIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
 
-    inv = await finance.get_invoice(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if inv is None:
-        raise NotFound("Invoice not found", code="invoice_not_found")
-    if inv["status"] != "POSTED":
-        raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
-    if body.patient_delta_irr == 0:
-        raise ValidationFailed("patient_delta_irr must be non-zero", code="zero_adjustment")
-    if body.adjustment_kind in {
-        "POST_PAYMENT_DISCOUNT",
-        "WRITE_OFF",
-        "CHARGE_CANCELLATION",
-    } and body.patient_delta_irr > 0:
-        raise ValidationFailed(
-            "This adjustment kind requires non-positive patient delta",
-            code="invalid_adjustment_sign",
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_ADJUSTMENT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        from sqlalchemy import text
+
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
         )
-    now = datetime.now(timezone.utc)
-    adj_id = new_uuid7()
-    shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
-    try:
-        await uow.session.execute(
-            text(
-                """
-                INSERT INTO financial_adjustments (
-                  id, tenant_id, invoice_id, invoice_line_id, adjustment_kind,
-                  patient_delta_irr, reason_code, reason_text, operator_user_id,
-                  actor_type, actor_id, department_id, shift_id, correlation_id,
-                  occurred_at_utc, created_at_utc
-                ) VALUES (
-                  :id, :tenant_id, :invoice_id, :line_id, :kind, :delta, :reason, :text,
-                  :user_id, 'STAFF_USER', :user_id, :dept, :shift, :corr, :now, :now
-                )
-                """
-            ),
-            {
-                "id": adj_id,
-                "tenant_id": principal.claims.tenant_id,
-                "invoice_id": body.invoice_id,
-                "line_id": body.invoice_line_id,
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        if inv["status"] != "POSTED":
+            raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
+        if body.patient_delta_irr == 0:
+            raise ValidationFailed("patient_delta_irr must be non-zero", code="zero_adjustment")
+        if body.adjustment_kind in {
+            "POST_PAYMENT_DISCOUNT",
+            "WRITE_OFF",
+            "CHARGE_CANCELLATION",
+        } and body.patient_delta_irr > 0:
+            raise ValidationFailed(
+                "This adjustment kind requires non-positive patient delta",
+                code="invalid_adjustment_sign",
+            )
+        now = datetime.now(timezone.utc)
+        adj_id = new_uuid7()
+        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+        try:
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO financial_adjustments (
+                      id, tenant_id, invoice_id, invoice_line_id, adjustment_kind,
+                      patient_delta_irr, reason_code, reason_text, operator_user_id,
+                      actor_type, actor_id, department_id, shift_id, correlation_id,
+                      occurred_at_utc, created_at_utc
+                    ) VALUES (
+                      :id, :tenant_id, :invoice_id, :line_id, :kind, :delta, :reason, :text,
+                      :user_id, 'STAFF_USER', :user_id, :dept, :shift, :corr, :now, :now
+                    )
+                    """
+                ),
+                {
+                    "id": adj_id,
+                    "tenant_id": principal.claims.tenant_id,
+                    "invoice_id": body.invoice_id,
+                    "line_id": body.invoice_line_id,
+                    "kind": body.adjustment_kind,
+                    "delta": body.patient_delta_irr,
+                    "reason": body.reason_code,
+                    "text": body.reason_text,
+                    "user_id": principal.account.id,
+                    "dept": inv["department_id"],
+                    "shift": shift,
+                    "corr": new_uuid7(),
+                    "now": now,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise Conflict(
+                "Adjustment rejected by ledger guards",
+                code="adjustment_rejected",
+                extra={"detail": str(exc.__class__.__name__)},
+            ) from exc
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.adjustment_recorded",
+            target_type="financial_adjustment",
+            target_id=adj_id,
+            details={
                 "kind": body.adjustment_kind,
-                "delta": body.patient_delta_irr,
-                "reason": body.reason_code,
-                "text": body.reason_text,
-                "user_id": principal.account.id,
-                "dept": inv["department_id"],
-                "shift": shift,
-                "corr": new_uuid7(),
-                "now": now,
+                "patient_delta_irr": body.patient_delta_irr,
+                "invoice_id": str(body.invoice_id),
             },
         )
-    except Exception as exc:  # noqa: BLE001
-        raise Conflict(
-            "Adjustment rejected by ledger guards",
-            code="adjustment_rejected",
-            extra={"detail": str(exc.__class__.__name__)},
-        ) from exc
-    await SqlAuditStore(uow.session).append(
+        return {"id": str(adj_id), "invoice_id": str(body.invoice_id), "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
         tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="finance.adjustment_recorded",
-        target_type="financial_adjustment",
-        target_id=adj_id,
-        details={
-            "kind": body.adjustment_kind,
-            "patient_delta_irr": body.patient_delta_irr,
-            "invoice_id": str(body.invoice_id),
-        },
+        principal_id=principal.claims.principal_id,
+        scope="finance.adjustment",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    await uow.commit()
-    return {"id": str(adj_id), "invoice_id": str(body.invoice_id)}
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 @router.post("/desk-checkout")

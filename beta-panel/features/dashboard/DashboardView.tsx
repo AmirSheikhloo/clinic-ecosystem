@@ -302,7 +302,10 @@ export function DashboardView() {
           offset={offset}
           onOffsetChange={setOffset}
           total={day.data?.total ?? 0}
-          onOpenFinance={setFinanceTarget}
+          onOpenFinance={(target) => {
+            setDetailAppointmentId(null);
+            setFinanceTarget(target);
+          }}
           onOpenAppointment={(id, mode = "view") => { setDetailMode(mode); setDetailAppointmentId(id); }}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
@@ -337,7 +340,10 @@ export function DashboardView() {
             }
           }}
           onChanged={bump}
-          onOpenFinance={setFinanceTarget}
+          onOpenFinance={(target) => {
+            setDetailAppointmentId(null);
+            setFinanceTarget(target);
+          }}
         />
       ) : null}
     </main>
