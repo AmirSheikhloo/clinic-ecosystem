@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `953cb78`
+**Last updated:** 2026-11-29 · tip `a978193`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -19,7 +19,7 @@
 | WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance deep-link; courses list store method restored | |
-| WS06 | Appointment list | TESTED | Channel/pool server filters (accurate totals); waiting-room CHECKED_IN; list status→URL; terminal read-only | e0a5c17 |
+| WS06 | Appointment list | TESTED | Channel/pool SQL+URL filters; waiting-room CHECKED_IN; status/service/resource URL; terminal read-only | a978193 |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `a00fc55` CI in flight (M0 push SUCCESS); waiting-room URL e2e asserts `status=CHECKED_IN`; FE unit 126 PASS | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `a978193` CI in flight; waiting-room/channel/pool URL e2e PASS; FE 126; py unit 210+ | |
 
 ## Material assumptions
 
@@ -131,3 +131,6 @@
 | checkpoint-44 | e0a5c17 | Waitlist/multi-cart FA; print Tehran time; waiting-room URL e2e |
 | checkpoint-45 | 46e721e | Management GET booking_channel/capacity_pool; FE list uses server filters |
 | checkpoint-46 | 953cb78 | Eligibility list joins practitioner resource names |
+| checkpoint-47 | 46e721e..9b5629a | Management channel/pool API + SQL filters |
+| checkpoint-48 | f64d07e | List channel/pool URL soft-nav + e2e |
+| checkpoint-49 | a978193 | Unify CHECKED_IN FA label «حضور ثبت‌شده» |
