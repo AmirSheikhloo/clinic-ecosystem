@@ -51,6 +51,13 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
 
   await row.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-status")).toContainText("نیازمند تعیین وضعیت");
+  await expect(dialog.getByTestId("appointment-complete")).toHaveCSS("background-color", "rgb(4, 120, 87)");
+  await expect(dialog.getByTestId("appointment-cancel")).toHaveCSS("background-color", "rgb(220, 38, 38)");
+  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("background-color", "rgb(194, 65, 12)");
+  const financeAction = dialog.getByTestId("appointment-open-finance");
+  if (await financeAction.isVisible()) {
+    await expect(financeAction).toHaveCSS("background-color", "rgb(14, 116, 144)");
+  }
   // Accidental check-in correction path (distinct from cancel/complete).
   await dialog.getByTestId("appointment-correct-status").click();
   await expect(dialog.getByTestId("appointment-correct-panel")).toBeVisible();

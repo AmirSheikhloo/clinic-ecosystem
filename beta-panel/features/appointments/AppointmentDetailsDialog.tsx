@@ -222,7 +222,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <div className="grid grid-cols-2 gap-2">
                   {onOpenFinance && can(P.financeInvoiceView) ? (
                     <Button
-                      variant="primary" icon="wallet"
+                      variant="primary" className="ds-appointment-finance-action" icon="wallet"
                       disabled={!!busy || reviewBusy}
                       data-testid="appointment-open-finance"
                       onClick={() =>
@@ -256,7 +256,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     </Button>
                   ) : null}
                   {detail.can_complete ? (
-                    <Button icon="check" loading={busy === "complete"} disabled={!!busy} onClick={() => void runLifecycle("complete")} data-testid="appointment-complete">
+                    <Button className="ds-appointment-complete-action" icon="check" loading={busy === "complete"} disabled={!!busy} onClick={() => void runLifecycle("complete")} data-testid="appointment-complete">
                       انجام شد
                     </Button>
                   ) : null}
@@ -271,7 +271,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     </Button>
                   ) : null}
                   {detail.can_cancel ? (
-                    <Button variant="danger-solid" icon="close" disabled={!!busy} onClick={() => setMode("cancel")} data-testid="appointment-cancel">
+                    <Button variant="danger-solid" className="ds-appointment-cancel-action" icon="close" disabled={!!busy} onClick={() => setMode("cancel")} data-testid="appointment-cancel">
                       لغو نوبت
                     </Button>
                   ) : null}

@@ -14,14 +14,14 @@ Source changes: `107ccd3da66530fc76acf2b8e33eb5ae162a11c3`, `17520e43bc7ee4dffc5
 - Appointment details must use the SAME OperationalStatusBadge and due-state helper as dashboard. CHECKED_IN is an internal status, not a visible green «حضور ثبت‌شده» badge. Never reintroduce that label as an appointment badge. Real check-in action/facts are not removed.
 - Replace four timestamps in the primary detail card with one clearly scheduled «زمان نوبت»; never imply scheduled values are actual service start/end.
 - Practitioner name visible; use «درمانگر» not «ارائه‌دهنده» in drawer; display only real allocated/projection names.
-- Financial management filled teal; exceptional correction filled dark amber; cancellation filled red/white; correction cancel red/white. Existing command semantics unchanged.
+- PO-approved revised palette 2 (supersedes earlier colors): financial management teal #0E7490, completion emerald #047857 (darker than the #059669 mockup for white-text contrast), cancellation red #DC2626, exceptional correction orange #C2410C, all with white text. Correction cancel remains red/white. Hover darkens each respective color; do not make finance and completion the same color. Scoped to drawer actions. Existing command semantics unchanged.
 - Historical late entry is separate from exceptional correction; collapsed, explained; existing validated capability retained for now.
 - SelectMenu selection is persistent, hover is transient, keyboard focus distinct. Do not restore an is-active filled background on pointer movement.
 - Preserve all prior approved UI decisions.
 
 ## Integration protocol
 
-Cursor must finish a coherent checkpoint and push it before integration. Fetch the isolated branch, reconcile all three commits in order (cherry-pick is preferred; do not overwrite whole files). Resolve conflicts preserving both latest functional work and the above PO UI requirements. Record resulting commit(s) in Task35 tracker. Run typecheck, FE unit, targeted Playwright (dashboard-roles, appointment-lifecycle, relevant finance and responsive suites), full CI on integrated PR tip. Capture actual desktop/mobile UI screenshots. Do not report unexecuted tests as passed. If a regression requires adapting a protected UI requirement, document why and preserve its intent.
+Cursor must finish a coherent checkpoint and push it before integration. Fetch the isolated branch, reconcile all UI branch commits through its latest tip in order (including the follow-up palette revision) (cherry-pick is preferred; do not overwrite whole files). Resolve conflicts preserving both latest functional work and the above PO UI requirements. Record resulting commit(s) in Task35 tracker. Run typecheck, FE unit, targeted Playwright (dashboard-roles, appointment-lifecycle, relevant finance and responsive suites), full CI on integrated PR tip. Capture actual desktop/mobile UI screenshots. Do not report unexecuted tests as passed. If a regression requires adapting a protected UI requirement, document why and preserve its intent.
 
 ## Finance handoff — separate functional scope
 

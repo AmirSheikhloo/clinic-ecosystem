@@ -186,14 +186,42 @@
     background: var(--ds-danger);
     color: #fff;
   }
+  /* PO-approved palette 2, orange correction. Scoped to appointment actions. */
+  .ds-appointment-finance-action.ds-btn-primary {
+    background: #0e7490;
+    border-color: #0e7490;
+    color: #fff;
+  }
+  .ds-appointment-finance-action.ds-btn-primary:hover:not(:disabled) {
+    background: #155e75;
+    border-color: #155e75;
+  }
+  .ds-appointment-complete-action.ds-btn-primary {
+    background: #047857;
+    border-color: #047857;
+    color: #fff;
+  }
+  .ds-appointment-complete-action.ds-btn-primary:hover:not(:disabled) {
+    background: #065f46;
+    border-color: #065f46;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid:hover:not(:disabled) {
+    background: #b91c1c;
+    border-color: #b91c1c;
+  }
   .ds-appointment-correct-action.ds-btn-primary {
-    background: #92400e;
-    border-color: #92400e;
+    background: #c2410c;
+    border-color: #c2410c;
     color: #fff;
   }
   .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
-    background: #78350f;
-    border-color: #78350f;
+    background: #9a3412;
+    border-color: #9a3412;
   }
 
   .ds-spinner {
