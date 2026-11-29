@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `1e3eec6` (R-043 staff URL + FA map)
+**Last updated:** 2026-11-29 · tip `942219a` (soft-nav e2e 20 PASS)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `1e3eec6` CI in flight | 1e3eec6 |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; local Task35 e2e **20 PASS** | |
 
 ## Material assumptions
 
@@ -157,3 +157,5 @@
 | checkpoint-70 | 7137851 | finance-quick/draft/discount idempotency; post version race; patient_balance paging; invoice service_id scope; desk URL sync |
 | checkpoint-71 | 8acb81a | R-042: catalog q soft-nav; depts VIEW\|MANAGE; staff_kind FA; patients register sync; desk stage+catalog refresh |
 | checkpoint-72 | 1e3eec6 | R-043: staff q URL writeback; remaining course/inventory/notification FA codes |
+| checkpoint-73 | 10ebbe8 | Desk catalog focus throttle; access account search digit normalize |
+| checkpoint-74 | 942219a | Deeplink e2e +2 (patients register, catalog q); Task35 batch **20 PASS** |

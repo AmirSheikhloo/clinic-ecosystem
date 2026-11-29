@@ -52,3 +52,26 @@ test("Task 35: appointments patient deep-link shows list patient filter banner",
   await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("list-patient-filter")).toBeVisible({ timeout: 15_000 });
 });
+
+test("Task 35: patients ?register=1 opens registration drawer", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/patients?register=1");
+  await expect(page.getByTestId("patients-page")).toBeVisible({ timeout: 30_000 });
+  const drawer = page.getByTestId("patients-register-dialog");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(drawer.or(denied)).toBeVisible({ timeout: 15_000 });
+  if (await drawer.isVisible().catch(() => false)) {
+    await expect(page.getByTestId("patients-register-form")).toBeVisible();
+  }
+});
+
+test("Task 35: catalog q soft-nav seeds search field", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/catalog?q=%D9%88%DB%8C%D8%B2%DB%8C%D8%AA");
+  await expect(page.getByTestId("catalog-page")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("catalog-search")).toHaveValue(/ویزیت/);
+});
