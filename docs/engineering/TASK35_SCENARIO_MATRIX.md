@@ -15,6 +15,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
 | 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
 | 11 | Full cash payment | VERIFIED | Desk cashier + finance drawer/workspace; draft≠checkout parity; desk-cashier e2e |
+| 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` opens `appointment-dialog`; Task35 dashboard-lifecycle e2e |
 | 12 | Full POS payment | SUPPORTED | Same paths, POS method |
 | 13 | Partial payment | SUPPORTED | Cashier pay amount; finance receive |
 | 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund; repay UI blocked after refund |
