@@ -13,6 +13,7 @@ import { buildQuery } from "@/lib/api";
 import { rangeBoundsUtc, visibleRange, type CalendarView } from "@/lib/calendar/jalali-grid";
 import { shiftTehranYmd, tehranTodayYmd } from "@/lib/client";
 import { parseUuidQueryParam } from "@/lib/deep-links";
+import { bookingChannelLabel, capacityPoolLabel } from "@/lib/format/status";
 import { P } from "@/lib/permissions";
 import { CATALOG_CACHE_MS } from "@/lib/query-cache";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -158,9 +159,11 @@ export function AppointmentsView() {
       service_id: filters.serviceId,
       resource_id: filters.resourceId,
       status: filters.status,
+      booking_channel: listChannel || undefined,
+      capacity_pool: listPool || undefined,
       limit: CALENDAR_LIMIT,
     })}`;
-  }, [range, filters]);
+  }, [range, filters, listChannel, listPool]);
 
   const calendar = useApiQuery<CalendarResponse>(
     allowed && calendarMode && path ? path : null,
@@ -216,6 +219,26 @@ export function AppointmentsView() {
         sortKey={sortKey}
         onSortKeyChange={setSortKey}
       />
+      {calendarMode && (listChannel || listPool) ? (
+        <Alert tone="info" testId="calendar-channel-pool-hint">
+          تقویم با فیلتر{" "}
+          {[listChannel ? bookingChannelLabel(listChannel) : null, listPool ? capacityPoolLabel(listPool) : null]
+            .filter(Boolean)
+            .join(" / ")}{" "}
+          هم‌خوان با فهرست است. برای تغییر فیلتر به نمای فهرست بروید یا{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              setListChannel("");
+              setListPool("");
+            }}
+          >
+            فیلتر کانال/ظرفیت را بردارید
+          </button>
+          .
+        </Alert>
+      ) : null}
       {mode === "list" ? (
         <AppointmentListView
           dateYmd={anchor}

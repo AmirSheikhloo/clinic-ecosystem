@@ -156,20 +156,42 @@ async def list_eligibility(
         ),
         params,
     )
-    return {
-        "items": [
-            {
-                "id": str(r["id"]),
-                "service_id": str(r["service_id"]),
-                "service_name": r["service_name"],
-                "practitioner_mapping_id": str(r["practitioner_mapping_id"]),
-                "bookable_resource_id": str(r["bookable_resource_id"]),
-                "practitioner_name": r["practitioner_name"],
-                "is_active": r["is_active"],
-            }
-            for r in result.mappings().all()
-        ]
-    }
+    items = [
+        {
+            "id": str(r["id"]),
+            "service_id": str(r["service_id"]),
+            "service_name": r["service_name"],
+            "practitioner_mapping_id": str(r["practitioner_mapping_id"]),
+            "bookable_resource_id": str(r["bookable_resource_id"]),
+            "practitioner_name": r["practitioner_name"],
+            "is_active": r["is_active"],
+        }
+        for r in result.mappings().all()
+    ]
+    # Practitioners with a mapping row — needed so first-time service links can be created.
+    mappings = await uow.session.execute(
+        text(
+            """
+            SELECT spr.id AS practitioner_mapping_id, spr.bookable_resource_id,
+                   br.resource_name AS practitioner_name
+            FROM staff_practitioner_resources spr
+            JOIN bookable_resources br
+              ON br.tenant_id = spr.tenant_id AND br.id = spr.bookable_resource_id
+            WHERE spr.tenant_id = :tenant_id
+            ORDER BY br.resource_name, spr.id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id},
+    )
+    available_mappings = [
+        {
+            "practitioner_mapping_id": str(r["practitioner_mapping_id"]),
+            "bookable_resource_id": str(r["bookable_resource_id"]),
+            "practitioner_name": r["practitioner_name"],
+        }
+        for r in mappings.mappings().all()
+    ]
+    return {"items": items, "available_mappings": available_mappings}
 
 
 @router.post("/eligibility")
@@ -477,7 +499,14 @@ async def list_lots(
                    COALESCE((
                      SELECT SUM(m.quantity_delta) FROM stock_movements m
                      WHERE m.tenant_id = l.tenant_id AND m.lot_id = l.id
-                   ), 0) AS on_hand
+                   ), 0) AS on_hand,
+                   (
+                     SELECT m.id FROM stock_movements m
+                     WHERE m.tenant_id = l.tenant_id AND m.lot_id = l.id
+                       AND m.movement_kind = 'WRITE_OFF'
+                     ORDER BY m.occurred_at_utc DESC, m.id DESC
+                     LIMIT 1
+                   ) AS last_write_off_movement_id
             FROM inventory_lots l
             JOIN inventory_items i ON i.tenant_id = l.tenant_id AND i.id = l.item_id
             WHERE {where}
@@ -497,6 +526,9 @@ async def list_lots(
                 "lot_status": r["lot_status"],
                 "expires_on": r["expires_on"].isoformat() if r["expires_on"] else None,
                 "quantity_on_hand": int(r["on_hand"]),
+                "last_write_off_movement_id": (
+                    str(r["last_write_off_movement_id"]) if r["last_write_off_movement_id"] else None
+                ),
             }
             for r in result.mappings().all()
         ]

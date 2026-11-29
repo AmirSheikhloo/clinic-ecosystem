@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `ef01355`
+**Tip at last draft update:** `62c824d`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -55,6 +55,13 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Desk: clear draft/queued lines on patient switch/clear (R-001)
 - List offset reset on patient deep-link; details dialog remount by id/mode; finance drawer selection reset
 - Waitlist → desk deep-link carries `service=`; hide clinic-wide finance summary under `?patient=`
+- Waitlist list returns `total` + FE pagination; preferred window create/display
+- Ops eligibility exposes `available_mappings` for first-time practitioner links
+- Inventory lots expose `last_write_off_movement_id` so return survives reload
+- Online booking toasts carry actionable `href` deep-links
+- Multi-cart unbound hint only when lines lack appointment binds
+- Calendar GET honors `booking_channel` / `capacity_pool` (parity with list)
+- Desk clear-patient also resets insurance + preferred practitioner UI state
 
 ## Blockers (unchanged authority)
 

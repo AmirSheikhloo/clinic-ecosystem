@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `ef01355`
+**Last updated:** 2026-11-29 · tip `62c824d`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -20,11 +20,11 @@
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance+appointments patient deep-links; courses `service_name` | |
 | WS06 | Appointment list | TESTED | Channel/pool SQL+URL; patient filter deep-link; unrestricted count_calendar totals; bulk clear+hint | |
-| WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
+| WS07 | Calendar (D/W/M) | TESTED | Soft-nav sync; day now-indicator; channel/pool filters apply to calendar API | |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
-| WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
-| WS11 | Online booking ops | PARTIALLY COMPLETED | Review ack + online closures config | |
+| WS10 | Waiting list | TESTED | Pagination+total; preferred window create/display; desk service deep-link; convert API BLOCKED | |
+| WS11 | Online booking ops | IMPLEMENTED | Review ack; toast deep_link to appointments; online closures config | |
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
@@ -35,7 +35,7 @@
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert + practitioner names, closures, inventory return, reminder health | 953cb78 |
+| WS22 | Operational configuration | TESTED | Eligibility `available_mappings`; inventory return via `last_write_off_movement_id`; closures | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist; resource search kind + FA subtitle; catalog deep-link | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `4edf93c`; Task35 e2e **14 PASS** (incl. patient list deep-link); FE 127; py 211/1s; CI on tip | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **127 PASS**; py **315/1s**; R-004…R-012 residual batch; CI awaited on tip | |
 
 ## Material assumptions
 
@@ -140,3 +140,4 @@
 | checkpoint-53 | 4edf93c | Inventory closed residuals; Task35 Playwright batch **14 PASS** on rebuilt panel |
 | checkpoint-54 | 9be38b5 | Clear-all filters also clears patient deep-link; reception.spec 2 PASS on rebuilt panel |
 | checkpoint-55 | ef01355 | R-001 desk draft clear on patient switch; R-002/003/005/010 soft-nav contamination |
+| checkpoint-56 | 62c824d | R-004 waitlist total/pagination; R-006 available_mappings; R-007 lot write-off id; R-008 toast href; R-009 multi-cart hint; R-011 preferred window; R-012 calendar channel/pool |

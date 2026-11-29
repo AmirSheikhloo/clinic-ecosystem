@@ -27,6 +27,7 @@ type LotList = {
     lot_status: string;
     quantity_on_hand: number;
     expires_on: string | null;
+    last_write_off_movement_id?: string | null;
   }>;
 };
 type EligList = {
@@ -36,6 +37,11 @@ type EligList = {
     practitioner_mapping_id: string;
     practitioner_name?: string | null;
     is_active: boolean;
+  }[];
+  available_mappings?: {
+    practitioner_mapping_id: string;
+    bookable_resource_id: string;
+    practitioner_name?: string | null;
   }[];
 };
 type ServiceList =
@@ -119,13 +125,15 @@ export function OpsConfigView() {
   const [eligMsg, setEligMsg] = useState<string | null>(null);
   const mappingOptions = useMemo(() => {
     const seen = new Map<string, string>();
+    const labelFor = (id: string, name?: string | null) =>
+      name?.trim() || `نگاشت درمانگر ${id.slice(0, 8)}`;
+    for (const row of elig.data?.available_mappings ?? []) {
+      seen.set(row.practitioner_mapping_id, labelFor(row.practitioner_mapping_id, row.practitioner_name));
+    }
+    // Fall back to linked rows when available_mappings is empty (older API).
     for (const row of elig.data?.items ?? []) {
       if (!seen.has(row.practitioner_mapping_id)) {
-        const name = row.practitioner_name?.trim();
-        seen.set(
-          row.practitioner_mapping_id,
-          name ? name : `نگاشت درمانگر ${row.practitioner_mapping_id.slice(0, 8)}`,
-        );
+        seen.set(row.practitioner_mapping_id, labelFor(row.practitioner_mapping_id, row.practitioner_name));
       }
     }
     return [...seen.entries()].map(([id, label]) => ({ value: id, label }));
@@ -504,12 +512,14 @@ export function OpsConfigView() {
                     خروج از رده ۱ واحد
                   </Button>
                 ) : null}
-                {can(P.inventoryAdjust) && lastWriteOffByLot[lot.id] ? (
+                {can(P.inventoryAdjust) &&
+                (lastWriteOffByLot[lot.id] || lot.last_write_off_movement_id) ? (
                   <Button
                     size="sm"
                     variant="subtle"
                     onClick={async () => {
-                      const original = lastWriteOffByLot[lot.id];
+                      const original =
+                        lastWriteOffByLot[lot.id] || lot.last_write_off_movement_id || null;
                       if (!original) return;
                       setInvError(null);
                       const result = await apiJson("/api/v1/ops/inventory/return", {

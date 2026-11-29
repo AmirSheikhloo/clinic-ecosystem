@@ -53,6 +53,27 @@ class SqlWaitlistOps:
         )
         return int(result.mappings().one()["c"])
 
+    def _entry_filters(
+        self, *, tenant_id: UUID, status: str | None
+    ) -> tuple[list[str], dict[str, Any]]:
+        clauses = ["w.tenant_id = :tenant_id"]
+        params: dict[str, Any] = {"tenant_id": tenant_id}
+        if status:
+            clauses.append("w.status = :status")
+            params["status"] = status
+        return clauses, params
+
+    async def count_entries(self, *, tenant_id: UUID, status: str | None = None) -> int:
+        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status)
+        result = await self._session.execute(
+            text(
+                "SELECT COUNT(*) AS c FROM appointment_waitlist_entries w "
+                f"WHERE {' AND '.join(clauses)}"
+            ),
+            params,
+        )
+        return int(result.mappings().one()["c"])
+
     async def list_entries(
         self,
         *,
@@ -61,15 +82,8 @@ class SqlWaitlistOps:
         limit: int,
         offset: int,
     ) -> list[dict[str, Any]]:
-        clauses = ["w.tenant_id = :tenant_id"]
-        params: dict[str, Any] = {
-            "tenant_id": tenant_id,
-            "limit": limit,
-            "offset": offset,
-        }
-        if status:
-            clauses.append("w.status = :status")
-            params["status"] = status
+        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status)
+        params = {**params, "limit": limit, "offset": offset}
         where = " AND ".join(clauses)
         result = await self._session.execute(
             text(

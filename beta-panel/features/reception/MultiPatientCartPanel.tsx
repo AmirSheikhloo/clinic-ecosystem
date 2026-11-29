@@ -167,9 +167,13 @@ export function MultiPatientCartPanel({
 
   return (
     <section className="ds-card space-y-3 p-4" aria-label="سبد چندبیمار موقت" data-testid="multi-patient-cart">
-      <Alert tone="info" testId="multi-cart-unlinked-hint">
-        تسویه سبد چندنفره فعلاً بدون پیوند نوبت انجام می‌شود (شارژ پذیرش دستی). برای صورتحساب متصل به نوبت از میز پذیرش تک‌بیمار استفاده کنید.
-      </Alert>
+      {slots.some((slot) =>
+        slot.lines.some((line) => !appointmentIdForLine(line, bookingsByPatientId[slot.patient.patient_profile_id] ?? null)),
+      ) ? (
+        <Alert tone="info" testId="multi-cart-unlinked-hint">
+          برخی ردیف‌های سبد هنوز به نوبت پیوند نشده‌اند و به‌صورت شارژ دستی پذیرش تسویه می‌شوند. ردیف‌های پیوندخورده از شناسه نوبت استفاده می‌کنند.
+        </Alert>
+      ) : null}
 
       <div>
         <h2 className="ds-section-title">سبد چندبیمار (موقت)</h2>

@@ -10,14 +10,20 @@ import { SelectField } from "@/components/forms/SelectField";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
+import { formatJalaliDateTime, formatTehranTime } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
 import { waitlistStatusLabel, waitlistStatusTone } from "@/lib/format/status";
+import { clampOffset } from "@/lib/pagination";
 import { P } from "@/lib/permissions";
 import { normalizeInputDigits } from "@/lib/format/digits";
+import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/tehran";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useDebouncedValue } from "@/lib/use-debounced";
+
+const WAITLIST_PAGE_SIZE = 50;
 
 type WaitlistItem = {
   id: string;
@@ -34,7 +40,13 @@ type WaitlistItem = {
   aggregate_version: number;
 };
 
-type WaitlistResponse = { items: WaitlistItem[]; limit: number; offset: number };
+type WaitlistResponse = {
+  items: WaitlistItem[];
+  total?: number;
+  limit: number;
+  offset: number;
+  truncated?: boolean;
+};
 type ServiceRow = { id: string; service_name: string; is_active?: boolean };
 type ServicesResponse = { items?: ServiceRow[] } | ServiceRow[];
 type PatientHit = {
@@ -63,6 +75,7 @@ export function WaitlistView() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("OPEN");
+  const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 200);
 
@@ -73,13 +86,17 @@ export function WaitlistView() {
   const [serviceId, setServiceId] = useState("");
   const [priority, setPriority] = useState(100);
   const [notes, setNotes] = useState("");
+  const [preferredDate, setPreferredDate] = useState(() => tehranTodayYmd());
+  const [preferredStart, setPreferredStart] = useState("");
+  const [preferredEnd, setPreferredEnd] = useState("");
   const [creating, setCreating] = useState(false);
 
   const allowed = can(P.waitlistView) || can(P.waitlistManage);
   const listPath =
     status === "ready" && allowed
       ? `/api/v1/waitlist/entries${buildQuery({
-          limit: 50,
+          limit: WAITLIST_PAGE_SIZE,
+          offset,
           status: statusFilter || undefined,
         })}`
       : null;
@@ -163,6 +180,19 @@ export function WaitlistView() {
       setActionError("بیمار و خدمت الزامی است");
       return;
     }
+    let preferred_start_utc: string | null = null;
+    let preferred_end_utc: string | null = null;
+    if (preferredStart && preferredEnd) {
+      preferred_start_utc = tehranLocalToUtcIso(`${preferredDate}T${preferredStart}`);
+      preferred_end_utc = tehranLocalToUtcIso(`${preferredDate}T${preferredEnd}`);
+      if (new Date(preferred_end_utc).getTime() <= new Date(preferred_start_utc).getTime()) {
+        setActionError("پایان بازهٔ ترجیحی باید بعد از شروع باشد");
+        return;
+      }
+    } else if (preferredStart || preferredEnd) {
+      setActionError("برای بازهٔ ترجیحی، هم شروع و هم پایان را وارد کنید");
+      return;
+    }
     setCreating(true);
     setActionError(null);
     setActionMsg(null);
@@ -173,6 +203,8 @@ export function WaitlistView() {
         service_id: serviceId,
         priority,
         notes: notes.trim() || null,
+        preferred_start_utc,
+        preferred_end_utc,
       },
       fallbackMessage: "ثبت در لیست انتظار ناموفق بود",
     });
@@ -187,7 +219,11 @@ export function WaitlistView() {
     setPatientQuery("");
     setServiceId("");
     setNotes("");
+    setPreferredStart("");
+    setPreferredEnd("");
+    setPreferredDate(tehranTodayYmd());
     setPriority(100);
+    setOffset(0);
     setStatusFilter("OPEN");
     setRefresh((v) => v + 1);
   }
@@ -272,6 +308,38 @@ export function WaitlistView() {
                 data-testid="waitlist-priority"
               />
             </label>
+            <label className="text-sm">
+              تاریخ ترجیحی (اختیاری)
+              <input
+                type="date"
+                className="ds-input mt-1"
+                value={preferredDate}
+                onChange={(e) => setPreferredDate(e.target.value)}
+                data-testid="waitlist-preferred-date"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-sm">
+                از ساعت
+                <input
+                  type="time"
+                  className="ds-input mt-1"
+                  value={preferredStart}
+                  onChange={(e) => setPreferredStart(e.target.value)}
+                  data-testid="waitlist-preferred-start"
+                />
+              </label>
+              <label className="text-sm">
+                تا ساعت
+                <input
+                  type="time"
+                  className="ds-input mt-1"
+                  value={preferredEnd}
+                  onChange={(e) => setPreferredEnd(e.target.value)}
+                  data-testid="waitlist-preferred-end"
+                />
+              </label>
+            </div>
             <label className="text-sm md:col-span-2">
               یادداشت (اختیاری)
               <input
@@ -300,7 +368,10 @@ export function WaitlistView() {
           label="وضعیت"
           value={statusFilter}
           data-testid="waitlist-status-filter"
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setOffset(0);
+          }}
         >
           {STATUS_FILTERS.map((s) => (
             <option key={s.value || "all"} value={s.value}>
@@ -342,6 +413,12 @@ export function WaitlistView() {
                 <p className="text-sm text-[var(--ds-text-muted)]">
                   {item.service_name} · اولویت {formatCount(item.priority)}
                 </p>
+                {item.preferred_start_utc && item.preferred_end_utc ? (
+                  <p className="mt-1 text-xs text-[var(--ds-text-muted)]" data-testid="waitlist-preferred-window">
+                    بازه ترجیحی: {formatJalaliDateTime(item.preferred_start_utc)} –{" "}
+                    {formatTehranTime(item.preferred_end_utc)}
+                  </p>
+                ) : null}
                 {item.notes ? <p className="mt-1 text-xs text-[var(--ds-text-muted)]">{item.notes}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -415,6 +492,15 @@ export function WaitlistView() {
           ))}
         </ul>
       )}
+
+      {query.data && (query.data.total ?? 0) > 0 ? (
+        <Pagination
+          total={query.data.total ?? query.data.items.length}
+          limit={WAITLIST_PAGE_SIZE}
+          offset={clampOffset(query.data.total ?? query.data.items.length, WAITLIST_PAGE_SIZE, offset)}
+          onOffsetChange={setOffset}
+        />
+      ) : null}
     </main>
   );
 }

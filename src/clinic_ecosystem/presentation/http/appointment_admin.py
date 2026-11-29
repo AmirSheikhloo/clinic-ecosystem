@@ -193,6 +193,8 @@ async def calendar(
     resource_id: UUID | None = None,
     patient_profile_id: UUID | None = None,
     status_filter: Annotated[str | None, Query(alias="status", max_length=32)] = None,
+    booking_channel: Annotated[str | None, Query(max_length=32)] = None,
+    capacity_pool: Annotated[str | None, Query(max_length=16)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 300,
 ) -> dict:
     require(await load_granted(principal, uow), perm.APPOINTMENTS_LIST)
@@ -209,12 +211,15 @@ async def calendar(
         return {"items": [], "truncated": False, "limit": limit, "aggregates": empty_agg}
     if status_filter and status_filter not in CALENDAR_STATUSES:
         raise ValidationFailed("Unknown status filter", code="invalid_status")
+    validate_management_channel_filters(booking_channel, capacity_pool)
     # Fetch full period window for authoritative aggregates, then page items.
     rows = await SqlAppointmentAdmin(uow.session).list_calendar(
         tenant_id=principal.claims.tenant_id,
         start_at_utc=start, end_at_utc=end,
         service_id=service_id, resource_id=resource_id,
         status=status_filter, patient_profile_id=patient_profile_id,
+        booking_channel=booking_channel,
+        capacity_pool=capacity_pool,
         limit=2000,
     )
     scoped = filter_rows_by_scope(scopes, [dict(r) for r in rows])

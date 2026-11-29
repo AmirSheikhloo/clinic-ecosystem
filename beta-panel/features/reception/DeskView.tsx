@@ -134,6 +134,12 @@ export function DeskView() {
     );
   }
 
+  function clearPatientContext() {
+    desk.clearPatient();
+    setInsuranceCode("NONE");
+    setPreferredPractitionerId("");
+  }
+
   function startNext() {
     desk.startNext();
     setInsuranceCode("NONE");
@@ -256,7 +262,7 @@ export function DeskView() {
                     document.querySelector<HTMLElement>("[data-testid='service-select-input']")?.focus(),
                   );
                 }}
-                onClear={desk.clearPatient}
+                onClear={clearPatientContext}
                 inputRef={searchInput}
               />
               <SearchableCombobox

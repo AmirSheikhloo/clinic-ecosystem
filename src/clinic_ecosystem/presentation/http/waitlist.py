@@ -57,8 +57,10 @@ async def list_waitlist(
     ops = SqlWaitlistOps(uow.session)
     if not await ops.schema_ready():
         raise Conflict("Ops waitlist schema unavailable", code="ops_schema_unavailable")
+    tenant_id = principal.claims.tenant_id
+    total = await ops.count_entries(tenant_id=tenant_id, status=status)
     rows = await ops.list_entries(
-        tenant_id=principal.claims.tenant_id,
+        tenant_id=tenant_id,
         status=status,
         limit=limit,
         offset=offset,
@@ -86,8 +88,10 @@ async def list_waitlist(
             }
             for r in rows
         ],
+        "total": total,
         "limit": limit,
         "offset": offset,
+        "truncated": (offset + len(rows)) < total,
     }
 
 

@@ -5,10 +5,10 @@ import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 
 export type ToastTone = "ok" | "danger" | "info";
-type ToastItem = { id: number; tone: ToastTone; message: string; leaving: boolean };
+type ToastItem = { id: number; tone: ToastTone; message: string; href?: string; leaving: boolean };
 
 type ToastApi = {
-  notify: (tone: ToastTone, message: string) => void;
+  notify: (tone: ToastTone, message: string, opts?: { href?: string }) => void;
   success: (message: string) => void;
   failure: (message: string) => void;
 };
@@ -37,9 +37,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const notify = useCallback(
-    (tone: ToastTone, message: string) => {
+    (tone: ToastTone, message: string, opts?: { href?: string }) => {
       const id = nextId.current++;
-      setItems((current) => [...current.slice(-(MAX_VISIBLE - 1)), { id, tone, message, leaving: false }]);
+      setItems((current) => [
+        ...current.slice(-(MAX_VISIBLE - 1)),
+        { id, tone, message, href: opts?.href, leaving: false },
+      ]);
       window.setTimeout(() => dismiss(id), LIFETIME_MS[tone]);
     },
     [dismiss],
@@ -66,7 +69,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className={`ds-toast ${TONE_CLASS[item.tone]} ${item.leaving ? "ds-toast-leaving" : ""}`.trim()}
           >
             <Icon name={ICON[item.tone]} size="sm" className={`mt-1 ${TONE_COLOR[item.tone]}`} />
-            <span className="min-w-0 flex-1">{item.message}</span>
+            {item.href ? (
+              <a
+                href={item.href}
+                className="min-w-0 flex-1 underline-offset-2 hover:underline"
+                data-testid="toast-link"
+                onClick={() => dismiss(item.id)}
+              >
+                {item.message}
+              </a>
+            ) : (
+              <span className="min-w-0 flex-1">{item.message}</span>
+            )}
             <button
               type="button"
               className="rounded text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]"
