@@ -14,11 +14,11 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 08 | No-show with timing/permission | SUPPORTED | Lifecycle API + UI |
 | 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
 | 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
-| 11 | Full cash payment | SUPPORTED | Desk cashier + finance drawer/workspace |
+| 11 | Full cash payment | SUPPORTED | Desk cashier + finance drawer/workspace; draft≠checkout parity |
 | 12 | Full POS payment | SUPPORTED | Same paths, POS method |
 | 13 | Partial payment | SUPPORTED | Cashier pay amount; finance receive |
-| 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund |
-| 15 | Full refund + over-refund prevention | SUPPORTED | Cap + reverse-before-refund math tests |
+| 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund; repay UI blocked after refund |
+| 15 | Full refund + over-refund prevention | SUPPORTED | Cap + reverse-before-refund math tests; repay gate |
 | 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |
 | 17 | Two invoices same patient isolation | SUPPORTED | patient_id + appointment_id invoice filters |
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |

@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `c65c521`
+**Tip at last draft update:** `7d6143d`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -49,6 +49,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Frontend unit: **123 PASS**
 - Typecheck: clean
 - Python unit: **206 PASS, 1 SKIP** (`tests/unit`)
+- Playwright Task35 focused (disposable preview tip `7d6143d` FE): **9 PASS** (notifications 2, ops eligibility 1, deeplinks 2, dashboard lifecycle 3, waitlist-finance 1)
 - CI (partial): M0 PostgreSQL integration **success** on `0e9e923`; newer tip CI in progress
 - Screenshots: **87** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`

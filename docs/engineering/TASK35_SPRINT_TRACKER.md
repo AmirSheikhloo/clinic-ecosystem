@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `c65c521`
+**Last updated:** 2026-11-29 · tip `7d6143d` + docs pending
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Working-day 18/18; notif+ux e2e PASS; 87 screenshots; FE 120; py 206/1s | c8b41b8 |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Task35 Playwright 9 PASS on rebuilt preview; FE 123; py 206/1s; 87 screenshots | |
 
 ## Material assumptions
 
@@ -115,3 +115,5 @@
 | checkpoint-29 | 0e9e923 | Server print-job persist (UUID invoices); insurance local-note on register; FE unit 122 |
 | checkpoint-30 | 3c00065 | Persian enums; notify focus trap; search a11y; invoice balance batch; FE unit 123; py 206/1s |
 | checkpoint-31 | c65c521 | Notification inbox path/cache dedupe (bell + online toasts) |
+| checkpoint-32 | cf8de00..7d6143d | Error-code FA map; paymentMethodFa reuse; tip for e2e |
+| checkpoint-33 | (pending) | Task35 Playwright 9 PASS on disposable preview (notif/ops/deeplink/lifecycle/waitlist) |
