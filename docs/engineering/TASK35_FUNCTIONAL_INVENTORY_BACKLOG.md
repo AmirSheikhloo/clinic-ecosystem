@@ -89,3 +89,16 @@
 ## Explore residual batch (post-0b38044)
 
 Closed on tip `2f0c51e`: D01 cashier patient-switch clear; D02 list status sync; D03 bulk eligibility; D04 dossier remount; D05/D07 print+dossier FA; D06 waitlist expire/reopen; D08 Persian operator enums; D09 course terminate/reassess; D10 server print-job history; D11 technical JSON export label; D12 desk `?patient=` UUID gate.
+
+## Explore residual batch (post-560ab2c → `10b8b5f`)
+
+| ID | Severity | Status | Fix |
+|----|----------|--------|-----|
+| R-FIN-DBL | P1 | DONE | FinanceView busy guards + adjustment Idempotency-Key |
+| R-FIN-PAT-OFFSET | P1 | DONE | Reset offset/selection on `?patient=` |
+| R-COURSE-SVC | P1 | DONE | Courses list JOIN `services.service_name` + panel label |
+| R-BULK-SEL | P1 | DONE | Clear `selectedIds` on list path change; eligibility hint + disabled titles |
+| R-PAT-APPT-LINK | P1 | DONE | Profile → `appointmentsPatientListHref`; list banner + clear |
+| R-PAG-TOTAL | P1 | DONE | Unrestricted `count_calendar` / `count_invoices` + true OFFSET |
+
+Docs tip after checkpoint: `cdfbbd3`.
