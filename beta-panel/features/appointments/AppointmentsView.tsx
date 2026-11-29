@@ -180,6 +180,7 @@ export function AppointmentsView() {
           dateYmd={anchor}
           onDateChange={setAnchor}
           initialStatus={listStatus || filters.status}
+          onStatusChange={(status) => setFilters((current) => ({ ...current, status }))}
           services={serviceOptions}
           resources={resourceOptions}
           canOpen={canOpen}

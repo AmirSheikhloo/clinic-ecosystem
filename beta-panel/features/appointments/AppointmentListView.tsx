@@ -47,6 +47,7 @@ type Props = {
   dateYmd: string;
   onDateChange: (ymd: string) => void;
   initialStatus: string;
+  onStatusChange?: (status: string) => void;
   services: Option[];
   resources: Option[];
   canOpen: boolean;
@@ -74,6 +75,7 @@ export function AppointmentListView({
   dateYmd,
   onDateChange,
   initialStatus,
+  onStatusChange,
   services,
   resources,
   canOpen,
@@ -105,6 +107,12 @@ export function AppointmentListView({
     setStatus(initialStatus);
     setOffset(0);
   }, [initialStatus]);
+
+  function applyStatus(next: string) {
+    setStatus(next);
+    setOffset(0);
+    onStatusChange?.(next);
+  }
 
   const bounds = tehranDayBoundsUtc(dateYmd);
   const path = useMemo(
@@ -216,7 +224,7 @@ export function AppointmentListView({
           <option value="">همه منابع</option>
           {resources.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </SelectField>
-        <SelectField label="وضعیت" value={status} data-testid="filter-status" onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>
+        <SelectField label="وضعیت" value={status} data-testid="filter-status" onChange={(e) => applyStatus(e.target.value)}>
           <option value="">همه وضعیت‌ها</option>
           {CALENDAR_STATUSES.map((s) => <option key={s} value={s}>{appointmentStatusLabel(s)}</option>)}
         </SelectField>
@@ -225,8 +233,7 @@ export function AppointmentListView({
           size="sm"
           data-testid="waiting-room-filter"
           onClick={() => {
-            setStatus("CHECKED_IN");
-            setOffset(0);
+            applyStatus("CHECKED_IN");
             if (dateYmd !== today) {
               setForceCustom(false);
               onDateChange(today);
@@ -280,12 +287,11 @@ export function AppointmentListView({
           onClick={() => {
             setServiceId("");
             setResourceId("");
-            setStatus("");
+            applyStatus("");
             setBookingChannel("");
             setCapacityPool("");
             setQDraft("");
             setSort("time");
-            setOffset(0);
             setForceCustom(false);
             onDateChange(today);
           }}
