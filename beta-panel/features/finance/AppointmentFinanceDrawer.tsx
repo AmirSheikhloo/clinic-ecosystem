@@ -385,7 +385,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                 >
                   {linked.map((inv, index) => (
                     <option key={inv.id} value={inv.id}>
-                      {("صورتحساب " + formatCount(index + 1)) + ` — ${financialStatusFa(inv.financial_status)}`}
+                      {(inv.invoice_number
+                        ? `شماره ${inv.invoice_number}`
+                        : `صورتحساب ${formatCount(index + 1)}`) + ` — ${financialStatusFa(inv.financial_status)}`}
                     </option>
                   ))}
                 </select>

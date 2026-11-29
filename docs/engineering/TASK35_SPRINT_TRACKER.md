@@ -16,7 +16,7 @@
 |----|-------|--------|-------|-----|
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
-| WS03 | Reception desk | IMPLEMENTED | Multi-cart appointment binding; phone normalize; stage honesty | |
+| WS03 | Reception desk | IMPLEMENTED | Multi-cart appointment binding; phone normalize; desk-open-list deep-link | |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
@@ -30,7 +30,7 @@
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter; Persian labels; refund/adjust UX | |
-| WS17 | Finance drawer comprehension | PARTIALLY COMPLETED | Prior tip + appointments refresh | 06a3cac |
+| WS17 | Finance drawer comprehension | IMPLEMENTED | Invoice number labels in select; patient/service header; pay/post/refund | |
 | WS18 | Staff / practitioners | TESTED | Digit-normalize search; ops-admin Playwright PASS on preview | b7841bd |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
@@ -38,7 +38,7 @@
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist for notifications+courses; bell maps API shape + Escape; unread_count | 41dbb8e |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
-| WS25 | Design system / a11y | PARTIALLY COMPLETED | Notification Escape/focus restore; continue shared a11y | 41dbb8e |
+| WS25 | Design system / a11y | PARTIALLY COMPLETED | Notification Escape; Collapsible region labeling; continue shared a11y | 41dbb8e |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; expanded overflow e2e; 83 screenshots across viewports | beeefc5 |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Warm preview medians recorded (small demo dataset); 100k bench tooling exists | |

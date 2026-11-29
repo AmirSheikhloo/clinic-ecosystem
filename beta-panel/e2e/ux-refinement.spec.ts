@@ -77,6 +77,7 @@ test("reception: keyboard patient search, selection, booking, then next-patient 
   // Dense demo slots often overlap — acknowledge if the conflict dialog appears.
   await deskBook(page, tehranSlot(17, 18));
   await acknowledgeIfAsked(page);
+  await expect(page.getByTestId("desk-open-list")).toBeVisible();
   await expect(page.getByTestId("desk-open-calendar")).toBeVisible();
 
   await page.getByTestId("desk-next-patient").first().click();

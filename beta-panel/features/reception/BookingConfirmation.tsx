@@ -33,6 +33,13 @@ export function BookingConfirmation({ message, booking, onNext }: Props) {
         <Button icon="user" onClick={onNext} data-testid="desk-next-patient">
           بیمار بعدی
         </Button>
+        <Link
+          href={`/appointments?view=list&date=${tehranYmdOf(booking.startIso)}&open=${encodeURIComponent(booking.appointmentId)}`}
+          className="ds-btn ds-btn-ghost"
+          data-testid="desk-open-list"
+        >
+          مشاهده در فهرست نوبت‌ها
+        </Link>
         <Link href={`/appointments?date=${tehranYmdOf(booking.startIso)}`} className="ds-btn ds-btn-ghost" data-testid="desk-open-calendar">
           مشاهده در تقویم
         </Link>
