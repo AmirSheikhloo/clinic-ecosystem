@@ -69,6 +69,16 @@ export function OpsConfigView() {
     status === "ready" && can(P.onlineClosureManage) ? "/api/v1/catalog/services" : null,
     "بارگذاری خدمات ناموفق بود",
   );
+  const reminderHealth = useApiQuery<{
+    pending_jobs: number;
+    synthetic_deliveries: number;
+    real_sms_enabled: boolean;
+    real_bot_enabled: boolean;
+  }>(
+    status === "ready" && can(P.coursesView) ? "/api/v1/courses/health/synthetic-reminders" : null,
+    "بارگذاری وضعیت یادآوری مصنوعی ناموفق بود",
+    refresh,
+  );
   const serviceOptions = useMemo(() => {
     const raw = services.data;
     const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
@@ -319,6 +329,31 @@ export function OpsConfigView() {
         </section>
       ) : null}
 
+      {can(P.coursesView) ? (
+        <section className="ds-card space-y-2 p-4" data-testid="synthetic-reminders-health">
+          <h2 className="ds-section-title">یادآوری جلسات (سینک مصنوعی)</h2>
+          <p className="ds-hint">فقط شمارنده‌های داخلی آزمایشی — ارسال پیامک یا ربات واقعی فعال نیست.</p>
+          {reminderHealth.error ? <Alert>{reminderHealth.error.message}</Alert> : null}
+          {reminderHealth.data ? (
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div className="flex justify-between gap-2">
+                <dt>کارهای در صف</dt>
+                <dd className="tabular-nums" data-testid="reminder-pending">{formatCount(reminderHealth.data.pending_jobs)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt>تحویل مصنوعی ثبت‌شده</dt>
+                <dd className="tabular-nums" data-testid="reminder-deliveries">{formatCount(reminderHealth.data.synthetic_deliveries)}</dd>
+              </div>
+              <div className="flex justify-between gap-2 sm:col-span-2">
+                <dt>پیامک / ربات زنده</dt>
+                <dd data-testid="reminder-live-flags">
+                  {reminderHealth.data.real_sms_enabled || reminderHealth.data.real_bot_enabled ? "فعال" : "غیرفعال"}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+        </section>
+      ) : null}
       <CourseTemplatesStub />
 
       {can(P.inventoryView) ? (
