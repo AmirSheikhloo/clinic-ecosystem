@@ -77,3 +77,38 @@ export function invoiceLifecycleFa(code: string | null | undefined): string {
   };
   return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
 }
+
+/** Payment method codes — never show CASH/POS raw to users. */
+export function paymentMethodFa(code: string | null | undefined): string {
+  if (!code) return "نامشخص";
+  const map: Record<string, string> = {
+    CASH: "نقدی",
+    POS: "کارت‌خوان",
+    CARD_TO_CARD: "کارت‌به‌کارت",
+    NONE: "بدون دریافت",
+  };
+  return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
+}
+
+export function identityTypeFa(code: string | null | undefined): string {
+  if (!code) return "نامشخص";
+  const map: Record<string, string> = {
+    IR_NATIONAL_ID: "کد ملی",
+    FOREIGN_FIDA_CODE: "کد فیدا",
+    FOREIGN_PASSPORT: "گذرنامه",
+    EXCEPTION: "استثنا",
+  };
+  return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
+}
+
+export function inventoryLotStatusFa(code: string | null | undefined): string {
+  if (!code) return "نامشخص";
+  const map: Record<string, string> = {
+    AVAILABLE: "موجود",
+    QUARANTINED: "قرنطینه",
+    WRITTEN_OFF: "اسقاط",
+    EXPIRED: "منقضی",
+    RESERVED: "رزرو",
+  };
+  return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
+}

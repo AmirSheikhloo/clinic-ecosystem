@@ -18,6 +18,7 @@ import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
 import {
   AUDIT_PAGE_SIZE,
+  actorTypeLabel,
   operationLabel,
   targetTypeLabel,
   type AuditEntry,
@@ -47,6 +48,11 @@ const OPERATION_FILTERS = [
   { value: "appointment.status_corrected", label: "اصلاح وضعیت" },
   { value: "staff.created", label: "ثبت کارمند" },
   { value: "account.provisioned", label: "ایجاد حساب" },
+  { value: "finance.receipt_recorded", label: "ثبت رسید دریافت" },
+  { value: "finance.refund_recorded", label: "ثبت استرداد" },
+  { value: "finance.print_job_recorded", label: "ثبت کار چاپ" },
+  { value: "waitlist.entry_created", label: "ثبت لیست انتظار" },
+  { value: "ops.department_created", label: "ایجاد بخش" },
 ];
 
 export function AuditView() {
@@ -142,7 +148,7 @@ export function AuditView() {
                 {
                   key: "actor",
                   header: "عامل",
-                  cell: (r) => r.actor_login ?? r.actor_type,
+                  cell: (r) => r.actor_login ?? actorTypeLabel(r.actor_type),
                 },
                 {
                   key: "target",

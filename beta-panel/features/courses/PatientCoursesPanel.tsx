@@ -201,7 +201,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                 <span className="font-medium tabular-nums">
                   {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? c.status}
                 </span>
-                <span className="text-[var(--ds-text-muted)]">PAY_PER_SESSION</span>
+                <span className="text-[var(--ds-text-muted)]">پرداخت هر جلسه</span>
               </div>
               <p className="mt-1 text-[var(--ds-text-muted)]">
                 فاصله: {c.interval_value}{" "}

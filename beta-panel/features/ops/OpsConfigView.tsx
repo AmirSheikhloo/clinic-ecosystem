@@ -11,6 +11,7 @@ import { CourseTemplatesStub } from "@/features/courses/CourseTemplatesStub";
 import { apiJson } from "@/lib/api";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
+import { inventoryLotStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { FormEvent, useMemo, useState } from "react";
@@ -466,7 +467,7 @@ export function OpsConfigView() {
             {(lots.data?.items ?? []).slice(0, 40).map((lot) => (
               <li key={lot.id} className="ds-card flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                 <span>
-                  {lot.item_code} / {lot.lot_code} · {lot.lot_status}
+                  {lot.item_code} / {lot.lot_code} · {inventoryLotStatusFa(lot.lot_status)}
                   {lot.expires_on ? ` · انقضا ${lot.expires_on}` : ""} · موجودی {formatCount(lot.quantity_on_hand)}
                 </span>
                 {can(P.inventoryAdjust) && lot.lot_status === "AVAILABLE" && lot.quantity_on_hand > 0 ? (

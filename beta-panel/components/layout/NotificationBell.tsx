@@ -40,6 +40,9 @@ function itemDeepLink(item: NotificationItem): string | null {
   return null;
 }
 
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /** Restrained top-bar notification center. Reading ≠ booking review. */
 export function NotificationBell() {
   const router = useRouter();
@@ -48,6 +51,7 @@ export function NotificationBell() {
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
   const query = useApiQuery<ListResponse>(
     status === "ready" ? "/api/v1/notifications?limit=30" : null,
@@ -61,6 +65,10 @@ export function NotificationBell() {
 
   useEffect(() => {
     if (!open) return;
+    const panel = panelRef.current;
+    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus();
+
     function onDoc(ev: MouseEvent) {
       if (!rootRef.current?.contains(ev.target as Node)) setOpen(false);
     }
@@ -68,6 +76,21 @@ export function NotificationBell() {
       if (ev.key === "Escape") {
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (ev.key !== "Tab" || !panel) return;
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (n) => !n.hasAttribute("disabled") && n.offsetParent !== null,
+      );
+      if (nodes.length === 0) return;
+      const firstNode = nodes[0];
+      const lastNode = nodes[nodes.length - 1];
+      if (ev.shiftKey && document.activeElement === firstNode) {
+        ev.preventDefault();
+        lastNode.focus();
+      } else if (!ev.shiftKey && document.activeElement === lastNode) {
+        ev.preventDefault();
+        firstNode.focus();
       }
     }
     document.addEventListener("mousedown", onDoc);
@@ -105,7 +128,14 @@ export function NotificationBell() {
         ) : null}
       </button>
       {open ? (
-        <div id={panelId} className="ds-notify-panel" role="dialog" aria-label="مرکز اعلان‌ها">
+        <div
+          id={panelId}
+          ref={panelRef}
+          className="ds-notify-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="مرکز اعلان‌ها"
+        >
           {query.loading && !query.data ? <p className="ds-hint p-3">در حال بارگذاری…</p> : null}
           {query.error ? <p className="ds-hint p-3 text-[var(--ds-danger)]">{query.error.message}</p> : null}
           {!query.loading && items.length === 0 ? (

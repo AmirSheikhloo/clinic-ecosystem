@@ -15,7 +15,11 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
-import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
+import {
+  financialStatusFa,
+  invoiceLifecycleFa,
+  paymentMethodFa,
+} from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import {
@@ -564,7 +568,7 @@ export function FinanceView() {
                 >
                   {applyAllocations.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.payment_method} · {formatCount(a.amount_irr)} ریال
+                      {paymentMethodFa(a.payment_method)} · {formatCount(a.amount_irr)} ریال
                     </option>
                   ))}
                 </SelectField>

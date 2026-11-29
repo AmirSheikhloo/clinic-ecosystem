@@ -8,6 +8,7 @@ import { apiJson } from "@/lib/api";
 import { allocateFixedDiscountIrr, CheckoutIntentStore } from "@/lib/checkout-intent";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
 import { formatCount } from "@/lib/format/numbers";
+import { financialStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
 import { buildThermalReceiptText, simulatedThermalPrint } from "@/features/print/thermalReceipt";
@@ -122,7 +123,7 @@ export function MultiPatientCartPanel({
       patientId: slot.patient.patient_profile_id,
       patientName: name,
       ok: true,
-      message: response.data.financial_status,
+      message: financialStatusFa(response.data.financial_status),
       invoiceId: response.data.id,
       invoiceNumber: response.data.invoice_number,
       outstanding: response.data.outstanding,

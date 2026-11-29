@@ -95,6 +95,9 @@ export function GlobalSearch() {
         role="combobox"
         aria-expanded={open && searchable}
         aria-controls={listId}
+        aria-activedescendant={
+          open && searchable && hits[active] ? `${listId}-${active}` : undefined
+        }
         aria-autocomplete="list"
         autoComplete="off"
         value={query}
@@ -122,6 +125,7 @@ export function GlobalSearch() {
           {hits.map((hit, index) => (
             <li
               key={`${hit.kind}-${hit.id}`}
+              id={`${listId}-${index}`}
               role="option"
               aria-selected={index === active}
               data-testid="global-search-hit"

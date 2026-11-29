@@ -136,11 +136,18 @@ async def list_invoices(
     )
     total = len(scoped)
     page = scoped[offset : offset + limit]
+    balances = await finance.balances_for_invoices(
+        tenant_id=principal.claims.tenant_id,
+        invoice_ids=[row["id"] for row in page],
+    )
     items = []
     for row in page:
-        bal = await finance.invoice_balance(
-            tenant_id=principal.claims.tenant_id, invoice_id=row["id"]
-        )
+        bal = balances.get(row["id"]) or {
+            "patient_payable_total": 0,
+            "allocated_total": 0,
+            "outstanding": 0,
+            "financial_status": "UNPAID",
+        }
         items.append(
             {
                 "id": str(row["id"]),

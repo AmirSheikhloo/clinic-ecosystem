@@ -8,6 +8,7 @@ import { apiJson } from "@/lib/api";
 import { allocateFixedDiscountIrr, CheckoutIntentStore } from "@/lib/checkout-intent";
 import { appointmentIdForLine } from "./checkout-line-binding";
 import { formatCount } from "@/lib/format/numbers";
+import { financialStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
 import { PrintActions } from "@/features/print/PrintActions";
@@ -369,7 +370,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               <span className="tabular-nums">شماره: {result.invoice_number ?? result.id}</span>
             </div>
             <p className="mt-1 text-[var(--ds-text-muted)]">
-              وضعیت مالی: {result.financial_status} · مانده: {formatCount(result.outstanding)} ریال
+              وضعیت مالی: {financialStatusFa(result.financial_status)} · مانده:{" "}
+              {formatCount(result.outstanding)} ریال
             </p>
           </div>
           {can(P.financeInvoiceView) ? (

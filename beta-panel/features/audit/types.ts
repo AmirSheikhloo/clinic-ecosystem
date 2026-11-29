@@ -23,6 +23,7 @@ const OPERATION_LABELS: Record<string, string> = {
   "appointment.completed": "اتمام نوبت",
   "appointment.no_show": "ثبت عدم حضور",
   "appointment.status_corrected": "اصلاح وضعیت نوبت",
+  "appointment.historical_entry": "ثبت تاریخی نوبت",
   "appointment.demo_confirmed": "نوبت نمونه — تأییدشده",
   "appointment.demo_checked_in": "نوبت نمونه — حضور",
   "appointment.demo_completed": "نوبت نمونه — اتمام",
@@ -35,6 +36,22 @@ const OPERATION_LABELS: Record<string, string> = {
   "staff.deactivated": "غیرفعال‌سازی کارمند",
   "account.provisioned": "ایجاد حساب ورود",
   "demo.seed_marker": "نشانگر دادهٔ نمونه",
+  "finance.print_job_recorded": "ثبت کار چاپ رسید",
+  "finance.invoice_drafted": "پیش‌نویس صورتحساب",
+  "finance.invoice_posted": "ثبت صورتحساب",
+  "finance.receipt_recorded": "ثبت رسید دریافت",
+  "finance.refund_recorded": "ثبت استرداد",
+  "finance.adjustment_recorded": "ثبت تعدیل مالی",
+  "finance.desk_checkout": "تسویه صندوق پذیرش",
+  "waitlist.entry_created": "ثبت لیست انتظار",
+  "waitlist.entry_updated": "ویرایش لیست انتظار",
+  "waitlist.entry_cancelled": "لغو لیست انتظار",
+  "ops.department_created": "ایجاد بخش",
+  "ops.eligibility_upserted": "به‌روزرسانی صلاحیت",
+  "ops.online_closure_set": "بستن ظرفیت آنلاین",
+  "ops.inventory_returned": "بازگشت موجودی",
+  "ops.inventory_written_off": "اسقاط موجودی",
+  "ops.inventory_quarantined": "قرنطینه موجودی",
 };
 
 const TARGET_LABELS: Record<string, string> = {
@@ -50,6 +67,17 @@ const TARGET_LABELS: Record<string, string> = {
   waitlist_entry: "لیست انتظار",
   department: "بخش",
   invoice: "صورتحساب",
+  thermal_print_job: "کار چاپ",
+  receipt: "رسید",
+  refund: "استرداد",
+};
+
+const ACTOR_TYPE_LABELS: Record<string, string> = {
+  USER: "کاربر",
+  USER_ACCOUNT: "کاربر",
+  SYSTEM: "سامانه",
+  SERVICE: "سرویس",
+  DEMO: "دادهٔ نمونه",
 };
 
 export function operationLabel(code: string): string {
@@ -58,4 +86,9 @@ export function operationLabel(code: string): string {
 
 export function targetTypeLabel(code: string): string {
   return TARGET_LABELS[code] ?? code;
+}
+
+export function actorTypeLabel(code: string | null | undefined): string {
+  if (!code) return "نامشخص";
+  return ACTOR_TYPE_LABELS[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
 }

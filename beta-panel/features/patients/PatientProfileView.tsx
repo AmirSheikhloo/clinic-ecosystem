@@ -15,6 +15,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { apiJson } from "@/lib/api";
 import { financePatientHref } from "@/lib/deep-links";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
+import { identityTypeFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { PatientCoursesPanel } from "@/features/courses/PatientCoursesPanel";
@@ -91,7 +92,7 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
                   {patient.masked_identifier ? (
                     <span className="tabular-nums" data-testid="patient-masked-id">
                       شناسه: {patient.masked_identifier}
-                      {patient.identifier_type ? ` (${patient.identifier_type})` : ""}
+                      {patient.identifier_type ? ` (${identityTypeFa(patient.identifier_type)})` : ""}
                     </span>
                   ) : null}
                   {patient.masked_phone ? (

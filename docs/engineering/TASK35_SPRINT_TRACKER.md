@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `71900c4` + print persist pending
+**Last updated:** 2026-11-29 · tip pending (labels + invoice balance batch)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -38,10 +38,10 @@
 | WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert, closures, inventory return, reminder health | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist for notifications+courses; bell maps API shape + Escape; unread_count | 41dbb8e |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
-| WS25 | Design system / a11y | PARTIALLY COMPLETED | Notification Escape; Collapsible region labeling; continue shared a11y | 41dbb8e |
+| WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
-| WS28 | Performance / large data | PARTIALLY COMPLETED | Warm preview medians recorded (small demo dataset); 100k bench tooling exists | |
+| WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
 | WS30 | Acceptance / evidence / handoff | IN PROGRESS | Working-day 18/18; notif+ux e2e PASS; 87 screenshots; FE 120; py 206/1s | c8b41b8 |
 
@@ -112,4 +112,5 @@
 
 | checkpoint-27 | de67456 | ops eligibility e2e PASS on preview |
 | checkpoint-28 | 71900c4 | Management metric Links; mobile logout; cashier preview≡submit; repay gate; responsive CSS |
-| checkpoint-29 | (pending) | Server print-job persist (UUID invoices); insurance local-note on register; FE unit 122 |
+| checkpoint-29 | 0e9e923 | Server print-job persist (UUID invoices); insurance local-note on register; FE unit 122 |
+| checkpoint-30 | (pending) | Persian enums; notify focus trap; search a11y; invoice balance batch; FE unit 123 |

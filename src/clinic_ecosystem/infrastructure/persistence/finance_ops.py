@@ -110,6 +110,65 @@ class SqlFinanceOps:
             "financial_status": financial_status,
         }
 
+    async def balances_for_invoices(
+        self, *, tenant_id: UUID, invoice_ids: list[UUID]
+    ) -> dict[UUID, dict[str, Any]]:
+        """Batch payable/allocated/outstanding for many invoices (2 SQL queries)."""
+        if not invoice_ids:
+            return {}
+        empty = {
+            "patient_payable_total": 0,
+            "allocated_total": 0,
+            "outstanding": 0,
+            "financial_status": "UNPAID",
+        }
+        out: dict[UUID, dict[str, Any]] = {iid: dict(empty) for iid in invoice_ids}
+        payable = await self._session.execute(
+            text(
+                """
+                SELECT invoice_id, COALESCE(SUM(patient_payable_amount), 0) AS payable
+                FROM invoice_lines
+                WHERE tenant_id = :tenant_id
+                  AND invoice_id = ANY(:invoice_ids)
+                  AND line_status = 'ACTIVE'
+                GROUP BY invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
+        )
+        for row in payable.mappings().all():
+            out[row["invoice_id"]]["patient_payable_total"] = int(row["payable"])
+        allocated = await self._session.execute(
+            text(
+                """
+                SELECT invoice_id, COALESCE(SUM(
+                  CASE WHEN allocation_kind = 'APPLY' THEN amount_irr
+                       WHEN allocation_kind = 'REVERSE' THEN -amount_irr
+                       ELSE 0 END
+                ), 0) AS paid
+                FROM receipt_allocations
+                WHERE tenant_id = :tenant_id
+                  AND invoice_id = ANY(:invoice_ids)
+                GROUP BY invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
+        )
+        for row in allocated.mappings().all():
+            out[row["invoice_id"]]["allocated_total"] = int(row["paid"])
+        for bal in out.values():
+            p = int(bal["patient_payable_total"])
+            paid = int(bal["allocated_total"])
+            outstanding = max(0, p - paid)
+            bal["outstanding"] = outstanding
+            if paid <= 0:
+                bal["financial_status"] = "UNPAID"
+            elif outstanding == 0:
+                bal["financial_status"] = "PAID"
+            else:
+                bal["financial_status"] = "PARTIAL"
+        return out
+
     async def appointment_balance(
         self, *, tenant_id: UUID, appointment_id: UUID
     ) -> dict[str, Any] | None:
