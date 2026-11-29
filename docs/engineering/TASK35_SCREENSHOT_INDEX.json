@@ -1,7 +1,7 @@
 {
-  "commit": "c8b41b8",
+  "commit": "51259ce",
   "generated_at_utc": "2026-11-29T00:49:32.037640+00:00",
-  "count": 87,
+  "count": 2,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -91,5 +91,19 @@
     "21-finance-1024.png",
     "21-staff-1024.png",
     "21-waitlist-1024.png"
+  ],
+  "items": [
+    {
+      "file": "ws11-dashboard-online-open-detail-1440.png",
+      "viewport": "1440x900",
+      "notes": "Dashboard #dash-online?open= appointment dialog",
+      "commit": "51259ce"
+    },
+    {
+      "file": "ws02-dashboard-default-1440.png",
+      "viewport": "1440x900",
+      "notes": "Dashboard default 1440 refreshed",
+      "commit": "51259ce"
+    }
   ]
 }

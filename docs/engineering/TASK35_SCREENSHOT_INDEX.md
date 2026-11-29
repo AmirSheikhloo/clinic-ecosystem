@@ -1,6 +1,6 @@
 # Task 35 — Screenshot index
 
-**Commit:** `c8b41b8`
+**Commit:** `51259ce`
 **Count:** 87
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
@@ -93,3 +93,5 @@
 | `21-finance-1024.png` | 21 | |
 | `21-staff-1024.png` | 21 | |
 | `21-waitlist-1024.png` | 21 | |
+| `ws11-dashboard-online-open-detail-1440.png` | 1440 | Dashboard `#dash-online?open=` opens appointment dialog |
+| `ws02-dashboard-default-1440.png` | 1440 | Dashboard default after login (refreshed) |
