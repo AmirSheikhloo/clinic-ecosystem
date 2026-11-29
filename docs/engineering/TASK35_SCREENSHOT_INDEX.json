@@ -1,6 +1,6 @@
 {
   "commit": "5190217",
-  "count": 108,
+  "count": 112,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -108,6 +108,22 @@
     "ws06-waiting-room/list-checked-in-1440.png",
     "ws06-waiting-room/list-mobile-390.png",
     "ws11-dashboard-online-open-detail-1440.png",
-    "ws16-finance-voided-filter-1440.png"
+    "ws16-finance-voided-filter-1440.png",
+    {
+      "file": "r066-finance-posted.png",
+      "notes": "Finance POSTED soft-nav after r066"
+    },
+    {
+      "file": "r066-finance-invoice-detail.png",
+      "notes": "Invoice detail refund/repay surface"
+    },
+    {
+      "file": "r066-appointments-confirmed.png",
+      "notes": "Appointments list CONFIRMED for lifecycle sync"
+    },
+    {
+      "file": "r066-dashboard.png",
+      "notes": "Dashboard after r066 e2e batch"
+    }
   ]
 }

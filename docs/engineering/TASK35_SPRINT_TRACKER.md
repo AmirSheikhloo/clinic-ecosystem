@@ -170,3 +170,17 @@
 | checkpoint-83 | 89b06f8 | Access tab soft-nav; finance detail QueryBoundary + 404 clear; Task35 **34 PASS** |
 | checkpoint-84 | 149254a | Finance partial pay amount + money-out approval gates; scenario 13 VERIFIED; Task35 **34 PASS** |
 | checkpoint-85 | a8526e0 | Explore leftovers: print JOB_STATUS FA; governance/courses titles; ROOM/DEVICE-only create; drawer submit gates + tone; billable formatCount; cashier-partial e2e; Task35 **36 PASS** |
+
+| checkpoint-86 | pending | r066: finance-refund + lifecycle-sync e2e; scenarios 14/15 VERIFIED; Task35 **39 PASS** |
+
+## Residual follow-ups (non-blocking for tip)
+
+Last local Task35 batch: **39 PASS** (2026-11-29 11:12 UTC) — added `task35-finance-refund` (14/15) + `task35-lifecycle-sync` (25/26 deepen).
+
+Still open only by architecture / PO:
+- **B-D09-10** exceptional correction decision
+- **B-WAIT-CONVERT** waitlist convert API
+- **B-CASHIER-SHIFT** cashier shift ledger
+- **B-MIG** unapproved migrations
+
+Do not merge / deploy / run migrations from this marathon.

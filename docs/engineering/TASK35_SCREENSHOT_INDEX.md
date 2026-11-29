@@ -1,7 +1,7 @@
 # Task 35 — Screenshot index
 
 **Commit:** `5a70b1e`
-**Count:** 108
+**Count:** 112
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
 | File | Notes |
@@ -113,3 +113,7 @@
 | `ws11-dashboard-online-open-detail-1440.png` |  |
 | `ws16-finance-voided-filter-1440.png` |  |
 | `softnav/audit-filters.png` | Audit target_type+operation soft-nav |
+| `r066-finance-posted.png` | Finance POSTED soft-nav after r066 |
+| `r066-finance-invoice-detail.png` | Invoice detail refund/repay surface |
+| `r066-appointments-confirmed.png` | Appointments list CONFIRMED for lifecycle sync |
+| `r066-dashboard.png` | Dashboard after r066 e2e batch |

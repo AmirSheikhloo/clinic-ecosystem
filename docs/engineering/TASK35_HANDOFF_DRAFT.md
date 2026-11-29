@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `a8526e0`
+**Tip at last draft update:** `pending-r066`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r066: `task35-finance-refund` + `task35-lifecycle-sync`; scenarios **14/15 VERIFIED**, **25/26 deepened**; local Task35 **39 PASS** (2026-11-29 11:12 UTC)
 - Waitlist management UI + desk booking deep-link (convert API still blocked)
 - Finance workspace post/receipt/refund/adjust + drawer pay/post; repay blocked after refund
 - Desk cashier: safe appointment bind; preview≡queued lines; unsaved-draft checkout block; continue-to-cashier

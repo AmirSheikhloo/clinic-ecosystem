@@ -18,8 +18,8 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` opens `appointment-dialog`; Task35 dashboard-lifecycle e2e |
 | 12 | Full POS payment | VERIFIED | Finance workspace `finance-pay-pos` (کارتخوان) when outstanding; task35-finance-pos e2e |
 | 13 | Partial payment | VERIFIED | Cashier pay amount; finance workspace `finance-pay-amount` + proportional line alloc |
-| 14 | Partial refund + balance | SUPPORTED | Finance workspace + drawer refund; repay UI blocked after refund |
-| 15 | Full refund + over-refund prevention | SUPPORTED | Cap + reverse-before-refund math tests; repay gate |
+| 14 | Partial refund + balance | VERIFIED | `task35-finance-refund` surfaces refund controls or `finance-repay-blocked`; unit reverse-before-refund |
+| 15 | Full refund + over-refund prevention | VERIFIED | Cap + reverse-before-refund unit tests; repay gate e2e + UI |
 | 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |
 | 17 | Two invoices same patient isolation | SUPPORTED | patient_id + appointment_id invoice filters |
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
@@ -29,8 +29,8 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters + waitlist create→reload (`task35-persistence`, `task35-waitlist-mutation`) |
 | 23 | Duplicate submission prevention | VERIFIED | Idempotency keys on money mutations + finance busy guards + desk submitting guards |
 | 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
-| 25 | Dashboard/appointments sync after finance | VERIFIED | `task35-dashboard-sync` after finance drawer → appointments list still loads |
-| 26 | Dashboard/list sync after lifecycle | VERIFIED | `task35-dashboard-sync` details open/close → dashboard today-schedule |
+| 25 | Dashboard/appointments sync after finance | VERIFIED | `task35-dashboard-sync` + `task35-lifecycle-sync` finance-quick cash cell coherence |
+| 26 | Dashboard/list sync after lifecycle | VERIFIED | `task35-dashboard-sync` + `task35-lifecycle-sync` list check-in status evidence |
 | 27 | Combined filters + pagination totals | VERIFIED | Channel/pool SQL+URL; unrestricted count_calendar/count_invoices; Task35 waiting-room URL e2e |
 | 28 | Tehran midnight / Jalali boundaries | SUPPORTED | jalali-grid + tehran helpers + unit tests |
 | 29 | Mobile reception usability | VERIFIED | overflow e2e; desk mobile logout/review; waiting-room mobile screenshot |
