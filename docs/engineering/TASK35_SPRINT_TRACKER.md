@@ -164,4 +164,4 @@
 | checkpoint-77 | 68604b2 | Soft-nav status/q e2e (+3); patient_balance COUNT unit guard; Task35 e2e **23 PASS** |
 | checkpoint-78 | 68604b2 | WS28 benches 1k/10k/100k; perf report; screenshots 106; softnav+dense shots |
 | checkpoint-79 | f5e5aa7 | R-053: audit target_type/operation soft-nav + Suspense; persistence e2e (4); finance adjust disabled titles; Task35 **27 PASS** |
-| checkpoint-80 | pending | R-055 services status soft-nav; scenarios 25/26 VERIFIED via dashboard-sync e2e; Task35 **31 PASS** |
+| checkpoint-80 | 2c646e5 | R-055 services status soft-nav; scenarios 25/26 VERIFIED via dashboard-sync e2e; Task35 **31 PASS** |
