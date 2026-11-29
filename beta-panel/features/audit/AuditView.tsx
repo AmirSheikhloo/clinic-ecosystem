@@ -154,9 +154,8 @@ export function AuditView() {
                   key: "target",
                   header: "هدف",
                   cell: (r) => (
-                    <span className="tabular-nums">
+                    <span title={r.target_id ?? undefined}>
                       {targetTypeLabel(r.target_type)}
-                      {r.target_id ? ` · ${r.target_id.slice(0, 8)}…` : ""}
                     </span>
                   ),
                 },

@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `e0a5c17` (+ management channel/pool server filters pending)
+**Last updated:** 2026-11-29 · tip `953cb78`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -35,7 +35,7 @@
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert, closures, inventory return, reminder health | |
+| WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert + practitioner names, closures, inventory return, reminder health | 953cb78 |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist; resource search kind + FA subtitle; catalog deep-link | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
@@ -129,4 +129,5 @@
 | checkpoint-42 | 7c5b283..b9a672c | Course terminate/reassess; Persian billing_mode; e2e 9 PASS |
 | checkpoint-43 | 2f0c51e..a00fc55 | Explore D01–D12 closed; list status URL sync; print history; dossier JSON label |
 | checkpoint-44 | e0a5c17 | Waitlist/multi-cart FA; print Tehran time; waiting-room URL e2e |
-| checkpoint-45 | (pending) | Management GET booking_channel/capacity_pool; FE list uses server filters |
+| checkpoint-45 | 46e721e | Management GET booking_channel/capacity_pool; FE list uses server filters |
+| checkpoint-46 | 953cb78 | Eligibility list joins practitioner resource names |
