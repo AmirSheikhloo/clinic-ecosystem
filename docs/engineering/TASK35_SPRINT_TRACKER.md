@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `2179874` (R-042 soft-nav/desk/catalog residuals)
+**Last updated:** 2026-11-29 · tip `8acb81a` (R-042 soft-nav/desk/catalog residuals)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -155,4 +155,4 @@
 | checkpoint-68 | 9286954 | Invoice line `adjustment_delta_irr` for receipt alloc parity; FE unit 135 |
 | checkpoint-69 | e476b1e | Desk deep-link draft/insurance isolation; inventory VIEW\|ADJUST; month open; online review in details; audit FA targets |
 | checkpoint-70 | 7137851 | finance-quick/draft/discount idempotency; post version race; patient_balance paging; invoice service_id scope; desk URL sync |
-| checkpoint-71 | 2179874 | R-042: catalog q soft-nav; depts VIEW\|MANAGE; staff_kind FA; patients register sync; desk stage+catalog refresh |
+| checkpoint-71 | 8acb81a | R-042: catalog q soft-nav; depts VIEW\|MANAGE; staff_kind FA; patients register sync; desk stage+catalog refresh |
