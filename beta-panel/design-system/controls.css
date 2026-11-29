@@ -186,6 +186,44 @@
     background: var(--ds-danger);
     color: #fff;
   }
+  /* PO-approved palette 2, orange correction. Scoped to appointment actions. */
+  .ds-appointment-finance-action.ds-btn-primary {
+    background: #0e7490;
+    border-color: #0e7490;
+    color: #fff;
+  }
+  .ds-appointment-finance-action.ds-btn-primary:hover:not(:disabled) {
+    background: #155e75;
+    border-color: #155e75;
+  }
+  .ds-appointment-complete-action.ds-btn-primary {
+    background: #047857;
+    border-color: #047857;
+    color: #fff;
+  }
+  .ds-appointment-complete-action.ds-btn-primary:hover:not(:disabled) {
+    background: #065f46;
+    border-color: #065f46;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid:hover:not(:disabled) {
+    background: #b91c1c;
+    border-color: #b91c1c;
+  }
+  .ds-appointment-correct-action.ds-btn-primary {
+    background: #f97316;
+    border-color: #f97316;
+    color: #fff;
+  }
+  .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
+    background: #ea580c;
+    border-color: #ea580c;
+    color: #fff;
+  }
 
   .ds-spinner {
     width: 1em;
@@ -332,6 +370,9 @@
     display: grid;
     gap: 1.75rem;
   }
+  .ds-schedule-filter-group .ds-adv-filters.is-open {
+    margin-block-start: 1.75rem;
+  }
   .ds-schedule-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -356,6 +397,7 @@
     flex: 1 1 12rem;
     height: var(--ds-control-height);
   }
+  .ds-day-search::placeholder { font-size: 0.8125rem; }
   .ds-schedule-toolbar-actions .ds-dashboard-clear,
   .ds-schedule-toolbar-actions .ds-dashboard-manage {
     height: var(--ds-control-height);
@@ -408,7 +450,7 @@
     overflow: hidden;
     /* Pull closed panel out of layout flow without leaving a residual measured box. */
     margin-block-end: 0;
-    transition: grid-template-rows 260ms ease, opacity 220ms ease;
+    transition: grid-template-rows 260ms ease, opacity 220ms ease, margin-block-start 260ms ease;
   }
   .ds-adv-filters[aria-hidden="true"] { pointer-events: none; }
   .ds-adv-filters.is-open {
@@ -519,8 +561,12 @@
   }
   .ds-notify-trigger {
     position: relative;
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+    flex-shrink: 0;
     width: 2.25rem;
     height: 2.25rem;
     border-radius: var(--ds-radius-md);
@@ -545,9 +591,13 @@
     color: #fff;
     font-size: 0.6rem;
     font-weight: 700;
-    display: grid;
-    place-items: center;
-    padding-inline: 0.2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+    padding: 0 0.18rem;
   }
   .ds-notify-panel {
     position: absolute;
@@ -1103,8 +1153,9 @@
     min-width: 0;
     padding: 0;
   }
-  .ds-select-option.is-active {
-    background: color-mix(in srgb, var(--ds-primary) 10%, transparent);
+  .ds-select-option:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: -2px;
   }
   .ds-floating-overlay {
     overscroll-behavior: contain;
@@ -1121,8 +1172,10 @@
     padding: 0.45rem 0.55rem;
     cursor: pointer;
   }
-  .ds-select-option:hover,
-  .ds-select-option.is-selected { background: color-mix(in srgb, var(--ds-primary) 12%, transparent); }
+  .ds-select-option.is-selected { background: color-mix(in srgb, var(--ds-primary) 12%, transparent); font-weight: 600; }
+  @media (hover: hover) {
+    .ds-select-option:hover:not(.is-selected) { background: color-mix(in srgb, var(--ds-primary) 5%, transparent); }
+  }
   .ds-select-empty { padding: 0.55rem; color: var(--ds-text-muted); font-size: 0.8125rem; }
 
   .ds-digit-counter-wrap {

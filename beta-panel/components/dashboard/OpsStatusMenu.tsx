@@ -58,14 +58,14 @@ export function OpsStatusMenu({
   const editable = !terminal && (!!canEdit || !!canCheckIn || !!onOpenDetail);
 
   const badge = (
-    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} />
+    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} details={terminal && !!onOpenDetail} />
   );
 
   if (!editable) {
     return (
       <span className="ds-ops-readonly" data-testid="ops-status-readonly">
         {terminal && onOpenDetail ? (
-          <button type="button" className="ds-ops-menu-trigger is-editable" data-testid="ops-status-details" aria-label="جزئیات نوبت نهایی‌شده" onClick={() => onOpenDetail("view")}>{badge}<Icon name="info" size="sm" /></button>
+          <button type="button" className="ds-ops-menu-trigger is-editable" data-testid="ops-status-details" aria-label="جزئیات نوبت نهایی‌شده" onClick={() => onOpenDetail("view")}>{badge}</button>
         ) : badge}
       </span>
     );

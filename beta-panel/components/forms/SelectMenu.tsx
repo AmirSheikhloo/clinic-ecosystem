@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
 
@@ -38,12 +38,27 @@ export function SelectMenu({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const optionsRef = useRef<HTMLUListElement>(null);
+  const keyboardOpening = useRef(false);
   const selected = options.find((o) => o.value === value);
   const filtered = useMemo(() => {
     const q = query.trim();
     if (!searchable || !q) return options;
     return options.filter((o) => o.label.includes(q) || o.value.includes(q));
   }, [options, query, searchable]);
+
+  useEffect(() => {
+    if (!open || !keyboardOpening.current || searchable) return;
+    keyboardOpening.current = false;
+    optionsRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]')[active]?.focus();
+  }, [open, active, searchable]);
+
+  function moveTo(index: number) {
+    if (!filtered.length) return;
+    const next = Math.max(0, Math.min(filtered.length - 1, index));
+    setActive(next);
+    optionsRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]')[next]?.focus();
+  }
 
   function pick(next: string) {
     onChange(next);
@@ -56,6 +71,7 @@ export function SelectMenu({
     if (disabled) return;
     if (ev.key === "ArrowDown" || ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
+      keyboardOpening.current = true;
       setOpen(true);
       setActive(Math.max(0, filtered.findIndex((o) => o.value === value)));
     } else if (ev.key === "Escape") {
@@ -66,19 +82,19 @@ export function SelectMenu({
   function onListKeyDown(ev: KeyboardEvent<HTMLDivElement>) {
     if (ev.key === "ArrowDown") {
       ev.preventDefault();
-      setActive((i) => Math.min(filtered.length - 1, i + 1));
+      moveTo(active + 1);
     } else if (ev.key === "ArrowUp") {
       ev.preventDefault();
-      setActive((i) => Math.max(0, i - 1));
+      moveTo(active - 1);
     } else if (ev.key === "Enter" && filtered[active]) {
       ev.preventDefault();
       pick(filtered[active].value);
     } else if (ev.key === "Home") {
       ev.preventDefault();
-      setActive(0);
+      moveTo(0);
     } else if (ev.key === "End") {
       ev.preventDefault();
-      setActive(Math.max(0, filtered.length - 1));
+      moveTo(filtered.length - 1);
     }
   }
 
@@ -94,7 +110,11 @@ export function SelectMenu({
           aria-expanded={open}
           aria-controls={listId}
           disabled={disabled}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            keyboardOpening.current = false;
+            setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+            setOpen((v) => !v);
+          }}
           onKeyDown={onKeyDown}
         >
           <span className={`min-w-0 flex-1 truncate text-start${selected ? "" : " text-[var(--ds-text-muted)]"}`}>
@@ -131,7 +151,7 @@ export function SelectMenu({
               autoFocus
             />
           ) : null}
-          <ul className="ds-select-options" role="presentation">
+          <ul ref={optionsRef} className="ds-select-options" role="presentation">
             {filtered.length === 0 ? <li className="ds-select-empty">{emptyLabel}</li> : null}
             {filtered.map((opt, idx) => (
               <li key={opt.value || "__empty"}>
@@ -140,9 +160,9 @@ export function SelectMenu({
                   role="option"
                   aria-selected={opt.value === value}
                   tabIndex={idx === active ? 0 : -1}
-                  className={`ds-select-option${opt.value === value ? " is-selected" : ""}${idx === active ? " is-active" : ""}`}
+                  className={`ds-select-option${opt.value === value ? " is-selected" : ""}`}
                   onClick={() => pick(opt.value)}
-                  onMouseEnter={() => setActive(idx)}
+                  onFocus={() => setActive(idx)}
                 >
                   {opt.label}
                 </button>
