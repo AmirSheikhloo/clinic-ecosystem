@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `cdfbbd3`
+**Last updated:** 2026-11-29 · tip `4edf93c`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Explore residuals batch; FE 127; py 211/1s; deeplink e2e +1; CI pending tip | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `4edf93c`; Task35 e2e **14 PASS** (incl. patient list deep-link); FE 127; py 211/1s; CI on tip | |
 
 ## Material assumptions
 
@@ -137,3 +137,4 @@
 | checkpoint-50 | a46389d..560ab2c | Reception/catalog/waitlist disabled-submit explanations |
 | checkpoint-51 | 560ab2c | Local Task35 Playwright batch 13 PASS |
 | checkpoint-52 | 10b8b5f | Explore residuals: finance busy/offset; courses service_name; bulk clear; patient appt deep-link; count_calendar/count_invoices |
+| checkpoint-53 | 4edf93c | Inventory closed residuals; Task35 Playwright batch **14 PASS** on rebuilt panel |
