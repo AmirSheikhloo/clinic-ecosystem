@@ -3,7 +3,7 @@
 const STATUS_FA: Record<string, string> = {
   SCHEDULED: "زمان‌بندی‌شده",
   CONFIRMED: "تأییدشده",
-  CHECKED_IN: "حضور",
+  CHECKED_IN: "حضور ثبت‌شده",
   IN_PROGRESS: "در حال انجام",
   COMPLETED: "انجام‌شده",
   CANCELLED: "لغوشده",

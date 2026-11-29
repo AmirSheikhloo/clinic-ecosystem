@@ -140,7 +140,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 )}
               </p>
               <StatusBadge tone={detail.status === "COMPLETED" ? "ok" : detail.status === "CONFIRMED" ? "info" : appointmentStatusTone(detail.status)} testId="appointment-status">
-                {detail.status === "CHECKED_IN" ? "حضور ثبت‌شده" : appointmentStatusLabel(detail.status)}
+                {appointmentStatusLabel(detail.status)}
               </StatusBadge>
             </div>
             {["COMPLETED", "CANCELLED", "NO_SHOW"].includes(detail.status) ? (
