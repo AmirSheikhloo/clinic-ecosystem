@@ -143,13 +143,15 @@ async def list_eligibility(
         text(
             f"""
             SELECT ssl.id, ssl.service_id, ssl.practitioner_mapping_id, ssl.is_active,
-                   s.service_name, spr.bookable_resource_id
+                   s.service_name, spr.bookable_resource_id, br.resource_name AS practitioner_name
             FROM staff_service_links ssl
             JOIN services s ON s.tenant_id = ssl.tenant_id AND s.id = ssl.service_id
             JOIN staff_practitioner_resources spr
               ON spr.tenant_id = ssl.tenant_id AND spr.id = ssl.practitioner_mapping_id
+            JOIN bookable_resources br
+              ON br.tenant_id = spr.tenant_id AND br.id = spr.bookable_resource_id
             WHERE {where}
-            ORDER BY s.service_name, ssl.id
+            ORDER BY s.service_name, br.resource_name, ssl.id
             """
         ),
         params,
@@ -162,6 +164,7 @@ async def list_eligibility(
                 "service_name": r["service_name"],
                 "practitioner_mapping_id": str(r["practitioner_mapping_id"]),
                 "bookable_resource_id": str(r["bookable_resource_id"]),
+                "practitioner_name": r["practitioner_name"],
                 "is_active": r["is_active"],
             }
             for r in result.mappings().all()

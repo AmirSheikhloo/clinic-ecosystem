@@ -29,7 +29,15 @@ type LotList = {
     expires_on: string | null;
   }>;
 };
-type EligList = { items: { id: string; service_name: string; practitioner_mapping_id: string; is_active: boolean }[] };
+type EligList = {
+  items: {
+    id: string;
+    service_name: string;
+    practitioner_mapping_id: string;
+    practitioner_name?: string | null;
+    is_active: boolean;
+  }[];
+};
 type ServiceList =
   | { items?: Array<{ id: string; service_name: string; is_active?: boolean }> }
   | Array<{ id: string; service_name: string; is_active?: boolean }>;
@@ -113,13 +121,14 @@ export function OpsConfigView() {
     const seen = new Map<string, string>();
     for (const row of elig.data?.items ?? []) {
       if (!seen.has(row.practitioner_mapping_id)) {
-        seen.set(row.practitioner_mapping_id, row.practitioner_mapping_id);
+        const name = row.practitioner_name?.trim();
+        seen.set(
+          row.practitioner_mapping_id,
+          name ? name : `نگاشت درمانگر ${row.practitioner_mapping_id.slice(0, 8)}`,
+        );
       }
     }
-    return [...seen.keys()].map((id) => ({
-      value: id,
-      label: `نگاشت درمانگر ${id.slice(0, 8)}`,
-    }));
+    return [...seen.entries()].map(([id, label]) => ({ value: id, label }));
   }, [elig.data]);
 
   if (status === "loading") return <PageSkeleton />;
@@ -332,10 +341,8 @@ export function OpsConfigView() {
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {(elig.data?.items ?? []).slice(0, 40).map((e) => (
               <li key={e.id} className="rounded border border-[var(--ds-border)] px-3 py-2">
-                {e.service_name} · {e.is_active ? "فعال" : "غیرفعال"}
-                <span className="ms-2 text-[var(--ds-text-muted)] tabular-nums" dir="ltr">
-                  {e.practitioner_mapping_id.slice(0, 8)}
-                </span>
+                {e.service_name} · {e.practitioner_name?.trim() || "درمانگر"} ·{" "}
+                {e.is_active ? "فعال" : "غیرفعال"}
               </li>
             ))}
           </ul>
