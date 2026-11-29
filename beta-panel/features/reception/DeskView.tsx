@@ -333,7 +333,7 @@ export function DeskView() {
                 }}
                 canAddToInvoice={desk.canAddDraftLine}
                 onSetWalkInNow={desk.setWalkInNow}
-                queuedCount={desk.draftLines.length}
+                queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}
                 billableItems={billableItems}
