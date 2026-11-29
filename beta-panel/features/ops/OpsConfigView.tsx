@@ -77,6 +77,8 @@ export function OpsConfigView() {
       .map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
   const [invError, setInvError] = useState<string | null>(null);
+  /** Last successful write-off movement id per lot — enables an authorized return without inventing ids. */
+  const [lastWriteOffByLot, setLastWriteOffByLot] = useState<Record<string, string>>({});
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
   const [deptBusy, setDeptBusy] = useState(false);
@@ -346,7 +348,7 @@ export function OpsConfigView() {
                     variant="danger"
                     onClick={async () => {
                       setInvError(null);
-                      const result = await apiJson("/api/v1/ops/inventory/write-off", {
+                      const result = await apiJson<{ id: string }>("/api/v1/ops/inventory/write-off", {
                         method: "POST",
                         body: {
                           item_id: lot.item_id,
@@ -359,11 +361,47 @@ export function OpsConfigView() {
                         setInvError(result.message);
                         return;
                       }
+                      setLastWriteOffByLot((prev) => ({ ...prev, [lot.id]: result.data.id }));
                       setRefresh((v) => v + 1);
                     }}
                     data-testid="lot-write-off"
                   >
                     خروج از رده ۱ واحد
+                  </Button>
+                ) : null}
+                {can(P.inventoryAdjust) && lastWriteOffByLot[lot.id] ? (
+                  <Button
+                    size="sm"
+                    variant="subtle"
+                    onClick={async () => {
+                      const original = lastWriteOffByLot[lot.id];
+                      if (!original) return;
+                      setInvError(null);
+                      const result = await apiJson("/api/v1/ops/inventory/return", {
+                        method: "POST",
+                        body: {
+                          item_id: lot.item_id,
+                          lot_id: lot.id,
+                          original_movement_id: original,
+                          quantity: 1,
+                          disposition: "REUSABLE",
+                          reason_code: "DEMO_RETURN",
+                        },
+                      });
+                      if (!result.ok) {
+                        setInvError(result.message);
+                        return;
+                      }
+                      setLastWriteOffByLot((prev) => {
+                        const next = { ...prev };
+                        delete next[lot.id];
+                        return next;
+                      });
+                      setRefresh((v) => v + 1);
+                    }}
+                    data-testid="lot-return"
+                  >
+                    برگشت آخرین خروج
                   </Button>
                 ) : null}
                 {can(P.inventoryAdjust) && lot.lot_status === "AVAILABLE" ? (
