@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `c44ce32`  
+**Last updated:** 2026-11-29 · tip pending deep-links  
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -17,10 +17,10 @@
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
 | WS03 | Reception desk | PARTIALLY COMPLETED | Insurance/billable/cart truthfulness clarified | |
-| WS04 | Patient registration / identification | NOT STARTED | | |
-| WS05 | Patient management / profile | IMPLEMENTED | Soft-nav contamination guard | |
+| WS04 | Patient registration / identification | PARTIALLY COMPLETED | Existing national-id/phone helpers covered by unit tests; no new sprint defects found | |
+| WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
-| WS07 | Calendar (D/W/M) | NOT STARTED | | |
+| WS07 | Calendar (D/W/M) | PARTIALLY COMPLETED | Soft-nav sync for view/date/status/open deep links | |
 | WS08 | Appointment lifecycle | PARTIALLY COMPLETED | Prior tip coverage | 06a3cac |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
@@ -28,16 +28,16 @@
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
-| WS15 | Cashier / shifts | NOT STARTED | | |
-| WS16 | Finance workspace / reports | IMPLEMENTED | Persian labels; refund/adjust UX | |
+| WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
+| WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter; Persian labels; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | PARTIALLY COMPLETED | Prior tip + appointments refresh | 06a3cac |
 | WS18 | Staff / practitioners | PARTIALLY COMPLETED | Existing CRUD appears wired; no sprint defects found | |
 | WS19 | Roles / access / session | IMPLEMENTED | Session reload after role/permission mutations | |
 | WS20 | Service catalog | PARTIALLY COMPLETED | Soft-nav q sync; manage deep-link carries search | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
-| WS23 | Global search / notifications / nav | PARTIALLY COMPLETED | Notification deep_link uses router.push | |
-| WS24 | Reporting / audit | NOT STARTED | | |
+| WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links: appointments open, finance patient, catalog q, notifications | |
+| WS24 | Reporting / audit | PARTIALLY COMPLETED | Audit operation+target filters; operational reports remain dashboard/finance summary | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Enum localization; reduced-motion already present | |
 | WS26 | Responsive layouts | NOT STARTED | | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
@@ -61,6 +61,7 @@
 | B-D09-10 | Correction returning to CONFIRMED vs forward-only lifecycle facts | ACR D09-10; `transitions.py` CORRECTION_TRANSITIONS | PO ratification of exceptional correction contract |
 | B-MIG | Unapproved schema migrations | Task authorization | Separate PO approval before any migration |
 | B-WAIT-CONVERT | Waitlist→appointment conversion API absent | `waitlist.py` statuses; DB `CONVERTED` terminal | Dedicated convert command + capacity checks |
+| B-CASHIER-SHIFT | Cashier shift open/close/reconcile API absent | No shift routes under finance/cashier HTTP | Approved shift contract before UI |
 
 ## Checkpoint log
 
@@ -80,3 +81,5 @@
 | checkpoint-11 | 6c23133 | Finance drawer draft→post |
 
 | checkpoint-12 | c44ce32 | Channel filters + catalog/access polish; FE unit 109 |
+
+| checkpoint-13 | (pending) | Deep-links + audit operation filter; FE unit 113 |

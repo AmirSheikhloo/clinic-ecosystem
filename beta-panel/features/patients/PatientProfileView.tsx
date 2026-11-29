@@ -13,6 +13,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/session/SessionProvider";
 import { apiJson } from "@/lib/api";
+import { financePatientHref } from "@/lib/deep-links";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -105,7 +106,10 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
                 <>
                   <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>
                   {can(P.appointmentsList) && (
-                    <Link href="/appointments" className="ds-btn ds-btn-ghost" data-testid="patient-calendar">مدیریت نوبت‌ها</Link>
+                    <Link href="/appointments?view=list" className="ds-btn ds-btn-ghost" data-testid="patient-calendar">مدیریت نوبت‌ها</Link>
+                  )}
+                  {can(P.financeInvoiceView) && (
+                    <Link href={financePatientHref(patient.patient_profile_id)} className="ds-btn ds-btn-ghost" data-testid="patient-finance-workspace">مالی</Link>
                   )}
                   {patient.is_active && can(P.appointmentsSchedule) && (
                     <Link href={`/desk?patient=${patient.patient_profile_id}`} className="ds-btn ds-btn-primary" data-testid="patient-book">

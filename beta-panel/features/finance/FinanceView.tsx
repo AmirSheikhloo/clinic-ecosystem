@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -12,6 +13,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
+import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
 import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
@@ -84,6 +86,8 @@ function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
 
 export function FinanceView() {
   const { can, status } = useSession();
+  const params = useSearchParams();
+  const patientIdFilter = parseUuidQueryParam(params.get("patient")) ?? "";
   const [refresh, setRefresh] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
   const [offset, setOffset] = useState(0);
@@ -115,6 +119,7 @@ export function FinanceView() {
           limit: 40,
           offset,
           status: statusFilter || undefined,
+          patient_id: patientIdFilter || undefined,
         })}`
       : null,
     "بارگذاری صورتحساب‌ها ناموفق بود",
@@ -309,6 +314,14 @@ export function FinanceView() {
           </Button>
         }
       />
+      {patientIdFilter ? (
+        <Alert tone="info" testId="finance-patient-filter">
+          نمایش صورتحساب‌های بیمار انتخاب‌شده از پرونده.{" "}
+          <Link href="/finance" className="underline">
+            پاک کردن فیلتر
+          </Link>
+        </Alert>
+      ) : null}
       {summary.error ? <Alert>{summary.error.message}</Alert> : null}
       {invoices.error ? <Alert testId="finance-error">{invoices.error.message}</Alert> : null}
       {actionError ? <Alert testId="finance-action-error">{actionError}</Alert> : null}

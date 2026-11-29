@@ -35,9 +35,24 @@ const TARGET_FILTERS = [
   { value: "invoice", label: "صورتحساب" },
 ];
 
+const OPERATION_FILTERS = [
+  { value: "", label: "همهٔ عملیات" },
+  { value: "patient.registered", label: "ثبت بیمار" },
+  { value: "patient.updated", label: "ویرایش بیمار" },
+  { value: "appointment.checked_in", label: "ثبت حضور" },
+  { value: "appointment.completed", label: "اتمام نوبت" },
+  { value: "appointment.cancelled", label: "لغو نوبت" },
+  { value: "appointment.no_show", label: "عدم حضور" },
+  { value: "appointment.rescheduled", label: "جابه‌جایی نوبت" },
+  { value: "appointment.status_corrected", label: "اصلاح وضعیت" },
+  { value: "staff.created", label: "ثبت کارمند" },
+  { value: "account.provisioned", label: "ایجاد حساب" },
+];
+
 export function AuditView() {
   const { can, status } = useSession();
   const [targetType, setTargetType] = useState("");
+  const [operation, setOperation] = useState("");
   const [offset, setOffset] = useState(0);
   const allowed = can(P.auditView);
 
@@ -47,6 +62,7 @@ export function AuditView() {
           limit: AUDIT_PAGE_SIZE,
           offset,
           target_type: targetType || undefined,
+          operation: operation || undefined,
         })}`
       : null,
     "بارگذاری گزارش حسابرسی ناموفق بود",
@@ -75,6 +91,21 @@ export function AuditView() {
         >
           {TARGET_FILTERS.map((opt) => (
             <option key={opt.value || "all"} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label="عملیات"
+          data-testid="audit-operation-filter"
+          value={operation}
+          onChange={(event) => {
+            setOperation(event.target.value);
+            setOffset(0);
+          }}
+        >
+          {OPERATION_FILTERS.map((opt) => (
+            <option key={opt.value || "all-ops"} value={opt.value}>
               {opt.label}
             </option>
           ))}

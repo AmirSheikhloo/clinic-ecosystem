@@ -12,6 +12,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { buildQuery } from "@/lib/api";
 import { rangeBoundsUtc, visibleRange, type CalendarView } from "@/lib/calendar/jalali-grid";
 import { shiftTehranYmd, tehranTodayYmd } from "@/lib/client";
+import { parseUuidQueryParam } from "@/lib/deep-links";
 import { P } from "@/lib/permissions";
 import { CATALOG_CACHE_MS } from "@/lib/query-cache";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -58,7 +59,8 @@ export function AppointmentsView() {
   const requestedDate = params.get("date");
   const requestedView = params.get("view");
   const requestedStatus = params.get("status") ?? "";
-  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}`;
+  const requestedOpen = params.get("open");
+  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedOpen ?? ""}`;
   const [mode, setMode] = useState<WorkspaceMode>(() => parseMode(requestedView));
   const [anchor, setAnchor] = useState(() => parseDateParam(requestedDate));
   const [filters, setFilters] = useState<CalendarFilters>({
@@ -67,6 +69,10 @@ export function AppointmentsView() {
     status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
   });
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
+  const [sortKey, setSortKey] = useState<SortKey>("time");
+  const [openId, setOpenId] = useState<string | null>(() =>
+    parseUuidQueryParam(requestedOpen),
+  );
   if (seenUrlKey !== urlKey) {
     setSeenUrlKey(urlKey);
     setMode(parseMode(requestedView));
@@ -75,9 +81,8 @@ export function AppointmentsView() {
       ...current,
       status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
     }));
+    setOpenId(parseUuidQueryParam(requestedOpen));
   }
-  const [sortKey, setSortKey] = useState<SortKey>("time");
-  const [openId, setOpenId] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [listTotal, setListTotal] = useState<number | null>(null);
   const [listLoading, setListLoading] = useState(false);

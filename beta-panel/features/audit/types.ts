@@ -22,6 +22,7 @@ const OPERATION_LABELS: Record<string, string> = {
   "appointment.cancelled": "لغو نوبت",
   "appointment.completed": "اتمام نوبت",
   "appointment.no_show": "ثبت عدم حضور",
+  "appointment.status_corrected": "اصلاح وضعیت نوبت",
   "appointment.demo_confirmed": "نوبت نمونه — تأییدشده",
   "appointment.demo_checked_in": "نوبت نمونه — حضور",
   "appointment.demo_completed": "نوبت نمونه — اتمام",
@@ -46,6 +47,9 @@ const TARGET_LABELS: Record<string, string> = {
   resource: "منبع",
   role: "نقش",
   demo_dataset: "دادهٔ نمونه",
+  waitlist_entry: "لیست انتظار",
+  department: "بخش",
+  invoice: "صورتحساب",
 };
 
 export function operationLabel(code: string): string {
