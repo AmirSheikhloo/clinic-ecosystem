@@ -9,7 +9,41 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope
+from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+
+
+_ENTRY_JOINS = """
+FROM appointment_waitlist_entries w
+JOIN services s ON s.tenant_id = w.tenant_id AND s.id = w.service_id
+JOIN patient_profiles p ON p.tenant_id = w.tenant_id AND p.id = w.patient_id
+JOIN tenant_persons pp ON pp.tenant_id = p.tenant_id AND pp.id = p.person_id
+"""
+
+
+def waitlist_scope_predicate(scopes: list[PermissionScope]) -> tuple[str, dict[str, Any]]:
+    """Within-row AND, across-row OR; no scope means no rows."""
+    if any(scope.scope_mode == "ALL" for scope in scopes):
+        return "TRUE", {}
+    alternatives: list[str] = []
+    params: dict[str, Any] = {}
+    for index, scope in enumerate(scopes):
+        if scope.scope_mode != "FILTER":
+            continue
+        terms = []
+        for name, value in (
+            ("department_id", scope.department_id),
+            ("service_id", scope.service_id),
+            ("preferred_resource_id", scope.provider_resource_id),
+        ):
+            if value is not None:
+                key = f"wl_scope_{index}_{name}"
+                terms.append(f"w.{name} = :{key}")
+                params[key] = value
+        if terms:
+            alternatives.append("(" + " AND ".join(terms) + ")")
+    return ("(" + " OR ".join(alternatives) + ")" if alternatives else "FALSE"), params
 
 
 class SqlWaitlistOps:
@@ -54,21 +88,31 @@ class SqlWaitlistOps:
         return int(result.mappings().one()["c"])
 
     def _entry_filters(
-        self, *, tenant_id: UUID, status: str | None
+        self, *, tenant_id: UUID, status: str | None, q: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
         clauses = ["w.tenant_id = :tenant_id"]
         params: dict[str, Any] = {"tenant_id": tenant_id}
         if status:
             clauses.append("w.status = :status")
             params["status"] = status
+        if q and q.strip():
+            clauses.append("(concat_ws(' ', pp.first_name, pp.last_name) ILIKE :q OR s.service_name ILIKE :q OR COALESCE(w.notes, '') ILIKE :q)")
+            params["q"] = like_contains(q.strip())
+        # Existing internal tenant-only callers remain compatible. HTTP callers always
+        # provide explicit scopes; an empty list denies all entries.
+        if scopes is not None:
+            predicate, scope_params = waitlist_scope_predicate(scopes)
+            clauses.append(predicate)
+            params.update(scope_params)
         return clauses, params
 
-    async def count_entries(self, *, tenant_id: UUID, status: str | None = None) -> int:
-        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status)
+    async def count_entries(self, *, tenant_id: UUID, status: str | None = None,
+                            q: str | None = None, scopes: list[PermissionScope] | None = None) -> int:
+        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status, q=q, scopes=scopes)
         result = await self._session.execute(
             text(
-                "SELECT COUNT(*) AS c FROM appointment_waitlist_entries w "
-                f"WHERE {' AND '.join(clauses)}"
+                f"SELECT COUNT(*) AS c {_ENTRY_JOINS} WHERE {' AND '.join(clauses)}"
             ),
             params,
         )
@@ -81,8 +125,10 @@ class SqlWaitlistOps:
         status: str | None,
         limit: int,
         offset: int,
+        q: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> list[dict[str, Any]]:
-        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status)
+        clauses, params = self._entry_filters(tenant_id=tenant_id, status=status, q=q, scopes=scopes)
         params = {**params, "limit": limit, "offset": offset}
         where = " AND ".join(clauses)
         result = await self._session.execute(
@@ -92,10 +138,7 @@ class SqlWaitlistOps:
                        w.status, w.contact_state, w.preferred_start_utc, w.preferred_end_utc,
                        w.notes, w.aggregate_version, w.created_at_utc, w.updated_at_utc,
                        s.service_name, pp.first_name, pp.last_name
-                FROM appointment_waitlist_entries w
-                JOIN services s ON s.tenant_id = w.tenant_id AND s.id = w.service_id
-                JOIN patient_profiles p ON p.tenant_id = w.tenant_id AND p.id = w.patient_id
-                JOIN tenant_persons pp ON pp.tenant_id = p.tenant_id AND pp.id = p.person_id
+                {_ENTRY_JOINS}
                 WHERE {where}
                 ORDER BY w.priority ASC, w.created_at_utc ASC, w.id ASC
                 LIMIT :limit OFFSET :offset
@@ -161,11 +204,13 @@ class SqlWaitlistOps:
         user_id: UUID,
         expected_version: int,
         now: datetime,
+        scopes: list[PermissionScope] | None = None,
     ) -> int | None:
+        predicate, scope_params = waitlist_scope_predicate(scopes) if scopes is not None else ("TRUE", {})
         result = await self._session.execute(
             text(
-                """
-                UPDATE appointment_waitlist_entries SET
+                f"""
+                UPDATE appointment_waitlist_entries AS w SET
                   status = :status,
                   contact_state = COALESCE(:contact_state, contact_state),
                   updated_by_user_id = :user_id,
@@ -173,7 +218,8 @@ class SqlWaitlistOps:
                   updated_at_utc = :now
                 WHERE tenant_id = :tenant_id AND id = :entry_id
                   AND aggregate_version = :expected_version
-                  AND status NOT IN ('CONVERTED', 'CANCELLED', 'EXPIRED')
+                  AND status IN ('OPEN', 'CONTACTED')
+                  AND ({predicate})
                 RETURNING aggregate_version
                 """
             ),
@@ -185,6 +231,7 @@ class SqlWaitlistOps:
                 "tenant_id": tenant_id,
                 "entry_id": entry_id,
                 "expected_version": expected_version,
+                **scope_params,
             },
         )
         row = result.mappings().one_or_none()

@@ -236,11 +236,13 @@ async def apply_ops_schema(
     if exists:
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
+        printing = await apply_print_jobs_schema(conn, explicit=explicit)
         return {
             "applied": False,
             "reason": "already_present",
             "treatment_courses": courses,
             "dashboard_r2": dashboard,
+            "print_jobs": printing,
         }
 
     applied: list[str] = []
@@ -255,12 +257,14 @@ async def apply_ops_schema(
             applied.append(name)
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
+    printing = await apply_print_jobs_schema(conn, explicit=explicit)
     return {
         "applied": True,
         "files": applied,
         "skipped": sorted(SKIP),
         "treatment_courses": courses,
         "dashboard_r2": dashboard,
+        "print_jobs": printing,
     }
 
 
@@ -348,3 +352,32 @@ async def apply_dashboard_r2_schema(
         "file": "proposed_dashboard_r2.sql",
         "label": "dashboard_r2_v1",
     }
+
+
+async def apply_print_jobs_schema(
+    conn: asyncpg.Connection, *, explicit: bool = False
+) -> dict:
+    """Provision the existing proposed print schema only in disposable databases.
+
+    Refuse to silently bless legacy tables created by runtime DDL. No official
+    migration or production contract is introduced here.
+    """
+    if not ops_schema_authorized(explicit=explicit):
+        raise RuntimeError("Print schema apply refused outside disposable mode")
+    marker = await conn.fetchval(
+        "SELECT to_regclass('public.ops_print_jobs_schema_marker') IS NOT NULL"
+    )
+    if marker:
+        return {"applied": False, "reason": "already_present"}
+    legacy = await conn.fetchval(
+        """SELECT to_regclass('public.thermal_print_jobs') IS NOT NULL
+               OR to_regclass('public.thermal_print_auto_intents') IS NOT NULL"""
+    )
+    if legacy:
+        raise RuntimeError(
+            "Unverified legacy print schema: preserve data and recreate the disposable preview "
+            "only with explicit authorization"
+        )
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_print_jobs.sql").read_text(encoding="utf-8"))
+    return {"applied": True, "file": "proposed_print_jobs.sql"}

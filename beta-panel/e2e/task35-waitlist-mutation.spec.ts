@@ -3,6 +3,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { loginAsReceptionist, requireCreds } from "./helpers";
+import { bff } from "./ops-helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -25,7 +26,7 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
   await expect(page.getByTestId("waitlist-page")).toBeVisible({ timeout: 30_000 });
 
   const toggle = page.getByTestId("waitlist-toggle-create");
-  if (!(await toggle.isVisible().catch(() => false))) return;
+  await expect(toggle).toBeVisible();
 
   await toggle.click();
   await expect(page.getByTestId("waitlist-create-form")).toBeVisible();
@@ -63,12 +64,54 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
   await expect(page.getByTestId("waitlist-action-msg").or(page.getByTestId("waitlist-action-error"))).toBeVisible({
     timeout: 30_000,
   });
-  if (await page.getByTestId("waitlist-action-error").isVisible().catch(() => false)) return;
+  await expect(page.getByTestId("waitlist-action-msg")).toBeVisible();
+  await expect(page.getByTestId("waitlist-action-error")).toHaveCount(0);
 
   await page.reload();
   await page.goto("/waitlist?status=OPEN");
   await expect(page.getByTestId("waitlist-page")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("waitlist-search").fill(marker);
   const hit = page.getByTestId("waitlist-item").filter({ hasText: marker });
-  await expect(hit.first()).toBeVisible({ timeout: 30_000 });
+  await expect(hit).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByTestId("waitlist-total")).toContainText("1");
+  const result = await bff(page, "GET", `/api/v1/waitlist/entries?q=${encodeURIComponent(marker)}&limit=1`);
+  expect(result.status).toBe(200);
+  expect(result.body?.total).toBe(1);
+  const created = (result.body?.items as Array<{ id: string; patient_id: string; service_id: string; aggregate_version: number }>)[0];
+  expect(created?.id).toBeTruthy();
+
+  // Invalid half-window must not silently create an entry.
+  const invalid = await bff(page, "POST", "/api/v1/waitlist/entries", { body: {
+    patient_id: created.patient_id, service_id: created.service_id,
+    preferred_start_utc: "2027-01-01T09:00:00Z",
+  } });
+  expect(invalid.status).toBe(422);
+
+  // Persisted OPEN -> CONTACTED -> OPEN -> EXPIRED; terminal cannot be reopened.
+  await hit.getByTestId("waitlist-contact").click();
+  await expect(page.getByTestId("waitlist-action-msg")).toContainText("تماس");
+  await page.getByTestId("waitlist-status-filter").selectOption("CONTACTED");
+  await expect(hit).toBeVisible();
+  await hit.getByTestId("waitlist-reopen").click();
+  await expect(page.getByTestId("waitlist-action-msg")).toContainText("باز");
+  await page.getByTestId("waitlist-status-filter").selectOption("OPEN");
+  await expect(hit).toBeVisible();
+  await hit.getByTestId("waitlist-expire").click();
+  await expect(page.getByTestId("waitlist-action-msg")).toContainText("منقضی");
+  await page.getByTestId("waitlist-status-filter").selectOption("EXPIRED");
+  await expect(hit).toBeVisible();
+  await expect(hit.getByTestId("waitlist-reopen")).toHaveCount(0);
+  await expect(hit.getByTestId("waitlist-cancel")).toHaveCount(0);
+  await expect(hit.getByTestId("waitlist-book-desk")).toHaveCount(0);
+  const expired = await bff(page, "GET", `/api/v1/waitlist/entries?q=${encodeURIComponent(marker)}&status=EXPIRED`);
+  expect(expired.status).toBe(200);
+  const terminal = (expired.body?.items as Array<{ id: string; aggregate_version: number }>)[0];
+  expect(terminal.id).toBe(created.id);
+  const rejected = await bff(page, "PATCH", `/api/v1/waitlist/entries/${terminal.id}`, {
+    body: { status: "OPEN", expected_version: terminal.aggregate_version },
+  });
+  expect([404, 409]).toContain(rejected.status);
+  await page.reload();
+  await expect(hit).toBeVisible();
+  await expect(hit.getByTestId("waitlist-reopen")).toHaveCount(0);
 });

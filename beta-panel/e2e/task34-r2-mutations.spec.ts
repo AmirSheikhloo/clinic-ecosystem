@@ -152,6 +152,17 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   await page.getByTestId("printer-history-refresh").click();
   await expect(page.getByTestId("printer-history-empty").or(page.getByTestId("printer-server-history"))).toBeVisible({ timeout: 15_000 });
 
+  // A real synthetic spool persists server history, with no hardware claim.
+  await page.getByTestId("printer-name").fill("Simulated Thermal E2E");
+  await page.getByTestId("printer-test").click();
+  await expect(page.getByTestId("printer-status")).toContainText("چاپ آزمایشی موفق");
+  await page.getByTestId("printer-print").click();
+  await expect(page.getByTestId("printer-status")).toContainText("سرور", { timeout: 15_000 });
+  await expect(page.getByTestId("printer-server-history")).toContainText("رسید", { timeout: 15_000 });
+  await page.getByTestId("printer-reprint").click();
+  await expect(page.getByTestId("printer-status")).toContainText("سرور", { timeout: 15_000 });
+  await expect(page.getByTestId("printer-server-history")).toContainText("چاپ مجدد", { timeout: 15_000 });
+
   // Persist after reload: appointments list still shows the booked row.
   await page.reload();
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });

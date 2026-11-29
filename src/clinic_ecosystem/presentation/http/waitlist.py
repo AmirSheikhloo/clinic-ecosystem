@@ -15,6 +15,7 @@ from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.common import load_granted, require
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -48,7 +49,8 @@ class WaitlistUpdateIn(BaseModel):
 async def list_waitlist(
     principal: Principal,
     uow: Uow,
-    status: Annotated[str | None, Query()] = None,
+    status: Annotated[str | None, Query(pattern="^(OPEN|CONTACTED|CONVERTED|CANCELLED|EXPIRED)$")] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
@@ -60,12 +62,18 @@ async def list_waitlist(
     if not await ops.schema_ready():
         raise Conflict("Ops waitlist schema unavailable", code="ops_schema_unavailable")
     tenant_id = principal.claims.tenant_id
-    total = await ops.count_entries(tenant_id=tenant_id, status=status)
+    scopes = []
+    for code in (perm.WAITLIST_VIEW, perm.WAITLIST_MANAGE):
+        if code in granted:
+            scopes.extend(await load_scopes(principal, uow, code))
+    total = await ops.count_entries(tenant_id=tenant_id, status=status, q=q, scopes=scopes)
     rows = await ops.list_entries(
         tenant_id=tenant_id,
         status=status,
         limit=limit,
         offset=offset,
+        q=q,
+        scopes=scopes,
     )
     return {
         "items": [
@@ -104,8 +112,13 @@ async def create_waitlist(principal: Principal, uow: Uow, body: WaitlistCreateIn
     ops = SqlWaitlistOps(uow.session)
     if not await ops.schema_ready():
         raise Conflict("Ops waitlist schema unavailable", code="ops_schema_unavailable")
-    if body.preferred_start_utc and body.preferred_end_utc:
-        if body.preferred_end_utc <= body.preferred_start_utc:
+    scopes = await load_scopes(principal, uow, perm.WAITLIST_MANAGE)
+    require_object_scope(scopes, department_id=body.department_id, service_id=body.service_id)
+    start, end = body.preferred_start_utc, body.preferred_end_utc
+    if (start is None) != (end is None):
+        raise ValidationFailed("Preferred window requires both bounds", code="invalid_time_range")
+    if start is not None and end is not None:
+        if start.utcoffset() is None or end.utcoffset() is None or end <= start:
             raise ValidationFailed("Invalid preferred window", code="invalid_time_range")
     now = datetime.now(timezone.utc)
     entry_id = await ops.create_entry(
@@ -151,6 +164,7 @@ async def update_waitlist(
         user_id=principal.account.id,
         expected_version=body.expected_version,
         now=now,
+        scopes=await load_scopes(principal, uow, perm.WAITLIST_MANAGE),
     )
     if version is None:
         raise NotFound("Waitlist entry not found or version conflict", code="waitlist_conflict")

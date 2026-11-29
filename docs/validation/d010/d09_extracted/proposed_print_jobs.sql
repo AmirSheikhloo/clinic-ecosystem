@@ -49,3 +49,32 @@ CREATE TABLE IF NOT EXISTS thermal_print_auto_intents (
   PRIMARY KEY (tenant_id, intent_key),
   FOREIGN KEY (tenant_id, job_id) REFERENCES thermal_print_jobs(tenant_id, id) MATCH FULL
 );
+
+
+-- Disposable preview only. No runtime DDL or UPDATE/DELETE grant.
+DO $print_policies$
+DECLARE
+  rel text;
+BEGIN
+  FOREACH rel IN ARRAY ARRAY['thermal_print_jobs', 'thermal_print_auto_intents'] LOOP
+    EXECUTE format('ALTER TABLE public.%I OWNER TO db_migrator', rel);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', rel);
+    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', rel);
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, db_app_runtime', rel);
+    EXECUTE format(
+      'CREATE POLICY tenant_runtime_base ON public.%I AS PERMISSIVE FOR ALL TO db_app_runtime USING (true) WITH CHECK (true)', rel);
+    EXECUTE format(
+      'CREATE POLICY tenant_runtime_guard ON public.%I AS RESTRICTIVE FOR ALL TO db_app_runtime USING (tenant_id = NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid)', rel);
+    EXECUTE format(
+      'CREATE POLICY tenant_migrator_maintenance ON public.%I AS PERMISSIVE FOR ALL TO db_migrator USING (true) WITH CHECK (true)', rel);
+    EXECUTE format('GRANT SELECT, INSERT ON TABLE public.%I TO db_app_runtime', rel);
+  END LOOP;
+END $print_policies$;
+
+CREATE TABLE ops_print_jobs_schema_marker (
+  label TEXT PRIMARY KEY,
+  applied_at_utc TIMESTAMPTZ NOT NULL
+);
+INSERT INTO ops_print_jobs_schema_marker VALUES ('print_jobs_disposable_v1', NOW());
+REVOKE ALL ON TABLE ops_print_jobs_schema_marker FROM PUBLIC, db_app_runtime;
+GRANT SELECT ON TABLE ops_print_jobs_schema_marker TO db_app_runtime;

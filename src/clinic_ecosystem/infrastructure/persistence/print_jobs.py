@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.application.shared.errors import Conflict
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 
@@ -19,54 +20,18 @@ class SqlPrintJobs:
 
     async def schema_ready(self) -> bool:
         row = await self._session.execute(
-            text("SELECT to_regclass('public.thermal_print_jobs') IS NOT NULL AS ok")
+            text("""
+                SELECT to_regclass('public.thermal_print_jobs') IS NOT NULL
+                   AND to_regclass('public.thermal_print_auto_intents') IS NOT NULL
+                   AND to_regclass('public.ops_print_jobs_schema_marker') IS NOT NULL AS ok
+            """)
         )
         return bool(row.mappings().one()["ok"])
 
     async def ensure_schema(self) -> None:
-        """Create IF NOT EXISTS for disposable preview DBs already past ledger apply."""
-        await self._session.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS thermal_print_jobs (
-                  id UUID PRIMARY KEY,
-                  tenant_id UUID NOT NULL,
-                  job_kind VARCHAR(24) NOT NULL,
-                  status VARCHAR(24) NOT NULL,
-                  invoice_id UUID,
-                  invoice_number VARCHAR(64),
-                  beneficiary_patient_id UUID,
-                  workstation_id VARCHAR(64) NOT NULL,
-                  width_mm SMALLINT NOT NULL,
-                  batch_id UUID,
-                  parent_job_id UUID,
-                  attempt INT NOT NULL DEFAULT 1,
-                  adapter_mode VARCHAR(32) NOT NULL DEFAULT 'simulated',
-                  hardware_claim VARCHAR(40) NOT NULL DEFAULT 'none',
-                  snapshot_json JSONB NOT NULL,
-                  rendered_text TEXT NOT NULL,
-                  adapter_detail VARCHAR(400) NOT NULL DEFAULT '',
-                  created_at_utc TIMESTAMPTZ NOT NULL,
-                  updated_at_utc TIMESTAMPTZ NOT NULL,
-                  created_by_user_id UUID,
-                  UNIQUE (tenant_id, id)
-                )
-                """
-            )
-        )
-        await self._session.execute(
-            text(
-                """
-                CREATE TABLE IF NOT EXISTS thermal_print_auto_intents (
-                  tenant_id UUID NOT NULL,
-                  intent_key VARCHAR(200) NOT NULL,
-                  job_id UUID NOT NULL,
-                  created_at_utc TIMESTAMPTZ NOT NULL,
-                  PRIMARY KEY (tenant_id, intent_key)
-                )
-                """
-            )
-        )
+        """Check provisioned disposable schema; the application role never creates tables."""
+        if not await self.schema_ready():
+            raise Conflict("Print history schema unavailable", code="ops_schema_unavailable")
 
     async def insert_job(
         self,

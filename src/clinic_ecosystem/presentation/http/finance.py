@@ -544,11 +544,30 @@ async def record_print_job(principal: Principal, uow: Uow, body: PrintJobIn) -> 
 
     jobs = SqlPrintJobs(uow.session)
     await jobs.ensure_schema()
-    inv = await finance.get_invoice(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if inv is None and body.job_kind != "TEST":
-        raise NotFound("Invoice not found", code="invoice_not_found")
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    inv = None
+    if body.job_kind == "TEST":
+        require_object_scope(scopes)
+        if body.parent_job_id is not None:
+            raise ValidationFailed("Test print cannot reference a parent", code="print_parent_invalid")
+    else:
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        require_object_scope(scopes, department_id=inv.get("department_id"),
+                             service_id=inv.get("service_id"),
+                             provider_resource_id=inv.get("provider_resource_id"))
+        if inv["status"] not in {"POSTED", "VOIDED"}:
+            raise Conflict("Print job requires posted invoice", code="invoice_not_posted")
+        for line in await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id):
+            require_object_scope(scopes, department_id=line.get("department_id") or inv.get("department_id"),
+                                 service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+        if body.parent_job_id is not None:
+            parent = await jobs.get_job(tenant_id=principal.claims.tenant_id, job_id=body.parent_job_id)
+            if parent is None or parent["invoice_id"] != body.invoice_id:
+                raise ValidationFailed("Print parent is unrelated to invoice", code="print_parent_invalid")
     # Reject privacy-sensitive keys if a client tries to stash them in snapshot.
     banned = ("national_id", "nationalId", "phone", "iban", "card", "cvv", "کد ملی")
     snap_blob = json.dumps(body.snapshot, ensure_ascii=False)
@@ -608,6 +627,7 @@ async def record_print_job(principal: Principal, uow: Uow, body: PrintJobIn) -> 
             "hardware_claim": body.hardware_claim,
         },
     )
+    await uow.commit()
     return {
         "id": str(job_id),
         "status": body.status,
@@ -628,6 +648,15 @@ async def list_print_jobs(
 
     jobs = SqlPrintJobs(uow.session)
     await jobs.ensure_schema()
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    inv = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id)
+    if inv is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    require_object_scope(scopes, department_id=inv.get("department_id"),
+                         service_id=inv.get("service_id"), provider_resource_id=inv.get("provider_resource_id"))
+    for line in await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id):
+        require_object_scope(scopes, department_id=line.get("department_id") or inv.get("department_id"),
+                             service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
     rows = await jobs.list_for_invoice(
         tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
     )

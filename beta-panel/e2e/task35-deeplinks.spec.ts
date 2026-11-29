@@ -277,7 +277,7 @@ test("Task 35: access accounts q soft-nav seeds search field", async ({ page }) 
   }
 });
 
-test("Task 35: waitlist q soft-nav seeds page-scoped search", async ({ page }) => {
+test("Task 35: waitlist q soft-nav seeds server-scoped search", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
 

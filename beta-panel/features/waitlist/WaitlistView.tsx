@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { useSession } from "@/components/session/SessionProvider";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { SelectField } from "@/components/forms/SelectField";
+import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
+import { TimeRangeField } from "@/components/forms/TimeRangeField";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
@@ -62,14 +64,15 @@ const STATUS_FILTERS = [
   { value: "CONTACTED", label: "تماس گرفته‌شده" },
   { value: "EXPIRED", label: "منقضی" },
   { value: "CANCELLED", label: "لغوشده" },
-  { value: "", label: "همه (غیر از بسته)" },
+  { value: "CONVERTED", label: "تبدیل‌شده به نوبت" },
+  { value: "", label: "همه وضعیت‌ها" },
 ] as const;
 
 /**
  * Future waitlist workspace — create / contact / cancel within ACR waitlist contract.
  * Booking conversion has no dedicated API; desk deep-link is the authorized path.
  */
-const WAITLIST_STATUS_VALUES = new Set<string>(["OPEN", "CONTACTED", "EXPIRED", "CANCELLED"]);
+const WAITLIST_STATUS_VALUES = new Set<string>(["OPEN", "CONTACTED", "EXPIRED", "CANCELLED", "CONVERTED"]);
 
 function waitlistStatusFromUrl(raw: string | null): string {
   if (raw == null) return "OPEN";
@@ -94,7 +97,7 @@ export function WaitlistView() {
     setStatusFilter(initialStatus);
     setOffset(0);
   }
-  const initialQ = params.get("q") ?? "";
+  const initialQ = (params.get("q") ?? "").slice(0, 200);
   const [search, setSearch] = useState(initialQ);
   const debouncedSearch = useDebouncedValue(search.trim(), 200);
   const [seenUrlQ, setSeenUrlQ] = useState(initialQ);
@@ -123,6 +126,7 @@ export function WaitlistView() {
           limit: WAITLIST_PAGE_SIZE,
           offset,
           status: statusFilter || undefined,
+          q: debouncedSearch || undefined,
         })}`
       : null;
   const query = useApiQuery<WaitlistResponse>(listPath, "بارگذاری لیست انتظار ناموفق بود", refresh);
@@ -153,17 +157,7 @@ export function WaitlistView() {
     }));
   }, [patientsQuery.data]);
 
-  const filteredItems = useMemo(() => {
-    const items = query.data?.items ?? [];
-    if (!debouncedSearch) return items;
-    const q = debouncedSearch.toLowerCase();
-    return items.filter(
-      (item) =>
-        item.patient_name.toLowerCase().includes(q) ||
-        item.service_name.toLowerCase().includes(q) ||
-        (item.notes ?? "").toLowerCase().includes(q),
-    );
-  }, [query.data?.items, debouncedSearch]);
+  const filteredItems = query.data?.items ?? [];
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed) {
@@ -176,7 +170,7 @@ export function WaitlistView() {
   }
 
   async function patchEntry(item: WaitlistItem, nextStatus: string, contactState?: string) {
-    if (!can(P.waitlistManage)) return;
+    if (!can(P.waitlistManage) || busyId || query.loading || query.refreshing || query.error || !["OPEN", "CONTACTED"].includes(item.status)) return;
     setBusyId(item.id);
     setActionError(null);
     setActionMsg(null);
@@ -192,6 +186,7 @@ export function WaitlistView() {
     setBusyId(null);
     if (!result.ok) {
       setActionError(result.message);
+      query.reload();
       return;
     }
     setActionMsg(`وضعیت «${waitlistStatusLabel(nextStatus)}» ثبت شد`);
@@ -208,6 +203,10 @@ export function WaitlistView() {
     let preferred_start_utc: string | null = null;
     let preferred_end_utc: string | null = null;
     if (preferredStart && preferredEnd) {
+      if (!preferredDate || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+        setActionError("تاریخ ترجیحی معتبر را وارد کنید");
+        return;
+      }
       preferred_start_utc = tehranLocalToUtcIso(`${preferredDate}T${preferredStart}`);
       preferred_end_utc = tehranLocalToUtcIso(`${preferredDate}T${preferredEnd}`);
       if (new Date(preferred_end_utc).getTime() <= new Date(preferred_start_utc).getTime()) {
@@ -250,6 +249,8 @@ export function WaitlistView() {
     setPriority(100);
     setOffset(0);
     setStatusFilter("OPEN");
+    setSearch("");
+    router.replace("/waitlist?status=OPEN", { scroll: false });
     setRefresh((v) => v + 1);
   }
 
@@ -257,7 +258,7 @@ export function WaitlistView() {
     <main className="space-y-6" data-testid="waitlist-page">
       <PageHeader
         title="لیست انتظار آینده"
-        description="بیماران در صف انتظار برای نوبت آینده؛ اتاق انتظار فیزیکی از نوبت‌های «حضور ثبت‌شده» است. تبدیل خودکار به نوبت در قرارداد فعلی وجود ندارد — از میز پذیرش استفاده کنید."
+        description="درخواست‌های نوبت آینده را ثبت و پیگیری کنید. برای رزرو از میز پذیرش استفاده کنید؛ ثبت نوبت در پذیرش، این درخواست را خودکار نمی‌بندد."
         actions={
           <div className="flex flex-wrap gap-2">
             {can(P.waitlistManage) ? (
@@ -333,38 +334,8 @@ export function WaitlistView() {
                 data-testid="waitlist-priority"
               />
             </label>
-            <label className="text-sm">
-              تاریخ ترجیحی (اختیاری)
-              <input
-                type="date"
-                className="ds-input mt-1"
-                value={preferredDate}
-                onChange={(e) => setPreferredDate(e.target.value)}
-                data-testid="waitlist-preferred-date"
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-sm">
-                از ساعت
-                <input
-                  type="time"
-                  className="ds-input mt-1"
-                  value={preferredStart}
-                  onChange={(e) => setPreferredStart(e.target.value)}
-                  data-testid="waitlist-preferred-start"
-                />
-              </label>
-              <label className="text-sm">
-                تا ساعت
-                <input
-                  type="time"
-                  className="ds-input mt-1"
-                  value={preferredEnd}
-                  onChange={(e) => setPreferredEnd(e.target.value)}
-                  data-testid="waitlist-preferred-end"
-                />
-              </label>
-            </div>
+            <JalaliDateField label="تاریخ ترجیحی (اختیاری)" value={preferredDate} onChange={setPreferredDate} testId="waitlist-preferred-date" allowClear disabled={creating} />
+            <TimeRangeField label="بازه ساعت ترجیحی (اختیاری)" value={{ from: preferredStart, to: preferredEnd }} onChange={(range) => { setPreferredStart(range.from); setPreferredEnd(range.to); }} openEnded enforceOrder testId="waitlist-preferred-time" disabled={creating} />
             <label className="text-sm md:col-span-2">
               یادداشت (اختیاری)
               <input
@@ -411,10 +382,11 @@ export function WaitlistView() {
           ))}
         </SelectField>
         <label className="text-sm">
-          جستجو در صفحهٔ جاری
+          جستجو در کل لیست
           <input
             className="ds-input mt-1"
             value={search}
+            maxLength={200}
             onChange={(e) => {
               const next = normalizeInputDigits(e.target.value);
               setSearch(next);
@@ -425,18 +397,21 @@ export function WaitlistView() {
               const encoded = qs.toString();
               router.replace(encoded ? `/waitlist?${encoded}` : "/waitlist", { scroll: false });
             }}
-            placeholder="نام بیمار یا خدمت"
+            placeholder="نام بیمار، خدمت یا یادداشت"
             data-testid="waitlist-search"
           />
         </label>
         {debouncedSearch ? (
           <p className="ds-hint w-full" data-testid="waitlist-search-scope-hint">
-            جستجو فقط روی همین صفحه اعمال می‌شود؛ برای دیدن همهٔ نتایج صفحه‌بندی را مرور کنید.
+            جستجو در تمام درخواست‌های مجاز، با فیلتر وضعیت فعلی اعمال می‌شود.
           </p>
         ) : null}
       </div>
 
-      {!query.loading && filteredItems.length === 0 ? (
+      {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت درخواست‌ها…</p> : null}
+      {query.error ? <Button variant="ghost" onClick={query.reload}>تلاش دوباره</Button> : null}
+      {query.data && !query.error ? <p className="ds-hint tabular-nums" data-testid="waitlist-total">مجموع نتایج: {formatCount(query.data.total ?? filteredItems.length)}</p> : null}
+      {!query.loading && !query.error && query.data && filteredItems.length === 0 ? (
         <EmptyState
           title="موردی نیست"
           description={
@@ -447,7 +422,7 @@ export function WaitlistView() {
         />
       ) : (
         <ul className="space-y-3" data-testid="waitlist-items">
-          {filteredItems.map((item) => (
+          {(!query.error ? filteredItems : []).map((item) => (
             <li
               key={item.id}
               className="ds-card flex flex-wrap items-center justify-between gap-3 p-4"
@@ -469,12 +444,13 @@ export function WaitlistView() {
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={waitlistStatusTone(item.status)}>{waitlistStatusLabel(item.status)}</StatusBadge>
                 {can(P.waitlistManage) &&
-                (item.status === "OPEN" || item.status === "CONTACTED" || item.status === "EXPIRED") ? (
+                (item.status === "OPEN" || item.status === "CONTACTED") ? (
                   <>
                     {item.status === "OPEN" ? (
                       <Button
                         size="sm"
                         loading={busyId === item.id}
+                        disabled={!!busyId || query.loading || query.refreshing}
                         onClick={() => void patchEntry(item, "CONTACTED", "CONTACTED")}
                         data-testid="waitlist-contact"
                       >
@@ -486,35 +462,38 @@ export function WaitlistView() {
                         size="sm"
                         variant="subtle"
                         loading={busyId === item.id}
+                        disabled={!!busyId || query.loading || query.refreshing}
                         onClick={() => void patchEntry(item, "EXPIRED")}
                         data-testid="waitlist-expire"
                       >
                         منقضی
                       </Button>
                     ) : null}
-                    {item.status === "EXPIRED" || item.status === "CONTACTED" ? (
+                    {item.status === "CONTACTED" ? (
                       <Button
                         size="sm"
                         variant="subtle"
                         loading={busyId === item.id}
-                        onClick={() => void patchEntry(item, "OPEN")}
+                        disabled={!!busyId || query.loading || query.refreshing}
+                        onClick={() => void patchEntry(item, "OPEN", "NONE")}
                         data-testid="waitlist-reopen"
                       >
                         بازگشایی
                       </Button>
                     ) : null}
-                    {item.status !== "EXPIRED" ? (
+                    {["OPEN", "CONTACTED"].includes(item.status) ? (
                       <Button
                         size="sm"
                         variant="danger"
                         loading={busyId === item.id}
+                        disabled={!!busyId || query.loading || query.refreshing}
                         onClick={() => void patchEntry(item, "CANCELLED")}
                         data-testid="waitlist-cancel"
                       >
                         بستن / لغو
                       </Button>
                     ) : null}
-                    {item.status === "OPEN" || item.status === "CONTACTED" ? (
+                    {can(P.appointmentsSchedule) && (item.status === "OPEN" || item.status === "CONTACTED") ? (
                       <Link
                         href={`/desk?patient=${item.patient_id}&service=${item.service_id}`}
                         className="ds-btn ds-btn-sm ds-btn-ghost"
@@ -538,7 +517,7 @@ export function WaitlistView() {
         </ul>
       )}
 
-      {query.data && (query.data.total ?? 0) > 0 && !debouncedSearch ? (
+      {query.data && !query.error && (query.data.total ?? 0) > 0 ? (
         <Pagination
           total={query.data.total ?? query.data.items.length}
           limit={WAITLIST_PAGE_SIZE}
