@@ -130,6 +130,20 @@ const ERROR_FA: Record<string, string> = {
   refund_note_required: "برای دلیل «سایر» ثبت یادداشت الزامی است",
   raw_identifier_rejected: "شناسهٔ خام در این مسیر پذیرفته نیست؛ از شناسه بیمار استفاده کنید",
   card_to_card_disabled: "کارت‌به‌کارت در این محیط آزمایشی فعال نیست",
+  course_already_complete: "دورهٔ درمان قبلاً تکمیل شده است",
+  course_completion_requires_performed: "تکمیل جلسه نیازمند سابقهٔ خدمت انجام‌شده است",
+  course_not_active: "این دورهٔ درمان فعال نیست",
+  course_not_found: "دورهٔ درمان یافت نشد",
+  course_version_conflict: "این دوره در این میان تغییر کرده است؛ صفحه را تازه کنید",
+  historical_entry_rejected: "ثبت سابقهٔ تاریخی پذیرفته نشد",
+  invalid_status_correction: "اصلاح وضعیت برای این نوبت مجاز نیست",
+  inventory_return_rejected: "بازگشت موجودی پذیرفته نشد",
+  inventory_write_off_rejected: "خروج/اسقاط موجودی پذیرفته نشد",
+  note_not_found: "یادداشت یافت نشد",
+  notification_not_found: "اعلان یافت نشد",
+  prepaid_disabled: "پرداخت پیش‌پرداخت در این محیط فعال نیست",
+  service_record_not_found: "سابقهٔ خدمت یافت نشد",
+  tag_not_found: "برچسب یافت نشد",
 };
 
 const PERSIAN_LETTER = /[\u0600-\u06FF]/;

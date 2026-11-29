@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -31,6 +31,7 @@ type Dialog = { type: "form"; staff: StaffRow | null } | { type: "login"; staff:
 export function StaffView() {
   const { can, status } = useSession();
   const toast = useToast();
+  const router = useRouter();
   const params = useSearchParams();
   const [draft, setDraft] = useState(params.get("q") ?? "");
   const [filters, setFilters] = useState({ q: params.get("q") ?? "", kind: "", status: "all" });
@@ -59,6 +60,17 @@ export function StaffView() {
     setFilters((current) => ({ ...current, q: urlQuery }));
     setOffset(0);
   }
+
+  useEffect(() => {
+    const trimmed = filters.q.trim();
+    const current = (params.get("q") ?? "").trim();
+    if (trimmed === current) return;
+    const next = new URLSearchParams(params.toString());
+    if (trimmed) next.set("q", trimmed);
+    else next.delete("q");
+    const qs = next.toString();
+    router.replace(qs ? `/staff?${qs}` : "/staff");
+  }, [filters.q, params, router]);
 
   const query = useApiQuery<Page<StaffRow>>(
     allowed
