@@ -66,7 +66,9 @@ export function OpsConfigView() {
     refresh,
   );
   const services = useApiQuery<ServiceList>(
-    status === "ready" && can(P.onlineClosureManage) ? "/api/v1/catalog/services" : null,
+    status === "ready" && (can(P.onlineClosureManage) || can(P.eligibilityManage))
+      ? "/api/v1/catalog/services"
+      : null,
     "بارگذاری خدمات ناموفق بود",
   );
   const reminderHealth = useApiQuery<{
@@ -101,6 +103,23 @@ export function OpsConfigView() {
   const [closureBusy, setClosureBusy] = useState(false);
   const [closureMsg, setClosureMsg] = useState<string | null>(null);
   const [closureError, setClosureError] = useState<string | null>(null);
+  const [eligMappingId, setEligMappingId] = useState("");
+  const [eligServiceId, setEligServiceId] = useState("");
+  const [eligActive, setEligActive] = useState(true);
+  const [eligBusy, setEligBusy] = useState(false);
+  const [eligMsg, setEligMsg] = useState<string | null>(null);
+  const mappingOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const row of elig.data?.items ?? []) {
+      if (!seen.has(row.practitioner_mapping_id)) {
+        seen.set(row.practitioner_mapping_id, row.practitioner_mapping_id);
+      }
+    }
+    return [...seen.keys()].map((id) => ({
+      value: id,
+      label: `نگاشت درمانگر ${id.slice(0, 8)}`,
+    }));
+  }, [elig.data]);
 
   if (status === "loading") return <PageSkeleton />;
   if (!canAny) {
@@ -134,6 +153,33 @@ export function OpsConfigView() {
     setDeptCode("");
     setDeptName("");
     setDeptMsg("بخش ایجاد شد");
+    setRefresh((v) => v + 1);
+  }
+
+  async function upsertEligibility(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.eligibilityManage) || eligBusy) return;
+    if (!eligMappingId || !eligServiceId) {
+      setEligMsg("انتخاب نگاشت درمانگر و خدمت الزامی است");
+      return;
+    }
+    setEligBusy(true);
+    setEligMsg(null);
+    const result = await apiJson("/api/v1/ops/eligibility", {
+      method: "POST",
+      body: {
+        practitioner_mapping_id: eligMappingId,
+        service_id: eligServiceId,
+        is_active: eligActive,
+      },
+      fallbackMessage: "ثبت صلاحیت ناموفق بود",
+    });
+    setEligBusy(false);
+    if (!result.ok) {
+      setEligMsg(result.message);
+      return;
+    }
+    setEligMsg(eligActive ? "صلاحیت فعال شد" : "صلاحیت غیرفعال شد");
     setRefresh((v) => v + 1);
   }
 
@@ -236,13 +282,59 @@ export function OpsConfigView() {
       ) : null}
 
       {can(P.eligibilityManage) ? (
-        <section data-testid="ops-eligibility">
+        <section data-testid="ops-eligibility" className="space-y-3">
           <h2 className="ds-section-title mb-3">صلاحیت کارکنان به خدمت</h2>
-          <p className="ds-hint mb-2">{formatCount(elig.data?.items.length ?? 0)} پیوند فعال</p>
+          <p className="ds-hint mb-2">{formatCount(elig.data?.items.length ?? 0)} پیوند ثبت‌شده</p>
+          {mappingOptions.length === 0 ? (
+            <p className="ds-hint" data-testid="ops-elig-empty-hint">
+              هنوز نگاشت درمانگر در سامانه نیست؛ پس از ایجاد پروفایل درمانگر می‌توان صلاحیت خدمت را ثبت کرد.
+            </p>
+          ) : (
+            <form
+              className="ds-card grid gap-3 p-4 sm:grid-cols-2"
+              onSubmit={(e) => void upsertEligibility(e)}
+              data-testid="ops-elig-form"
+            >
+              <SearchableCombobox
+                label="نگاشت درمانگر"
+                options={mappingOptions}
+                value={eligMappingId}
+                onChange={setEligMappingId}
+                testId="ops-elig-mapping"
+                required
+              />
+              <SearchableCombobox
+                label="خدمت"
+                options={serviceOptions}
+                value={eligServiceId}
+                onChange={setEligServiceId}
+                testId="ops-elig-service"
+                required
+              />
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={eligActive}
+                  onChange={(e) => setEligActive(e.target.checked)}
+                  data-testid="ops-elig-active"
+                />
+                صلاحیت فعال باشد
+              </label>
+              <div className="sm:col-span-2">
+                <Button type="submit" loading={eligBusy} data-testid="ops-elig-submit">
+                  ثبت یا به‌روزرسانی صلاحیت
+                </Button>
+              </div>
+              {eligMsg ? <p className="sm:col-span-2 text-sm" data-testid="ops-elig-msg">{eligMsg}</p> : null}
+            </form>
+          )}
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {(elig.data?.items ?? []).slice(0, 40).map((e) => (
               <li key={e.id} className="rounded border border-[var(--ds-border)] px-3 py-2">
                 {e.service_name} · {e.is_active ? "فعال" : "غیرفعال"}
+                <span className="ms-2 text-[var(--ds-text-muted)] tabular-nums" dir="ltr">
+                  {e.practitioner_mapping_id.slice(0, 8)}
+                </span>
               </li>
             ))}
           </ul>

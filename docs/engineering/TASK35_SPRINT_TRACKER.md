@@ -35,7 +35,7 @@
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
-| WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
+| WS22 | Operational configuration | IMPLEMENTED | Departments, eligibility upsert, closures, inventory return, reminder health | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist for notifications+courses; bell maps API shape + Escape; unread_count | 41dbb8e |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Notification Escape; Collapsible region labeling; continue shared a11y | 41dbb8e |
@@ -107,3 +107,5 @@
 | checkpoint-24 | 41dbb8e | BFF notifications+courses; courses schema_ready; notification unread/deep_link; Escape |
 
 | checkpoint-25 | c8b41b8 | desk-open-list; finance invoice labels; Collapsible a11y; 87 screenshots |
+
+| checkpoint-26 | pending | Eligibility upsert form; cashier disabled hints |
