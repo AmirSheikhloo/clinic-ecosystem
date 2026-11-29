@@ -215,13 +215,13 @@
     border-color: #b91c1c;
   }
   .ds-appointment-correct-action.ds-btn-primary {
-    background: #c2410c;
-    border-color: #c2410c;
-    color: #fff;
+    background: #f97316;
+    border-color: #f97316;
+    color: #321004;
   }
   .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
-    background: #9a3412;
-    border-color: #9a3412;
+    background: #ea580c;
+    border-color: #ea580c;
   }
 
   .ds-spinner {
