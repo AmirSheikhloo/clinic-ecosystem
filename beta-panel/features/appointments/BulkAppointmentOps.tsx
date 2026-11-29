@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
-import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/feedback/Toast";
+import { SelectField } from "@/components/forms/SelectField";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CANCEL_REASONS } from "@/features/finance/finance-reasons";
 import { apiJson } from "@/lib/api";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
@@ -30,6 +33,8 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
   const toast = useToast();
   const [busy, setBusy] = useState<BulkAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelReasonCode, setCancelReasonCode] = useState(CANCEL_REASONS[0]?.code ?? "PATIENT_REQUEST");
 
   const selected = items.filter(
     (i) => selectedIds.includes(i.appointment_id) && !isTerminalAppointmentStatus(i.status),
@@ -55,7 +60,13 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
       const result = await apiJson(path, {
         method: "POST",
         version: row.aggregate_version,
-        body: action === "cancel" ? { reason: "BULK_CANCEL" } : undefined,
+        body:
+          action === "cancel"
+            ? {
+                reason_code: cancelReasonCode,
+                reason: CANCEL_REASONS.find((r) => r.code === cancelReasonCode)?.labelFa ?? cancelReasonCode,
+              }
+            : undefined,
         idempotencyKey: `bulk-${action}-${row.appointment_id}-${row.aggregate_version}`,
         fallbackMessage: "عملیات گروهی ناموفق بود",
       });
@@ -112,12 +123,41 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
           variant="danger"
           disabled={!selected.length || !!busy}
           loading={busy === "cancel"}
-          onClick={() => void run("cancel")}
+          onClick={() => setConfirmCancel(true)}
           data-testid="bulk-cancel"
         >
           لغو گروهی
         </Button>
       ) : null}
+      <ConfirmDialog
+        open={confirmCancel}
+        title="لغو گروهی نوبت‌ها"
+        confirmLabel="تأیید لغو"
+        tone="danger"
+        busy={busy === "cancel"}
+        testId="bulk-cancel-dialog"
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={() => {
+          setConfirmCancel(false);
+          void run("cancel");
+        }}
+      >
+        <p className="text-sm">
+          {selected.length} نوبت غیرنهایی لغو می‌شود. این عمل برگشت‌پذیر نیست و از مسیر اصلاح وضعیت جدا است.
+        </p>
+        <SelectField
+          label="دلیل لغو"
+          value={cancelReasonCode}
+          onChange={(e) => setCancelReasonCode(e.target.value)}
+          data-testid="bulk-cancel-reason"
+        >
+          {CANCEL_REASONS.filter((r) => !r.requiresExplanation).map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.labelFa}
+            </option>
+          ))}
+        </SelectField>
+      </ConfirmDialog>
       {error ? <Alert tone="danger">{error}</Alert> : null}
     </section>
   );
