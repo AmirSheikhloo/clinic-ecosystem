@@ -195,7 +195,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   </li>
                 ))}
                 {!detail.allocations.some((a) => a.resource_type === "PRACTITIONER") ? (
-                  <li className="text-[var(--ds-text-muted)]">درمانگر: {detail.practitioner_names?.filter(Boolean).join("، ") || detail.practitioner_name || "تخصیص ثبت نشده"}</li>
+                  <li className="flex items-center gap-2">
+                    <span className="text-[var(--ds-text-muted)]">درمانگر:</span>
+                    <span className="font-medium">{detail.practitioner_names?.filter(Boolean).join("، ") || detail.practitioner_name || "تخصیص ثبت نشده"}</span>
+                  </li>
                 ) : null}
               </ul>
               {detail.missing_required_resources && detail.missing_required_resources.length > 0 ? (

@@ -138,19 +138,27 @@ jobs:
 
       - name: Frontend unit tests
         working-directory: beta-panel
-        run: npm test | tee ../artifacts/beta01b-e2e/frontend-test.txt
+        run: |
+          set -euo pipefail
+          npm test 2>&1 | tee ../artifacts/beta01b-e2e/frontend-test.txt
 
       - name: Frontend typecheck
         working-directory: beta-panel
-        run: npm run typecheck | tee ../artifacts/beta01b-e2e/frontend-typecheck.txt
+        run: |
+          set -euo pipefail
+          npm run typecheck 2>&1 | tee ../artifacts/beta01b-e2e/frontend-typecheck.txt
 
       - name: Frontend lint
         working-directory: beta-panel
-        run: npm run lint | tee ../artifacts/beta01b-e2e/frontend-lint.txt
+        run: |
+          set -euo pipefail
+          npm run lint 2>&1 | tee ../artifacts/beta01b-e2e/frontend-lint.txt
 
       - name: Frontend production build
         working-directory: beta-panel
-        run: npm run build | tee ../artifacts/beta01b-e2e/frontend-build.txt
+        run: |
+          set -euo pipefail
+          npm run build 2>&1 | tee ../artifacts/beta01b-e2e/frontend-build.txt
 
       - name: Real Chromium browser E2E (panel + BFF + API + PG15)
         shell: bash

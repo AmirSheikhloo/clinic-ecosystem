@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
 
 type Props = {
@@ -16,28 +16,27 @@ const seen = new Set<string>();
  * Pulses at most twice, then stays static. Respects prefers-reduced-motion.
  */
 export function StatusNeedsAttentionBadge({ animate = true, appointmentId }: Props) {
-  const [pulse, setPulse] = useState(false);
-  const reduced = useRef(false);
+  const badgeRef = useRef<HTMLSpanElement>(null);
 
+  // This is a purely visual DOM animation, not business or React state.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!animate || reduced.current) return;
+    const badge = badgeRef.current;
+    if (!badge || !animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const key = appointmentId || "anon";
     if (seen.has(key)) return;
     seen.add(key);
-    setPulse(true);
-    const t = window.setTimeout(() => setPulse(false), 1600);
-    return () => window.clearTimeout(t);
+    badge.classList.add("is-pulse");
+    const timer = window.setTimeout(() => badge.classList.remove("is-pulse"), 1600);
+    return () => {
+      window.clearTimeout(timer);
+      badge.classList.remove("is-pulse");
+    };
   }, [animate, appointmentId]);
 
   return (
     <span
-      className={`ds-needs-status-badge${pulse ? " is-pulse" : ""}`}
+      ref={badgeRef}
+      className="ds-needs-status-badge"
       data-testid="needs-status-badge"
       role="status"
       aria-label="نیازمند تعیین وضعیت"

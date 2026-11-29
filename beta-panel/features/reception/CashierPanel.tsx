@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -61,8 +61,11 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   const [resultDiscountIrr, setResultDiscountIrr] = useState(0);
   const [resultPayMethod, setResultPayMethod] = useState<"CASH" | "POS" | "NONE">("NONE");
 
-  // Clear success card when the desk switches patients — never show prior checkout as current.
-  useEffect(() => {
+  // Reset patient-specific UI before render; the busy guard remains active until the old request settles.
+  const patientId = patient?.patient_profile_id ?? null;
+  const [seenPatientId, setSeenPatientId] = useState(patientId);
+  if (seenPatientId !== patientId) {
+    setSeenPatientId(patientId);
     setResult(null);
     setResultPatientDisplay("بیمار");
     setResultLines([]);
@@ -73,7 +76,13 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     setDiscountBps(0);
     setPayAmount("");
     setAcceptCredit(false);
-  }, [patient?.patient_profile_id]);
+    setPayMethod("CASH");
+  }
+  const committedPatientId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    committedPatientId.current = patientId;
+    return () => { committedPatientId.current = null; };
+  }, [patientId]);
 
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
   const canPay = canPost && can(P.financeReceiptRecord);
@@ -149,12 +158,14 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       idempotencyKey: intentKey,
       fallbackMessage: "ثبت صورتحساب ناموفق بود",
     });
+    if (response.ok) intentStore.current.complete();
     setBusy(false);
+    // The receipt belongs to the submitted patient, never the patient now on screen.
+    if (committedPatientId.current !== patient.patient_profile_id) return;
     if (!response.ok) {
       setError(response.message);
       return;
     }
-    intentStore.current.complete();
     setResult(response.data);
     setResultPatientDisplay(
       patient ? `${patient.first_name} ${patient.last_name}` : "بیمار",

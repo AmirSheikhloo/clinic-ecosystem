@@ -131,21 +131,25 @@ export function useDeskCatalog(onServiceChange: () => void) {
     );
   }
 
-  // Waitlist/desk deep-link `?service=<uuid>`: apply when present; clear when removed after apply.
+  // External URL synchronization: apply only the latest committed URL/catalog snapshot.
+  // The cancelable microtask prevents superseded effects from clearing the current intent.
   useEffect(() => {
     if (!catalogReady) return;
-    if (requestedServiceId) {
-      if (appliedServiceDeepLink.current === requestedServiceId) return;
-      if (!services.some((s) => s.id === requestedServiceId)) return;
-      appliedServiceDeepLink.current = requestedServiceId;
-      changeService(requestedServiceId);
-      return;
-    }
-    if (appliedServiceDeepLink.current) {
-      appliedServiceDeepLink.current = null;
-      changeService("");
-    }
-    // changeService is stable enough for deep-link sync; avoid re-firing on every render.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (requestedServiceId) {
+        if (appliedServiceDeepLink.current === requestedServiceId) return;
+        if (!services.some((s) => s.id === requestedServiceId)) return;
+        appliedServiceDeepLink.current = requestedServiceId;
+        changeService(requestedServiceId);
+      } else if (appliedServiceDeepLink.current) {
+        appliedServiceDeepLink.current = null;
+        changeService("");
+      }
+    });
+    return () => { cancelled = true; };
+    // Only react to the external deep-link and catalog, not local service edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogReady, requestedServiceId, services]);
 

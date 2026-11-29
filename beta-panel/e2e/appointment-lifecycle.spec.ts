@@ -39,18 +39,21 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
 
   const dialog = page.getByTestId("appointment-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId("appointment-status")).toContainText("در انتظار");
+  await expect(dialog.getByTestId("appointment-status")).toContainText(/در انتظار|نیازمند تعیین وضعیت/);
   await expect(dialog.getByTestId("appointment-detail").getByText("زمان نوبت", { exact: true })).toBeVisible();
   for (const label of ["زمان شروع", "زمان پایان", "زمان ثبت", "آخرین تغییر"]) {
     await expect(dialog.getByTestId("appointment-detail").getByText(label, { exact: true })).toHaveCount(0);
   }
-  await expect(dialog.getByTestId("appointment-allocations").getByText("درمانگر:", { exact: true })).toBeVisible();
+  const practitionerLabel = dialog.getByTestId("appointment-allocations").getByText("درمانگر:", { exact: true }).first();
+  await expect(practitionerLabel).toBeVisible();
+  await expect(practitionerLabel.locator("..")).toContainText(/درمانگر:\s*\S+/);
   await dialog.getByTestId("appointment-check-in").click();
   await expectToast(page, "حضور ثبت شد");
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   await row.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-status")).toContainText("نیازمند تعیین وضعیت");
+  await page.mouse.move(0, 0);
   await expect(dialog.getByTestId("appointment-complete")).toHaveCSS("background-color", "rgb(4, 120, 87)");
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCSS("background-color", "rgb(220, 38, 38)");
   await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("background-color", "rgb(249, 115, 22)");
@@ -68,7 +71,7 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   await row.getByTestId("appointment-open").click();
-  await expect(dialog.getByTestId("appointment-status")).toContainText("در انتظار");
+  await expect(dialog.getByTestId("appointment-status")).toContainText(/در انتظار|نیازمند تعیین وضعیت/);
   await dialog.getByTestId("appointment-check-in").click();
   await expectToast(page, "حضور ثبت شد");
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);

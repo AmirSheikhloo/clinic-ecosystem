@@ -73,9 +73,12 @@ export function SearchableCombobox({
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
-  useEffect(() => {
+  // Reset the keyboard highlight before rendering a different query/open context.
+  const [activeContext, setActiveContext] = useState({ query, open });
+  if (activeContext.query !== query || activeContext.open !== open) {
+    setActiveContext({ query, open });
     setActive(0);
-  }, [query, open]);
+  }
 
   function pick(next: string) {
     onChange(next);

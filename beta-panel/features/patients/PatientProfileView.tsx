@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -25,6 +25,11 @@ import { PatientHistory } from "./PatientHistory";
 import type { PatientRow } from "./types";
 
 export function PatientProfileView({ patientId }: { patientId: string }) {
+  // Remount the whole patient-scoped editor on identity change, including in-flight local UI state.
+  return <PatientProfileContent key={patientId} patientId={patientId} />;
+}
+
+function PatientProfileContent({ patientId }: { patientId: string }) {
   const { can, status } = useSession();
   const toast = useToast();
   const [override, setOverride] = useState<PatientRow | null>(null);
@@ -33,13 +38,6 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
   const [confirming, setConfirming] = useState(false);
   const allowed = can(P.patientsViewProfile);
   const query = useApiQuery<PatientRow>(allowed ? `/api/v1/patients/${patientId}` : null, "بارگذاری پرونده ناموفق بود");
-
-  // Never keep the previous patient's override when soft-navigating between dossiers.
-  useEffect(() => {
-    setOverride(null);
-    setStatusError(null);
-    setConfirming(false);
-  }, [patientId]);
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed) return <AccessDenied what="مشاهدهٔ پروندهٔ بیمار" />;

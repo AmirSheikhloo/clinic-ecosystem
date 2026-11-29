@@ -94,28 +94,26 @@ export function DeskView() {
   const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
-  const prevPatientIdRef = useRef<string | null>(null);
-  const preserveInsuranceOnPatientChange = useRef(false);
+  const patientId = desk.selectedPatient?.patient_profile_id ?? null;
+  const [seenPatientId, setSeenPatientId] = useState(patientId);
+  const [preserveInsuranceFor, setPreserveInsuranceFor] = useState<string | null>(null);
 
-  // Deep-link / register patient switches must reset insurance+preferred and leave checkout stage
-  // (cart restores intentionally). Selecting a patient from stage 1 advances to booking.
-  useEffect(() => {
-    const nextId = desk.selectedPatient?.patient_profile_id ?? null;
-    const prevId = prevPatientIdRef.current;
-    if (!nextId) {
+  // Patient-scoped state must be synchronized before the new patient's checkout can render.
+  if (seenPatientId !== patientId) {
+    if (!patientId) {
       setStage(1);
-    } else if (prevId && prevId !== nextId) {
-      if (!preserveInsuranceOnPatientChange.current) {
-        setInsuranceCode("NONE");
-        setPreferredPractitionerId("");
-      }
+      setInsuranceCode("NONE");
+      setPreferredPractitionerId("");
+    } else if (seenPatientId) {
+      if (preserveInsuranceFor !== patientId) setInsuranceCode("NONE");
+      setPreferredPractitionerId("");
       setStage(2);
-    } else if (!prevId) {
+    } else {
       setStage((s) => (s === 1 ? 2 : s));
     }
-    preserveInsuranceOnPatientChange.current = false;
-    prevPatientIdRef.current = nextId;
-  }, [desk.selectedPatient?.patient_profile_id]);
+    setPreserveInsuranceFor(null);
+    setSeenPatientId(patientId);
+  }
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -132,18 +130,21 @@ export function DeskView() {
     };
   }, [status, can]);
 
-  useEffect(() => {
+  const [seenBooking, setSeenBooking] = useState<typeof desk.lastBooking>(null);
+  if (seenBooking !== desk.lastBooking) {
     const booking = desk.lastBooking;
-    const patientId = desk.selectedPatient?.patient_profile_id;
-    if (!booking || !patientId) return;
-    setBookingBinds((prev) => ({
-      ...prev,
-      [patientId]: {
-        appointmentId: booking.appointmentId,
-        lines: booking.lines,
-      },
-    }));
-  }, [desk.lastBooking, desk.selectedPatient?.patient_profile_id]);
+    setSeenBooking(booking);
+    // A delayed booking response may not be assigned to the newly selected patient.
+    if (booking && booking.patientId === patientId) {
+      setBookingBinds((prev) => ({
+        ...prev,
+        [booking.patientId]: {
+          appointmentId: booking.appointmentId,
+          lines: booking.lines,
+        },
+      }));
+    }
+  }
 
   if (desk.bootError) {
     return (
@@ -264,7 +265,7 @@ export function DeskView() {
         }}
       />
 
-      {desk.message && desk.lastBooking ? (
+      {desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
         <BookingConfirmation
           message={desk.message}
           booking={desk.lastBooking}
@@ -455,7 +456,7 @@ export function DeskView() {
               onSelectPatient={(id) => {
                 const slot = cartSlots.find((s) => s.patient.patient_profile_id === id);
                 if (slot) {
-                  preserveInsuranceOnPatientChange.current = true;
+                  setPreserveInsuranceFor(slot.patient.patient_profile_id === patientId ? null : slot.patient.patient_profile_id);
                   desk.selectPatient(slot.patient);
                   setInsuranceCode(slot.insuranceCode);
                   setStage(2);
@@ -492,7 +493,7 @@ export function DeskView() {
               lines={desk.draftLines}
               draft={stage >= 2 ? desk.liveDraftLine : null}
               onRemove={desk.removeDraftLine}
-              lastBooking={desk.lastBooking}
+              lastBooking={desk.lastBooking?.patientId === patientId ? desk.lastBooking : null}
               onCleared={onCashierCleared}
             />
           </div>

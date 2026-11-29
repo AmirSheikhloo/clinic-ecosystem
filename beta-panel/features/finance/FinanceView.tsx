@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { useIdempotencyKey } from "@/lib/use-idempotency";
 import {
   ADJUSTMENT_REASONS,
   MONEY_OUT_APPROVAL_THRESHOLD_IRR,
@@ -70,6 +71,7 @@ type InvoiceDetail = {
   patient_id?: string;
   lines: Array<{
     id: string;
+    line_status: string;
     description: string;
     patient_payable_amount: number;
     adjustment_delta_irr?: number;
@@ -93,9 +95,9 @@ function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
 }
 
 function refundableForApply(apply: AllocationRow): number {
-  // Prefer authoritative server remaining; fall back only when older payloads omit it.
-  if (typeof apply.refundable_irr === "number") return Math.max(0, apply.refundable_irr);
-  return Math.max(0, apply.amount_irr);
+  // Missing server evidence is not permission to refund the original gross amount.
+  if (typeof apply.refundable_irr === "number" && Number.isSafeInteger(apply.refundable_irr)) return Math.max(0, apply.refundable_irr);
+  return 0;
 }
 
 function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
@@ -142,15 +144,21 @@ export function FinanceView() {
   const today = tehranTodayYmd();
   const bounds = tehranDayBoundsUtc(today);
 
-  // Patient deep-link must reset paging/selection so a prior page does not look empty.
-  useEffect(() => {
+  // Reset patient-scoped selection before any request for the changed patient.
+  const [seenPatientFilter, setSeenPatientFilter] = useState(patientIdFilter);
+  if (seenPatientFilter !== patientIdFilter) {
+    setSeenPatientFilter(patientIdFilter);
     setOffset(0);
     setSelectedId(null);
     setAdjLineId("");
     setRefundAllocId("");
     setActionMsg(null);
     setActionError(null);
-  }, [patientIdFilter]);
+    setMoneyOutApproved(false);
+  }
+  const receiptIntent = useIdempotencyKey();
+  const refundIntent = useIdempotencyKey();
+  const adjustmentIntent = useIdempotencyKey();
   const summary = useApiQuery<FinanceSummary>(
     status === "ready" && can(P.financeSummary)
       ? `/api/v1/finance/summary${buildQuery({ start_at_utc: bounds.start, end_at_utc: bounds.end })}`
@@ -176,37 +184,37 @@ export function FinanceView() {
     refresh,
   );
 
+  const activeLines = useMemo(() => (detail.data?.lines ?? []).filter((line) => line.line_status === "ACTIVE"), [detail.data]);
+  const detailReady = !!detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) && !detail.loading && !detail.refreshing && !detail.error;
   const applyAllocations = useMemo(
     () =>
       (detail.data?.allocations ?? []).filter(
-        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0,
+        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0 && ["CASH", "POS"].includes(a.payment_method) && activeLines.some((line) => line.id === a.invoice_line_id),
       ),
-    [detail.data],
+    [detail.data, activeLines],
   );
 
   const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
   const maxRefundable = selectedApply ? refundableForApply(selectedApply) : 0;
 
-  useEffect(() => {
-    if (maxRefundable <= 0) {
-      setRefundAmount(0);
-      return;
-    }
-    setRefundAmount((prev) => Math.min(Math.max(0, prev || maxRefundable), maxRefundable));
-  }, [selectedId, maxRefundable]);
-
-  useEffect(() => {
-    const outstanding = detail.data?.outstanding ?? 0;
-    setPayAmount(outstanding > 0 ? outstanding : 0);
+  const refundContext = `${selectedId ?? ""}:${selectedApply?.id ?? ""}:${maxRefundable}`;
+  const [seenRefundContext, setSeenRefundContext] = useState(refundContext);
+  if (seenRefundContext !== refundContext) {
+    setSeenRefundContext(refundContext);
+    setRefundAmount((prev) => maxRefundable > 0 ? Math.min(Math.max(0, prev || maxRefundable), maxRefundable) : 0);
     setMoneyOutApproved(false);
-  }, [selectedId, detail.data?.outstanding, detail.data?.id]);
-
-  useEffect(() => {
-    if (detail.error?.status === 404) {
-      setSelectedId(null);
-      setActionError("صورتحساب انتخاب‌شده یافت نشد؛ فهرست را تازه کنید.");
-    }
-  }, [detail.error]);
+  }
+  const payContext = `${selectedId ?? ""}:${detail.data?.id ?? ""}:${detail.data?.outstanding ?? 0}`;
+  const [seenPayContext, setSeenPayContext] = useState(payContext);
+  if (seenPayContext !== payContext) {
+    setSeenPayContext(payContext);
+    setPayAmount(Math.max(0, detail.data?.outstanding ?? 0));
+    setMoneyOutApproved(false);
+  }
+  if (selectedId && detail.error?.status === 404) {
+    setSelectedId(null);
+    setActionError("صورتحساب انتخاب‌شده یافت نشد؛ فهرست را تازه کنید.");
+  }
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed && !can(P.financeSummary)) {
@@ -219,8 +227,8 @@ export function FinanceView() {
   }
 
   async function applyAdjustment() {
-    if (busy || !detail.data || !can(P.financeAdjustment) || detail.data.lines.length === 0) return;
-    const lineId = adjLineId || detail.data.lines[0].id;
+    if (busy || !detailReady || !detail.data || detail.data.status !== "POSTED" || !can(P.financeAdjustment) || activeLines.length === 0) return;
+    const lineId = activeLines.find((line) => line.id === adjLineId)?.id ?? activeLines[0].id;
     if (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) {
       setActionError("برای دلیل «سایر» توضیح الزامی است");
       return;
@@ -246,7 +254,7 @@ export function FinanceView() {
         reason_code: adjReason,
         reason_text: adjExplain.trim() || ADJUSTMENT_REASONS.find((r) => r.code === adjReason)?.labelFa || "تعدیل",
       },
-      idempotencyKey: `ui-adj-${detail.data.id}-${lineId}-${adjDelta}-${adjReason}`,
+      idempotencyKey: adjustmentIntent.keyFor({ invoice: detail.data.id, lineId, adjDelta, adjReason, adjExplain }),
       fallbackMessage: "ثبت تعدیل ناموفق بود",
     });
     setBusy(false);
@@ -254,18 +262,20 @@ export function FinanceView() {
       setActionError(result.message);
       return;
     }
+    adjustmentIntent.reset();
+    setMoneyOutApproved(false);
     setActionMsg("تعدیل ثبت شد");
     setRefresh((v) => v + 1);
   }
 
   async function applyRefund() {
-    if (busy || !detail.data || !can(P.financeRefund) || !selectedApply) return;
+    if (busy || !detailReady || !detail.data || detail.data.status !== "POSTED" || !can(P.financeRefund) || !selectedApply) return;
     if (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) {
       setActionError("برای دلیل «سایر» توضیح الزامی است");
       return;
     }
-    const amount = Math.min(Math.max(0, Math.trunc(refundAmount)), maxRefundable);
-    if (amount <= 0) {
+    const amount = refundAmount;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > maxRefundable) {
       setActionError("مبلغ استرداد باید مثبت و حداکثر برابر مبلغ قابل استرداد باشد");
       return;
     }
@@ -276,7 +286,7 @@ export function FinanceView() {
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
-    const refundKey = `ui-refund-${selectedApply.id}-${amount}-${refundReason}`;
+    const refundKey = refundIntent.keyFor({ invoice: detail.data.id, allocation: selectedApply.id, amount, refundReason, refundExplain });
     const result = await apiJson("/api/v1/finance/refunds", {
       method: "POST",
       body: {
@@ -298,12 +308,14 @@ export function FinanceView() {
       setActionError(result.message);
       return;
     }
+    refundIntent.reset();
+    setMoneyOutApproved(false);
     setActionMsg(`استرداد ${formatCount(amount)} ریال ثبت شد`);
     setRefresh((v) => v + 1);
   }
 
   async function postInvoice() {
-    if (busy || !detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
+    if (busy || !detailReady || !detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
     const version = detail.data.aggregate_version;
     if (version == null) {
       setActionError("نسخه صورتحساب در دسترس نیست؛ صفحه را تازه کنید");
@@ -327,7 +339,7 @@ export function FinanceView() {
   }
 
   async function recordReceipt(method: "CASH" | "POS") {
-    if (busy || !detail.data || !can(P.financeReceiptRecord)) return;
+    if (busy || !detailReady || !detail.data || !can(P.financeReceiptRecord)) return;
     if (detail.data.status !== "POSTED") {
       setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
       return;
@@ -341,15 +353,15 @@ export function FinanceView() {
       setActionError("مانده‌ای برای دریافت وجود ندارد");
       return;
     }
-    const amount = Math.min(Math.max(0, Math.trunc(payAmount)), outstanding);
-    if (amount <= 0) {
+    const amount = payAmount;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > outstanding) {
       setActionError("مبلغ دریافت باید مثبت و حداکثر برابر مانده باشد");
       return;
     }
     // Allocate requested amount across lines in order (integer IRR, no float).
     let remaining = amount;
     const allocations: Array<{ invoice_line_id: string; amount_irr: number }> = [];
-    for (const line of detail.data.lines) {
+    for (const line of activeLines) {
       if (remaining <= 0) break;
       const applied = detail.data.allocations
         .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "APPLY")
@@ -372,7 +384,7 @@ export function FinanceView() {
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
-    const receiptKey = `ui-receipt-${detail.data.id}-${amount}-${method}`;
+    const receiptKey = receiptIntent.keyFor({ invoice: detail.data.id, amount, method, allocations });
     const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
       body: {
@@ -390,6 +402,7 @@ export function FinanceView() {
       setActionError(result.message);
       return;
     }
+    receiptIntent.reset();
     setActionMsg(
       method === "CASH"
         ? `دریافت نقدی ${formatCount(amount)} ریال ثبت شد`
@@ -456,6 +469,7 @@ export function FinanceView() {
             <SelectField
               label="وضعیت صورتحساب"
               value={statusFilter}
+              disabled={busy}
               data-testid="finance-status-filter"
               onChange={(e) => {
                 const next = e.target.value;
@@ -478,7 +492,7 @@ export function FinanceView() {
               مجموع: {formatCount(invoices.data?.total ?? invoices.data?.items.length ?? 0)}
             </p>
           </div>
-          {!invoices.loading && (invoices.data?.items.length ?? 0) === 0 ? (
+          {!invoices.loading && !invoices.error && invoices.data && invoices.data.items.length === 0 ? (
             <EmptyState
               title="صورتحسابی نیست"
               description={
@@ -508,11 +522,13 @@ export function FinanceView() {
                     </StatusBadge>
                     <Button
                       variant="ghost"
+                      disabled={busy}
                       onClick={() => {
                         setSelectedId(inv.id);
                         setAdjLineId("");
                         setRefundAllocId("");
                         setRefundAmount(0);
+                        setMoneyOutApproved(false);
                         setActionError(null);
                         setActionMsg(null);
                       }}
@@ -533,7 +549,7 @@ export function FinanceView() {
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={offset <= 0}
+                disabled={busy || offset <= 0}
                 onClick={() => {
                   setSelectedId(null);
                   setOffset((v) => Math.max(0, v - 40));
@@ -545,7 +561,7 @@ export function FinanceView() {
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={offset + 40 >= (invoices.data?.total ?? 0)}
+                disabled={busy || offset + 40 >= (invoices.data?.total ?? 0)}
                 onClick={() => {
                   setSelectedId(null);
                   setOffset((v) => v + 40);
@@ -566,7 +582,7 @@ export function FinanceView() {
           deniedWhat="مشاهدهٔ جزئیات صورتحساب"
           onRetry={detail.reload}
         >
-          {detail.data ? (
+          {detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) ? (
         <section className="ds-card space-y-4 p-5" data-testid="finance-invoice-detail">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="ds-section-title">جزئیات صورتحساب</h2>
@@ -588,9 +604,22 @@ export function FinanceView() {
           <p className="text-sm tabular-nums">
             پرداخت‌شده {formatCount(detail.data.allocated_total)} · مانده {formatCount(detail.data.outstanding)}
           </p>
+          <section aria-label="سوابق دریافت و استرداد" className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="finance-receipt-history">
+            <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
+            {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (
+              <ul className="space-y-1 text-sm">
+                {detail.data.allocations.map((allocation) => <li key={allocation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--ds-border)] p-2">
+                  <span>{allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
+                  <span className="tabular-nums">{formatCount(allocation.amount_irr)} ریال</span>
+                </li>)}
+              </ul>
+            )}
+            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه</span><span className="tabular-nums">{formatCount(refund.amount_irr)} ریال</span></li>)}</ul>}
+          </section>
 
 
-          {can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
+          {detail.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی جزئیات…</p> : null}
+          {detailReady && can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
             <div className="border-t border-[var(--ds-border)] pt-3">
               <Button loading={busy} onClick={() => void postInvoice()} data-testid="finance-post-invoice">
                 ثبت نهایی صورتحساب
@@ -598,7 +627,7 @@ export function FinanceView() {
             </div>
           ) : null}
 
-          {can(P.financeReceiptRecord) &&
+          {detailReady && can(P.financeReceiptRecord) &&
           detail.data.status === "POSTED" &&
           detail.data.outstanding > 0 &&
           !blockRepayAfterRefund(detail.data) ? (
@@ -662,17 +691,17 @@ export function FinanceView() {
               پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود.
             </p>
           ) : null}
-          {can(P.financeAdjustment) && detail.data.status === "POSTED" ? (
+          {detailReady && can(P.financeAdjustment) && detail.data.status === "POSTED" && activeLines.length > 0 ? (
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <h3 className="text-sm font-semibold text-[var(--ds-heading)]">تعدیل مالی</h3>
               <div className="flex flex-wrap items-end gap-2">
                 <SelectField
                   label="ردیف خدمت"
-                  value={adjLineId || detail.data.lines[0]?.id || ""}
+                  value={activeLines.find((line) => line.id === adjLineId)?.id ?? activeLines[0]?.id ?? ""}
                   data-testid="finance-adj-line"
                   onChange={(e) => setAdjLineId(e.target.value)}
                 >
-                  {detail.data.lines.map((ln) => (
+                  {activeLines.map((ln) => (
                     <option key={ln.id} value={ln.id}>
                       {ln.description}
                     </option>
@@ -748,7 +777,7 @@ export function FinanceView() {
             </div>
           ) : null}
 
-          {can(P.financeRefund) && applyAllocations.length > 0 ? (
+          {detailReady && can(P.financeRefund) && detail.data.status === "POSTED" && applyAllocations.length > 0 ? (
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <h3 className="text-sm font-semibold text-[var(--ds-heading)]">استرداد</h3>
               <div className="flex flex-wrap items-end gap-2">
@@ -821,8 +850,8 @@ export function FinanceView() {
                   loading={busy}
                   variant="danger"
                   disabled={
-                    maxRefundable <= 0 ||
-                    refundAmount <= 0 ||
+                    busy || maxRefundable <= 0 ||
+                    refundAmount <= 0 || refundAmount > maxRefundable ||
                     (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) ||
                     (refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
                   }

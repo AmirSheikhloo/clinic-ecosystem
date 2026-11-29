@@ -121,31 +121,33 @@ export function AppointmentListView({
   const [opsTick, setOpsTick] = useState(0);
   const q = useDebouncedValue(qDraft.trim(), 350);
 
-  // Soft-nav / parent URL may change filters after mount — keep local state aligned.
-  useEffect(() => {
-    setStatus(initialStatus);
+  // Synchronize URL-driven filters before issuing a request with an old offset.
+  const [seenFilters, setSeenFilters] = useState({
+    initialStatus, initialServiceId, initialResourceId, initialBookingChannel,
+    initialCapacityPool, patientProfileId, dateYmd, today,
+  });
+  if (
+    seenFilters.initialStatus !== initialStatus ||
+    seenFilters.initialServiceId !== initialServiceId ||
+    seenFilters.initialResourceId !== initialResourceId ||
+    seenFilters.initialBookingChannel !== initialBookingChannel ||
+    seenFilters.initialCapacityPool !== initialCapacityPool ||
+    seenFilters.patientProfileId !== patientProfileId ||
+    seenFilters.dateYmd !== dateYmd ||
+    seenFilters.today !== today
+  ) {
+    if (seenFilters.initialStatus !== initialStatus) setStatus(initialStatus);
+    if (seenFilters.initialServiceId !== initialServiceId) setServiceId(initialServiceId);
+    if (seenFilters.initialResourceId !== initialResourceId) setResourceId(initialResourceId);
+    if (seenFilters.initialBookingChannel !== initialBookingChannel) setBookingChannel(initialBookingChannel);
+    if (seenFilters.initialCapacityPool !== initialCapacityPool) setCapacityPool(initialCapacityPool);
+    if ((seenFilters.dateYmd !== dateYmd || seenFilters.today !== today) && resolvePreset(dateYmd, today) !== "custom") {
+      setForceCustom(false);
+    }
+    setSeenFilters({ initialStatus, initialServiceId, initialResourceId, initialBookingChannel, initialCapacityPool, patientProfileId, dateYmd, today });
     setOffset(0);
-  }, [initialStatus]);
-
-  useEffect(() => {
-    setServiceId(initialServiceId);
-    setOffset(0);
-  }, [initialServiceId]);
-
-  useEffect(() => {
-    setResourceId(initialResourceId);
-    setOffset(0);
-  }, [initialResourceId]);
-
-  useEffect(() => {
-    setBookingChannel(initialBookingChannel);
-    setOffset(0);
-  }, [initialBookingChannel]);
-
-  useEffect(() => {
-    setCapacityPool(initialCapacityPool);
-    setOffset(0);
-  }, [initialCapacityPool]);
+    setSelectedIds([]);
+  }
 
   function applyStatus(next: string) {
     setStatus(next);
@@ -210,15 +212,12 @@ export function AppointmentListView({
     ],
   );
 
-  // Drop stale bulk selection when the list query context changes.
-  useEffect(() => {
+  // Drop stale bulk selection before rendering a changed list query.
+  const [seenPath, setSeenPath] = useState(path);
+  if (seenPath !== path) {
+    setSeenPath(path);
     setSelectedIds([]);
-  }, [path]);
-
-  // Patient deep-link must reset paging so a prior page does not look empty.
-  useEffect(() => {
-    setOffset(0);
-  }, [patientProfileId]);
+  }
 
   const query = useApiQuery<ManagementResponse>(
     path,
@@ -236,11 +235,6 @@ export function AppointmentListView({
   useEffect(() => {
     onLoadingChange(query.loading || query.refreshing);
   }, [query.loading, query.refreshing, onLoadingChange]);
-
-  useEffect(() => {
-    setOffset(0);
-    if (resolvePreset(dateYmd, today) !== "custom") setForceCustom(false);
-  }, [dateYmd, today]);
 
   function onPresetChange(next: DatePreset) {
     if (next === "today") {

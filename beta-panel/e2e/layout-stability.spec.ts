@@ -64,7 +64,7 @@ async function walkWorkspaces(page: Page, label: string) {
   for (const [name, path] of PAGES) {
     await startSampling(page);
     await navLink(page, name).click();
-    await page.waitForURL(`**${path}`);
+    await page.waitForURL((url) => url.pathname === path, { timeout: 15_000 });
     await settle(page);
     const samples = await stopSampling(page);
     const settled = await shellRects(page);
@@ -267,13 +267,14 @@ test("navigation does not remount the shell and keeps the same DOM nodes", async
   });
   for (const [name, path] of PAGES.slice(1)) {
     await navLink(page, name).click();
-    await page.waitForURL(`**${path}`);
+    // Query-backed tabs may canonicalize the URL without changing the route.
+    await page.waitForURL((url) => url.pathname === path, { timeout: 15_000 });
+    const same = await page.evaluate(() => {
+      const w = window as unknown as { __shell: Element[] };
+      return ["app-sidebar", "app-topbar", "tehran-clock", "topbar-account"].every(
+        (id, index) => document.querySelector(`[data-testid="${id}"]`) === w.__shell?.[index] && !!w.__shell?.[index]?.isConnected,
+      );
+    });
+    expect(same, `Shell remounted at ${path}`).toBe(true);
   }
-  const same = await page.evaluate(() => {
-    const w = window as unknown as { __shell: Element[] };
-    return ["app-sidebar", "app-topbar", "tehran-clock", "topbar-account"].every(
-      (id, index) => document.querySelector(`[data-testid="${id}"]`) === w.__shell[index] && w.__shell[index].isConnected,
-    );
-  });
-  expect(same).toBe(true);
 });

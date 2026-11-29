@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
+import { useApiQuery } from "@/lib/use-api-query";
 import { financialStatusFa } from "@/lib/format/operational-status";
 import { formatTehran } from "@/lib/tehran";
 import { createPrintJobStore, reprintJob, submitBatchPrintJobs, submitPrintJob } from "./printJobs";
@@ -107,7 +108,12 @@ async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceR
 }
 
 /** Thermal print / reprint / batch / workstation enrollment — no checkout mutation. */
-export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
+export function PrintActions(props: Props) {
+  // Reprint references and previews are local to the supplied invoice set.
+  return <PrintActionsContent key={props.invoices.map((invoice) => invoice.invoiceId).join("|")} {...props} />;
+}
+
+function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
   const storeRef = useRef(createPrintJobStore());
   const [profile, setProfile] = useState<WorkstationPrinterProfile>(() =>
     loadWorkstationPrinterProfile(),
@@ -118,33 +124,17 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const [lastJobId, setLastJobId] = useState<string | null>(null);
   const [lastServerJobId, setLastServerJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [serverHistory, setServerHistory] = useState<
-    Array<{ id: string; job_kind: string; status: string; created_at_utc: string }>
-  >([]);
   const [historyTick, setHistoryTick] = useState(0);
-
-  const historyInvoiceId = useMemo(
-    () => invoices.map((i) => i.invoiceId).find((id) => isUuid(id)) ?? null,
-    [invoices],
+  const [selectedHistoryId, setSelectedHistoryId] = useState("");
+  const historyInvoices = invoices.filter((invoice) => isUuid(invoice.invoiceId));
+  const historyInvoiceId = historyInvoices.find((invoice) => invoice.invoiceId === selectedHistoryId)?.invoiceId
+    ?? historyInvoices[0]?.invoiceId ?? null;
+  const history = useApiQuery<{ items: Array<{ id: string; job_kind: string; status: string; created_at_utc: string }> }>(
+    historyInvoiceId ? `/api/v1/finance/invoices/${historyInvoiceId}/print-jobs` : null,
+    "بارگذاری سابقه چاپ ناموفق بود",
+    historyTick,
   );
-
-  useEffect(() => {
-    if (!historyInvoiceId) {
-      setServerHistory([]);
-      return;
-    }
-    let cancelled = false;
-    void apiJson<{ items: Array<{ id: string; job_kind: string; status: string; created_at_utc: string }> }>(
-      `/api/v1/finance/invoices/${historyInvoiceId}/print-jobs`,
-      { fallbackMessage: "بارگذاری سابقه چاپ ناموفق بود" },
-    ).then((result) => {
-      if (cancelled) return;
-      setServerHistory(result.ok ? (result.data.items ?? []).slice(0, 5) : []);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [historyInvoiceId, historyTick]);
+  const serverHistory = history.data?.items ?? [];
 
   const enrolled = profile.health === "ENROLLED";
 
@@ -163,7 +153,10 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     job: Awaited<ReturnType<typeof submitPrintJob>>,
     opts?: { batchId?: string | null; parentJobId?: string | null; autoIntentKey?: string | null },
   ): Promise<string | null> {
-    if (job.status !== "SPOOLED") return null;
+    if (job.status !== "SPOOLED") {
+      setLastServerJobId(null);
+      return null;
+    }
     const persisted = await persistServerPrintJob({
       job,
       batchId: opts?.batchId,
@@ -175,7 +168,8 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
       setHistoryTick((v) => v + 1);
       return persisted.serverJobId;
     }
-    // Local spool remains authoritative for the UI; server record is best-effort.
+    // Do not link a new local reprint to an older unrelated server job.
+    setLastServerJobId(null);
     return null;
   }
 
@@ -308,6 +302,8 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
         setLastServerJobId(result.serverJobId);
       }
     }
+    if (persisted > 0) setHistoryTick((v) => v + 1);
+    if (persisted !== jobs.length) setLastServerJobId(null);
     const failed = jobs.filter((j) => j.status !== "SPOOLED");
     if (failed.length) {
       setError(`دسته ${batchId}: ${failed.length} مورد ناموفق — پرداخت تکرار نشده`);
@@ -450,7 +446,24 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
         </p>
       ) : null}
 
-      {serverHistory.length > 0 ? (
+      {historyInvoiceId ? (
+        <section className="space-y-2 border-t border-[var(--ds-border)] pt-3" aria-label="تاریخچه چاپ">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold">تاریخچه چاپ</h4>
+            <Button variant="ghost" size="sm" icon="refresh" onClick={history.reload} disabled={history.loading || history.refreshing} data-testid="printer-history-refresh">به‌روزرسانی</Button>
+          </div>
+          {historyInvoices.length > 1 ? (
+            <label className="block text-xs">
+              صورتحساب
+              <select className="ds-input mt-1" value={historyInvoiceId} onChange={(e) => setSelectedHistoryId(e.target.value)} data-testid="printer-history-invoice">
+                {historyInvoices.map((invoice) => <option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {history.loading || history.refreshing ? <p role="status" className="ds-hint">در حال دریافت تاریخچه چاپ…</p> : null}
+          {history.error ? <Alert testId="printer-history-error">{history.error.message}</Alert> : null}
+          {!history.loading && !history.refreshing && !history.error && serverHistory.length === 0 ? <p className="ds-hint" data-testid="printer-history-empty">سابقه چاپ ثبت‌شده‌ای برای این صورتحساب وجود ندارد.</p> : null}
+          {!history.error && serverHistory.length > 0 ? (
         <ul className="space-y-1 text-xs text-[var(--ds-text-muted)]" data-testid="printer-server-history">
           {serverHistory.map((job) => (
             <li key={job.id} className="flex flex-wrap gap-2 tabular-nums">
@@ -462,6 +475,8 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
             </li>
           ))}
         </ul>
+          ) : null}
+        </section>
       ) : null}
 
       {message ? (
