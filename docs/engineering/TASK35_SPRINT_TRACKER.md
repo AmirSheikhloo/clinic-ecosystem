@@ -108,4 +108,4 @@
 
 | checkpoint-25 | c8b41b8 | desk-open-list; finance invoice labels; Collapsible a11y; 87 screenshots |
 
-| checkpoint-26 | pending | Eligibility upsert form; cashier disabled hints |
+| checkpoint-26 | 7b6872a | Eligibility upsert form; cashier disabled hints |
