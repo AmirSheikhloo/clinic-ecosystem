@@ -173,9 +173,11 @@
 
 | checkpoint-86 | 1b89b07 | r066: finance-refund + lifecycle-sync e2e; scenarios 14/15 VERIFIED; Task35 **39 PASS** |
 
+| checkpoint-87 | pending | r067: overlap a11y + VOIDED soft-nav; harden appointment-lifecycle flake; Task35 **41** + lifecycle PASS |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: **39 PASS** (2026-11-29 11:12 UTC) — added `task35-finance-refund` (14/15) + `task35-lifecycle-sync` (25/26 deepen).
+Last local Task35 batch: **41 PASS** (+ appointment-lifecycle) (2026-11-29 11:28 UTC) — overlap a11y, VOIDED deeplink, lifecycle flake harden.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision

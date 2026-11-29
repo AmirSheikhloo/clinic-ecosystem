@@ -1,6 +1,6 @@
 # Task 35 — Screenshot index
 
-**Commit:** `5a70b1e`
+**Commit:** `21acc4c`
 **Count:** 112
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 

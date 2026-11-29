@@ -73,6 +73,8 @@ export function DayTimeline({ items, dateYmd, onOpen }: Props) {
               const height = ((place.endMinutes - place.startMinutes) / 60) * 100;
               const compact = place.endMinutes - place.startMinutes < 45;
               const label = `${item.patient_first_name} ${item.patient_last_name}`;
+              const overlapHint =
+                place.lanes > 1 ? `، هم‌پوشانی مسیر ${place.lane + 1} از ${place.lanes}` : "";
               return (
                 <button
                   key={item.appointment_id}
@@ -82,8 +84,9 @@ export function DayTimeline({ items, dateYmd, onOpen }: Props) {
                   className="ds-day-event"
                   data-tone={appointmentStatusTone(item.status)}
                   data-testid="timeline-event"
-                  aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}`}
-                  title={`${label} — ${item.service_name}`}
+                  data-lanes={place.lanes}
+                  aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}`}
+                  title={`${label} — ${item.service_name}${overlapHint}`}
                   style={{
                     insetBlockStart: `calc(var(--ds-hour-height) * ${top / 100})`,
                     height: `calc(var(--ds-hour-height) * ${height / 100} - 2px)`,

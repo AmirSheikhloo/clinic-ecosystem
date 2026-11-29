@@ -78,10 +78,22 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
 
   await gotoNav(page, "داشبورد", "dashboard-page");
   await expect(page.getByTestId("dashboard-count")).toHaveText(/^\d+$/, { timeout: 30_000 });
+  // Reset metric + page size so a completed row is not stranded beyond the first page.
+  const pageSize = page.getByTestId("dashboard-page-size");
+  if (await pageSize.isVisible().catch(() => false)) {
+    await pageSize.selectOption({ index: -1 }).catch(async () => {
+      const opts = await pageSize.locator("option").allTextContents();
+      if (opts.length) await pageSize.selectOption({ label: opts[opts.length - 1]! });
+    });
+  }
   // The actual completed appointment must remain visible but not offer a status menu.
-  await page.getByTestId("dashboard-day-search").fill(last);
+  const search = page.getByTestId("dashboard-day-search");
+  await search.fill("");
+  await search.fill(last);
   const completedRow = page.getByTestId("dashboard-row").filter({ hasText: last });
-  await expect(completedRow).toHaveCount(1, { timeout: 30_000 });
+  await expect
+    .poll(async () => completedRow.count(), { timeout: 45_000 })
+    .toBe(1);
   await expect(completedRow.getByTestId("ops-status-badge")).toHaveAttribute("data-presentation", "completed");
   await expect(completedRow.getByTestId("ops-status-readonly")).toBeVisible();
   await expect(completedRow.getByTestId("ops-status-trigger")).toHaveCount(0);

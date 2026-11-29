@@ -89,6 +89,19 @@ test("Task 35: finance status=POSTED soft-nav selects invoice filter", async ({ 
   }
 });
 
+test("Task 35: finance status=VOIDED soft-nav selects invoice filter", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/finance?status=VOIDED");
+  const pageRoot = page.getByTestId("finance-page");
+  const denied = page.getByText(/دسترسی|مجوز/i).first();
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (await pageRoot.isVisible().catch(() => false)) {
+    await expect(page.getByTestId("finance-status-filter")).toHaveValue("VOIDED");
+  }
+});
+
 test("Task 35: waitlist status=CONTACTED soft-nav selects filter", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
