@@ -64,6 +64,9 @@ test("describeError maps codes to Persian and never leaks raw English text", asy
   assert.match(describeError("privilege_escalation_denied", "Cannot grant", "x"), /مجوزی/);
   assert.match(describeError("invoice_not_found", "Invoice not found", "x"), /صورتحساب/);
   assert.match(describeError("refund_exceeds_apply", "too much", "x"), /استرداد/);
+  assert.match(describeError("invalid_booking_channel", "Unknown booking_channel", "x"), /کانال/);
+  assert.match(describeError("invalid_capacity_pool", "Unknown capacity_pool", "x"), /ظرفیت/);
+  assert.match(describeError("invalid_sort", "Unknown sort", "x"), /مرتب/);
   assert.equal(describeError("unknown_code", "Some English text", "پیام عمومی"), "پیام عمومی");
   assert.equal(describeError("unknown_code", "خطای فارسی", "x"), "خطای فارسی");
   assert.equal(describeError(undefined, undefined, "fallback"), "fallback");
