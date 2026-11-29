@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `2e882a4` (+ waiting-room/courses e2e pending)
+**Last updated:** 2026-11-29 · tip `62cd4a5`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -121,3 +121,6 @@
 | checkpoint-35 | cd3353c | Fix BETA-01B reception gate: booked-* lines excluded from queuedCount; reception.spec 2 PASS local |
 | checkpoint-36 | 7496f0f | Docs tip; CI M0+M1+BETA-01B green (72 e2e) after reception fix |
 | checkpoint-37 | 09aa405 | Fix `list_courses_for_patient`; global search resources; waiting-room list filter |
+
+| checkpoint-38 | 0b38044 | waiting-room/courses e2e 2 PASS; Task35 batch 11 PASS |
+| checkpoint-39 | 62cd4a5 | Patient dossier invoice financialStatusFa + empty state |
