@@ -171,7 +171,7 @@
 | checkpoint-84 | 149254a | Finance partial pay amount + money-out approval gates; scenario 13 VERIFIED; Task35 **34 PASS** |
 | checkpoint-85 | a8526e0 | Explore leftovers: print JOB_STATUS FA; governance/courses titles; ROOM/DEVICE-only create; drawer submit gates + tone; billable formatCount; cashier-partial e2e; Task35 **36 PASS** |
 
-| checkpoint-86 | pending | r066: finance-refund + lifecycle-sync e2e; scenarios 14/15 VERIFIED; Task35 **39 PASS** |
+| checkpoint-86 | 1b89b07 | r066: finance-refund + lifecycle-sync e2e; scenarios 14/15 VERIFIED; Task35 **39 PASS** |
 
 ## Residual follow-ups (non-blocking for tip)
 
