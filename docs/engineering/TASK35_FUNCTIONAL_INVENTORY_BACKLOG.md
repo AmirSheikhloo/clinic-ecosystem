@@ -102,3 +102,21 @@ Closed on tip `2f0c51e`: D01 cashier patient-switch clear; D02 list status sync;
 | R-PAG-TOTAL | P1 | DONE | Unrestricted `count_calendar` / `count_invoices` + true OFFSET |
 
 Docs tip after checkpoint: `cdfbbd3`.
+
+## Explore residual batch (post-`9be38b5` → `ef01355`)
+
+| ID | Severity | Status | Fix |
+|----|----------|--------|-----|
+| R-001 | P0 | DONE | Clear desk draft lines on patient select/clear |
+| R-002 | P1 | DONE | Reset list offset on `patientProfileId` |
+| R-003 | P1 | DONE | Waitlist desk link `?patient=&service=`; catalog deep-link apply |
+| R-005 | P1 | DONE | `key` on AppointmentDetailsDialog (list + dashboard) |
+| R-010 | P2 | DONE | Hide clinic-wide finance summary when `?patient=` set |
+| R-drawer | P1 | DONE | Finance drawer clears selection on target change |
+| R-004 | P1 | OPEN | Waitlist pagination/total + server search |
+| R-006 | P1 | OPEN | Eligibility first-time practitioner mappings |
+| R-007 | P1 | OPEN | Inventory return needs server movement id |
+| R-008 | P1 | OPEN | Online booking toast actionable deep-link |
+| R-009 | P2 | OPEN | Multi-cart unbound copy |
+| R-011 | P2 | OPEN | Waitlist preferred window display |
+| R-012 | P2 | OPEN | Calendar channel/pool filter parity |

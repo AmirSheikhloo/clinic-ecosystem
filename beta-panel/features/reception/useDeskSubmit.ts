@@ -191,7 +191,9 @@ export function useDeskSubmit({
     event.preventDefault();
     if (submitting || !canSubmit) return;
     setError(null);
-    setMessage(null);
+    // Keep prior booking confirmation visible during idempotent replay so the
+    // status banner does not blink away before the replay response lands.
+    if (!state.lastBooking) setMessage(null);
     const intent = baseIntent();
     if (!intent) {
       setError("بیمار، خدمت و زمان الزامی است");

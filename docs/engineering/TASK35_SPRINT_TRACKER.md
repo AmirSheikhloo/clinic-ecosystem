@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `9be38b5`
+**Last updated:** 2026-11-29 · tip `ef01355`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -139,3 +139,4 @@
 | checkpoint-52 | 10b8b5f | Explore residuals: finance busy/offset; courses service_name; bulk clear; patient appt deep-link; count_calendar/count_invoices |
 | checkpoint-53 | 4edf93c | Inventory closed residuals; Task35 Playwright batch **14 PASS** on rebuilt panel |
 | checkpoint-54 | 9be38b5 | Clear-all filters also clears patient deep-link; reception.spec 2 PASS on rebuilt panel |
+| checkpoint-55 | ef01355 | R-001 desk draft clear on patient switch; R-002/003/005/010 soft-nav contamination |
