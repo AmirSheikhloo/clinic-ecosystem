@@ -13,7 +13,7 @@ test("Task 35: appointments open= deep-link opens detail drawer when id exists",
   await assertRtlDocument(page);
 
   await page.goto("/appointments?view=list");
-  await expect(page.getByTestId("appointments-page").or(page.getByTestId("appointments-list"))).toBeVisible({
+  await expect(page.getByTestId("appointments-page")).toBeVisible({
     timeout: 30_000,
   });
 
