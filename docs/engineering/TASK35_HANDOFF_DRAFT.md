@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `d71b340`
+**Tip at last draft update:** pending R-021–R-024 (base `fcb9193`)
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -66,6 +66,9 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Desk: stamped appointmentId on booked lines; service/time change no longer drops binds; group book remaps cashier lines
 - Finance: refundable uses server `refundable_irr`; drawer adjust accepts signed patient_delta
 - Online toasts deep-link to dashboard `#dash-online`; waitlist search scoped honestly to current page
+- Dashboard `#dash-online?open=<uuid>` opens appointment details; hash cleaned on close
+- Notification bell routes ONLINE items to the same dashboard online surface
+- Patient history offset resets on patient change; waitlist search resets pagination offset
 
 ## Blockers (unchanged authority)
 
@@ -78,14 +81,11 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Local verification (session update)
 
-- Frontend unit: **127 PASS** (+ appointmentsPatientListHref)
+- Frontend unit: **133 PASS** (includes `dash-hash` parser)
 - Typecheck: clean
-- Python unit: **211 PASS, 1 SKIP** (`tests/unit`)
-- Playwright Task35 focused (rebuilt panel → API disposable): **14 PASS** (+ appointments `?patient=` banner)
-- Playwright BETA-01B `reception.spec.ts`: **2 PASS** on same rebuilt panel
-- API smoke: management `capacity_pool=MANUAL` → 200 all MANUAL; `capacity_pool=HYBRID` → 400 `invalid_capacity_pool`
-- CI: tip `9be38b5` in flight (code `10b8b5f`+clear-patient-filters); Screenshots **87+**
-- Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
+- Playwright Task35 focused (rebuilt side panel → disposable API): **15 PASS** (+ `#dash-online?open=` dialog)
+- CI on tip `fcb9193`: M0 + M1 + BETA-01B **SUCCESS**
+- Screenshots **87+**; warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
 ## Next unfinished workstreams
 

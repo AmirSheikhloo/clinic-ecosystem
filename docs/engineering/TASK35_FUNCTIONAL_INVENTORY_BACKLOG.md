@@ -113,10 +113,19 @@ Docs tip after checkpoint: `cdfbbd3`.
 | R-005 | P1 | DONE | `key` on AppointmentDetailsDialog (list + dashboard) |
 | R-010 | P2 | DONE | Hide clinic-wide finance summary when `?patient=` set |
 | R-drawer | P1 | DONE | Finance drawer clears selection on target change |
-| R-004 | P1 | OPEN | Waitlist pagination/total + server search |
-| R-006 | P1 | OPEN | Eligibility first-time practitioner mappings |
-| R-007 | P1 | OPEN | Inventory return needs server movement id |
-| R-008 | P1 | OPEN | Online booking toast actionable deep-link |
-| R-009 | P2 | OPEN | Multi-cart unbound copy |
-| R-011 | P2 | OPEN | Waitlist preferred window display |
-| R-012 | P2 | OPEN | Calendar channel/pool filter parity |
+| R-004 | P1 | DONE | Waitlist pagination/total (+ client search honesty) |
+| R-006 | P1 | DONE | Eligibility first-time practitioner `available_mappings` |
+| R-007 | P1 | DONE | Inventory return via `last_write_off_movement_id` |
+| R-008 | P1 | DONE | Online booking toast actionable deep-link |
+| R-009 | P2 | DONE | Multi-cart unbound copy conditional |
+| R-011 | P2 | DONE | Waitlist preferred window display/create |
+| R-012 | P2 | DONE | Calendar channel/pool filter parity |
+
+## Explore residual batch (post-`fcb9193` → R-021+)
+
+| ID | Severity | Status | Fix |
+|----|----------|--------|-----|
+| R-021 | P1 | DONE | Parse `#dash-online?open=` and open appointment dialog; clear open= on close |
+| R-022 | P1 | DONE | Online toast/bell prefer dashboard online href (not appointments list deep_link) |
+| R-023 | P2 | DONE | PatientHistory reset offset on patientId change |
+| R-024 | P2 | DONE | Waitlist search resets pagination offset |

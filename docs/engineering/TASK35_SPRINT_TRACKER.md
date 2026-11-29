@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `d71b340`
+**Last updated:** 2026-11-29 · tip pending R-021–R-024 (base `fcb9193`)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -24,7 +24,7 @@
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | TESTED | Pagination+total; preferred window create/display; desk service deep-link; convert API BLOCKED | |
-| WS11 | Online booking ops | IMPLEMENTED | Review ack; toast deep_link to appointments; online closures config | |
+| WS11 | Online booking ops | TESTED | Review ack; toast/bell → `#dash-online?open=`; dialog opens from hash; online closures | |
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **127 PASS**; py **315/1s**; R-004…R-012 residual batch; CI awaited on tip | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **133 PASS**; Task35 Playwright **15 PASS**; tip CI green on `fcb9193`; R-021–R-024 | |
 
 ## Material assumptions
 
@@ -143,3 +143,5 @@
 | checkpoint-56 | bdefd7d | R-004 waitlist total/pagination; R-006 available_mappings; R-007 lot write-off id; R-008 toast href; R-009 multi-cart hint; R-011 preferred window; R-012 calendar channel/pool |
 | checkpoint-57 | 857b34d | Latin digits in operator labels (CashierPanel % hint) — BETA-01B assertNoNonLatinDigits |
 | checkpoint-58 | d71b340 | R-013/014 desk binds + group cashier remap; R-015 refundable_irr; R-016 print snapshot; R-017 waitlist search honesty; R-018 signed adjust; R-019 toast→dashboard online; R-020 preferred practitioner copy |
+| checkpoint-59 | fcb9193 | Docs tip; CI M0+M1+BETA-01B SUCCESS; local Task35 e2e 14 PASS on fresh stack |
+| checkpoint-60 | 71c3cd7 | R-021 hash open dialog; R-022 bell/toast dashboard online; R-023 history offset; R-024 waitlist search offset; Task35 e2e 15 PASS |
