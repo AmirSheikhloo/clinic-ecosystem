@@ -161,11 +161,21 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     onSelectionChange();
   }
 
+  function stripPatientQueryParam() {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("patient")) return;
+    url.searchParams.delete("patient");
+    const qs = url.searchParams.toString();
+    router.replace(qs ? `${url.pathname}?${qs}` : url.pathname);
+  }
+
   function clearSelection() {
     setSelectedPatient(null);
     setQuery("");
     setSearchState(null);
     onSelectionChange();
+    stripPatientQueryParam();
   }
 
   async function searchPatients() {

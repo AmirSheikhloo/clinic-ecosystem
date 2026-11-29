@@ -113,14 +113,21 @@ export function useDeskCatalog(onServiceChange: () => void) {
     );
   }
 
-  // Waitlist/desk deep-link `?service=<uuid>` applies once catalog items are loaded.
+  // Waitlist/desk deep-link `?service=<uuid>`: apply when present; clear when removed after apply.
   useEffect(() => {
-    if (!catalogReady || !requestedServiceId) return;
-    if (appliedServiceDeepLink.current === requestedServiceId) return;
-    if (!services.some((s) => s.id === requestedServiceId)) return;
-    appliedServiceDeepLink.current = requestedServiceId;
-    changeService(requestedServiceId);
-    // changeService is stable enough for one-shot deep-link; avoid re-firing on every render.
+    if (!catalogReady) return;
+    if (requestedServiceId) {
+      if (appliedServiceDeepLink.current === requestedServiceId) return;
+      if (!services.some((s) => s.id === requestedServiceId)) return;
+      appliedServiceDeepLink.current = requestedServiceId;
+      changeService(requestedServiceId);
+      return;
+    }
+    if (appliedServiceDeepLink.current) {
+      appliedServiceDeepLink.current = null;
+      changeService("");
+    }
+    // changeService is stable enough for deep-link sync; avoid re-firing on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogReady, requestedServiceId, services]);
 

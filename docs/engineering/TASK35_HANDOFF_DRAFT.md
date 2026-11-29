@@ -57,6 +57,10 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Appointment details: online review ack + `online_reviewed` projection
 - Audit FA labels for payment_receipt / payment_refund / financial_adjustment
 - Finance line display uses effective payable (incl. adjustment_delta)
+- finance-quick / draft / discount idempotency; post UPDATE version race fix
+- patient_balance pages all POSTED invoices; invoice list projects service_id for scope
+- Desk strips `?patient=` on clear; service deep-link clears when param removed
+- Day GET rejects raw national_id/phone; FA maps for waitlist/finance codes
 - Treatment courses list joins `service_name` for profile labels
 - Bulk selection clears on list query change; eligibility counts + disabled titles
 - Patient profile → `/appointments?view=list&patient=` with clearable banner

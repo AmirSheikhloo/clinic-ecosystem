@@ -125,6 +125,11 @@ const ERROR_FA: Record<string, string> = {
   line_not_found: "ردیف صورتحساب یافت نشد",
   empty_note: "متن یادداشت خالی است",
   service_record_mismatch: "سابقه خدمت با نوبت هم‌خوان نیست",
+  waitlist_conflict: "این تغییر با وضعیت فعلی لیست انتظار ناسازگار است",
+  no_appointment_lines: "سطر فعال صورتحساب برای این نوبت یافت نشد",
+  refund_note_required: "برای دلیل «سایر» ثبت یادداشت الزامی است",
+  raw_identifier_rejected: "شناسهٔ خام در این مسیر پذیرفته نیست؛ از شناسه بیمار استفاده کنید",
+  card_to_card_disabled: "کارت‌به‌کارت در این محیط آزمایشی فعال نیست",
 };
 
 const PERSIAN_LETTER = /[\u0600-\u06FF]/;

@@ -83,6 +83,7 @@ export function FinanceStatusPopover({
         patient_id: patientId,
         action: method,
       },
+      idempotencyKey: `dash-fq-${appointmentId}-${patientId}-${method}-${outstandingIrr ?? "x"}`,
       fallbackMessage: "ثبت وضعیت مالی ناموفق بود",
     });
     setBusy(false);

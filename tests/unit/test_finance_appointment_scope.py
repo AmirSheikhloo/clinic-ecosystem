@@ -30,9 +30,24 @@ def test_money_mutations_use_run_idempotent() -> None:
     src = (ROOT / "src/clinic_ecosystem/presentation/http/finance.py").read_text(
         encoding="utf-8"
     )
-    for scope in ("finance.receipt", "finance.refund", "finance.adjustment"):
+    for scope in (
+        "finance.receipt",
+        "finance.refund",
+        "finance.adjustment",
+        "finance.discount",
+        "finance.invoice_draft",
+    ):
         assert f'scope="{scope}"' in src
     assert "validate_key(idempotency_key or body.idempotency_key)" in src
+    ops = (
+        ROOT / "src/clinic_ecosystem/infrastructure/persistence/finance_ops.py"
+    ).read_text(encoding="utf-8")
+    assert "AND aggregate_version = :expected_version" in ops
+    overview = (
+        ROOT / "src/clinic_ecosystem/presentation/http/overview.py"
+    ).read_text(encoding="utf-8")
+    assert "finance.quick:" in overview
+    assert "raw_identifier_rejected" in overview
 
 
 def test_finance_quick_allocates_only_appointment_lines() -> None:

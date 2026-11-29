@@ -642,58 +642,73 @@ async def create_draft(
     body: DraftInvoiceIn,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
-    granted = await load_granted(principal, uow)
-    require(granted, perm.FINANCE_INVOICE_DRAFT)
-    finance = SqlFinanceOps(uow.session)
-    await _require_ops(finance)
-    for line in body.lines:
-        if line.line_kind == "SERVICE":
-            if line.service_id is None:
-                raise ValidationFailed("SERVICE lines require service_id", code="missing_service")
-            if (
-                line.appointment_id is None
-                and not (line.charge_without_service_reason or "").strip()
-            ):
-                raise ValidationFailed(
-                    "SERVICE lines need appointment_id or charge_without_service_reason",
-                    code="missing_service_link",
-                )
-        else:
-            if line.billable_item_id is None:
-                raise ValidationFailed("ITEM lines require billable_item_id", code="missing_item")
-        if line.discount_amount > line.unit_price_irr * line.quantity_scaled:
-            raise ValidationFailed("Discount exceeds gross", code="discount_exceeds_gross")
-        if line.discount_amount and perm.FINANCE_DISCOUNT not in granted:
-            raise Forbidden("Discount not authorized", code="permission_denied")
+    key = validate_key(idempotency_key)
 
-    now = datetime.now(timezone.utc)
-    dept = body.department_id or await finance.default_department(
-        tenant_id=principal.claims.tenant_id
-    )
-    invoice_id = await finance.create_draft_invoice(
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_INVOICE_DRAFT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        for line in body.lines:
+            if line.line_kind == "SERVICE":
+                if line.service_id is None:
+                    raise ValidationFailed("SERVICE lines require service_id", code="missing_service")
+                if (
+                    line.appointment_id is None
+                    and not (line.charge_without_service_reason or "").strip()
+                ):
+                    raise ValidationFailed(
+                        "SERVICE lines need appointment_id or charge_without_service_reason",
+                        code="missing_service_link",
+                    )
+            else:
+                if line.billable_item_id is None:
+                    raise ValidationFailed("ITEM lines require billable_item_id", code="missing_item")
+            if line.discount_amount > line.unit_price_irr * line.quantity_scaled:
+                raise ValidationFailed("Discount exceeds gross", code="discount_exceeds_gross")
+            if line.discount_amount and perm.FINANCE_DISCOUNT not in granted:
+                raise Forbidden("Discount not authorized", code="permission_denied")
+
+        now = datetime.now(timezone.utc)
+        dept = body.department_id or await finance.default_department(
+            tenant_id=principal.claims.tenant_id
+        )
+        invoice_id = await finance.create_draft_invoice(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=body.patient_id,
+            department_id=dept,
+            reception_group_id=body.reception_group_id,
+            lines=[ln.model_dump() for ln in body.lines],
+            now=now,
+        )
+        audit = SqlAuditStore(uow.session)
+        await audit.append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.invoice_drafted",
+            target_type="invoice",
+            target_id=invoice_id,
+            details={
+                "line_count": len(body.lines),
+                "patient_id": str(body.patient_id),
+                "idempotency_key": key,
+            },
+        )
+        return {"id": str(invoice_id), "status": "DRAFT", "aggregate_version": 1, "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
         tenant_id=principal.claims.tenant_id,
-        patient_id=body.patient_id,
-        department_id=dept,
-        reception_group_id=body.reception_group_id,
-        lines=[ln.model_dump() for ln in body.lines],
-        now=now,
+        principal_id=principal.claims.principal_id,
+        scope="finance.invoice_draft",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    audit = SqlAuditStore(uow.session)
-    await audit.append(
-        tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="finance.invoice_drafted",
-        target_type="invoice",
-        target_id=invoice_id,
-        details={
-            "line_count": len(body.lines),
-            "patient_id": str(body.patient_id),
-            "idempotency_key": idempotency_key,
-        },
-    )
-    await uow.commit()
-    return {"id": str(invoice_id), "status": "DRAFT", "aggregate_version": 1}
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 @router.post("/invoices/{invoice_id}/post")
@@ -719,6 +734,7 @@ async def post_invoice(
         invoice_id=invoice_id,
         user_id=principal.account.id,
         now=now,
+        expected_version=body.expected_version,
     )
     audit = SqlAuditStore(uow.session)
     await audit.append(
@@ -1030,6 +1046,7 @@ class DiscountIn(BaseModel):
     calculation_kind: Literal["FIXED_IRR", "PERCENT_BPS"]
     requested_value: int = Field(gt=0)
     reason_code: str = Field(min_length=1, max_length=64)
+    idempotency_key: str | None = Field(default=None, max_length=64)
 
 
 class AdjustmentIn(BaseModel):
@@ -1072,138 +1089,175 @@ class DeskCheckoutIn(BaseModel):
 
 
 @router.post("/discounts")
-async def apply_discount(principal: Principal, uow: Uow, body: DiscountIn) -> dict:
-    granted = await load_granted(principal, uow)
-    require(granted, perm.FINANCE_DISCOUNT)
-    finance = SqlFinanceOps(uow.session)
-    await _require_ops(finance)
-    from sqlalchemy import text
+async def apply_discount(
+    principal: Principal,
+    uow: Uow,
+    body: DiscountIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
 
-    inv = await finance.get_invoice(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if inv is None:
-        raise NotFound("Invoice not found", code="invoice_not_found")
-    if inv["status"] != "DRAFT":
-        raise Conflict("Discounts only apply to DRAFT invoices", code="invoice_not_draft")
-    if body.discount_scope == "LINE" and body.invoice_line_id is None:
-        raise ValidationFailed("LINE discount requires invoice_line_id", code="missing_line")
-    if body.discount_scope == "INVOICE" and body.invoice_line_id is not None:
-        raise ValidationFailed("INVOICE discount must omit line", code="line_not_allowed")
-    if body.calculation_kind == "PERCENT_BPS" and body.requested_value > 10_000:
-        raise ValidationFailed("Percent bps exceeds 100%", code="discount_bps_invalid")
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_DISCOUNT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        from sqlalchemy import text
 
-    now = datetime.now(timezone.utc)
-    lines = await finance.list_lines(
-        tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-    )
-    if body.discount_scope == "LINE":
-        target = next((ln for ln in lines if ln["id"] == body.invoice_line_id), None)
-        if target is None:
-            raise NotFound("Invoice line not found", code="line_not_found")
-        gross = int(target["gross_service_amount"])
-        discount = (
-            body.requested_value
-            if body.calculation_kind == "FIXED_IRR"
-            else (gross * body.requested_value) // 10_000
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
         )
-        discount = min(discount, gross)
-        payable = gross - discount
-        await uow.session.execute(
-            text(
-                """
-                UPDATE invoice_lines
-                SET discount_amount = :discount, patient_payable_amount = :payable
-                WHERE tenant_id = :tenant_id AND id = :line_id AND invoice_id = :invoice_id
-                """
-            ),
-            {
-                "discount": discount,
-                "payable": payable,
-                "tenant_id": principal.claims.tenant_id,
-                "line_id": body.invoice_line_id,
-                "invoice_id": body.invoice_id,
-            },
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        if inv["status"] != "DRAFT":
+            raise Conflict("Discounts only apply to DRAFT invoices", code="invoice_not_draft")
+        if body.discount_scope == "LINE" and body.invoice_line_id is None:
+            raise ValidationFailed("LINE discount requires invoice_line_id", code="missing_line")
+        if body.discount_scope == "INVOICE" and body.invoice_line_id is not None:
+            raise ValidationFailed("INVOICE discount must omit line", code="line_not_allowed")
+        if body.calculation_kind == "PERCENT_BPS" and body.requested_value > 10_000:
+            raise ValidationFailed("Percent bps exceeds 100%", code="discount_bps_invalid")
+
+        now = datetime.now(timezone.utc)
+        lines = await finance.list_lines(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
         )
-    else:
-        active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
-        total_gross = sum(int(ln["gross_service_amount"]) for ln in active)
-        if total_gross <= 0:
-            raise ValidationFailed("No gross to discount", code="empty_invoice")
-        total_discount = (
-            body.requested_value
-            if body.calculation_kind == "FIXED_IRR"
-            else (total_gross * body.requested_value) // 10_000
-        )
-        total_discount = min(total_discount, total_gross)
-        # Exact integer largest-remainder (no floating point).
-        shares: list[list[Any]] = []
-        allocated = 0
-        for ln in active:
-            gross = int(ln["gross_service_amount"])
-            base = (total_discount * gross) // total_gross
-            remainder = (total_discount * gross) % total_gross
-            shares.append([ln, base, remainder])
-            allocated += base
-        rem = total_discount - allocated
-        shares.sort(key=lambda s: (s[2], int(s[0]["gross_service_amount"]), str(s[0]["id"])), reverse=True)
-        for i in range(rem):
-            shares[i % len(shares)][1] += 1
-        for ln, disc, _rem in shares:
-            payable = int(ln["gross_service_amount"]) - disc
+        if body.discount_scope == "LINE":
+            target = next((ln for ln in lines if ln["id"] == body.invoice_line_id), None)
+            if target is None:
+                raise NotFound("Invoice line not found", code="line_not_found")
+            gross = int(target["gross_service_amount"])
+            discount = (
+                body.requested_value
+                if body.calculation_kind == "FIXED_IRR"
+                else (gross * body.requested_value) // 10_000
+            )
+            discount = min(discount, gross)
+            payable = gross - discount
             await uow.session.execute(
                 text(
                     """
                     UPDATE invoice_lines
                     SET discount_amount = :discount, patient_payable_amount = :payable
-                    WHERE tenant_id = :tenant_id AND id = :line_id
+                    WHERE tenant_id = :tenant_id AND id = :line_id AND invoice_id = :invoice_id
                     """
                 ),
                 {
-                    "discount": disc,
+                    "discount": discount,
                     "payable": payable,
                     "tenant_id": principal.claims.tenant_id,
-                    "line_id": ln["id"],
+                    "line_id": body.invoice_line_id,
+                    "invoice_id": body.invoice_id,
                 },
             )
-
-    await uow.session.execute(
-        text(
-            """
-            INSERT INTO draft_discount_actions (
-              id, tenant_id, invoice_id, invoice_line_id, discount_scope,
-              calculation_kind, requested_value, reason_code, operator_user_id,
-              policy_version, occurred_at_utc, created_at_utc
-            ) VALUES (
-              :id, :tenant_id, :invoice_id, :line_id, :scope, :kind, :value, :reason,
-              :user_id, 'disc-v1', :now, :now
+        else:
+            active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
+            total_gross = sum(int(ln["gross_service_amount"]) for ln in active)
+            if total_gross <= 0:
+                raise ValidationFailed("No gross to discount", code="empty_invoice")
+            total_discount = (
+                body.requested_value
+                if body.calculation_kind == "FIXED_IRR"
+                else (total_gross * body.requested_value) // 10_000
             )
-            """
-        ),
-        {
-            "id": new_uuid7(),
-            "tenant_id": principal.claims.tenant_id,
-            "invoice_id": body.invoice_id,
-            "line_id": body.invoice_line_id,
-            "scope": body.discount_scope,
-            "kind": body.calculation_kind,
-            "value": body.requested_value,
-            "reason": body.reason_code,
-            "user_id": principal.account.id,
-            "now": now,
-        },
-    )
-    await SqlAuditStore(uow.session).append(
+            total_discount = min(total_discount, total_gross)
+            # Exact integer largest-remainder (no floating point).
+            shares: list[list[Any]] = []
+            allocated = 0
+            for ln in active:
+                gross = int(ln["gross_service_amount"])
+                base = (total_discount * gross) // total_gross
+                remainder = (total_discount * gross) % total_gross
+                shares.append([ln, base, remainder])
+                allocated += base
+            rem = total_discount - allocated
+            shares.sort(
+                key=lambda s: (s[2], int(s[0]["gross_service_amount"]), str(s[0]["id"])),
+                reverse=True,
+            )
+            for i in range(rem):
+                shares[i % len(shares)][1] += 1
+            for ln, disc, _rem in shares:
+                payable = int(ln["gross_service_amount"]) - disc
+                await uow.session.execute(
+                    text(
+                        """
+                        UPDATE invoice_lines
+                        SET discount_amount = :discount, patient_payable_amount = :payable
+                        WHERE tenant_id = :tenant_id AND id = :line_id
+                        """
+                    ),
+                    {
+                        "discount": disc,
+                        "payable": payable,
+                        "tenant_id": principal.claims.tenant_id,
+                        "line_id": ln["id"],
+                    },
+                )
+
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO draft_discount_actions (
+                  id, tenant_id, invoice_id, invoice_line_id, discount_scope,
+                  calculation_kind, requested_value, reason_code, operator_user_id,
+                  policy_version, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :invoice_id, :line_id, :scope, :kind, :value, :reason,
+                  :user_id, 'disc-v1', :now, :now
+                )
+                """
+            ),
+            {
+                "id": new_uuid7(),
+                "tenant_id": principal.claims.tenant_id,
+                "invoice_id": body.invoice_id,
+                "line_id": body.invoice_line_id,
+                "scope": body.discount_scope,
+                "kind": body.calculation_kind,
+                "value": body.requested_value,
+                "reason": body.reason_code,
+                "user_id": principal.account.id,
+                "now": now,
+            },
+        )
+        await uow.session.execute(
+            text(
+                """
+                UPDATE invoice_documents
+                SET aggregate_version = aggregate_version + 1, updated_at_utc = :now
+                WHERE tenant_id = :tenant_id AND id = :invoice_id AND status = 'DRAFT'
+                """
+            ),
+            {
+                "now": now,
+                "tenant_id": principal.claims.tenant_id,
+                "invoice_id": body.invoice_id,
+            },
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.discount_applied",
+            target_type="invoice",
+            target_id=body.invoice_id,
+            details={"scope": body.discount_scope, "value": body.requested_value},
+        )
+        return {"invoice_id": str(body.invoice_id), "status": "DRAFT", "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
         tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="finance.discount_applied",
-        target_type="invoice",
-        target_id=body.invoice_id,
-        details={"scope": body.discount_scope, "value": body.requested_value},
+        principal_id=principal.claims.principal_id,
+        scope="finance.discount",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    await uow.commit()
-    return {"invoice_id": str(body.invoice_id), "status": "DRAFT"}
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 @router.post("/adjustments")
@@ -1426,6 +1480,7 @@ async def desk_checkout(
                 invoice_id=invoice_id,
                 user_id=principal.account.id,
                 now=now,
+                expected_version=1,
             )
             if body.payment_method and body.payment_amount_irr:
                 lines = await finance.list_lines(
@@ -1535,21 +1590,29 @@ async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> d
     await _require_ops(finance)
     from sqlalchemy import text
 
-    rows = await finance.list_invoices(
-        tenant_id=principal.claims.tenant_id,
-        patient_id=patient_id,
-        status="POSTED",
-        limit=200,
-        offset=0,
-    )
     outstanding = 0
     paid = 0
-    for row in rows:
-        bal = await finance.invoice_balance(
-            tenant_id=principal.claims.tenant_id, invoice_id=row["id"]
+    offset = 0
+    page_size = 200
+    while True:
+        rows = await finance.list_invoices(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=patient_id,
+            status="POSTED",
+            limit=page_size,
+            offset=offset,
         )
-        outstanding += bal["outstanding"]
-        paid += bal["allocated_total"]
+        if not rows:
+            break
+        for row in rows:
+            bal = await finance.invoice_balance(
+                tenant_id=principal.claims.tenant_id, invoice_id=row["id"]
+            )
+            outstanding += bal["outstanding"]
+            paid += bal["allocated_total"]
+        if len(rows) < page_size:
+            break
+        offset += page_size
     # Unapplied patient credit = verified receipts minus net allocations minus refunds.
     credit = await uow.session.execute(
         text(

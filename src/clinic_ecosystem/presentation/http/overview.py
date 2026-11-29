@@ -6,10 +6,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.identity.national_id import (
     is_valid_national_id_checksum,
@@ -354,6 +355,11 @@ async def dashboard_day(
         "MANUAL_STAFF",
     }:
         raise ValidationFailed("Invalid booking_channel filter", code="invalid_booking_channel")
+    if national_id is not None or phone is not None:
+        raise ValidationFailed(
+            "Raw national_id/phone are not accepted on day GET; resolve via patient_id",
+            code="raw_identifier_rejected",
+        )
     if metric != "online" and online_review is not None:
         raise ValidationFailed(
             "online_review only valid for metric=online",
@@ -521,6 +527,7 @@ async def finance_quick(
     principal: Principal,
     uow: Uow,
     body: FinanceQuickIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     """Receptionist Persian quick finance actions (CASH/POS mark paid; REFUND stub path)."""
     granted = await load_granted(principal, uow)
@@ -572,99 +579,116 @@ async def finance_quick(
             "payment_method_label": None,
         }
 
-    now = datetime.now(timezone.utc)
-    if action in {"CASH", "POS"}:
-        invoice_id = await finance.invoice_id_for_appointment(
-            tenant_id=tenant_id, appointment_id=appointment_id
-        )
-        if invoice_id is None:
-            raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
-        inv = await finance.get_invoice(tenant_id=tenant_id, invoice_id=invoice_id)
-        if inv is None or inv["status"] != "POSTED":
-            raise Conflict("صورتحساب باید ثبت‌شده باشد", code="invoice_not_posted")
-        if inv["beneficiary_patient_id"] != body.patient_id:
-            raise ValidationFailed("بیمار با صورتحساب هم‌خوان نیست", code="patient_mismatch")
-        # Appointment-scoped outstanding only — never allocate invoice-wide balance
-        # onto an unrelated line.
-        line_outs = await finance.appointment_line_outstandings(
-            tenant_id=tenant_id, appointment_id=appointment_id
-        )
-        if not line_outs:
-            bal = await finance.appointment_balance(
+    key = validate_key(idempotency_key)
+
+    async def _action() -> dict:
+        now = datetime.now(timezone.utc)
+        if action in {"CASH", "POS"}:
+            invoice_id = await finance.invoice_id_for_appointment(
                 tenant_id=tenant_id, appointment_id=appointment_id
             )
-            if bal and int(bal["outstanding"]) <= 0:
-                return {
-                    "appointment_id": str(appointment_id),
-                    "action": action,
-                    "financial_status_code": "PAID",
-                    "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
-                    "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
-                }
-            raise Conflict(
-                "سطر فعال صورتحساب برای این نوبت نیست",
-                code="no_appointment_lines",
+            if invoice_id is None:
+                raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
+            inv = await finance.get_invoice(tenant_id=tenant_id, invoice_id=invoice_id)
+            if inv is None or inv["status"] != "POSTED":
+                raise Conflict("صورتحساب باید ثبت‌شده باشد", code="invoice_not_posted")
+            if inv["beneficiary_patient_id"] != body.patient_id:
+                raise ValidationFailed("بیمار با صورتحساب هم‌خوان نیست", code="patient_mismatch")
+            # Appointment-scoped outstanding only — never allocate invoice-wide balance
+            # onto an unrelated line.
+            line_outs = await finance.appointment_line_outstandings(
+                tenant_id=tenant_id, appointment_id=appointment_id
             )
-        outstanding = sum(int(x["outstanding"]) for x in line_outs)
-        allocations = [
-            {"invoice_line_id": x["invoice_line_id"], "amount_irr": int(x["outstanding"])}
-            for x in line_outs
-            if int(x["outstanding"]) > 0
-        ]
-        shift = await finance.open_shift(tenant_id=tenant_id)
-        await finance.record_cash_or_pos_receipt(
+            if not line_outs:
+                bal = await finance.appointment_balance(
+                    tenant_id=tenant_id, appointment_id=appointment_id
+                )
+                if bal and int(bal["outstanding"]) <= 0:
+                    return {
+                        "appointment_id": str(appointment_id),
+                        "action": action,
+                        "financial_status_code": "PAID",
+                        "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
+                        "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+                        "replayed": False,
+                    }
+                raise Conflict(
+                    "سطر فعال صورتحساب برای این نوبت نیست",
+                    code="no_appointment_lines",
+                )
+            outstanding = sum(int(x["outstanding"]) for x in line_outs)
+            allocations = [
+                {"invoice_line_id": x["invoice_line_id"], "amount_irr": int(x["outstanding"])}
+                for x in line_outs
+                if int(x["outstanding"]) > 0
+            ]
+            shift = await finance.open_shift(tenant_id=tenant_id)
+            await finance.record_cash_or_pos_receipt(
+                tenant_id=tenant_id,
+                patient_id=body.patient_id,
+                amount_irr=outstanding,
+                payment_method=action,
+                department_id=inv.get("department_id"),
+                shift_id=shift,
+                user_id=principal.account.id,
+                invoice_id=invoice_id,
+                allocations=allocations,
+                now=now,
+            )
+            return {
+                "appointment_id": str(appointment_id),
+                "action": action,
+                "financial_status_code": "PAID",
+                "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
+                "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+                "amount_irr": outstanding,
+                "note": body.note,
+                "replayed": False,
+            }
+
+        # REFUND — appointment-scoped remaining APPLY only; OTHER requires a note.
+        reason = (body.reason_code or "").strip() or "OTHER"
+        if reason == "OTHER" and not (body.note or "").strip():
+            raise ValidationFailed(
+                "برای دلیل «سایر» ثبت یادداشت الزامی است",
+                code="refund_note_required",
+            )
+        refunded = await finance.quick_refund_for_appointment(
             tenant_id=tenant_id,
+            appointment_id=appointment_id,
             patient_id=body.patient_id,
-            amount_irr=outstanding,
-            payment_method=action,
-            department_id=inv.get("department_id"),
-            shift_id=shift,
             user_id=principal.account.id,
-            invoice_id=invoice_id,
-            allocations=allocations,
+            reason_code=reason,
+            note=body.note,
             now=now,
         )
-        await uow.commit()
         return {
             "appointment_id": str(appointment_id),
             "action": action,
-            "financial_status_code": "PAID",
-            "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
-            "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
-            "amount_irr": outstanding,
+            "financial_status_code": refunded.get("financial_status", "PARTIAL_REFUND"),
+            "financial_status_label": FINANCIAL_STATUS_FA.get(
+                str(refunded.get("financial_status", "PARTIAL_REFUND")),
+                "عودت وجه",
+            ),
+            "payment_method_label": "عودت وجه",
+            "refund_id": str(refunded["refund_id"]) if refunded.get("refund_id") else None,
+            "reason_code": reason,
             "note": body.note,
+            "replayed": False,
         }
 
-    # REFUND — appointment-scoped remaining APPLY only; OTHER requires a note.
-    reason = (body.reason_code or "").strip() or "OTHER"
-    if reason == "OTHER" and not (body.note or "").strip():
-        raise ValidationFailed(
-            "برای دلیل «سایر» ثبت یادداشت الزامی است",
-            code="refund_note_required",
-        )
-    refunded = await finance.quick_refund_for_appointment(
+    result, replayed = await run_idempotent(
+        uow,
         tenant_id=tenant_id,
-        appointment_id=appointment_id,
-        patient_id=body.patient_id,
-        user_id=principal.account.id,
-        reason_code=reason,
-        note=body.note,
-        now=now,
+        principal_id=principal.claims.principal_id,
+        scope=f"finance.quick:{appointment_id}:{action}",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
     )
-    await uow.commit()
-    return {
-        "appointment_id": str(appointment_id),
-        "action": action,
-        "financial_status_code": refunded.get("financial_status", "PARTIAL_REFUND"),
-        "financial_status_label": FINANCIAL_STATUS_FA.get(
-            str(refunded.get("financial_status", "PARTIAL_REFUND")),
-            "عودت وجه",
-        ),
-        "payment_method_label": "عودت وجه",
-        "refund_id": str(refunded["refund_id"]) if refunded.get("refund_id") else None,
-        "reason_code": reason,
-        "note": body.note,
-    }
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
 
 
 @router.get("/search")

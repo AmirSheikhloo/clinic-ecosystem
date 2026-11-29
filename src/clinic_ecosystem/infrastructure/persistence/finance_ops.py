@@ -57,7 +57,18 @@ class SqlFinanceOps:
             text(
                 f"""
                 SELECT id, invoice_number, status, beneficiary_patient_id, department_id,
-                       issued_at_utc, posted_at_utc, aggregate_version, created_at_utc
+                       issued_at_utc, posted_at_utc, aggregate_version, created_at_utc,
+                       (
+                         SELECT il.service_id
+                         FROM invoice_lines il
+                         WHERE il.tenant_id = invoice_documents.tenant_id
+                           AND il.invoice_id = invoice_documents.id
+                           AND il.line_status = 'ACTIVE'
+                           AND il.service_id IS NOT NULL
+                         ORDER BY il.line_no ASC, il.id ASC
+                         LIMIT 1
+                       ) AS service_id,
+                       NULL::uuid AS provider_resource_id
                 FROM invoice_documents
                 WHERE {where}
                 ORDER BY created_at_utc DESC, id DESC
@@ -589,12 +600,29 @@ class SqlFinanceOps:
         return invoice_id
 
     async def post_invoice(
-        self, *, tenant_id: UUID, invoice_id: UUID, user_id: UUID, now: datetime
+        self,
+        *,
+        tenant_id: UUID,
+        invoice_id: UUID,
+        user_id: UUID,
+        now: datetime,
+        expected_version: int | None = None,
     ) -> str:
         number = f"I{str(invoice_id).replace('-', '')[:31]}"
-        await self._session.execute(
+        version_clause = ""
+        params: dict[str, Any] = {
+            "number": number,
+            "now": now,
+            "user_id": user_id,
+            "tenant_id": tenant_id,
+            "invoice_id": invoice_id,
+        }
+        if expected_version is not None:
+            version_clause = " AND aggregate_version = :expected_version"
+            params["expected_version"] = expected_version
+        result = await self._session.execute(
             text(
-                """
+                f"""
                 UPDATE invoice_documents SET
                   status = 'POSTED',
                   invoice_number = :number,
@@ -604,16 +632,15 @@ class SqlFinanceOps:
                   aggregate_version = aggregate_version + 1,
                   updated_at_utc = :now
                 WHERE tenant_id = :tenant_id AND id = :invoice_id AND status = 'DRAFT'
+                  {version_clause}
                 """
             ),
-            {
-                "number": number,
-                "now": now,
-                "user_id": user_id,
-                "tenant_id": tenant_id,
-                "invoice_id": invoice_id,
-            },
+            params,
         )
+        if result.rowcount == 0:
+            from clinic_ecosystem.application.shared.errors import Conflict
+
+            raise Conflict("Invoice version mismatch", code="version_conflict")
         return number
 
     async def record_cash_or_pos_receipt(
