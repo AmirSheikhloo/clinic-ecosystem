@@ -20,6 +20,8 @@
     color-scheme: light;
     /* Reserve the scrollbar track on every page so short and long pages share one width. */
     scrollbar-gutter: stable;
+    /* Clip accidental horizontal bleed without hiding intentional table/calendar scrollers. */
+    overflow-x: clip;
   }
 
   html[data-scroll-locked="true"] {
@@ -39,6 +41,7 @@
     font-size: var(--ds-font-size-md);
     line-height: var(--ds-line-height-body);
     min-height: 100vh;
+    overflow-x: clip;
   }
 
   h1,

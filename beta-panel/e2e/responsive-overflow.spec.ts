@@ -2,8 +2,21 @@
 import { expect, test } from "@playwright/test";
 import { credsFromEnv, loginAs } from "./ops-helpers";
 
-const PATHS = ["/dashboard", "/desk", "/appointments", "/patients", "/catalog", "/catalog/manage", "/staff", "/access", "/preferences"];
-const WIDTHS = [390, 768, 1024];
+const PATHS = [
+  "/dashboard",
+  "/desk",
+  "/appointments",
+  "/patients",
+  "/finance",
+  "/waitlist",
+  "/audit",
+  "/catalog",
+  "/catalog/manage",
+  "/staff",
+  "/access",
+  "/preferences",
+];
+const WIDTHS = [390, 768, 1024, 1280];
 
 test.describe.configure({ mode: "serial" });
 

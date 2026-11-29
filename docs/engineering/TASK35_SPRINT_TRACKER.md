@@ -39,11 +39,11 @@
 | WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links: appointments open, finance patient, catalog q, notifications | |
 | WS24 | Reporting / audit | PARTIALLY COMPLETED | Audit operation+target filters; operational reports remain dashboard/finance summary | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Enum localization; reduced-motion already present | |
-| WS26 | Responsive layouts | NOT STARTED | | |
+| WS26 | Responsive layouts | PARTIALLY COMPLETED | html/body overflow-x clip; overflow e2e paths expanded | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | NOT STARTED | | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Incremental e2e + unit tests | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit 116; deep-link + audit e2e; CI on tip | |
 
 ## Material assumptions
 
@@ -85,3 +85,5 @@
 | checkpoint-13 | cce29c5 | Deep-links + audit operation filter; FE unit 113 |
 
 | checkpoint-14 | dc8d21e | Phone digit normalization on desk + FE unit 116 |
+
+| checkpoint-15 | (pending) | Responsive overflow-x clip + expanded overflow e2e paths |
