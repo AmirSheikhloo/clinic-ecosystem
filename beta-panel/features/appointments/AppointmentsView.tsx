@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -55,6 +55,7 @@ function parseDateParam(value: string | null): string {
 
 export function AppointmentsView() {
   const { can, status } = useSession();
+  const router = useRouter();
   const params = useSearchParams();
   const requestedDate = params.get("date");
   const requestedView = params.get("view");
@@ -87,6 +88,19 @@ export function AppointmentsView() {
   const [listTotal, setListTotal] = useState<number | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    next.set("view", mode);
+    next.set("date", anchor);
+    if (filters.status) next.set("status", filters.status);
+    if (openId) next.set("open", openId);
+    const qs = next.toString();
+    const current = params.toString();
+    if (qs !== current) {
+      router.replace(`/appointments?${qs}`, { scroll: false });
+    }
+  }, [mode, anchor, filters.status, openId, router, params]);
   const allowed = can(P.appointmentsList);
   const calendarMode = mode !== "list";
 
