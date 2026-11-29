@@ -65,6 +65,15 @@ export function PatientRegisterForm({
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
       : nationalId.trim().length >= 3);
   const ready = Boolean(firstName.trim() && lastName.trim() && idOk);
+  const submitDisabledTitle = busy
+    ? undefined
+    : !firstName.trim() || !lastName.trim()
+      ? "نام و نام خانوادگی الزامی است"
+      : !idOk
+        ? identityType === "IR_NATIONAL_ID"
+          ? "کد ملی معتبر 10 رقمی وارد کنید"
+          : "شناسه خارجی را کامل وارد کنید"
+        : undefined;
 
   return (
     <form onSubmit={onRegister} className="space-y-4" aria-label="ثبت بیمار جدید" data-testid="patients-register-form">
@@ -119,7 +128,13 @@ export function PatientRegisterForm({
       />
       <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} testId="patients-birth-date" allowClear />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={busy} disabled={!ready} data-testid="patients-register-submit">
+        <Button
+          type="submit"
+          loading={busy}
+          disabled={!ready}
+          title={submitDisabledTitle}
+          data-testid="patients-register-submit"
+        >
           {busy ? "در حال ثبت…" : "ثبت بیمار"}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>انصراف</Button>

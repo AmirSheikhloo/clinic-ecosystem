@@ -642,7 +642,14 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                     ) : null}
                     {error ? <Alert tone="danger">{error}</Alert> : null}
                     <div className="flex flex-wrap gap-2">
-                      <Button variant={op === "refund" ? "danger-solid" : "primary"} disabled={op === "refund" && !refundEligible} loading={busy} onClick={() => void submitOp()} data-testid="finance-drawer-submit">
+                      <Button
+                        variant={op === "refund" ? "danger-solid" : "primary"}
+                        disabled={op === "refund" && !refundEligible}
+                        title={op === "refund" && !refundEligible ? "پرداخت قابل استرداد برای این ردیف وجود ندارد" : undefined}
+                        loading={busy}
+                        onClick={() => void submitOp()}
+                        data-testid="finance-drawer-submit"
+                      >
                         {op === "refund" ? "تأیید استرداد" : op === "discount" ? "ثبت تخفیف" : "ثبت اصلاح مبلغ"}
                       </Button>
                       <Button variant="ghost" disabled={busy} onClick={resetOp}>
