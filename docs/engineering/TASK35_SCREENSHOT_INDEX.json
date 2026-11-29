@@ -1,7 +1,7 @@
 {
-  "commit": "51259ce",
-  "generated_at_utc": "2026-11-29T00:49:32.037640+00:00",
-  "count": 2,
+  "commit": "24392e1",
+  "generated_at_utc": "2026-11-29T04:37:19.408754+00:00",
+  "count": 91,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -90,20 +90,26 @@
     "21-catalog-1024.png",
     "21-finance-1024.png",
     "21-staff-1024.png",
-    "21-waitlist-1024.png"
+    "21-waitlist-1024.png",
+    "ws02-dashboard-default-1440.png",
+    "ws03-desk-stage3-gated-1440.png",
+    "ws11-dashboard-online-open-detail-1440.png",
+    "ws16-finance-voided-filter-1440.png"
   ],
-  "items": [
+  "recent": [
     {
-      "file": "ws11-dashboard-online-open-detail-1440.png",
+      "file": "ws03-desk-stage3-gated-1440.png",
+      "workspace": "desk",
       "viewport": "1440x900",
-      "notes": "Dashboard #dash-online?open= appointment dialog",
-      "commit": "51259ce"
+      "state": "stage-3 disabled without patient/lines",
+      "commit": "24392e1"
     },
     {
-      "file": "ws02-dashboard-default-1440.png",
+      "file": "ws16-finance-voided-filter-1440.png",
+      "workspace": "finance",
       "viewport": "1440x900",
-      "notes": "Dashboard default 1440 refreshed",
-      "commit": "51259ce"
+      "state": "VOIDED filter باطل‌شده selected; empty list",
+      "commit": "24392e1"
     }
   ]
 }

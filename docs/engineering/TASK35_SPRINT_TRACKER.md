@@ -147,3 +147,4 @@
 | checkpoint-60 | 71c3cd7 | R-021 hash open dialog; R-022 bell/toast dashboard online; R-023 history offset; R-024 waitlist search offset; Task35 e2e 15 PASS |
 | checkpoint-61 | a435562 | R-027 afterCheckoutCleared; stage gates; insurance/VOIDED/no_show FA; finance UX; waitlist VIEW\|MANAGE; FE 134; e2e 15 PASS |
 | checkpoint-62 | 25c3a0c | R-032 booking-bind clear + finance FA codes; Task35 e2e 16 PASS |
+| checkpoint-63 | 24392e1 | EXPIRED_HOLD terminal ops; screenshots 91 (desk stage-3 + finance VOIDED) |
