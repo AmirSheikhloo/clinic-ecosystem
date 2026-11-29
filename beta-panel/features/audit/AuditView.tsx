@@ -54,6 +54,7 @@ export function AuditView() {
   const [targetType, setTargetType] = useState("");
   const [operation, setOperation] = useState("");
   const [offset, setOffset] = useState(0);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const allowed = can(P.auditView);
 
   const query = useApiQuery<Page<AuditEntry>>(
@@ -153,8 +154,35 @@ export function AuditView() {
                     </span>
                   ),
                 },
+                {
+                  key: "details",
+                  header: "جزئیات",
+                  cell: (r) => (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-ghost ds-btn-sm"
+                      data-testid="audit-details-toggle"
+                      aria-expanded={expandedId === r.id}
+                      onClick={() => setExpandedId((cur) => (cur === r.id ? null : r.id))}
+                    >
+                      {expandedId === r.id ? "بستن" : "نمایش"}
+                    </button>
+                  ),
+                },
               ]}
             />
+            {expandedId ? (
+              <pre
+                className="ds-card overflow-x-auto p-3 text-xs tabular-nums"
+                data-testid="audit-details"
+              >
+                {JSON.stringify(
+                  query.data.items.find((row) => row.id === expandedId)?.details ?? {},
+                  null,
+                  2,
+                )}
+              </pre>
+            ) : null}
             {query.data.total > AUDIT_PAGE_SIZE && (
               <Pagination
                 total={query.data.total}

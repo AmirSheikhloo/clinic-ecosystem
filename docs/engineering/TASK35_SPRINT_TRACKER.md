@@ -37,7 +37,7 @@
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links + Persian digit normalize in global/desk/directory/list/dashboard search | a33dd19 |
-| WS24 | Reporting / audit | PARTIALLY COMPLETED | Audit operation+target filters; operational reports remain dashboard/finance summary | |
+| WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Dialog focus trap exists; overflow/clip; continue shared a11y | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; expanded overflow e2e; 83 screenshots across viewports | beeefc5 |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
