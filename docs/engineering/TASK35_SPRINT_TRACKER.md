@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `8acb81a` (R-042 soft-nav/desk/catalog residuals)
+**Last updated:** 2026-11-29 · tip `1e3eec6` (R-043 staff URL + FA map)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -31,19 +31,19 @@
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter+offset reset; busy guards; unrestricted count_invoices; refund/adjust UX | |
 | WS17 | Finance drawer comprehension | TESTED | Nested details close before finance drawer; repay after refund blocked | |
-| WS18 | Staff / practitioners | TESTED | Digit-normalize search; StaffFormDialog trim names; ops-admin PASS | a435562 |
+| WS18 | Staff / practitioners | TESTED | Staff `q` URL soft-nav writeback; digit-normalize; form trim | 1e3eec6 |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Catalog/admin `q` soft-nav writeback; ServicesAdmin+ResourcesAdmin initialQuery sync | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | TESTED | Depts fetch VIEW\|MANAGE; eligibility mappings; inventory return; closures | |
 | WS23 | Global search / notifications / nav | TESTED | staff_kind Persian subtitles; bell gate; BFF allowlist; deep-links | |
 | WS24 | Reporting / audit | IMPLEMENTED | Audit waitlist.created/updated FA; VOIDED status; expandedId clear on filter | a435562 |
-| WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
+| WS25 | Design system / a11y | IMPLEMENTED | Expanded FA error map (courses/inventory/correction); Persian enums | 1e3eec6 |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; R-042 soft-nav residuals | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `1e3eec6` CI in flight | 1e3eec6 |
 
 ## Material assumptions
 
@@ -156,3 +156,4 @@
 | checkpoint-69 | e476b1e | Desk deep-link draft/insurance isolation; inventory VIEW\|ADJUST; month open; online review in details; audit FA targets |
 | checkpoint-70 | 7137851 | finance-quick/draft/discount idempotency; post version race; patient_balance paging; invoice service_id scope; desk URL sync |
 | checkpoint-71 | 8acb81a | R-042: catalog q soft-nav; depts VIEW\|MANAGE; staff_kind FA; patients register sync; desk stage+catalog refresh |
+| checkpoint-72 | 1e3eec6 | R-043: staff q URL writeback; remaining course/inventory/notification FA codes |

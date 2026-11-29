@@ -71,6 +71,10 @@ test("describeError maps codes to Persian and never leaks raw English text", asy
   assert.match(describeError("payment_exceeds_outstanding", "exceeds", "x"), /مانده/);
   assert.match(describeError("invalid_refund_amount", "bad", "x"), /استرداد/);
   assert.match(describeError("no_show_before_start", "too early", "x"), /عدم حضور/);
+  assert.match(describeError("course_not_found", "Course missing", "x"), /دوره/);
+  assert.match(describeError("inventory_return_rejected", "rejected", "x"), /موجودی/);
+  assert.match(describeError("invalid_status_correction", "bad", "x"), /اصلاح/);
+  assert.match(describeError("prepaid_disabled", "prepaid off", "x"), /پیش‌پرداخت/);
   assert.equal(describeError("unknown_code", "Some English text", "پیام عمومی"), "پیام عمومی");
   assert.equal(describeError("unknown_code", "خطای فارسی", "x"), "خطای فارسی");
   assert.equal(describeError(undefined, undefined, "fallback"), "fallback");
