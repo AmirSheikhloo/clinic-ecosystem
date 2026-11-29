@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip pending phone
+**Last updated:** 2026-11-29 · tip `dc8d21e`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -84,4 +84,4 @@
 
 | checkpoint-13 | cce29c5 | Deep-links + audit operation filter; FE unit 113 |
 
-| checkpoint-14 | (pending) | Phone digit normalization on desk + FE unit 116 |
+| checkpoint-14 | dc8d21e | Phone digit normalization on desk + FE unit 116 |
