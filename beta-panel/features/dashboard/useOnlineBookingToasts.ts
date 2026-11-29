@@ -25,10 +25,12 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
   const toast = useToast();
   const seen = useRef<Set<string>>(readSeen());
   const primed = useRef(false);
+  // Same path as NotificationBell so query-cache can dedupe dashboard polls.
   const query = useApiQuery<ListResponse>(
-    enabled ? "/api/v1/notifications?limit=20" : null,
+    enabled ? "/api/v1/notifications?limit=30" : null,
     "اعلان",
     refreshKey,
+    { cacheMs: 15_000 },
   );
 
   useEffect(() => {

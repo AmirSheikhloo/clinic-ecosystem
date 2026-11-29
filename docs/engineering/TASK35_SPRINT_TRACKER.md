@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip pending (labels + invoice balance batch)
+**Last updated:** 2026-11-29 · tip `3c00065`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -113,4 +113,5 @@
 | checkpoint-27 | de67456 | ops eligibility e2e PASS on preview |
 | checkpoint-28 | 71900c4 | Management metric Links; mobile logout; cashier preview≡submit; repay gate; responsive CSS |
 | checkpoint-29 | 0e9e923 | Server print-job persist (UUID invoices); insurance local-note on register; FE unit 122 |
-| checkpoint-30 | (pending) | Persian enums; notify focus trap; search a11y; invoice balance batch; FE unit 123 |
+| checkpoint-30 | 3c00065 | Persian enums; notify focus trap; search a11y; invoice balance batch; FE unit 123; py 206/1s |
+| checkpoint-31 | (pending) | Notification inbox path/cache dedupe (bell + online toasts) |

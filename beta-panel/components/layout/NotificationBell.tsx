@@ -57,6 +57,7 @@ export function NotificationBell() {
     status === "ready" ? "/api/v1/notifications?limit=30" : null,
     "بارگذاری اعلان‌ها ناموفق بود",
     tick,
+    { cacheMs: 15_000 },
   );
   const items = query.data?.items ?? [];
   const unread =
