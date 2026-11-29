@@ -15,6 +15,7 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { waitlistStatusLabel, waitlistStatusTone } from "@/lib/format/status";
 import { P } from "@/lib/permissions";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useDebouncedValue } from "@/lib/use-debounced";
 
@@ -233,7 +234,7 @@ export function WaitlistView() {
                 className="ds-input"
                 value={patientQuery}
                 onChange={(e) => {
-                  setPatientQuery(e.target.value);
+                  setPatientQuery(normalizeInputDigits(e.target.value));
                   setSelectedPatient(null);
                 }}
                 placeholder="نام یا بخشی از نام"
@@ -305,7 +306,7 @@ export function WaitlistView() {
           <input
             className="ds-input mt-1"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(normalizeInputDigits(e.target.value))}
             placeholder="نام بیمار یا خدمت"
             data-testid="waitlist-search"
           />
