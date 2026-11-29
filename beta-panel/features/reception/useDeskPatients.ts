@@ -7,6 +7,7 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { useSession } from "@/components/session/SessionProvider";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizePhoneInput } from "@/lib/phone";
 import type { DeskFeedback } from "./useDeskFeedback";
 import type { Patient } from "./types";
 
@@ -45,7 +46,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const term = query.trim();
   const nationalDigits = normalizeNationalIdInput(term);
   const lookupByNationalId = nationalDigits.length === 10 && isValidNationalIdChecksum(nationalDigits);
-  const phoneDigits = term.replace(/[^\d+]/g, "");
+  const phoneDigits = normalizePhoneInput(term);
   const lookupByPhone =
     !lookupByNationalId &&
     (phoneDigits.startsWith("+98") || phoneDigits.startsWith("09") || phoneDigits.startsWith("9")) &&
@@ -237,7 +238,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           birth_date: birthDate || null,
           identity_type: identityType,
           national_id: identityType === "EXCEPTION" ? null : nationalId.trim() || null,
-          phone: phone.trim() || null,
+          phone: normalizePhoneInput(phone) || null,
           identity_exception_reason: identityType === "EXCEPTION" ? identityExceptionReason.trim() || null : null,
         }),
       });
@@ -285,7 +286,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     nationalId,
     setNationalId,
     phone,
-    setPhone,
+    setPhone: (value: string) => setPhone(normalizePhoneInput(value)),
     identityType,
     setIdentityType,
     identityExceptionReason,

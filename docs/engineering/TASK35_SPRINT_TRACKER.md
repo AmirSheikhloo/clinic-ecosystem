@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `8b29f76`
+**Last updated:** 2026-11-29 · tip pending phone
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -17,7 +17,7 @@
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
 | WS03 | Reception desk | PARTIALLY COMPLETED | Insurance/billable/cart truthfulness clarified | |
-| WS04 | Patient registration / identification | PARTIALLY COMPLETED | Existing national-id/phone helpers covered by unit tests; no new sprint defects found | |
+| WS04 | Patient registration / identification | IMPLEMENTED | Phone Persian/Arabic digit normalize; national-id checksum; string-safe phones | |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
 | WS07 | Calendar (D/W/M) | PARTIALLY COMPLETED | Soft-nav sync for view/date/status/open deep links | |
@@ -83,3 +83,5 @@
 | checkpoint-12 | c44ce32 | Channel filters + catalog/access polish; FE unit 109 |
 
 | checkpoint-13 | cce29c5 | Deep-links + audit operation filter; FE unit 113 |
+
+| checkpoint-14 | (pending) | Phone digit normalization on desk + FE unit 116 |

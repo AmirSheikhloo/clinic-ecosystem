@@ -7,6 +7,7 @@ import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizePhoneInput } from "@/lib/phone";
 import { tehranTodayYmd } from "@/lib/tehran";
 import { PERSIAN_INSURANCE_CATALOG } from "./insurance-catalog";
 
@@ -114,7 +115,7 @@ export function PatientQuickRegister({
         label="تلفن (اختیاری)"
         data-testid="patient-phone"
         value={phone}
-        onChange={(e) => onPhoneChange(e.target.value)}
+        onChange={(e) => onPhoneChange(normalizePhoneInput(e.target.value))}
         inputMode="tel"
         maxLength={20}
         autoComplete="off"
