@@ -34,6 +34,12 @@ export function operationalPresentation(
   return "waiting";
 }
 
+/** Same due-state rule for the dashboard row and appointment drawer. Scheduled times are not observed service times. */
+export function needsOperationalStatus(status: string, scheduledEnd: string, now: number): boolean {
+  if (status === "CHECKED_IN") return true;
+  return status === "CONFIRMED" && now > 0 && Date.parse(scheduledEnd) <= now;
+}
+
 export function operationalStatusLabel(presentation: OpsPresentation): string {
   return LABEL[presentation];
 }

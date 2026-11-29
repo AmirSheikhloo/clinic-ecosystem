@@ -15,6 +15,7 @@ import { formatTehran } from "@/lib/client";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { useNow } from "@/lib/use-now";
+import { needsOperationalStatus } from "@/lib/format/operational-status";
 import type { CalendarItem } from "@/features/appointments/types";
 import type { FinanceDrawerTarget } from "@/features/finance/AppointmentFinanceDrawer";
 import { DashboardFilterPanel } from "./DashboardFilterPanel";
@@ -54,12 +55,6 @@ type Props = {
   services: { value: string; label: string }[];
   onMutated?: () => void;
 };
-
-function needsStatus(row: CalendarItem, now: number): boolean {
-  if (row.status === "CANCELLED" || row.status === "COMPLETED" || row.status === "NO_SHOW") return false;
-  if (row.status === "CHECKED_IN") return true;
-  return now > 0 && Date.parse(row.scheduled_end_at_utc) <= now && row.status === "CONFIRMED";
-}
 
 /** Server-paginated schedule — metric cards drive the server metric filter. */
 export function TodaySchedule({
@@ -109,6 +104,7 @@ export function TodaySchedule({
 
   return (
     <section className="ds-schedule-section" aria-label="برنامهٔ امروز" data-testid="today-schedule">
+      <div className="ds-schedule-filter-group">
       <div className="ds-schedule-toolbar" data-testid="dashboard-day-toolbar">
         <h2 className="ds-section-title ds-schedule-title" data-testid="schedule-title">
           {filterLabel}
@@ -118,7 +114,7 @@ export function TodaySchedule({
             className="ds-input ds-day-search"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="نام بیمار، شماره تماس یا کد ملی"
+            placeholder="نام، تماس یا کد ملی"
             data-testid="dashboard-day-search"
             aria-label="نام بیمار، شماره تماس یا کد ملی"
           />
@@ -166,6 +162,7 @@ export function TodaySchedule({
         onlineReview={onlineReview}
         onOnlineReviewChange={onOnlineReviewChange}
       />
+      </div>
 
       {query.error ? <Alert>{query.error.message}</Alert> : null}
       {initialLoad ? <Skeleton className="h-40" /> : null}
@@ -311,7 +308,7 @@ export function TodaySchedule({
                     appointmentId={row.appointment_id}
                     aggregateVersion={row.aggregate_version}
                     status={row.status}
-                    needsStatus={needsStatus(row, now)}
+                    needsStatus={needsOperationalStatus(row.status, row.scheduled_end_at_utc, now)}
                     canEdit={row.capacity_pool === "MANUAL" && ((row.status === "CONFIRMED" && can(P.appointmentsCheckIn)) || (row.status === "CHECKED_IN" && can(P.appointmentsComplete)) || (["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)))}
                     canCheckIn={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsCheckIn)}
                     canComplete={row.capacity_pool === "MANUAL" && row.status === "CHECKED_IN" && can(P.appointmentsComplete)}

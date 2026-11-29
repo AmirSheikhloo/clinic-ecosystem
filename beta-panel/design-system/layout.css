@@ -555,9 +555,13 @@
     color: #fff;
     font-size: 0.65rem;
     font-weight: 700;
-    display: grid;
-    place-items: center;
-    padding-inline: 0.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+    padding: 0 0.2rem;
   }
   .ds-avatar[data-accent="blue"] { background: color-mix(in srgb, #2563eb 18%, transparent); color: #1d4ed8; }
   .ds-avatar[data-accent="purple"] { background: color-mix(in srgb, #7c3aed 18%, transparent); color: #6d28d9; }
