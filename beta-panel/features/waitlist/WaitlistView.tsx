@@ -47,6 +47,7 @@ type PatientsResponse = { items: PatientHit[] };
 const STATUS_FILTERS = [
   { value: "OPEN", label: "باز" },
   { value: "CONTACTED", label: "تماس گرفته‌شده" },
+  { value: "EXPIRED", label: "منقضی" },
   { value: "CANCELLED", label: "لغوشده" },
   { value: "", label: "همه (غیر از بسته)" },
 ] as const;
@@ -127,7 +128,7 @@ export function WaitlistView() {
     return (
       <main data-testid="waitlist-page">
         <PageHeader title="لیست انتظار" description="مشاهدهٔ این بخش نیازمند مجوز است." />
-        <EmptyState title="دسترسی ندارید" description="مجوز WAITLIST_VIEW لازم است." />
+        <EmptyState title="دسترسی ندارید" description="مجوز مشاهدهٔ لیست انتظار لازم است." />
       </main>
     );
   }
@@ -318,7 +319,7 @@ export function WaitlistView() {
           title="موردی نیست"
           description={
             statusFilter === "OPEN"
-              ? "در حال حاضر ورودی OPEN در لیست انتظار وجود ندارد."
+              ? "در حال حاضر ورودی بازی در لیست انتظار وجود ندارد."
               : "با فیلتر فعلی موردی یافت نشد."
           }
         />
@@ -339,7 +340,8 @@ export function WaitlistView() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={waitlistStatusTone(item.status)}>{waitlistStatusLabel(item.status)}</StatusBadge>
-                {can(P.waitlistManage) && (item.status === "OPEN" || item.status === "CONTACTED") ? (
+                {can(P.waitlistManage) &&
+                (item.status === "OPEN" || item.status === "CONTACTED" || item.status === "EXPIRED") ? (
                   <>
                     {item.status === "OPEN" ? (
                       <Button
@@ -351,22 +353,48 @@ export function WaitlistView() {
                         تماس گرفته شد
                       </Button>
                     ) : null}
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      loading={busyId === item.id}
-                      onClick={() => void patchEntry(item, "CANCELLED")}
-                      data-testid="waitlist-cancel"
-                    >
-                      بستن / لغو
-                    </Button>
-                    <Link
-                      href={`/desk?patient=${item.patient_id}`}
-                      className="ds-btn ds-btn-sm ds-btn-ghost"
-                      data-testid="waitlist-book-desk"
-                    >
-                      نوبت در میز پذیرش
-                    </Link>
+                    {item.status === "OPEN" || item.status === "CONTACTED" ? (
+                      <Button
+                        size="sm"
+                        variant="subtle"
+                        loading={busyId === item.id}
+                        onClick={() => void patchEntry(item, "EXPIRED")}
+                        data-testid="waitlist-expire"
+                      >
+                        منقضی
+                      </Button>
+                    ) : null}
+                    {item.status === "EXPIRED" || item.status === "CONTACTED" ? (
+                      <Button
+                        size="sm"
+                        variant="subtle"
+                        loading={busyId === item.id}
+                        onClick={() => void patchEntry(item, "OPEN")}
+                        data-testid="waitlist-reopen"
+                      >
+                        بازگشایی
+                      </Button>
+                    ) : null}
+                    {item.status !== "EXPIRED" ? (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={busyId === item.id}
+                        onClick={() => void patchEntry(item, "CANCELLED")}
+                        data-testid="waitlist-cancel"
+                      >
+                        بستن / لغو
+                      </Button>
+                    ) : null}
+                    {item.status === "OPEN" || item.status === "CONTACTED" ? (
+                      <Link
+                        href={`/desk?patient=${item.patient_id}`}
+                        className="ds-btn ds-btn-sm ds-btn-ghost"
+                        data-testid="waitlist-book-desk"
+                      >
+                        نوبت در میز پذیرش
+                      </Link>
+                    ) : null}
                   </>
                 ) : null}
                 <Link
