@@ -3,6 +3,7 @@
  * Empty datasets skip assertions; no fabricated credentials or mocked API success.
  */
 import { expect, test } from "@playwright/test";
+import { tehranDayBoundsUtc, tehranTodayYmd } from "../lib/tehran";
 import {
   assertRtlDocument,
   loginAsReceptionist,
@@ -125,21 +126,33 @@ test("Task 35: dashboard #dash-online?open= opens appointment details when id ex
   await page.goto("/dashboard");
   await expect(page.getByTestId("dashboard-page")).toBeVisible({ timeout: 30_000 });
 
-  // Resolve a real appointment id from the live BFF day feed (no fabricated UUIDs).
-  const day = await page.evaluate(async () => {
-    const token = decodeURIComponent(
-      document.cookie.split("; ").find((c) => c.startsWith("ce_beta_csrf="))?.split("=")[1] ?? "",
-    );
-    const res = await fetch("/api/v1/dashboard/day?limit=5&offset=0&metric=today", {
-      credentials: "same-origin",
-      headers: { "x-csrf-token": token },
-    });
-    const body = (await res.json().catch(() => null)) as {
-      items?: Array<{ appointment_id?: string }>;
-    } | null;
-    return { status: res.status, id: body?.items?.[0]?.appointment_id ?? null };
-  });
-  if (day.status !== 200 || !day.id) return;
+  // Resolve a real appointment id from the live BFF day feed (Tehran day bounds required).
+  const bounds = tehranDayBoundsUtc(tehranTodayYmd());
+  const day = await page.evaluate(
+    async ({ start, end }) => {
+      const token = decodeURIComponent(
+        document.cookie.split("; ").find((c) => c.startsWith("ce_beta_csrf="))?.split("=")[1] ?? "",
+      );
+      const qs = new URLSearchParams({
+        limit: "5",
+        offset: "0",
+        metric: "today",
+        start_at_utc: start,
+        end_at_utc: end,
+      });
+      const res = await fetch(`/api/v1/dashboard/day?${qs}`, {
+        credentials: "same-origin",
+        headers: { "x-csrf-token": token },
+      });
+      const body = (await res.json().catch(() => null)) as {
+        items?: Array<{ appointment_id?: string }>;
+      } | null;
+      return { status: res.status, id: body?.items?.[0]?.appointment_id ?? null, total: body?.items?.length ?? 0 };
+    },
+    { start: bounds.start, end: bounds.end },
+  );
+  expect(day.status).toBe(200);
+  if (!day.id) return;
 
   await page.goto(`/dashboard#dash-online?open=${encodeURIComponent(day.id)}`);
   await expect(page.getByTestId("dashboard-page")).toBeVisible({ timeout: 30_000 });
