@@ -6,7 +6,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 |---|----------|--------|------------------|
 | 01 | New patient registration → booking | VERIFIED | Desk register + schedule; phone/national-id normalize; reception.spec PASS |
 | 02 | Existing patient lookup → booking | VERIFIED | Desk search + book; reception.spec PASS |
-| 03 | Multiple services one patient | SUPPORTED | Draft lines / group submit |
+| 03 | Multiple services one patient | VERIFIED | `task35-multi-service` add-service-line / group-submit affordances |
 | 04 | Manual overlap with acknowledgement | VERIFIED | OverlapDialog a11y + acknowledge_overlap; Day/Week lane aria; reception/ops-clinical overlap paths |
 | 05 | Reject invalid online capacity conflict | SUPPORTED | Backend ONLINE single-slot; e2e/domain coverage prior tip |
 | 06 | Check-in and completion | VERIFIED | Details dialog + dashboard ops menu; task35-dashboard-lifecycle e2e |
@@ -20,7 +20,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 13 | Partial payment | VERIFIED | Cashier pay amount; finance workspace `finance-pay-amount` + proportional line alloc |
 | 14 | Partial refund + balance | VERIFIED | `task35-finance-refund` surfaces refund controls or `finance-repay-blocked`; unit reverse-before-refund |
 | 15 | Full refund + over-refund prevention | VERIFIED | Cap + reverse-before-refund unit tests; repay gate e2e + UI |
-| 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |
+| 16 | Multi appointment lines one invoice | VERIFIED | Desk `invoice-lines` + multi-line receipt unit tests; `task35-multi-service` |
 | 17 | Two invoices same patient isolation | VERIFIED | `task35-finance-patient-isolation` patient banner clear; patient_id invoice filters |
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
@@ -28,11 +28,11 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset; desk stage reset on patient switch |
 | 22 | Browser reload after mutation | VERIFIED | Soft-nav URL filters + waitlist create→reload (`task35-persistence`, `task35-waitlist-mutation`) |
 | 23 | Duplicate submission prevention | VERIFIED | Idempotency keys on money mutations + finance busy guards + desk submitting guards |
-| 24 | Stale aggregate version recovery | SUPPORTED | 412 handling + reload CTAs |
+| 24 | Stale aggregate version recovery | VERIFIED | 412 toast/refresh paths + QueryBoundary «تلاش دوباره»; `task35-stale-version-ui` finance-refresh |
 | 25 | Dashboard/appointments sync after finance | VERIFIED | `task35-dashboard-sync` + `task35-lifecycle-sync` finance-quick cash cell coherence |
 | 26 | Dashboard/list sync after lifecycle | VERIFIED | `task35-dashboard-sync` + `task35-lifecycle-sync` list check-in status evidence |
 | 27 | Combined filters + pagination totals | VERIFIED | Channel/pool SQL+URL; unrestricted count_calendar/count_invoices; Task35 waiting-room URL e2e |
-| 28 | Tehran midnight / Jalali boundaries | SUPPORTED | jalali-grid + tehran helpers + unit tests |
+| 28 | Tehran midnight / Jalali boundaries | VERIFIED | jalali-grid + tehran unit tests; ux-refinement Jalali date control e2e |
 | 29 | Mobile reception usability | VERIFIED | overflow e2e; desk mobile logout/review; waiting-room mobile screenshot |
 | 30 | Exceptional correction + history facts | PARTIAL | UI/API exist; **B-D09-10** PO decision |
 

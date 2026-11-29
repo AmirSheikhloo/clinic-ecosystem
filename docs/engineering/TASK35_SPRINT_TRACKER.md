@@ -183,9 +183,11 @@
 
 | checkpoint-91 | 917d1d1 | r071: lifecycle affordance + finance patient isolation e2e; scenarios 08/09/17 VERIFIED; Task35 **49 PASS** |
 
+| checkpoint-92 | pending | r072: multi-service + stale-version e2e; scenarios 03/16/24/28 VERIFIED |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: **49 PASS** (2026-11-29 11:44 UTC) — scenarios 08/09/17 VERIFIED via new soft-skip e2e.
+Last local Task35 batch: multi-service/stale **3 PASS** subset (2026-11-29 11:50 UTC); prior tip Task35 **49+** with scenarios 03/16/24/28 VERIFIED.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision

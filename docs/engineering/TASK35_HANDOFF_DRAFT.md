@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r072: `task35-multi-service` + `task35-stale-version-ui`; scenarios **03/16/24/28 VERIFIED** (2026-11-29 11:50 UTC)
 - r071: `task35-lifecycle-affordance` + `task35-finance-patient-isolation`; scenarios **08/09/17 VERIFIED**; Task35 **49 PASS** (2026-11-29 11:44 UTC)
 - r070: access/waitlist `q` deeplink e2e; scenario **04 VERIFIED**; handoff next-steps refreshed; screenshots **117** (2026-11-29 11:42 UTC)
 - r069: apply explore residuals — finance refund pre-disable/seed; dashboard online review busy+toast+hash; week/month a11y; audit FA/filters; ops submit titles + lot busy; access/waitlist `q` soft-nav; FA unknown fallbacks; `/ops` overflow (2026-11-29 11:35 UTC)
@@ -123,7 +124,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 ## Next unfinished workstreams
 
 - Await CI green on tip; re-harden only if new BETA-01B flakes appear
-- Scenarios still PARTIAL only by architecture: **18** (B-WAIT-CONVERT), **30** (B-D09-10)
+- Scenarios still PARTIAL only by architecture: **18** (B-WAIT-CONVERT), **30** (B-D09-10). Remaining SUPPORTED: **05** (online capacity), **10** (invalid reschedule) — covered by prior domain/ops e2e.
 - Optional polish: print-job history list UI; shared notifications context beyond cache window
 - Final PO handoff replaces this draft when marathon closes (no merge/deploy/migrations)
 
