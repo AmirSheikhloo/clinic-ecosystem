@@ -105,6 +105,13 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Notification bell routes ONLINE items to the same dashboard online surface
 - Patient history offset resets on patient change; waitlist search resets pagination offset
 
+## Current closure state
+
+- Matrix: every non-blocked scenario is VERIFIED on tip.
+- Remaining PARTIALs are strictly architectural/PO: **18** (`B-WAIT-CONVERT`) and **30** (`B-D09-10`).
+- CI on current tip is still in flight as of 2026-11-29 11:54 UTC; prior M0/M1 runs on earlier tips were green after the lifecycle hardening.
+- No merge, deploy, or migration was performed.
+
 ## Blockers (unchanged authority)
 
 | ID | Topic |
@@ -119,7 +126,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Frontend unit: **137 PASS**
 - Playwright Task35 batch + appointment-lifecycle: **45–47 PASS** on disposable preview (tip `7103e3b`+)
 - WS28 dense benches + `TASK35_PERF_REPORT.md` already landed earlier in marathon
-- Screenshots include `r066-*` / `r069-*` under `/opt/cursor/artifacts/task35-screenshots`
+- Screenshots include `r066-*` / `r069-*` / `r073-*` under `/opt/cursor/artifacts/task35-screenshots`
 - Explore P1/P2 honesty residuals applied (refund disable, online review hash, week/month a11y, audit FA, ops titles/busy, soft-nav `q`)
 
 ## Next unfinished workstreams
@@ -131,7 +138,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Visual evidence (interim)
 
-- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (index ~117+ with r066/r069)
+- Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (index 122; r066/r069/r073 evidence)
 
 ## Windows preview (pointer)
 

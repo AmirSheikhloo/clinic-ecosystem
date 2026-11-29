@@ -1,7 +1,7 @@
 # Task 35 — Screenshot index
 
 **Commit:** `ec66af9`
-**Count:** 117
+**Count:** 120
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
 | File | Notes |
@@ -122,3 +122,7 @@
 | `r069-ops.png` | Ops config workspace after r069 titles/busy |
 | `r069-appointments-week.png` | Week view overlap a11y surface |
 | `r069-access-q.png` | Access accounts ?q= soft-nav |
+| `r073-dash-online.png` | Dashboard online metric honesty / no MANUAL check-in |
+| `r073-finance-draft.png` | Finance DRAFT filter for post-invoice affordance |
+| `r073-waitlist.png` | Waitlist workspace with desk deeplink path |
+| `r073-appointments-confirmed.png` | Appointments CONFIRMED list for reschedule/correction affordances |

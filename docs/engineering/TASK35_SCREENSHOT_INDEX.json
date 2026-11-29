@@ -1,6 +1,6 @@
 {
   "commit": "ec66af9",
-  "count": 117,
+  "count": 120,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -146,6 +146,22 @@
     {
       "file": "r069-access-q.png",
       "notes": "Access accounts ?q= soft-nav"
+    },
+    {
+      "file": "r073-dash-online.png",
+      "notes": "Dashboard online metric honesty / no MANUAL check-in"
+    },
+    {
+      "file": "r073-finance-draft.png",
+      "notes": "Finance DRAFT filter for post-invoice affordance"
+    },
+    {
+      "file": "r073-waitlist.png",
+      "notes": "Waitlist workspace with desk deeplink path"
+    },
+    {
+      "file": "r073-appointments-confirmed.png",
+      "notes": "Appointments CONFIRMED list for reschedule/correction affordances"
     }
   ]
 }
