@@ -179,7 +179,7 @@
 
 | checkpoint-89 | 7103e3b | r069: explore P1/P2 residuals — refund disable, online review hash/toast, week/month a11y, audit FA/filters, ops titles/busy, soft-nav q |
 
-| checkpoint-90 | pending | r070: access/waitlist q deeplinks; scenario 04 VERIFIED; handoff polish; screenshots 117 |
+| checkpoint-90 | ec66af9 | r070: access/waitlist q deeplinks; scenario 04 VERIFIED; handoff polish; screenshots 117 |
 
 ## Residual follow-ups (non-blocking for tip)
 
