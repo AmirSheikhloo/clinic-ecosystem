@@ -7,6 +7,20 @@ export type InsuranceCatalogEntry = {
   clinicContractActive: boolean;
 };
 
+/** Operator-facing coverage kind — never show English enum values. */
+export function coverageKindFa(kind: InsuranceCatalogEntry["coverageKind"]): string {
+  switch (kind) {
+    case "BASIC":
+      return "پایه";
+    case "SUPPLEMENTARY":
+      return "تکمیلی";
+    case "NONE":
+      return "آزاد";
+    default:
+      return "نامشخص";
+  }
+}
+
 /** Seed catalog — replaceable by GET insurance catalog when disposable schema is wired. */
 export const PERSIAN_INSURANCE_CATALOG: InsuranceCatalogEntry[] = [
   { code: "NONE", nameFa: "بدون بیمه / آزاد", coverageKind: "NONE", clinicContractActive: true },

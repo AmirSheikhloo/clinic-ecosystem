@@ -177,16 +177,18 @@ export function OpsStatusMenu({
               <span className="ds-menu-icon" data-tone="green"><Icon name="success" size="md" /></span> انجام شد
             </button>
           ) : null}
-          {onOpenDetail && !terminal ? <button
-            type="button"
-            role="menuitem"
-            className="ds-ops-menu-item"
-            disabled={busy}
-            data-testid="ops-action-not-performed"
-            onClick={() => run("not-performed")}
-          >
-            <span className="ds-menu-icon" data-tone="amber"><Icon name="alert" size="md" /></span> انجام نشد
-          </button> : null}
+          {onOpenDetail && !terminal && status === "CONFIRMED" ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="ds-ops-menu-item"
+              disabled={busy}
+              data-testid="ops-action-not-performed"
+              onClick={() => run("not-performed")}
+            >
+              <span className="ds-menu-icon" data-tone="amber"><Icon name="alert" size="md" /></span> انجام نشد
+            </button>
+          ) : null}
           {canCancel && status !== "CANCELLED" ? (
             <button
               type="button"

@@ -41,6 +41,15 @@ export function useReceptionDesk() {
   function clearPatient() {
     patients.clearSelection();
     drafts.clearDraftLines();
+    booking.invalidate();
+    feedback.setMessage(null);
+    feedback.setError(null);
+  }
+
+  /** After successful checkout: drop lines AND lastBooking so the next charge cannot re-bind. */
+  function afterCheckoutCleared() {
+    drafts.clearDraftLines();
+    booking.invalidate();
     feedback.setMessage(null);
     feedback.setError(null);
   }
@@ -143,6 +152,7 @@ export function useReceptionDesk() {
       !submit.submitting,
     removeDraftLine: drafts.removeDraftLine,
     clearDraftLines: drafts.clearDraftLines,
+    afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
     canSubmitGroup: drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
     submitGroup: submit.submitGroup,

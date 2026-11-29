@@ -6,6 +6,7 @@ import {
   formatApiError,
   formatTehran,
   sortedConflictIds,
+  tehranLocalToUtcIso,
   type BookingIntent,
   type OverlapConflict,
 } from "@/lib/client";
@@ -325,12 +326,19 @@ export function useDeskSubmit({
         setMessage(
           `گروه پذیرش با تأیید تداخل ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}`,
         );
-        if (data.lines?.[0]) {
-          recordBooking(data.lines[0].appointment_id, "", {
-            overlapAcknowledged: true,
-            replayed: data.replayed,
-            lines: bookedLinks,
-          });
+        const firstLine = data.lines?.[0];
+        if (firstLine) {
+          const draftStart =
+            draftLines.find((d) => d.key === firstLine.client_line_id)?.localStart || localStart;
+          recordBooking(
+            firstLine.appointment_id,
+            draftStart ? tehranLocalToUtcIso(draftStart) : "",
+            {
+              overlapAcknowledged: true,
+              replayed: data.replayed,
+              lines: bookedLinks,
+            },
+          );
         }
         return;
       }
@@ -436,12 +444,19 @@ export function useDeskSubmit({
           checkedIn ? " — حضور ثبت شد" : ""
         }`,
       );
-      if (data.lines?.[0]) {
-        recordBooking(data.lines[0].appointment_id, "", {
-          overlapAcknowledged: false,
-          replayed: data.replayed,
-          lines: bookedLinks,
-        });
+      const firstLine = data.lines?.[0];
+      if (firstLine) {
+        const draftStart =
+          draftLines.find((d) => d.key === firstLine.client_line_id)?.localStart || localStart;
+        recordBooking(
+          firstLine.appointment_id,
+          draftStart ? tehranLocalToUtcIso(draftStart) : "",
+          {
+            overlapAcknowledged: false,
+            replayed: data.replayed,
+            lines: bookedLinks,
+          },
+        );
       }
     } catch {
       // Preserve drafts on network error — atomic group either fully committed or not.

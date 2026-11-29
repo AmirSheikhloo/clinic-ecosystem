@@ -51,7 +51,8 @@ const OPERATION_FILTERS = [
   { value: "finance.receipt_recorded", label: "ثبت رسید دریافت" },
   { value: "finance.refund_recorded", label: "ثبت استرداد" },
   { value: "finance.print_job_recorded", label: "ثبت کار چاپ" },
-  { value: "waitlist.entry_created", label: "ثبت لیست انتظار" },
+  { value: "waitlist.created", label: "ثبت لیست انتظار" },
+  { value: "waitlist.updated", label: "ویرایش لیست انتظار" },
   { value: "ops.department_created", label: "ایجاد بخش" },
 ];
 
@@ -94,6 +95,7 @@ export function AuditView() {
           onChange={(event) => {
             setTargetType(event.target.value);
             setOffset(0);
+            setExpandedId(null);
           }}
         >
           {TARGET_FILTERS.map((opt) => (
@@ -109,6 +111,7 @@ export function AuditView() {
           onChange={(event) => {
             setOperation(event.target.value);
             setOffset(0);
+            setExpandedId(null);
           }}
         >
           {OPERATION_FILTERS.map((opt) => (

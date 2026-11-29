@@ -24,7 +24,7 @@ import {
   upsertPatientSlot,
   type CartPatientSlot,
 } from "./multi-patient-cart";
-import { PERSIAN_INSURANCE_CATALOG } from "./insurance-catalog";
+import { coverageKindFa, PERSIAN_INSURANCE_CATALOG } from "./insurance-catalog";
 import { useReceptionDesk } from "./useReceptionDesk";
 
 type DeskStage = 1 | 2 | 3;
@@ -43,7 +43,7 @@ function StageRail({
   const steps: Array<{ id: DeskStage; title: string; enabled: boolean }> = [
     { id: 1, title: "شناسایی بیمار", enabled: true },
     { id: 2, title: "خدمت و نوبت", enabled: patientDone },
-    { id: 3, title: "بازبینی صورتحساب", enabled: patientDone },
+    { id: 3, title: "بازبینی صورتحساب", enabled: patientDone && linesCount > 0 },
   ];
   return (
     <nav className="flex flex-wrap gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
@@ -138,7 +138,10 @@ export function DeskView() {
     desk.clearPatient();
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
+    setStage(1);
   }
+
+  const hasCheckoutLines = desk.draftLines.length > 0 || !!desk.liveDraftLine;
 
   function startNext() {
     desk.startNext();
@@ -197,7 +200,13 @@ export function DeskView() {
         patientDone={!!desk.selectedPatient}
         linesCount={desk.draftLines.length}
         onJump={(s) => {
-          if (s === 1 || desk.selectedPatient) setStage(s);
+          if (s === 1) {
+            setStage(1);
+            return;
+          }
+          if (!desk.selectedPatient) return;
+          if (s === 3 && !hasCheckoutLines) return;
+          setStage(s);
         }}
       />
 
@@ -226,7 +235,19 @@ export function DeskView() {
           </Button>
         ) : null}
         {stage < 3 && desk.selectedPatient ? (
-          <Button variant="ghost" size="sm" onClick={() => setStage((s) => (s === 1 ? 2 : 3))} data-testid="desk-forward">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={stage === 2 && !hasCheckoutLines}
+            title={stage === 2 && !hasCheckoutLines ? "ابتدا خدمت و زمان را به پیش‌فاکتور اضافه کنید" : undefined}
+            onClick={() =>
+              setStage((s) => {
+                if (s === 1) return 2;
+                return hasCheckoutLines ? 3 : 2;
+              })
+            }
+            data-testid="desk-forward"
+          >
             مرحله بعد
           </Button>
         ) : null}
@@ -256,7 +277,12 @@ export function DeskView() {
                 searched={desk.patientSearched}
                 selectedPatient={desk.selectedPatient}
                 onSelect={(patient) => {
+                  const prevId = desk.selectedPatient?.patient_profile_id;
                   desk.selectPatient(patient);
+                  if (prevId && prevId !== patient.patient_profile_id) {
+                    setInsuranceCode("NONE");
+                    setPreferredPractitionerId("");
+                  }
                   setStage(2);
                   window.requestAnimationFrame(() =>
                     document.querySelector<HTMLElement>("[data-testid='service-select-input']")?.focus(),
@@ -270,7 +296,7 @@ export function DeskView() {
                 options={PERSIAN_INSURANCE_CATALOG.map((e) => ({
                   value: e.code,
                   label: e.nameFa,
-                  description: e.coverageKind,
+                  description: coverageKindFa(e.coverageKind),
                   disabled: !e.clinicContractActive && e.code !== "NONE" && e.code !== "OTHER",
                 }))}
                 value={insuranceCode}
@@ -374,13 +400,21 @@ export function DeskView() {
                   setStage(2);
                 }
               }}
-              onRemovePatient={(id) => setCartSlots((prev) => removePatientSlot(prev, id))}
               onRemoveLine={(patientId, lineKey) =>
                 setCartSlots((prev) => removeLineFromPatient(prev, patientId, lineKey))
               }
+              onRemovePatient={(id) => {
+                setCartSlots((prev) => removePatientSlot(prev, id));
+                setBookingBinds((prev) => {
+                  const next = { ...prev };
+                  delete next[id];
+                  return next;
+                });
+              }}
               onClear={() => {
                 setCartSlots([]);
                 setShowMulti(false);
+                setBookingBinds({});
               }}
             />
           ) : null}
@@ -398,7 +432,7 @@ export function DeskView() {
               draft={stage >= 2 ? desk.liveDraftLine : null}
               onRemove={desk.removeDraftLine}
               lastBooking={desk.lastBooking}
-              onCleared={() => desk.clearDraftLines()}
+              onCleared={() => desk.afterCheckoutCleared()}
             />
           </div>
         </aside>

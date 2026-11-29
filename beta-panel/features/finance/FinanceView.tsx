@@ -386,7 +386,7 @@ export function FinanceView() {
               <option value="">همه</option>
               <option value="DRAFT">پیش‌نویس</option>
               <option value="POSTED">ثبت‌شده</option>
-              <option value="VOID">باطل‌شده</option>
+              <option value="VOIDED">باطل‌شده</option>
             </SelectField>
             <p className="text-sm text-[var(--ds-text-muted)] tabular-nums" data-testid="finance-invoice-total">
               مجموع: {formatCount(invoices.data?.total ?? invoices.data?.items.length ?? 0)}
@@ -447,7 +447,10 @@ export function FinanceView() {
                 variant="ghost"
                 size="sm"
                 disabled={offset <= 0}
-                onClick={() => setOffset((v) => Math.max(0, v - 40))}
+                onClick={() => {
+                  setSelectedId(null);
+                  setOffset((v) => Math.max(0, v - 40));
+                }}
                 data-testid="finance-page-prev"
               >
                 قبلی
@@ -456,7 +459,10 @@ export function FinanceView() {
                 variant="ghost"
                 size="sm"
                 disabled={offset + 40 >= (invoices.data?.total ?? 0)}
-                onClick={() => setOffset((v) => v + 40)}
+                onClick={() => {
+                  setSelectedId(null);
+                  setOffset((v) => v + 40);
+                }}
                 data-testid="finance-page-next"
               >
                 بعدی
@@ -496,7 +502,11 @@ export function FinanceView() {
             </div>
           ) : null}
 
-          {can(P.financeReceiptRecord) && detail.data.status === "POSTED" && detail.data.outstanding > 0 ? (
+          {can(P.financeReceiptRecord) &&
+          detail.data.status === "POSTED" &&
+          detail.data.outstanding > 0 &&
+          detail.data.financial_status !== "FULL_REFUND" &&
+          detail.data.financial_status !== "PARTIAL_REFUND" ? (
             <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
               <Button loading={busy} onClick={() => void recordReceipt("CASH")} data-testid="finance-pay-cash">
                 دریافت نقدی مانده
@@ -505,6 +515,12 @@ export function FinanceView() {
                 دریافت کارتخوان مانده
               </Button>
             </div>
+          ) : null}
+          {detail.data.status === "POSTED" &&
+          (detail.data.financial_status === "FULL_REFUND" || detail.data.financial_status === "PARTIAL_REFUND") ? (
+            <p className="ds-hint border-t border-[var(--ds-border)] pt-3" data-testid="finance-repay-blocked">
+              پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود.
+            </p>
           ) : null}
           {can(P.financeAdjustment) && detail.data.status === "POSTED" ? (
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
@@ -580,7 +596,7 @@ export function FinanceView() {
                 >
                   {applyAllocations.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {paymentMethodFa(a.payment_method)} · {formatCount(a.amount_irr)} ریال
+                      {paymentMethodFa(a.payment_method)} · قابل استرداد {formatCount(refundableForApply(a))} ریال
                     </option>
                   ))}
                 </SelectField>

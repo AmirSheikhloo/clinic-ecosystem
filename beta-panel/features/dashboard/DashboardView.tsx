@@ -213,14 +213,24 @@ export function DashboardView() {
         ? undefined
         : audience.composition === "operational" && card.href.startsWith("#dash-")
           ? () => {
-              setActiveFilter(card.href.replace("#dash-", ""));
+              const key = card.href.replace("#dash-", "");
+              setActiveFilter(key);
               setOffset(0);
+              writeDashHash(key);
             }
           : undefined,
   }));
   const actions = quickActionsFor(audience).filter((item) => item.allowed(can));
   const nothingToShow = !loading && cards.length === 0 && actions.length === 0 && !can(P.appointmentsList);
   const serviceOptions = (services.data?.items ?? []).map((s) => ({ value: s.id, label: s.service_name }));
+
+  function writeDashHash(filter: string) {
+    if (typeof window === "undefined") return;
+    const next = `#dash-${filter || "today"}`;
+    if (window.location.hash !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }
 
   function clearAll() {
     setActiveFilter("today");
@@ -230,6 +240,7 @@ export function DashboardView() {
     setAdv(EMPTY_ADV_FILTERS);
     setDebouncedAdv(EMPTY_ADV_FILTERS);
     setOffset(0);
+    writeDashHash("today");
   }
 
   return (
@@ -246,9 +257,13 @@ export function DashboardView() {
           if (key === "today") {
             setActiveFilter("today");
             setOnlineReview("all");
+            writeDashHash("today");
             return;
           }
-          setActiveFilter(key === activeFilter ? "today" : key);
+          const next = key === activeFilter ? "today" : key;
+          setActiveFilter(next);
+          if (next !== "online") setOnlineReview("all");
+          writeDashHash(next);
         }}
       />
 

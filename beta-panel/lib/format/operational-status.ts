@@ -73,6 +73,7 @@ export function invoiceLifecycleFa(code: string | null | undefined): string {
     DRAFT: "پیش‌نویس",
     POSTED: "ثبت‌شده",
     VOID: "باطل‌شده",
+    VOIDED: "باطل‌شده",
     CANCELLED: "لغوشده",
   };
   return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);

@@ -44,6 +44,7 @@ const ERROR_FA: Record<string, string> = {
   login_required: "شناسهٔ ورود الزامی است",
   manual_overlap_acknowledgement_required: "این نوبت با نوبت دیگری هم‌پوشانی دارد و نیاز به تأیید صریح دارد",
   no_change: "تغییری برای ذخیره وجود ندارد",
+  no_show_before_start: "ثبت عدم حضور قبل از زمان شروع نوبت مجاز نیست",
   operation_not_supported_for_pool: "این عملیات برای نوبت‌های آنلاین پشتیبانی نمی‌شود",
   owner_protected: "حساب مالک کلینیک قابل تغییر نیست",
   password_policy: "رمز عبور الزامات امنیتی را برآورده نمی‌کند",

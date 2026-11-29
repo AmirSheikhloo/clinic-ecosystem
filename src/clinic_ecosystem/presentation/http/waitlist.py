@@ -53,7 +53,9 @@ async def list_waitlist(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
     granted = await load_granted(principal, uow)
-    require(granted, perm.WAITLIST_VIEW)
+    # Manage-only roles may open the waitlist UI; list must accept VIEW or MANAGE.
+    if perm.WAITLIST_VIEW not in granted and perm.WAITLIST_MANAGE not in granted:
+        require(granted, perm.WAITLIST_VIEW)
     ops = SqlWaitlistOps(uow.session)
     if not await ops.schema_ready():
         raise Conflict("Ops waitlist schema unavailable", code="ops_schema_unavailable")
