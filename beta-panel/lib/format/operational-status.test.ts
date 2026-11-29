@@ -37,6 +37,8 @@ describe("operational presentation", () => {
     assert.equal(financialStatusFa("PAID"), "پرداخت‌شده");
     assert.equal(financialStatusFa("UNPAID"), "پرداخت‌نشده");
     assert.equal(financialStatusFa("PARTIAL"), "پرداخت ناقص");
+    assert.equal(financialStatusFa("NO_PAYMENT"), "بدون پرداخت");
+    assert.equal(financialStatusFa(undefined), "وضعیت مالی نامشخص");
     assert.notEqual(financialStatusFa("UNPAID"), "UNPAID");
   });
 

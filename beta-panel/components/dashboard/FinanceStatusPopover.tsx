@@ -72,10 +72,7 @@ export function FinanceStatusPopover({
   }
 
   async function applyQuick(method: "CASH" | "POS") {
-    if (refundStatus) {
-      openDrawer("pay");
-      return;
-    }
+    if (busy || !canPayQuick || !payEnabled) return;
     setBusy(true);
     setError(null);
     const result = await apiJson(`/api/v1/dashboard/appointments/${appointmentId}/finance-quick`, {
@@ -202,16 +199,17 @@ export function FinanceStatusPopover({
             className="ds-finance-quick-option is-disabled"
             disabled
             data-testid="finance-quick-CARD_TO_CARD"
-            title="درگاه زنده غیرفعال است"
+            title="ثبت دستی کارت‌به‌کارت هنوز در قرارداد مالی تأیید نشده است"
           >
-            <span className="ds-menu-icon" data-tone="neutral"><Icon name="lock" size="md" /></span> کارت‌به‌کارت · در نسخه آزمایشی غیرفعال
+            <span className="ds-menu-icon" data-tone="neutral"><Icon name="lock" size="md" /></span> کارت‌به‌کارت · هنوز قابل ثبت نیست
           </button>
           {canRefund && canViewDetail && onOpenDetail ? (
             <button
               type="button"
               role="menuitem"
               className="ds-finance-quick-option"
-              disabled={busy}
+              disabled={busy || code === "NO_PAYMENT"}
+              title={code === "NO_PAYMENT" ? "برای این نوبت پرداخت مرتبطی ثبت نشده است" : undefined}
               data-testid="finance-quick-REFUND"
               onClick={() => openDrawer("refund")}
             >

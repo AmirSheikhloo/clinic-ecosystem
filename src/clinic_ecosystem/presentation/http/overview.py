@@ -45,6 +45,7 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "PARTIAL": "پرداخت ناقص",
     "PAID": "پرداخت‌شده",
     "ZERO_PAYABLE": "بدون مبلغ قابل پرداخت",
+    "NO_PAYMENT": "بدون پرداخت",
     "FULL_REFUND": "عودت کامل",
     "PARTIAL_REFUND": "عودت جزئی",
     "UNKNOWN": "وضعیت مالی نامشخص",
@@ -347,6 +348,7 @@ async def dashboard_day(
     granted = await load_granted(principal, uow)
     if perm.APPOINTMENTS_LIST not in granted:
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
+    from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
     from clinic_ecosystem.presentation.http.scope_access import load_scopes, scope_service_ids
 
     start, end = _aware(start_at_utc, "start_at_utc"), _aware(end_at_utc, "end_at_utc")
@@ -394,6 +396,13 @@ async def dashboard_day(
         else:
             allowed = set(patient_ids)
             patient_ids = [x for x in incoming if x in allowed]
+    # Absence cannot be inferred from a scope-filtered or unavailable ledger.
+    finance_ops = SqlFinanceOps(uow.session)
+    allow_no_payment_projection = False
+    if perm.FINANCE_INVOICE_VIEW in granted:
+        finance_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+        if SqlPermissionService(uow.session).is_unrestricted(finance_scopes):
+            allow_no_payment_projection = await finance_ops.no_payment_evidence_ready()
     rows, total = await queries.list_operational_day(
         tenant_id=tenant_id,
         start_at_utc=start,
@@ -414,6 +423,7 @@ async def dashboard_day(
         time_to=time_to,
         service_id=service_id,
         financial_status=financial_status,
+        allow_no_payment_projection=allow_no_payment_projection,
         ops_status=ops_status,
         patient_profile_ids=patient_ids,
     )
@@ -424,12 +434,17 @@ async def dashboard_day(
     finance_by_appt: dict[UUID, dict] = {}
     # Fail-closed: finance enrichment only with invoice-view permission + ops schema.
     if perm.FINANCE_INVOICE_VIEW in granted and rows:
-        finance_ops = SqlFinanceOps(uow.session)
         if await finance_ops.schema_ready():
             finance_by_appt = await finance_ops.balances_for_appointments(
                 tenant_id=tenant_id,
                 appointment_ids=[r["appointment_id"] for r in rows],
             )
+    no_payment_ids: set[UUID] = set()
+    if allow_no_payment_projection:
+        no_payment_ids = await finance_ops.cancelled_without_recorded_finance(
+            tenant_id=tenant_id,
+            appointment_ids=[r["appointment_id"] for r in rows if r["status"] == "CANCELLED"],
+        )
     items: list[dict] = []
     for r in rows:
         resources = list(r.get("resource_names") or [])
@@ -469,6 +484,10 @@ async def dashboard_day(
             # Ops done without settled finance → receptionist warning.
             if r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}:
                 item["finance_review_required"] = True
+        elif r["appointment_id"] in no_payment_ids:
+            item["financial_status_code"] = "NO_PAYMENT"
+            item["financial_status_label"] = FINANCIAL_STATUS_FA["NO_PAYMENT"]
+            item["outstanding_irr"] = 0
         elif r["status"] == "COMPLETED":
             item["finance_review_required"] = True
             item["financial_status_code"] = "UNKNOWN"

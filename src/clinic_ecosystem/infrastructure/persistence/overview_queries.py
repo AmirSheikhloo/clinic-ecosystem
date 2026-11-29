@@ -9,6 +9,9 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.finance_ops import (
+    NO_RECORDED_APPOINTMENT_FINANCE_SQL,
+)
 from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 
 
@@ -188,6 +191,7 @@ class SqlOverviewQueries:
         time_to: str | None = None,
         service_id: UUID | None = None,
         financial_status: str | None = None,
+        allow_no_payment_projection: bool = False,
         ops_status: str | None = None,
         patient_profile_ids: list[UUID] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -254,6 +258,10 @@ class SqlOverviewQueries:
         if gender in {"MALE", "FEMALE"}:
             extra_clause += " AND p.gender = :gender"
             params["gender"] = gender
+        if financial_status == "NO_PAYMENT":
+            if not allow_no_payment_projection:
+                return [], 0
+            extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
         if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN"}:
             # Appointment-line scoped financial status (not whole-invoice).
             # Include financial_adjustments so filter matches appointment_balance display.
@@ -287,6 +295,8 @@ class SqlOverviewQueries:
             )
             if financial_status == "UNKNOWN":
                 extra_clause += f" AND NOT {has_lines}"
+                if allow_no_payment_projection:
+                    extra_clause += f" AND NOT ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
             elif financial_status == "UNPAID":
                 extra_clause += f" AND {has_lines} AND ({net_paid}) <= 0"
             elif financial_status == "PAID":

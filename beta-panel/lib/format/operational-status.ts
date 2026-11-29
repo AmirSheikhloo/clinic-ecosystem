@@ -64,6 +64,7 @@ export function financialStatusFa(code: string | null | undefined): string {
     UNPAID: "پرداخت‌نشده",
     PARTIAL: "پرداخت ناقص",
     ZERO_PAYABLE: "بدون مبلغ قابل پرداخت",
+    NO_PAYMENT: "بدون پرداخت",
     FULL_REFUND: "عودت کامل",
     PARTIAL_REFUND: "عودت جزئی",
     UNKNOWN: "وضعیت مالی نامشخص",

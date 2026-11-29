@@ -45,6 +45,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
     now = datetime.now(timezone.utc)
     appt_a = new_uuid7()
     appt_b = new_uuid7()
+    appt_cancelled_empty = new_uuid7()
 
     dept_id = new_uuid7()
     shift_id = new_uuid7()
@@ -79,7 +80,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             user_id,
             now,
         )
-        for appt_id, offset_min in ((appt_a, 60), (appt_b, 120)):
+        for appt_id, offset_min in ((appt_a, 60), (appt_b, 120), (appt_cancelled_empty, 180)):
             start = now + timedelta(minutes=offset_min)
             end = start + timedelta(minutes=30)
             await conn.execute(
@@ -89,7 +90,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
                   scheduled_start_at_utc, scheduled_end_at_utc, booking_channel,
                   capacity_pool, aggregate_version, created_at_utc, updated_at_utc
                 ) VALUES (
-                  $1, $2, $3, $4, 'CONFIRMED',
+                  $1, $2, $3, $4, $8,
                   $5, $6, 'MANUAL_STAFF',
                   'MANUAL', 1, $7, $7
                 )
@@ -102,6 +103,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
                 start,
                 end,
                 now,
+                "CANCELLED" if appt_id == appt_cancelled_empty else "CONFIRMED",
             )
     finally:
         await conn.close()
@@ -122,6 +124,11 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             text("SELECT set_config('app.current_tenant_id', :t, true)"),
             {"t": str(tenant_id)},
         )
+        assert await finance.no_payment_evidence_ready()
+        assert await finance.cancelled_without_recorded_finance(
+            tenant_id=tenant_id,
+            appointment_ids=[appt_a, appt_b, appt_cancelled_empty, new_uuid7()],
+        ) == {appt_cancelled_empty}
         invoice_id = await finance.create_draft_invoice(
             tenant_id=tenant_id,
             patient_id=patient_id,

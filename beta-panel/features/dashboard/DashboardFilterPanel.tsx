@@ -38,6 +38,7 @@ const FINANCE = [
   { value: "PAID", label: "پرداخت‌شده" },
   { value: "UNPAID", label: "پرداخت‌نشده" },
   { value: "PARTIAL", label: "پرداخت ناقص" },
+  { value: "NO_PAYMENT", label: "بدون پرداخت" },
   { value: "UNKNOWN", label: "وضعیت مالی نامشخص" },
 ];
 

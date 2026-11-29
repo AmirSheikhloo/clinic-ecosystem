@@ -12,6 +12,37 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 
+# Fixed SQL fragment; callers use the literal appointments alias a.
+# Conservative absence of appointment-linked facts, not general patient debt.
+NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
+    a.status = 'CANCELLED'
+    AND NOT EXISTS (
+        SELECT 1 FROM invoice_lines il
+        WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM service_records sr
+        WHERE sr.tenant_id = a.tenant_id AND sr.appointment_id = a.id
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM payment_attempts pa
+        WHERE pa.tenant_id = a.tenant_id AND pa.appointment_id = a.id
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM reception_group_appointments rga
+        JOIN invoice_documents inv
+          ON inv.tenant_id = rga.tenant_id AND inv.reception_group_id = rga.group_id
+        WHERE rga.tenant_id = a.tenant_id AND rga.appointment_id = a.id
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM visit_appointments va
+        JOIN invoice_documents inv
+          ON inv.tenant_id = va.tenant_id AND inv.visit_id = va.visit_id
+        WHERE va.tenant_id = a.tenant_id AND va.appointment_id = a.id
+    )
+"""
+
+
 class SqlFinanceOps:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -21,6 +52,36 @@ class SqlFinanceOps:
             text("SELECT to_regclass('public.invoice_documents') IS NOT NULL AS ok")
         )
         return bool(row.mappings().one()["ok"])
+
+    async def no_payment_evidence_ready(self) -> bool:
+        """Only classify absent records when the complete relevant schema exists."""
+        result = await self._session.execute(
+            text("""
+                SELECT to_regclass('public.invoice_lines') IS NOT NULL
+                   AND to_regclass('public.invoice_documents') IS NOT NULL
+                   AND to_regclass('public.service_records') IS NOT NULL
+                   AND to_regclass('public.payment_attempts') IS NOT NULL
+                   AND to_regclass('public.reception_group_appointments') IS NOT NULL
+                   AND to_regclass('public.visit_appointments') IS NOT NULL AS ok
+            """)
+        )
+        return bool(result.mappings().one()["ok"])
+
+    async def cancelled_without_recorded_finance(
+        self, *, tenant_id: UUID, appointment_ids: list[UUID]
+    ) -> set[UUID]:
+        """Read-only projection; caller must have unrestricted finance-view scope."""
+        if not appointment_ids or not await self.no_payment_evidence_ready():
+            return set()
+        result = await self._session.execute(
+            text(f"""
+                SELECT a.id FROM appointments a
+                WHERE a.tenant_id = :tenant_id AND a.id = ANY(:appointment_ids)
+                  AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})
+            """),
+            {"tenant_id": tenant_id, "appointment_ids": appointment_ids},
+        )
+        return set(result.scalars().all())
 
     async def list_invoices(
         self,

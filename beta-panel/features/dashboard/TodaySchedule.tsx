@@ -298,6 +298,7 @@ export function TodaySchedule({
                             patientId: row.patient_profile_id,
                             patientName: `${row.patient_first_name} ${row.patient_last_name}`,
                             serviceName: row.service_name,
+                            financialStatusCode: row.financial_status_code,
                             intent: intent ?? "view",
                           })
                       : undefined
