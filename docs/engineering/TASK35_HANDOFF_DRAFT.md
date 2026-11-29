@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `1b49588`
+**Tip at last draft update:** `2cbadea`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -59,6 +59,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Finance line display uses effective payable (incl. adjustment_delta)
 - finance-quick / draft / discount idempotency; post UPDATE version race fix
 - R-042: catalog `q` soft-nav writeback; Services/Resources admin initialQuery sync; Ops depts VIEW|MANAGE fetch; global search staff_kind FA; patients `?register=` sync; desk stage reset on patient switch; desk catalog reload on focus
+- R-056–R-060: dashboard financial_status includes adjustments; print snapshot line adj parity; payment method FA; staff kind/status + catalog type soft-nav; Task35 **34 PASS**
 - Waitlist create mutation persists after reload (`task35-waitlist-mutation`); Task35 **32 PASS**
 - R-055: catalog services `status` URL soft-nav; scenarios 25/26 VERIFIED (`task35-dashboard-sync`); Task35 **31 PASS**
 - R-053: audit `target_type`/`operation` URL soft-nav (Suspense boundary); finance adjust disabled titles; persistence reload e2e (finance/waitlist/patients/audit); Task35 Playwright **27 PASS**

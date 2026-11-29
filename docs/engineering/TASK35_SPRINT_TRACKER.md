@@ -166,3 +166,4 @@
 | checkpoint-79 | f5e5aa7 | R-053: audit target_type/operation soft-nav + Suspense; persistence e2e (4); finance adjust disabled titles; Task35 **27 PASS** |
 | checkpoint-80 | 2c646e5 | R-055 services status soft-nav; scenarios 25/26 VERIFIED via dashboard-sync e2e; Task35 **31 PASS** |
 | checkpoint-81 | 1b49588 | Waitlist create→reload mutation e2e; Task35 **32 PASS** |
+| checkpoint-82 | 2cbadea | R-056–R-060: adjustment-aware dash finance filter; print line adj; payment FA; staff/catalog soft-nav; Task35 **34 PASS** |

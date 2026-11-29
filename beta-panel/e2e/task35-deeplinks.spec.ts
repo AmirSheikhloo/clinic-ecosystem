@@ -146,6 +146,28 @@ test("Task 35: catalog manage resources type soft-nav", async ({ page }) => {
   await expect(page.getByTestId("resources-status-filter")).toHaveValue("active");
 });
 
+test("Task 35: catalog type soft-nav seeds resource filter", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/catalog?type=ROOM");
+  await expect(page.getByTestId("catalog-page")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("catalog-type")).toHaveValue("ROOM");
+});
+
+test("Task 35: staff kind soft-nav seeds filter", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/staff?kind=DOCTOR&status=active");
+  const pageRoot = page.getByTestId("staff-page");
+  const denied = page.getByTestId("access-denied");
+  await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
+  if (!(await pageRoot.isVisible().catch(() => false))) return;
+  await expect(page.getByTestId("staff-filter-kind")).toHaveValue("DOCTOR");
+  await expect(page.getByTestId("staff-filter-status")).toHaveValue("active");
+});
+
 test("Task 35: catalog manage services status soft-nav", async ({ page }) => {
   requireCreds();
   const managerLogin = process.env.BETA02_MANAGER_LOGIN || "";
