@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `fe8874f`
+**Tip at last draft update:** `560ab2c`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -62,11 +62,10 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Frontend unit: **126 PASS**
 - Typecheck: clean
 - Python unit: **210 PASS, 1 SKIP** (`tests/unit`; +3 management channel filter tests)
-- Playwright Task35 focused (disposable preview): waiting-room/courses + dashboard lifecycle **5 PASS**; waiting-room asserts URL `status=CHECKED_IN`
+- Playwright Task35 focused (disposable preview tip `560ab2c`): **13 PASS** (dashboard lifecycle 3, deeplinks 2, desk cashier/mobile 2, notifications 2, ops eligibility 1, waiting-room/courses 2, waitlist-finance 1); waiting-room asserts URL `status`/`pool`/`channel`
 - API smoke: management `capacity_pool=MANUAL` → 200 all MANUAL; `capacity_pool=HYBRID` → 400 `invalid_capacity_pool`
 - Playwright BETA-01B `reception.spec.ts`: **2 PASS** after `cd3353c` queuedCount fix (local disposable preview)
-- CI tip `7496f0f`: M0 + M1 + BETA-01B **SUCCESS** (72 Playwright including ops-clinical search); tip `46e721e` CI in flight
-- Screenshots: **87+** under `/opt/cursor/artifacts/task35-screenshots`
+- CI: tip `560ab2c` in flight; earlier tips M0 SUCCESS; Screenshots **87+** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
 ## Next unfinished workstreams

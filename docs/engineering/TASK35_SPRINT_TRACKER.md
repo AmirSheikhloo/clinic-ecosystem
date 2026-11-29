@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `a978193`
+**Last updated:** 2026-11-29 · tip `560ab2c`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `a978193` CI in flight; waiting-room/channel/pool URL e2e PASS; FE 126; py unit 210+ | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Tip `560ab2c`; Task35 e2e batch **13 PASS** on disposable preview; FE 126; py 210+; CI in flight | |
 
 ## Material assumptions
 
@@ -134,3 +134,5 @@
 | checkpoint-47 | 46e721e..9b5629a | Management channel/pool API + SQL filters |
 | checkpoint-48 | f64d07e | List channel/pool URL soft-nav + e2e |
 | checkpoint-49 | a978193 | Unify CHECKED_IN FA label «حضور ثبت‌شده» |
+| checkpoint-50 | a46389d..560ab2c | Reception/catalog/waitlist disabled-submit explanations |
+| checkpoint-51 | 560ab2c | Local Task35 Playwright batch 13 PASS |
