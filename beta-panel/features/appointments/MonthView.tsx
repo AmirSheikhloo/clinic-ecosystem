@@ -56,8 +56,10 @@ export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDa
                     {item.patient_last_name}
                   </li>
                 ))}
-                {items.length > PREVIEW && (
-                  <li className="text-[var(--ds-primary)]">+{formatCount(items.length - PREVIEW)} دیگر</li>
+                {count > PREVIEW && (
+                  <li className="text-[var(--ds-primary)]">
+                    +{formatCount(count - Math.min(items.length, PREVIEW))} دیگر
+                  </li>
                 )}
               </ul>
             </button>
