@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
 import { financialStatusFa } from "@/lib/format/operational-status";
+import { formatCount } from "@/lib/format/numbers";
 import { apiJson } from "@/lib/api";
 
 export type FinanceQuickMethod = "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
@@ -103,7 +104,7 @@ export function FinanceStatusPopover({
       {methodLine && methodLine !== text ? <span className="ds-finance-method">{methodLine}</span> : null}
       {outstanding != null && outstanding > 0 ? (
         <span className="ltr-isolate ds-finance-outstanding" dir="ltr">
-          مانده {outstanding.toLocaleString("en-US")} ریال
+          مانده {formatCount(outstanding)} ریال
         </span>
       ) : null}
       {financeReviewRequired ? (

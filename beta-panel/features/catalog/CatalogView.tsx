@@ -33,20 +33,29 @@ export function CatalogView() {
     setDraft(urlQuery);
   }
 
+  const urlTypeRaw = params.get("type") ?? "";
+  const urlType = Object.prototype.hasOwnProperty.call(RESOURCE_TYPE_LABEL, urlTypeRaw) ? urlTypeRaw : "";
+  const [type, setType] = useState(urlType);
+  const [seenUrlType, setSeenUrlType] = useState(urlType);
+  if (seenUrlType !== urlType) {
+    setSeenUrlType(urlType);
+    setType(urlType);
+  }
+
   useEffect(() => {
     const trimmed = draft.trim();
-    const current = (params.get("q") ?? "").trim();
-    if (trimmed === current) return;
+    const currentQ = (params.get("q") ?? "").trim();
+    const currentType = params.get("type") ?? "";
+    if (trimmed === currentQ && type === currentType) return;
     const handle = window.setTimeout(() => {
-      const next = new URLSearchParams(params.toString());
+      const next = new URLSearchParams();
       if (trimmed) next.set("q", trimmed);
-      else next.delete("q");
+      if (type) next.set("type", type);
       const qs = next.toString();
       router.replace(qs ? `/catalog?${qs}` : "/catalog");
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [draft, params, router]);
-  const [type, setType] = useState("");
+  }, [draft, type, params, router]);
   const [refresh, setRefresh] = useState(0);
   const services = useApiQuery<{ items: Service[] }>("/api/catalog/services", "بارگذاری خدمات ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
   const resources = useApiQuery<{ items: Resource[] }>("/api/catalog/resources", "بارگذاری منابع ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
@@ -71,7 +80,14 @@ export function CatalogView() {
             </Button>
             {canManage ? (
               <Link
-                href={term ? `/catalog/manage?q=${encodeURIComponent(draft.trim())}` : "/catalog/manage"}
+                href={(() => {
+                  const next = new URLSearchParams();
+                  if (type) next.set("tab", "resources");
+                  if (term) next.set("q", draft.trim());
+                  if (type) next.set("type", type);
+                  const qs = next.toString();
+                  return qs ? `/catalog/manage?${qs}` : "/catalog/manage";
+                })()}
                 className="ds-btn ds-btn-primary"
                 data-testid="catalog-manage-link"
               >

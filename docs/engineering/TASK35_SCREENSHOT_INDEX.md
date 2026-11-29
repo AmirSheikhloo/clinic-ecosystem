@@ -1,7 +1,7 @@
 # Task 35 — Screenshot index
 
-**Commit:** `68604b2`
-**Count:** 106
+**Commit:** `5190217`
+**Count:** 108
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
 | File | Notes |
@@ -112,3 +112,4 @@
 | `ws06-waiting-room/list-mobile-390.png` |  |
 | `ws11-dashboard-online-open-detail-1440.png` |  |
 | `ws16-finance-voided-filter-1440.png` |  |
+| `softnav/audit-filters.png` | Audit target_type+operation soft-nav |

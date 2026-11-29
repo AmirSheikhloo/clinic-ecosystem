@@ -51,6 +51,13 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "NONE": "وضعیت مالی نامشخص",
 }
 
+PAYMENT_METHOD_FA: dict[str, str] = {
+    "CASH": "نقدی",
+    "POS": "دستگاه پوز",
+    "CARD_TO_CARD": "کارت‌به‌کارت",
+    "REFUND": "عودت وجه",
+}
+
 DAY_METRICS = frozenset({"today", "upcoming", "needs_status", "cancelled", "online"})
 
 _ARABIC_YE_KAF = str.maketrans({"ي": "ی", "ك": "ک", "ة": "ه"})
@@ -455,12 +462,10 @@ async def dashboard_day(
             item["financial_status_label"] = FINANCIAL_STATUS_FA.get(str(code), str(code))
             item["outstanding_irr"] = fin.get("outstanding")
             method = fin.get("payment_method")
-            if method == "CASH":
-                item["payment_method_label"] = "نقدی"
-            elif method == "POS":
-                item["payment_method_label"] = "دستگاه پوز"
-            elif method:
-                item["payment_method_label"] = str(method)
+            if method:
+                item["payment_method_label"] = PAYMENT_METHOD_FA.get(
+                    str(method), str(method)
+                )
             # Ops done without settled finance → receptionist warning.
             if r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}:
                 item["finance_review_required"] = True

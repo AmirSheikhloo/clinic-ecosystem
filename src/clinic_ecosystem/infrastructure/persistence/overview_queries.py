@@ -256,10 +256,17 @@ class SqlOverviewQueries:
             params["gender"] = gender
         if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN"}:
             # Appointment-line scoped financial status (not whole-invoice).
+            # Include financial_adjustments so filter matches appointment_balance display.
             appt_payable = (
+                "("
                 "COALESCE((SELECT SUM(il.patient_payable_amount) FROM invoice_lines il "
                 "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
                 "AND il.line_status = 'ACTIVE'), 0)"
+                " + COALESCE((SELECT SUM(fa.patient_delta_irr) FROM financial_adjustments fa "
+                "JOIN invoice_lines ila ON ila.tenant_id = fa.tenant_id AND ila.id = fa.invoice_line_id "
+                "WHERE ila.tenant_id = a.tenant_id AND ila.appointment_id = a.id "
+                "AND ila.line_status = 'ACTIVE'), 0)"
+                ")"
             )
             appt_allocated = (
                 "COALESCE((SELECT SUM("

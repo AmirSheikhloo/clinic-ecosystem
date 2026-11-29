@@ -399,6 +399,23 @@ async def invoice_print_snapshot(
             service_id=ln.get("service_id"),
             provider_resource_id=ln.get("provider_resource_id"),
         )
+    from sqlalchemy import text as sa_text
+
+    adj_rows = await uow.session.execute(
+        sa_text(
+            """
+            SELECT invoice_line_id, COALESCE(SUM(patient_delta_irr), 0) AS delta
+            FROM financial_adjustments
+            WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
+            GROUP BY invoice_line_id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    adj_by_line = {
+        row_adj["invoice_line_id"]: int(row_adj["delta"])
+        for row_adj in adj_rows.mappings().all()
+    }
     bal = await finance.invoice_balance(
         tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
     )
@@ -477,7 +494,8 @@ async def invoice_print_snapshot(
         "lines": [
             {
                 "description": ln["description_snapshot"],
-                "amount_irr": int(ln["patient_payable_amount"]),
+                "amount_irr": int(ln["patient_payable_amount"])
+                + int(adj_by_line.get(ln["id"], 0)),
                 "quantity_scaled": int(ln.get("quantity_scaled") or 1),
             }
             for ln in lines

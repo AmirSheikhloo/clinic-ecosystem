@@ -33,8 +33,16 @@ export function StaffView() {
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
+  const urlKindRaw = params.get("kind") ?? "";
+  const urlKind = (STAFF_KINDS as readonly string[]).includes(urlKindRaw) ? urlKindRaw : "";
+  const urlStatusRaw = params.get("status") ?? "all";
+  const urlStatus = ["all", "active", "inactive"].includes(urlStatusRaw) ? urlStatusRaw : "all";
   const [draft, setDraft] = useState(params.get("q") ?? "");
-  const [filters, setFilters] = useState({ q: params.get("q") ?? "", kind: "", status: "all" });
+  const [filters, setFilters] = useState({
+    q: params.get("q") ?? "",
+    kind: urlKind,
+    status: urlStatus,
+  });
   const [offset, setOffset] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [refresh, setRefresh] = useState(0);
@@ -52,25 +60,36 @@ export function StaffView() {
   const allowed = can(P.staffView);
 
   const urlQuery = params.get("q") ?? "";
-  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
-  if (seenUrlQuery !== urlQuery) {
-    setSeenUrlQuery(urlQuery);
+  const urlKey = `${urlQuery}\0${urlKind}\0${urlStatus}`;
+  const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
+  if (seenUrlKey !== urlKey) {
+    setSeenUrlKey(urlKey);
     setDraft(normalizeInputDigits(urlQuery));
     setAppliedDraft(urlQuery);
-    setFilters((current) => ({ ...current, q: urlQuery }));
+    setFilters({ q: urlQuery, kind: urlKind, status: urlStatus });
     setOffset(0);
   }
 
   useEffect(() => {
+    const next = new URLSearchParams();
     const trimmed = filters.q.trim();
-    const current = (params.get("q") ?? "").trim();
-    if (trimmed === current) return;
-    const next = new URLSearchParams(params.toString());
     if (trimmed) next.set("q", trimmed);
-    else next.delete("q");
+    if (filters.kind) next.set("kind", filters.kind);
+    if (filters.status && filters.status !== "all") next.set("status", filters.status);
     const qs = next.toString();
+    const current = params.toString();
+    if (qs === current) return;
+    // Preserve only known staff soft-nav keys (drop unrelated noise).
+    const currentComparable = new URLSearchParams();
+    const cq = (params.get("q") ?? "").trim();
+    const ck = params.get("kind") ?? "";
+    const cs = params.get("status") ?? "";
+    if (cq) currentComparable.set("q", cq);
+    if (ck) currentComparable.set("kind", ck);
+    if (cs && cs !== "all") currentComparable.set("status", cs);
+    if (qs === currentComparable.toString()) return;
     router.replace(qs ? `/staff?${qs}` : "/staff");
-  }, [filters.q, params, router]);
+  }, [filters.q, filters.kind, filters.status, params, router]);
 
   const query = useApiQuery<Page<StaffRow>>(
     allowed
