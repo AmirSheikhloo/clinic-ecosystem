@@ -6,6 +6,7 @@ import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatTehranTime } from "@/lib/format/jalali";
+import { formatCount } from "@/lib/format/numbers";
 import { resourceTypeLabel, type Requirement, type Resource } from "@/lib/resources";
 import { tehranLocalToUtcIso } from "@/lib/tehran";
 import { BookingSummary } from "./BookingSummary";
@@ -366,12 +367,18 @@ export function BookingForm(props: Props) {
                 برای ثبت نوبت لازم است: {missing.join("، ")}
               </p>
             ) : null}
+            {queuedCount > 0 ? (
+              <p className="ds-hint" data-testid="booking-queued-hint">
+                {formatCount(queuedCount)} خدمت در صف پیش‌فاکتور است؛ برای ثبت هم‌زمان از «ثبت اتمی» استفاده کنید. ثبت تک‌نوبت تا خالی شدن صف غیرفعال است.
+              </p>
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
               {onAddToInvoice ? (
                 <Button
                   type="button"
                   variant="ghost"
                   disabled={!canAddToInvoice || submitting}
+                  title={!canAddToInvoice ? "خدمت، زمان و الزامات را کامل کنید" : undefined}
                   onClick={onAddToInvoice}
                   data-testid="add-service-line"
                 >
@@ -383,6 +390,13 @@ export function BookingForm(props: Props) {
                 icon="check"
                 loading={submitting && !pendingConflicts && queuedCount === 0}
                 disabled={!canSubmit || queuedCount > 0}
+                title={
+                  queuedCount > 0
+                    ? "صف پیش‌فاکتور خالی نیست؛ از ثبت اتمی استفاده کنید"
+                    : !canSubmit
+                      ? "موارد لازم برای ثبت هنوز کامل نیست"
+                      : undefined
+                }
                 data-testid="appointment-submit"
                 className="w-full"
               >
@@ -395,6 +409,7 @@ export function BookingForm(props: Props) {
                 icon="check"
                 loading={submitting}
                 disabled={!canSubmitGroup}
+                title={!canSubmitGroup ? "برای ثبت گروهی، بیمار و صف پیش‌فاکتور باید آماده باشند" : undefined}
                 onClick={onSubmitGroup}
                 data-testid="group-submit"
                 className="w-full"
