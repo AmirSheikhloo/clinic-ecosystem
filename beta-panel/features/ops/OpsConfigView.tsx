@@ -60,6 +60,7 @@ export function OpsConfigView() {
     can(P.eligibilityManage) ||
     canInventory ||
     can(P.coursesView) ||
+    can(P.coursesManage) ||
     can(P.onlineClosureManage);
   const depts = useApiQuery<DeptList>(
     status === "ready" && (can(P.departmentsView) || can(P.departmentsManage))
@@ -95,7 +96,9 @@ export function OpsConfigView() {
     real_sms_enabled: boolean;
     real_bot_enabled: boolean;
   }>(
-    status === "ready" && can(P.coursesView) ? "/api/v1/courses/health/synthetic-reminders" : null,
+    status === "ready" && (can(P.coursesView) || can(P.coursesManage))
+      ? "/api/v1/courses/health/synthetic-reminders"
+      : null,
     "بارگذاری وضعیت یادآوری مصنوعی ناموفق بود",
     refresh,
   );
@@ -440,7 +443,7 @@ export function OpsConfigView() {
         </section>
       ) : null}
 
-      {can(P.coursesView) ? (
+      {can(P.coursesView) || can(P.coursesManage) ? (
         <section className="ds-card space-y-2 p-4" data-testid="synthetic-reminders-health">
           <h2 className="ds-section-title">یادآوری جلسات (سینک مصنوعی)</h2>
           <p className="ds-hint">فقط شمارنده‌های داخلی آزمایشی — ارسال پیامک یا ربات واقعی فعال نیست.</p>

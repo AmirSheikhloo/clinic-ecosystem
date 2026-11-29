@@ -714,8 +714,10 @@ async def global_search(
     if perm.STAFF_VIEW in granted:
         staff_kind_fa = {
             "DOCTOR": "پزشک",
+            "SPECIALIST": "متخصص",
             "PRACTITIONER": "ارائه‌دهنده",
             "NURSE": "پرستار",
+            "TECHNICIAN": "تکنسین",
             "RECEPTIONIST": "منشی",
             "CASHIER": "صندوق‌دار",
             "MANAGER": "مدیر",

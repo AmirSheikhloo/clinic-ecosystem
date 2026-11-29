@@ -25,7 +25,7 @@ type TemplateList = {
 
 export function CourseTemplatesStub() {
   const { can, status } = useSession();
-  const allowed = can(P.coursesView);
+  const allowed = can(P.coursesView) || can(P.coursesManage);
   const query = useApiQuery<TemplateList>(
     status === "ready" && allowed ? "/api/v1/courses/templates" : null,
     "بارگذاری قالب دوره‌ها ناموفق بود",

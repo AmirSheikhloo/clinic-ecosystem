@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
@@ -23,16 +24,48 @@ import { PATIENT_PAGE_SIZE, type PatientRow, type PatientStatusFilter } from "./
 
 type Props = { refreshToken: number };
 
+function parseStatus(raw: string | null): PatientStatusFilter {
+  if (raw === "inactive" || raw === "all" || raw === "active") return raw;
+  return "active";
+}
+
 export function PatientDirectory({ refreshToken }: Props) {
   const { can } = useSession();
+  const router = useRouter();
+  const params = useSearchParams();
   const canProfile = can(P.patientsViewProfile);
   const canBook = can(P.appointmentsSchedule);
-  const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState<PatientStatusFilter>("active");
+  const urlQuery = params.get("q") ?? "";
+  const urlStatus = parseStatus(params.get("status"));
+  const [draft, setDraft] = useState(urlQuery);
+  const [status, setStatus] = useState<PatientStatusFilter>(urlStatus);
   const [offset, setOffset] = useState(0);
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<string | null>(urlQuery.trim() || null);
+  const [seenUrl, setSeenUrl] = useState(`${urlQuery}\0${urlStatus}`);
+  if (seenUrl !== `${urlQuery}\0${urlStatus}`) {
+    setSeenUrl(`${urlQuery}\0${urlStatus}`);
+    setDraft(normalizeInputDigits(urlQuery));
+    setStatus(urlStatus);
+    setSubmitted(urlQuery.trim() || null);
+    setOffset(0);
+  }
   const debounced = useDebouncedValue(draft.trim(), 350);
   const q = submitted ?? debounced;
+
+  useEffect(() => {
+    const trimmed = (submitted ?? debounced).trim();
+    const currentQ = (params.get("q") ?? "").trim();
+    const currentStatus = parseStatus(params.get("status"));
+    if (trimmed === currentQ && status === currentStatus) return;
+    const next = new URLSearchParams(params.toString());
+    if (trimmed) next.set("q", trimmed);
+    else next.delete("q");
+    if (status !== "active") next.set("status", status);
+    else next.delete("status");
+    // Preserve register soft-nav if present.
+    const qs = next.toString();
+    router.replace(qs ? `/patients?${qs}` : "/patients");
+  }, [debounced, submitted, status, params, router]);
 
   const path = `/api/v1/patients/directory${buildQuery({ q, status, limit: PATIENT_PAGE_SIZE, offset })}`;
   const query = useApiQuery<Page<PatientRow>>(path, "جستجوی بیمار ناموفق بود", refreshToken, { keepPrevious: true });

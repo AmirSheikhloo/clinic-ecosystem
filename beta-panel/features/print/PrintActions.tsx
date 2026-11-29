@@ -411,6 +411,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
           type="button"
           variant="primary"
           disabled={busy || !enrolled}
+          title={!enrolled ? "ابتدا چاپ آزمایشی را با موفقیت انجام دهید" : undefined}
           onClick={() => void printOne(invoices[0])}
           data-testid="printer-print"
         >
@@ -421,6 +422,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
             type="button"
             variant="primary"
             disabled={busy || !enrolled}
+            title={!enrolled ? "ابتدا چاپ آزمایشی را با موفقیت انجام دهید" : undefined}
             onClick={() => void printAll()}
             data-testid="printer-print-all"
           >
@@ -431,6 +433,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
           type="button"
           variant="ghost"
           disabled={busy || !lastJobId}
+          title={!lastJobId ? "پس از یک چاپ موفق، چاپ مجدد فعال می‌شود" : undefined}
           onClick={() => void doReprint()}
           data-testid="printer-reprint"
         >

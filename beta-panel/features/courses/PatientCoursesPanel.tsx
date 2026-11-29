@@ -55,7 +55,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
   const [planned, setPlanned] = useState(4);
   const [intervalValue, setIntervalValue] = useState(1);
   const [enrolling, setEnrolling] = useState(false);
-  const allowed = can(P.coursesView);
+  const allowed = can(P.coursesView) || can(P.coursesManage);
   const query = useApiQuery<CourseList>(
     status === "ready" && allowed ? `/api/v1/courses/patients/${patientId}` : null,
     "بارگذاری دوره‌های درمان ناموفق بود",

@@ -40,10 +40,22 @@ function StageRail({
   linesCount: number;
   onJump: (s: DeskStage) => void;
 }) {
-  const steps: Array<{ id: DeskStage; title: string; enabled: boolean }> = [
+  const steps: Array<{ id: DeskStage; title: string; enabled: boolean; disabledTitle?: string }> = [
     { id: 1, title: "شناسایی بیمار", enabled: true },
-    { id: 2, title: "خدمت و نوبت", enabled: patientDone },
-    { id: 3, title: "بازبینی صورتحساب", enabled: patientDone && linesCount > 0 },
+    {
+      id: 2,
+      title: "خدمت و نوبت",
+      enabled: patientDone,
+      disabledTitle: "ابتدا بیمار را شناسایی یا ثبت کنید",
+    },
+    {
+      id: 3,
+      title: "بازبینی صورتحساب",
+      enabled: patientDone && linesCount > 0,
+      disabledTitle: !patientDone
+        ? "ابتدا بیمار را شناسایی یا ثبت کنید"
+        : "حداقل یک خدمت در صف صورتحساب لازم است",
+    },
   ];
   return (
     <nav className="flex flex-wrap gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
@@ -55,6 +67,7 @@ function StageRail({
             key={step.id}
             type="button"
             disabled={!step.enabled}
+            title={!step.enabled ? step.disabledTitle : undefined}
             aria-current={active ? "step" : undefined}
             className={`ds-btn ds-btn-sm ${active ? "ds-btn-primary" : "ds-btn-ghost"}`}
             onClick={() => onJump(step.id)}

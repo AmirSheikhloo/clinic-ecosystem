@@ -70,9 +70,9 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
     setOffset(0);
     setFilters((c) => ({ ...c, q }));
     const next = new URLSearchParams();
+    next.set("tab", "services");
     if (q) next.set("q", q);
-    const qs = next.toString();
-    router.replace(qs ? `/catalog/manage?${qs}` : "/catalog/manage");
+    router.replace(`/catalog/manage?${next.toString()}`);
   }
 
   const data = query.data;

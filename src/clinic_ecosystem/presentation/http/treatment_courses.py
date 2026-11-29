@@ -17,7 +17,7 @@ from clinic_ecosystem.infrastructure.persistence.treatment_courses import (
     SqlTreatmentCourseStore,
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.presentation.http.common import load_granted, require
+from clinic_ecosystem.presentation.http.common import load_granted, require, require_any
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -74,7 +74,7 @@ async def list_patient_courses(
     patient_id: UUID, principal: Principal, uow: Uow
 ) -> dict[str, Any]:
     granted = await load_granted(principal, uow)
-    require(granted, perm.COURSES_VIEW)
+    require_any(granted, perm.COURSES_VIEW, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
     store = SqlTreatmentCourseStore(uow.session)
     rows = await store.list_courses_for_patient(
@@ -202,7 +202,7 @@ async def course_lifecycle(
 async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
     """Course template catalog stub (pay-per-session only)."""
     granted = await load_granted(principal, uow)
-    require(granted, perm.COURSES_VIEW)
+    require_any(granted, perm.COURSES_VIEW, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
     result = await uow.session.execute(
         text(
@@ -248,7 +248,7 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
 async def synthetic_reminder_health(principal: Principal, uow: Uow) -> dict[str, Any]:
     """Ops visibility for synthetic sink — never claims live SMS."""
     granted = await load_granted(principal, uow)
-    require(granted, perm.COURSES_VIEW)
+    require_any(granted, perm.COURSES_VIEW, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
     pending_n = 0
     delivered_n = 0

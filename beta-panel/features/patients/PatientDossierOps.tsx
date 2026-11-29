@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
-import { financialStatusFa } from "@/lib/format/operational-status";
+import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -24,6 +24,7 @@ type InvoiceList = {
   items: Array<{
     id: string;
     invoice_number: string | null;
+    status: string;
     financial_status: string;
     outstanding: number;
     patient_payable_total: number;
@@ -56,7 +57,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
   );
   const invoices = useApiQuery<InvoiceList>(
     can(P.financeInvoiceView)
-      ? `/api/v1/finance/invoices${buildQuery({ patient_id: patientId, limit: 20 })}`
+      ? `/api/v1/finance/invoices${buildQuery({ patient_id: patientId, status: "POSTED", limit: 20 })}`
       : null,
     "بارگذاری صورتحساب‌ها ناموفق بود",
     refresh,
@@ -157,7 +158,12 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
                     aria-expanded={open}
                     onClick={() => setExpandedInvoice(open ? null : inv.id)}
                   >
-                    <span className="tabular-nums">{inv.invoice_number ?? "بدون شماره"}</span>
+                    <span className="tabular-nums">
+                      {inv.invoice_number ?? "بدون شماره"}
+                      <span className="ms-2 text-xs text-[var(--ds-text-muted)]">
+                        {invoiceLifecycleFa(inv.status)}
+                      </span>
+                    </span>
                     <StatusBadge tone={inv.outstanding === 0 ? "ok" : "warn"}>
                       {financialStatusFa(inv.financial_status)}
                     </StatusBadge>

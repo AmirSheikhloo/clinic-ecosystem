@@ -1613,6 +1613,11 @@ async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> d
         if len(rows) < page_size:
             break
         offset += page_size
+    posted_count = await finance.count_invoices(
+        tenant_id=principal.claims.tenant_id,
+        patient_id=patient_id,
+        status="POSTED",
+    )
     # Unapplied patient credit = verified receipts minus net allocations minus refunds.
     credit = await uow.session.execute(
         text(
@@ -1652,7 +1657,7 @@ async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> d
     )
     return {
         "patient_id": str(patient_id),
-        "posted_invoices": len(rows),
+        "posted_invoices": posted_count,
         "outstanding_irr": outstanding,
         "allocated_irr": paid,
         "patient_credit_irr": patient_credit,

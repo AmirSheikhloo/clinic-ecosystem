@@ -117,9 +117,9 @@ export function ResourcesAdmin({ initialQuery = "" }: { initialQuery?: string })
           setOffset(0);
           setFilters((c) => ({ ...c, q }));
           const next = new URLSearchParams();
+          next.set("tab", "resources");
           if (q) next.set("q", q);
-          const qs = next.toString();
-          router.replace(qs ? `/catalog/manage?${qs}` : "/catalog/manage");
+          router.replace(`/catalog/manage?${next.toString()}`);
         }}
         className="ds-card flex flex-wrap items-end gap-3 p-3"
       >
