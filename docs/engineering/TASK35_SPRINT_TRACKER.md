@@ -185,7 +185,7 @@
 
 | checkpoint-92 | b4cfe9d | r072: multi-service + stale-version e2e; scenarios 03/16/24/28 VERIFIED |
 
-| checkpoint-93 | pending | r073: scenarios 05/10 VERIFIED; draft-post/waitlist-desk/correction e2e; Task35 **57 PASS** |
+| checkpoint-93 | c9da33b | r073: scenarios 05/10 VERIFIED; draft-post/waitlist-desk/correction e2e; Task35 **57 PASS** |
 
 ## Residual follow-ups (non-blocking for tip)
 
