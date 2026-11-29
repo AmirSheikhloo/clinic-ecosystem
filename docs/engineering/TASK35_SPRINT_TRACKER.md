@@ -41,7 +41,7 @@
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Dialog focus trap exists; overflow/clip; continue shared a11y | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; expanded overflow e2e; 83 screenshots across viewports | beeefc5 |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance refresh | |
-| WS28 | Performance / large data | NOT STARTED | | |
+| WS28 | Performance / large data | PARTIALLY COMPLETED | Warm preview medians recorded (small demo dataset); 100k bench tooling exists | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
 | WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit 120; 83 screenshots; scenario matrix; CI pending tip | beeefc5 |
 

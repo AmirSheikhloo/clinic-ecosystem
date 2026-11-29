@@ -1,0 +1,50 @@
+{
+  "base": "http://127.0.0.1:40263",
+  "report": [
+    {
+      "href": "/dashboard",
+      "samplesMs": [
+        73,
+        84,
+        102
+      ],
+      "medianMs": 84
+    },
+    {
+      "href": "/appointments?view=list",
+      "samplesMs": [
+        61,
+        81,
+        92
+      ],
+      "medianMs": 81
+    },
+    {
+      "href": "/patients",
+      "samplesMs": [
+        77,
+        77,
+        87
+      ],
+      "medianMs": 77
+    },
+    {
+      "href": "/finance",
+      "samplesMs": [
+        66,
+        66,
+        78
+      ],
+      "medianMs": 66
+    },
+    {
+      "href": "/desk",
+      "samplesMs": [
+        112,
+        132,
+        133
+      ],
+      "medianMs": 132
+    }
+  ]
+}

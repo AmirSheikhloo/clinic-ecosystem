@@ -53,3 +53,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 - Artifact dir: `/opt/cursor/artifacts/task35-screenshots` (83 PNGs + index.json)
 - Repo index: `docs/engineering/TASK35_SCREENSHOT_INDEX.md`
+
+## Performance (interim)
+
+Warm disposable preview medians (domcontentloaded→main, n=3) on demo dataset: see `TASK35_PERF_PREVIEW_MEDIANS.json`. Not a dense 100k profile.
