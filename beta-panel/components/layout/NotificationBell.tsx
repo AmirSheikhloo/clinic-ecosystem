@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { useSession } from "@/components/session/SessionProvider";
+import { onlineBookingDashboardHref } from "@/features/dashboard/dash-hash";
 import { apiJson } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
 
@@ -32,7 +33,15 @@ function itemIsRead(item: NotificationItem): boolean {
   return false;
 }
 
+function itemKind(item: NotificationItem): string {
+  return (item.notification_kind || item.notification_type || "").toUpperCase();
+}
+
 function itemDeepLink(item: NotificationItem): string | null {
+  // Online booking review belongs on the dashboard online filter (with optional open=).
+  if (itemKind(item).includes("ONLINE") || item.title.includes("آنلاین")) {
+    return onlineBookingDashboardHref(item.related_appointment_id);
+  }
   if (item.deep_link && item.deep_link.startsWith("/")) return item.deep_link;
   if (item.related_appointment_id) {
     return `/appointments?view=list&open=${encodeURIComponent(item.related_appointment_id)}`;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { DataTable } from "@/components/tables/DataTable";
@@ -20,6 +20,10 @@ const SIZE = 10;
 
 export function PatientHistory({ patientId }: { patientId: string }) {
   const [offset, setOffset] = useState(0);
+  // Defense-in-depth: reset page when patient changes even if parent forgets remount key.
+  useEffect(() => {
+    setOffset(0);
+  }, [patientId]);
   const query = useApiQuery<Page<PatientHistoryItem>>(
     `/api/v1/patients/${patientId}/appointments${buildQuery({ limit: SIZE, offset })}`,
     "بارگذاری سابقه نوبت‌ها ناموفق بود",

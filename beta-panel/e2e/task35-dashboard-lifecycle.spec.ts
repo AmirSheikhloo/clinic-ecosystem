@@ -117,3 +117,31 @@ test("Task 35: patient courses enroll toggle when dossier reachable", async ({ p
   await expect(page.getByTestId("courses-enroll-planned")).toBeVisible();
   await expect(page.getByTestId("courses-enroll-submit")).toBeVisible();
 });
+
+test("Task 35: dashboard #dash-online?open= opens appointment details when id exists", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-page")).toBeVisible({ timeout: 30_000 });
+
+  // Resolve a real appointment id from the live BFF day feed (no fabricated UUIDs).
+  const day = await page.evaluate(async () => {
+    const token = decodeURIComponent(
+      document.cookie.split("; ").find((c) => c.startsWith("ce_beta_csrf="))?.split("=")[1] ?? "",
+    );
+    const res = await fetch("/api/v1/dashboard/day?limit=5&offset=0&metric=today", {
+      credentials: "same-origin",
+      headers: { "x-csrf-token": token },
+    });
+    const body = (await res.json().catch(() => null)) as {
+      items?: Array<{ appointment_id?: string }>;
+    } | null;
+    return { status: res.status, id: body?.items?.[0]?.appointment_id ?? null };
+  });
+  if (day.status !== 200 || !day.id) return;
+
+  await page.goto(`/dashboard#dash-online?open=${encodeURIComponent(day.id)}`);
+  await expect(page.getByTestId("dashboard-page")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("appointment-dialog")).toBeVisible({ timeout: 30_000 });
+});

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useToast } from "@/components/feedback/Toast";
 import { useApiQuery } from "@/lib/use-api-query";
+import { onlineBookingDashboardHref } from "./dash-hash";
 
 type NotificationItem = {
   id: string;
@@ -52,11 +53,9 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
     for (const item of fresh) seen.current.add(item.id);
     writeSeen(seen.current);
     if (fresh.length === 1) {
-      const href =
-        fresh[0].deep_link ||
-        (fresh[0].related_appointment_id
-          ? `/dashboard#dash-online?open=${encodeURIComponent(fresh[0].related_appointment_id)}`
-          : "/dashboard#dash-online");
+      // Prefer dashboard online review surface (not appointments list deep_link) so
+      // reception can acknowledge ONLINE bookings; open= is honored by DashboardView.
+      const href = onlineBookingDashboardHref(fresh[0].related_appointment_id);
       toast.notify(
         "info",
         `${fresh[0].title || "رزرو آنلاین جدید"} — ${fresh[0].body || "یک نوبت جدید ثبت شد."}`,
@@ -64,7 +63,7 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
       );
     } else {
       toast.notify("info", `رزروهای آنلاین جدید — ${fresh.length} رزرو آنلاین جدید ثبت شد.`, {
-        href: "/dashboard#dash-online",
+        href: onlineBookingDashboardHref(null),
       });
     }
   }, [query.data, toast]);

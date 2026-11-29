@@ -384,7 +384,10 @@ export function WaitlistView() {
           <input
             className="ds-input mt-1"
             value={search}
-            onChange={(e) => setSearch(normalizeInputDigits(e.target.value))}
+            onChange={(e) => {
+              setSearch(normalizeInputDigits(e.target.value));
+              setOffset(0);
+            }}
             placeholder="نام بیمار یا خدمت"
             data-testid="waitlist-search"
           />

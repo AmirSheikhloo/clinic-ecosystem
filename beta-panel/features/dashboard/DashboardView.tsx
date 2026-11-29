@@ -21,6 +21,7 @@ import {
   type FinanceDrawerTarget,
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { sanitizeTimeRangeForFilter } from "@/components/forms/TimeRangeField";
+import { parseDashboardHash } from "./dash-hash";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { resolveDashboardAudience } from "./dashboard-role";
 import { countAdvFilters, EMPTY_ADV_FILTERS, type DashboardAdvFilters } from "./filter-types";
@@ -40,8 +41,7 @@ export function DashboardView() {
   const [refresh, setRefresh] = useState(0);
   const [activeFilter, setActiveFilter] = useState<string>(() => {
     if (typeof window === "undefined") return "today";
-    const hash = window.location.hash.replace(/^#/, "");
-    return hash.startsWith("dash-") ? hash.slice("dash-".length).split("?")[0] || "today" : "today";
+    return parseDashboardHash(window.location.hash).filter;
   });
   const [pageSize, setPageSize] = useState<(typeof DAY_PAGE_SIZES)[number]>(DAY_PAGE_DEFAULT);
   const [offset, setOffset] = useState(0);
@@ -49,14 +49,17 @@ export function DashboardView() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">(() => {
     if (typeof window === "undefined") return "all";
-    return window.location.hash.includes("dash-online") ? "unreviewed" : "all";
+    return parseDashboardHash(window.location.hash).filter === "online" ? "unreviewed" : "all";
   });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
   const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome">("view");
-  const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
+  const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return parseDashboardHash(window.location.hash).openId;
+  });
   const [resolvedSearch, setResolvedSearch] = useState<{
     nameQ?: string;
     patientIds?: string[];
@@ -78,12 +81,15 @@ export function DashboardView() {
 
   useEffect(() => {
     function syncHash() {
-      const hash = window.location.hash.replace(/^#/, "");
-      if (!hash.startsWith("dash-")) return;
-      const key = hash.slice("dash-".length).split("?")[0] || "today";
-      setActiveFilter(key);
-      if (key === "online") setOnlineReview("unreviewed");
+      const { filter, openId } = parseDashboardHash(window.location.hash);
+      if (!window.location.hash.replace(/^#/, "").startsWith("dash-")) return;
+      setActiveFilter(filter);
+      if (filter === "online") setOnlineReview("unreviewed");
       setOffset(0);
+      if (openId) {
+        setDetailMode("view");
+        setDetailAppointmentId(openId);
+      }
     }
     window.addEventListener("hashchange", syncHash);
     return () => window.removeEventListener("hashchange", syncHash);
@@ -306,7 +312,15 @@ export function DashboardView() {
           key={`${detailAppointmentId}:${detailMode}`}
           initialMode={detailMode}
           appointmentId={detailAppointmentId}
-          onClose={() => setDetailAppointmentId(null)}
+          onClose={() => {
+            setDetailAppointmentId(null);
+            // Drop open= from hash so refresh does not reopen the same drawer.
+            const raw = window.location.hash.replace(/^#/, "");
+            if (raw.startsWith("dash-") && raw.includes("open=")) {
+              const { filter } = parseDashboardHash(window.location.hash);
+              window.history.replaceState(null, "", `#dash-${filter}`);
+            }
+          }}
           onChanged={bump}
           onOpenFinance={setFinanceTarget}
         />
