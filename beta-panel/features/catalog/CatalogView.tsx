@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useSearchParams } from "next/navigation";
 import { formatCount } from "@/lib/format/numbers";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { P } from "@/lib/permissions";
 import { RESOURCE_TYPE_LABEL, resourceTypeLabel } from "@/lib/resources";
 import { CATALOG_CACHE_MS } from "@/lib/query-cache";
@@ -71,7 +72,7 @@ export function CatalogView() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={setDraft}
+            onValueChange={(v) => setDraft(normalizeInputDigits(v))}
             placeholder="نام خدمت یا منبع"
             aria-label="جستجوی خدمات و منابع"
             data-testid="catalog-search"

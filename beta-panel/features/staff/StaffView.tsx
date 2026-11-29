@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
 import { SearchField } from "@/components/forms/SearchField";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { SelectField } from "@/components/forms/SelectField";
 import { useSession } from "@/components/session/SessionProvider";
 import { DataTable, type DataTableColumn } from "@/components/tables/DataTable";
@@ -53,7 +54,7 @@ export function StaffView() {
   const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
   if (seenUrlQuery !== urlQuery) {
     setSeenUrlQuery(urlQuery);
-    setDraft(urlQuery);
+    setDraft(normalizeInputDigits(urlQuery));
     setAppliedDraft(urlQuery);
     setFilters((current) => ({ ...current, q: urlQuery }));
     setOffset(0);
@@ -166,7 +167,7 @@ export function StaffView() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={setDraft}
+            onValueChange={(value) => setDraft(normalizeInputDigits(value))}
             maxLength={120}
             busy={query.loading || query.refreshing}
             data-testid="staff-search"
