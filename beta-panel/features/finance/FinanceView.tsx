@@ -377,7 +377,14 @@ export function FinanceView() {
             </p>
           </div>
           {!invoices.loading && (invoices.data?.items.length ?? 0) === 0 ? (
-            <EmptyState title="صورتحسابی نیست" description="هنوز صورتحسابی در پایگاه نمایشی ثبت نشده است." />
+            <EmptyState
+              title="صورتحسابی نیست"
+              description={
+                patientIdFilter
+                  ? "برای این بیمار با فیلتر فعلی صورتحسابی یافت نشد."
+                  : "هنوز صورتحسابی در پایگاه نمایشی ثبت نشده است."
+              }
+            />
           ) : (
             <ul className="space-y-2">
               {(invoices.data?.items ?? []).map((inv) => (
