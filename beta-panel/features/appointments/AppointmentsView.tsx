@@ -297,6 +297,7 @@ export function AppointmentsView() {
       )}
       {openId && (
         <AppointmentDetailsDialog
+          key={openId}
           appointmentId={openId}
           onClose={() => setOpenId(null)}
           onChanged={() => setRefresh((v) => v + 1)}

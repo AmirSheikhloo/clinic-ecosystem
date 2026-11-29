@@ -283,6 +283,7 @@ export function DashboardView() {
       <AppointmentFinanceDrawer target={financeTarget} onClose={() => setFinanceTarget(null)} onChanged={bump} />
       {detailAppointmentId ? (
         <AppointmentDetailsDialog
+          key={`${detailAppointmentId}:${detailMode}`}
           initialMode={detailMode}
           appointmentId={detailAppointmentId}
           onClose={() => setDetailAppointmentId(null)}

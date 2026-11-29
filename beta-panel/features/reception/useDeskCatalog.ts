@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/components/session/SessionProvider";
+import { parseUuidQueryParam } from "@/lib/deep-links";
 import { apiFetch, formatApiError, type ApiErrorBody } from "@/lib/client";
 import type { Resource } from "@/lib/resources";
 import type { RequirementsState, Service } from "./types";
@@ -14,6 +15,7 @@ import type { RequirementsState, Service } from "./types";
 export function useDeskCatalog(onServiceChange: () => void) {
   const router = useRouter();
   const { status } = useSession();
+  const requestedServiceId = parseUuidQueryParam(useSearchParams().get("service"));
   const [catalogReady, setCatalogReady] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [services, setServices] = useState<Service[]>([]);
@@ -22,6 +24,7 @@ export function useDeskCatalog(onServiceChange: () => void) {
   const [durationOverride, setDurationOverride] = useState<number | null>(null);
   const [requirementsState, setRequirementsState] = useState<RequirementsState>({ status: "idle" });
   const reqToken = useRef(0);
+  const appliedServiceDeepLink = useRef<string | null>(null);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -109,6 +112,17 @@ export function useDeskCatalog(onServiceChange: () => void) {
       nextServiceId ? { status: "loading", serviceId: nextServiceId } : { status: "idle" },
     );
   }
+
+  // Waitlist/desk deep-link `?service=<uuid>` applies once catalog items are loaded.
+  useEffect(() => {
+    if (!catalogReady || !requestedServiceId) return;
+    if (appliedServiceDeepLink.current === requestedServiceId) return;
+    if (!services.some((s) => s.id === requestedServiceId)) return;
+    appliedServiceDeepLink.current = requestedServiceId;
+    changeService(requestedServiceId);
+    // changeService is stable enough for one-shot deep-link; avoid re-firing on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogReady, requestedServiceId, services]);
 
   const catalogDuration = useMemo(
     () => services.find((s) => s.id === serviceId)?.default_duration_minutes || 30,

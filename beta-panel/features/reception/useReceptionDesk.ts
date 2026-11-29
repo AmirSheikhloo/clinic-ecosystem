@@ -7,6 +7,7 @@ import { useDeskDraftLines } from "./useDeskDraftLines";
 import { useDeskFeedback } from "./useDeskFeedback";
 import { useDeskPatients } from "./useDeskPatients";
 import { useDeskSubmit } from "./useDeskSubmit";
+import type { Patient } from "./types";
 
 /** Composes the focused desk hooks into the single model consumed by DeskView. */
 export function useReceptionDesk() {
@@ -25,13 +26,28 @@ export function useReceptionDesk() {
     ensureDraftLine: drafts.ensureDraftLine,
   });
 
-  /** Next-patient shortcut: keeps service and resources, clears patient, time and banners. */
-  function startNext() {
+  /** Switching patients must drop draft/queued lines so the next patient is never charged. */
+  function selectPatient(patient: Patient) {
+    const prevId = patients.selectedPatient?.patient_profile_id;
+    patients.selectPatient(patient);
+    if (prevId && prevId !== patient.patient_profile_id) {
+      drafts.clearDraftLines();
+      feedback.setMessage(null);
+      feedback.setError(null);
+    }
+  }
+
+  function clearPatient() {
     patients.clearSelection();
-    booking.setLocalStart("");
     drafts.clearDraftLines();
     feedback.setMessage(null);
     feedback.setError(null);
+  }
+
+  /** Next-patient shortcut: keeps service and resources, clears patient, time and banners. */
+  function startNext() {
+    clearPatient();
+    booking.setLocalStart("");
   }
 
   const resourceNames = useMemo(
@@ -74,7 +90,7 @@ export function useReceptionDesk() {
     setQuery: patients.setQuery,
     patients: patients.patients,
     selectedPatient: patients.selectedPatient,
-    selectPatient: patients.selectPatient,
+    selectPatient,
     services: catalog.services,
     serviceId: catalog.serviceId,
     changeService: catalog.changeService,
@@ -113,7 +129,7 @@ export function useReceptionDesk() {
     canSubmit: submit.canSubmit,
     patientSearching: patients.searching,
     patientSearched: patients.searched,
-    clearPatient: patients.clearSelection,
+    clearPatient,
     lastBooking: booking.lastBooking,
     draftLines: drafts.draftLines,
     liveDraftLine: drafts.liveDraftLine(lineArgs),

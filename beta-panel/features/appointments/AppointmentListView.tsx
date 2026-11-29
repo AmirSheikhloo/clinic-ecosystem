@@ -215,6 +215,11 @@ export function AppointmentListView({
     setSelectedIds([]);
   }, [path]);
 
+  // Patient deep-link must reset paging so a prior page does not look empty.
+  useEffect(() => {
+    setOffset(0);
+  }, [patientProfileId]);
+
   const query = useApiQuery<ManagementResponse>(
     path,
     "بارگذاری فهرست نوبت‌ها ناموفق بود",

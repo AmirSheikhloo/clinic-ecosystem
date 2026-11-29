@@ -115,8 +115,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const [reasonText, setReasonText] = useState("");
   const [amount, setAmount] = useState(0);
   const [approved, setApproved] = useState(false);
+  const [selectedId, setSelectedId] = useState("");
+  const [selectedLine, setSelectedLine] = useState("");
+  const [selectedAllocation, setSelectedAllocation] = useState("");
   const targetKey = target
-    ? `${target.appointmentId}:${target.intent ?? "view"}`
+    ? `${target.appointmentId}:${target.patientId}:${target.intent ?? "view"}`
     : "";
   const [seenTargetKey, setSeenTargetKey] = useState(targetKey);
   if (targetKey !== seenTargetKey) {
@@ -127,6 +130,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     setAmount(0);
     setApproved(false);
     setError(null);
+    setSelectedId("");
+    setSelectedLine("");
+    setSelectedAllocation("");
   }
   const intentRefund = target?.intent === "refund" && can(P.financeRefund);
   const op: FinanceOp | null =
@@ -141,7 +147,6 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     refresh,
   );
   const linked = invoices.data?.items ?? [];
-  const [selectedId, setSelectedId] = useState("");
   const invoiceId = linked.find((item) => item.id === selectedId)?.id ?? linked[0]?.id;
   const detail = useApiQuery<InvoiceDetail>(
     status === "ready" && allowed && invoiceId ? `/api/v1/finance/invoices/${invoiceId}` : null,
@@ -152,12 +157,10 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const appointmentLines = detail.data?.patient_id === target?.patientId
     ? detail.data?.lines.filter((line) => line.appointment_id === target?.appointmentId && line.line_status === "ACTIVE") ?? []
     : [];
-  const [selectedLine, setSelectedLine] = useState("");
   const serviceLine = appointmentLines.find((line) => line.id === selectedLine) ?? appointmentLines[0];
   const history = detail.data?.allocations.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundable = history.filter((item) => item.refundable_irr > 0 && ["POS", "CASH"].includes(item.payment_method));
-  const [selectedAllocation, setSelectedAllocation] = useState("");
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
   const refundEligible = apply?.refundable_irr ?? 0;
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));

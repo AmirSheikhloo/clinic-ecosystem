@@ -346,7 +346,7 @@ export function FinanceView() {
         </Alert>
       ) : null}
 
-      {can(P.financeSummary) && summary.data ? (
+      {can(P.financeSummary) && summary.data && !patientIdFilter ? (
         <section className="ds-metric-grid" aria-label="خلاصه مالی امروز" data-testid="finance-summary">
           <div className="ds-card p-4">
             <p className="text-xs text-[var(--ds-text-muted)]">صورتحساب ثبت‌شده</p>

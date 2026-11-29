@@ -394,7 +394,7 @@ export function WaitlistView() {
                     ) : null}
                     {item.status === "OPEN" || item.status === "CONTACTED" ? (
                       <Link
-                        href={`/desk?patient=${item.patient_id}`}
+                        href={`/desk?patient=${item.patient_id}&service=${item.service_id}`}
                         className="ds-btn ds-btn-sm ds-btn-ghost"
                         data-testid="waitlist-book-desk"
                       >
