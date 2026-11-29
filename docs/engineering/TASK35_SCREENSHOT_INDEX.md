@@ -1,7 +1,7 @@
 # Task 35 — Screenshot index
 
-**Commit:** `24392e1`
-**Count:** 91
+**Commit:** `515e447`
+**Count:** 106
 **Artifact dir:** `/opt/cursor/artifacts/task35-screenshots`
 
 | File | Notes |
@@ -93,7 +93,22 @@
 | `21-finance-1024.png` |  |
 | `21-staff-1024.png` |  |
 | `21-waitlist-1024.png` |  |
+| `dense/dense-dashboard.png` | dense synthetic overlap/long-name |
+| `dense/dense-day.png` | dense synthetic overlap/long-name |
+| `dense/dense-month.png` | dense synthetic overlap/long-name |
+| `dense/dense-patients.png` | dense synthetic overlap/long-name |
+| `dense/dense-week.png` | dense synthetic overlap/long-name |
+| `softnav/catalog-q.png` | soft-nav filter/register states |
+| `softnav/desk-stage-rail.png` | soft-nav filter/register states |
+| `softnav/finance-status-posted-390.png` | soft-nav filter/register states |
+| `softnav/finance-status-posted.png` | soft-nav filter/register states |
+| `softnav/patients-register.png` | soft-nav filter/register states |
+| `softnav/waitlist-contacted-768.png` | soft-nav filter/register states |
+| `softnav/waitlist-status-contacted.png` | soft-nav filter/register states |
 | `ws02-dashboard-default-1440.png` |  |
-| `ws03-desk-stage3-gated-1440.png` | stage-3 gated |
+| `ws03-desk-stage3-gated-1440.png` |  |
+| `ws05-courses/profile-with-courses-panel-1440.png` |  |
+| `ws06-waiting-room/list-checked-in-1440.png` |  |
+| `ws06-waiting-room/list-mobile-390.png` |  |
 | `ws11-dashboard-online-open-detail-1440.png` |  |
-| `ws16-finance-voided-filter-1440.png` | VOIDED filter |
+| `ws16-finance-voided-filter-1440.png` |  |

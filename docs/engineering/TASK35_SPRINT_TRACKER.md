@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `85fab04` (soft-nav e2e 20 PASS)
+**Last updated:** 2026-11-29 · tip `9ce59de` (soft-nav e2e 23 PASS; WS28 benches)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -41,9 +41,9 @@
 | WS25 | Design system / a11y | IMPLEMENTED | Expanded FA error map (courses/inventory/correction); Persian enums | 1e3eec6 |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
-| WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
+| WS28 | Performance / large data | TESTED | SQL bench +1k/+10k/+100k; preview nav + BFF API medians; report `TASK35_PERF_REPORT.md` | 515e447 |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; local Task35 e2e **20 PASS** | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | Task35 e2e **23 PASS**; screenshots **106**; scenario matrix updated | 515e447 |
 
 ## Material assumptions
 
@@ -161,3 +161,5 @@
 | checkpoint-74 | 9925bbf | Deeplink e2e +2 (patients register, catalog q); Task35 batch **20 PASS** |
 | checkpoint-75 | 10d750b | Finance/waitlist status URL soft-nav |
 | checkpoint-76 | 85fab04 | R-043–R-052: balance count, dossier POSTED, catalog tab, patients q, courses VIEW|MANAGE, print/desk titles, specialist FA |
+| checkpoint-77 | 515e447 | Soft-nav status/q e2e (+3); patient_balance COUNT unit guard; Task35 e2e **23 PASS** |
+| checkpoint-78 | 9ce59de | WS28 benches 1k/10k/100k; perf report; screenshots 106; softnav+dense shots |

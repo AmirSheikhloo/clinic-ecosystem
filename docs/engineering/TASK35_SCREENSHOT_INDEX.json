@@ -1,7 +1,6 @@
 {
-  "commit": "24392e1",
-  "generated_at_utc": "2026-11-29T04:37:19.408754+00:00",
-  "count": 91,
+  "commit": "515e447",
+  "count": 106,
   "artifact_dir": "/opt/cursor/artifacts/task35-screenshots",
   "files": [
     "01-post-login.png",
@@ -91,25 +90,24 @@
     "21-finance-1024.png",
     "21-staff-1024.png",
     "21-waitlist-1024.png",
+    "dense/dense-dashboard.png",
+    "dense/dense-day.png",
+    "dense/dense-month.png",
+    "dense/dense-patients.png",
+    "dense/dense-week.png",
+    "softnav/catalog-q.png",
+    "softnav/desk-stage-rail.png",
+    "softnav/finance-status-posted-390.png",
+    "softnav/finance-status-posted.png",
+    "softnav/patients-register.png",
+    "softnav/waitlist-contacted-768.png",
+    "softnav/waitlist-status-contacted.png",
     "ws02-dashboard-default-1440.png",
     "ws03-desk-stage3-gated-1440.png",
+    "ws05-courses/profile-with-courses-panel-1440.png",
+    "ws06-waiting-room/list-checked-in-1440.png",
+    "ws06-waiting-room/list-mobile-390.png",
     "ws11-dashboard-online-open-detail-1440.png",
     "ws16-finance-voided-filter-1440.png"
-  ],
-  "recent": [
-    {
-      "file": "ws03-desk-stage3-gated-1440.png",
-      "workspace": "desk",
-      "viewport": "1440x900",
-      "state": "stage-3 disabled without patient/lines",
-      "commit": "24392e1"
-    },
-    {
-      "file": "ws16-finance-voided-filter-1440.png",
-      "workspace": "finance",
-      "viewport": "1440x900",
-      "state": "VOIDED filter باطل‌شده selected; empty list",
-      "commit": "24392e1"
-    }
   ]
 }

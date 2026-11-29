@@ -1,154 +1,98 @@
 {
-  "base": "http://127.0.0.1:40273",
+  "base": "http://127.0.0.1:50310",
   "kind": "bff_api_warm_medians",
-  "tip": "0b38044",
-  "window": {
-    "start_at_utc": "2026-11-28T20:30:00Z",
-    "end_at_utc": "2026-11-29T20:30:00Z"
-  },
+  "tip": "515e447",
   "report": [
     {
-      "name": "dashboard-summary",
-      "path": "/api/v1/dashboard/summary",
-      "status": 422,
-      "samplesMs": [
-        6,
-        5,
-        4,
-        5,
-        5
-      ],
-      "medianMs": 5
-    },
-    {
       "name": "dashboard-day",
-      "path": "/api/v1/dashboard/day?start_at_utc=2026-11-28T20:30:00Z&end_at_utc=2026-11-29T20:30:00Z&metric=today&limit=25&offset=0",
+      "path": "/api/v1/dashboard/day?start_at_utc=2026-11-28T10:30:31Z&end_at_utc=2026-11-29T10:30:31Z&metric=today&limit=25&offset=0",
       "status": 200,
       "samplesMs": [
-        86,
-        89,
-        73,
-        77,
-        86
+        131.12000800902024,
+        108.85759102529846,
+        103.84199797408655,
+        103.71844499604777,
+        105.1602290244773
       ],
-      "medianMs": 86
+      "medianMs": 105.1602290244773
     },
     {
       "name": "appointments-mgmt",
-      "path": "/api/v1/appointments/management?start_at_utc=2026-11-28T20:30:00Z&end_at_utc=2026-11-29T20:30:00Z&limit=50&offset=0",
+      "path": "/api/v1/appointments/management?start_at_utc=2026-11-28T10:30:31Z&end_at_utc=2026-11-29T10:30:31Z&limit=50&offset=0",
       "status": 200,
       "samplesMs": [
-        31,
-        32,
-        33,
-        34,
-        42
+        48.710238974308595,
+        51.71448001055978,
+        50.04438999458216,
+        50.453237985493615,
+        50.27143598999828
       ],
-      "medianMs": 33
+      "medianMs": 50.27143598999828
     },
     {
       "name": "patients-dir",
       "path": "/api/v1/patients/directory?limit=50&offset=0",
       "status": 200,
       "samplesMs": [
-        8,
-        8,
-        14,
-        9,
-        9
+        6.76812301389873,
+        7.25643799523823,
+        7.134122977731749,
+        7.16601699241437,
+        6.841894006356597
       ],
-      "medianMs": 9
+      "medianMs": 7.134122977731749
     },
     {
       "name": "finance-invoices",
-      "path": "/api/v1/finance/invoices?limit=50&offset=0",
+      "path": "/api/v1/finance/invoices?limit=40&offset=0",
       "status": 200,
       "samplesMs": [
-        10,
-        10,
-        10,
-        11,
-        9
+        13.848325004801154,
+        9.265000000596046,
+        18.058687972370535,
+        9.628758009057492,
+        8.186061982996762
       ],
-      "medianMs": 10
-    },
-    {
-      "name": "search-patient",
-      "path": "/api/v1/search?q=Al",
-      "status": 200,
-      "samplesMs": [
-        8,
-        7,
-        7,
-        7,
-        7
-      ],
-      "medianMs": 7
-    },
-    {
-      "name": "search-resource",
-      "path": "/api/v1/search?q=%D8%A7%D8%AA%D8%A7%D9%82",
-      "status": 200,
-      "samplesMs": [
-        7,
-        6,
-        6,
-        6,
-        7
-      ],
-      "medianMs": 6
+      "medianMs": 9.628758009057492
     },
     {
       "name": "waitlist",
-      "path": "/api/v1/waitlist/entries?status=OPEN&limit=50",
+      "path": "/api/v1/waitlist/entries?status=OPEN&limit=40&offset=0",
       "status": 200,
       "samplesMs": [
-        6,
-        6,
-        6,
-        6,
-        5
+        6.8893480056431144,
+        6.1286260024644434,
+        6.771692977054045,
+        6.770319014322013,
+        6.4393939974252135
       ],
-      "medianMs": 6
-    },
-    {
-      "name": "staff",
-      "path": "/api/v1/staff?limit=50&offset=0",
-      "status": 200,
-      "samplesMs": [
-        7,
-        6,
-        6,
-        6,
-        6
-      ],
-      "medianMs": 6
-    },
-    {
-      "name": "notifications",
-      "path": "/api/v1/notifications?limit=20",
-      "status": 200,
-      "samplesMs": [
-        6,
-        6,
-        6,
-        6,
-        5
-      ],
-      "medianMs": 6
+      "medianMs": 6.770319014322013
     },
     {
       "name": "catalog-services",
-      "path": "/api/v1/catalog/services",
+      "path": "/api/catalog/services",
       "status": 200,
       "samplesMs": [
-        5,
-        17,
-        6,
-        6,
-        5
+        4.746113991132006,
+        4.6520589967258275,
+        4.941148974467069,
+        4.475744004594162,
+        4.447624000022188
       ],
-      "medianMs": 6
+      "medianMs": 4.6520589967258275
+    },
+    {
+      "name": "staff",
+      "path": "/api/v1/staff?limit=25&offset=0",
+      "status": 200,
+      "samplesMs": [
+        6.112206989200786,
+        6.245988013688475,
+        5.992449005134404,
+        6.025993003277108,
+        6.102931016357616
+      ],
+      "medianMs": 6.102931016357616
     }
   ]
 }

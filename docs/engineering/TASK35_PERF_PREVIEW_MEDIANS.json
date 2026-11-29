@@ -1,78 +1,87 @@
 {
-  "base": "http://127.0.0.1:40273",
-  "report": [
+  "base": "http://127.0.0.1:50310",
+  "login": {
+    "ms": 266,
+    "requests": [
+      "POST /api/auth/logout",
+      "GET /api/auth/csrf",
+      "POST /api/auth/login",
+      "GET /api/auth/me",
+      "GET /api/v1/notifications",
+      "GET /api/v1/notifications",
+      "GET /api/v1/dashboard/summary",
+      "GET /api/v1/catalog/services",
+      "GET /api/v1/dashboard/day"
+    ]
+  },
+  "pages": [
     {
-      "href": "/dashboard",
-      "samplesMs": [
-        4,
-        2,
-        1
-      ],
-      "medianMs": 2
+      "page": "/dashboard",
+      "medianMsToMarker": 43,
+      "requestsPerVisit": 0,
+      "requests": []
     },
     {
-      "href": "/appointments?view=list",
-      "samplesMs": [
-        2,
-        1,
-        1
-      ],
-      "medianMs": 1
+      "page": "/desk",
+      "medianMsToMarker": 99,
+      "requestsPerVisit": 3,
+      "requests": [
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources",
+        "GET /api/v1/ops/billable-items"
+      ]
     },
     {
-      "href": "/patients",
-      "samplesMs": [
-        1,
-        1,
-        1
-      ],
-      "medianMs": 1
+      "page": "/appointments",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 3,
+      "requests": [
+        "GET /api/v1/appointments/management",
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources"
+      ]
     },
     {
-      "href": "/finance",
-      "samplesMs": [
-        1,
-        1,
-        1
-      ],
-      "medianMs": 1
+      "page": "/patients",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/patients/directory"
+      ]
     },
     {
-      "href": "/desk",
-      "samplesMs": [
-        1,
-        1,
-        1
-      ],
-      "medianMs": 1
+      "page": "/catalog",
+      "medianMsToMarker": 45,
+      "requestsPerVisit": 2,
+      "requests": [
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources"
+      ]
     },
     {
-      "href": "/waitlist",
-      "samplesMs": [
-        1,
-        1,
-        1
-      ],
-      "medianMs": 1
+      "page": "/staff",
+      "medianMsToMarker": 49,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/staff"
+      ]
     },
     {
-      "href": "/staff",
-      "samplesMs": [
-        1,
-        2,
-        1
-      ],
-      "medianMs": 1
+      "page": "/access",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 2,
+      "requests": [
+        "GET /api/v1/access/accounts",
+        "GET /api/v1/access/roles"
+      ]
     },
     {
-      "href": "/catalog",
-      "samplesMs": [
-        1,
-        1,
-        2
-      ],
-      "medianMs": 1
+      "page": "/audit",
+      "medianMsToMarker": 49,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/audit/entries"
+      ]
     }
-  ],
-  "tip": "0b38044"
+  ]
 }
