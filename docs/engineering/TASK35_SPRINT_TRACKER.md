@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `b7841bd`
+**Last updated:** 2026-11-29 · tip `7472a8b`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -21,7 +21,7 @@
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
-| WS08 | Appointment lifecycle | PARTIALLY COMPLETED | Prior tip coverage | 06a3cac |
+| WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
 | WS10 | Waiting list | IMPLEMENTED | Create/filter/cancel/desk-link; convert API BLOCKED | |
 | WS11 | Online booking ops | PARTIALLY COMPLETED | Review ack + online closures config | |
