@@ -66,7 +66,12 @@ type InvoiceDetail = {
   status: string;
   aggregate_version?: number;
   patient_id?: string;
-  lines: Array<{ id: string; description: string; patient_payable_amount: number }>;
+  lines: Array<{
+    id: string;
+    description: string;
+    patient_payable_amount: number;
+    adjustment_delta_irr?: number;
+  }>;
   allocations: Array<AllocationRow>;
   refunds?: Array<{ id: string; amount_irr: number }>;
   outstanding: number;
@@ -310,7 +315,8 @@ export function FinanceView() {
       const reversed = detail.data.allocations
         .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "REVERSE")
         .reduce((s, a) => s + a.amount_irr, 0);
-      const lineLeft = Math.max(0, line.patient_payable_amount - (applied - reversed));
+      const effectivePayable = line.patient_payable_amount + (line.adjustment_delta_irr ?? 0);
+      const lineLeft = Math.max(0, effectivePayable - (applied - reversed));
       const take = Math.min(remaining, lineLeft);
       if (take > 0) {
         allocations.push({ invoice_line_id: line.id, amount_irr: take });

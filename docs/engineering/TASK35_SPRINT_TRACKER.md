@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip pending B-032/B-033/U-001/B-035
+**Last updated:** 2026-11-29 · tip `8f0ec2d` (B-032/B-033/U-001/B-035)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -43,7 +43,7 @@
 | WS27 | API / mutation consistency | IMPLEMENTED | Money mutations idempotent; adjustment-aware balances; FE headers | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **134 PASS**; py unit **212+1s**; prior tip `ced2ef7` M0/M1 green, BETA-01B in flight | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE **135 PASS**; py unit **212+1s**; tip `8f0ec2d` CI in flight | 8f0ec2d |
 
 ## Material assumptions
 
@@ -151,4 +151,4 @@
 | checkpoint-64 | 56c3a29 | CancelPanel scenario-07 e2e; py unit 211+1s; screenshots 91 |
 | checkpoint-65 | ce937a6 | Refund-aware balances; repay gates; desk stage-3 queued lines; depts VIEW|MANAGE; e2e 18 PASS |
 | checkpoint-66 | ced2ef7 | Docs tip for refund-aware batch |
-| checkpoint-67 | (pending) | B-033 adjustments in payable; B-032 money idempotency; U-001 nested drawer; B-035 bell gate |
+| checkpoint-67 | 8f0ec2d | B-033 adjustments in payable; B-032 money idempotency; U-001 nested drawer; B-035 bell gate |

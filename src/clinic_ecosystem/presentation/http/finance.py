@@ -277,6 +277,20 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         }
         for r in refund_rows.mappings().all()
     ]
+    adj_rows = await uow.session.execute(
+        text(
+            """
+            SELECT invoice_line_id, COALESCE(SUM(patient_delta_irr), 0) AS delta
+            FROM financial_adjustments
+            WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
+            GROUP BY invoice_line_id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    adj_by_line = {
+        row["invoice_line_id"]: int(row["delta"]) for row in adj_rows.mappings().all()
+    }
     return {
         "id": str(row["id"]),
         "invoice_number": row["invoice_number"],
@@ -299,6 +313,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
                 "gross_service_amount": ln["gross_service_amount"],
                 "discount_amount": ln["discount_amount"],
                 "patient_payable_amount": ln["patient_payable_amount"],
+                "adjustment_delta_irr": adj_by_line.get(ln["id"], 0),
                 "service_id": str(ln["service_id"]) if ln["service_id"] else None,
                 "appointment_id": str(ln["appointment_id"]) if ln["appointment_id"] else None,
             }

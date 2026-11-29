@@ -67,6 +67,7 @@ type InvoiceDetail = {
     id: string;
     description: string;
     patient_payable_amount: number;
+    adjustment_delta_irr?: number;
     discount_amount: number;
     appointment_id: string | null;
     service_id: string | null;
@@ -164,7 +165,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
   const refundEligible = apply?.refundable_irr ?? 0;
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
-  const payable = serviceLine?.patient_payable_amount ?? 0;
+  const payable =
+    (serviceLine?.patient_payable_amount ?? 0) + (serviceLine?.adjustment_delta_irr ?? 0);
   const outstanding = Math.max(0, payable - paid);
   const refundedTotal = refundHistory.reduce((sum, item) => sum + item.amount_irr, 0);
   // After REVERSE-before-refund, outstanding reopens — prefer refund history over outstanding.
