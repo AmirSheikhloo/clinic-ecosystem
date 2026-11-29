@@ -48,7 +48,11 @@ export function OpsStatusMenu({
   const [error, setError] = useState<string | null>(null);
 
 
-  const terminal = status === "COMPLETED" || status === "CANCELLED" || status === "NO_SHOW";
+  const terminal =
+    status === "COMPLETED" ||
+    status === "CANCELLED" ||
+    status === "NO_SHOW" ||
+    status === "EXPIRED_HOLD";
   // Terminal outcomes are read-only in the dashboard. Viewing details is a
   // separate capability, available from appointment management.
   const editable = !terminal && (!!canEdit || !!canCheckIn || !!onOpenDetail);

@@ -143,7 +143,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 {appointmentStatusLabel(detail.status)}
               </StatusBadge>
             </div>
-            {["COMPLETED", "CANCELLED", "NO_SHOW"].includes(detail.status) ? (
+            {["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED_HOLD"].includes(detail.status) ? (
               <p className="ds-hint" data-testid="appointment-terminal-hint">
                 وضعیت این نوبت نهایی شده است. عملیات عادی پذیرش در دسترس نیست
                 {canCorrect ? "؛ در صورت ثبت اشتباه می‌توانید از «اصلاح وضعیت» استفاده کنید." : "."}
