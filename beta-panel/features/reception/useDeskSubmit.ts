@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   formatApiError,
@@ -89,6 +89,12 @@ export function useDeskSubmit({
   const { serviceId, requirements, requirementsReady, resources, durationMinutes, services } = catalog;
   const [submitting, setSubmitting] = useState(false);
   const confirmingRef = useRef(false);
+  const patientId = selectedPatient?.patient_profile_id ?? null;
+  const committedPatient = useRef<{ id: string | null } | null>(null);
+  useLayoutEffect(() => {
+    committedPatient.current = { id: patientId };
+    return () => { committedPatient.current = null; };
+  }, [patientId]);
 
   const resourcesById = useMemo(() => new Map(resources.map((item) => [item.id, item])), [resources]);
   const eligibleResources = useMemo(
@@ -237,11 +243,13 @@ export function useDeskSubmit({
       return;
     }
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     try {
       const { response, data, startIso, conflicts } = await postManualAppointment(
         intent,
         keyStore.current.keyFor(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -272,6 +280,7 @@ export function useDeskSubmit({
         lines: queued ? [queued] : undefined,
       });
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. می‌توانید دوباره «ثبت نوبت» را بزنید؛ نوبت تکراری ایجاد نمی‌شود.",
       );
@@ -284,6 +293,7 @@ export function useDeskSubmit({
     if (!pendingConflicts || submitting || confirmingRef.current) return;
     confirmingRef.current = true;
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     setError(null);
     try {
       // Group path: ack belongs to a specific draft line, never the current form selection.
@@ -297,6 +307,7 @@ export function useDeskSubmit({
           intent,
           keyStore.current.keyForGroup(intent),
         );
+        if (!requestContext || requestContext !== committedPatient.current) return;
         if (response.status === 401) {
           router.replace("/login?expired=1");
           return;
@@ -355,6 +366,7 @@ export function useDeskSubmit({
         intent,
         keyStore.current.keyFor(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -386,6 +398,7 @@ export function useDeskSubmit({
         lines: queued ? [queued] : undefined,
       });
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. می‌توانید دوباره تأیید کنید؛ نوبت تکراری ایجاد نمی‌شود.",
       );
@@ -411,6 +424,7 @@ export function useDeskSubmit({
     setError(null);
     setMessage(null);
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     try {
       const intent = buildGroupIntent(pendingLineConflicts);
       if (!intent) {
@@ -421,6 +435,7 @@ export function useDeskSubmit({
         intent,
         keyStore.current.keyForGroup(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -459,6 +474,7 @@ export function useDeskSubmit({
         );
       }
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       // Preserve drafts on network error — atomic group either fully committed or not.
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. پیش‌فاکتور حفظ شد؛ می‌توانید دوباره ثبت کنید — نوبت تکراری ایجاد نمی‌شود.",

@@ -326,6 +326,12 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
       setPreview(job.renderedText);
       setLastJobId(job.jobId);
       const serverId = await maybePersist(job, { parentJobId: lastServerJobId });
+      if (job.status !== "SPOOLED") {
+        setError(job.adapterDetail || "چاپ مجدد ناموفق بود");
+        setMessage(null);
+        setBusy(false);
+        return;
+      }
       setMessage(
         serverId
           ? `چاپ مجدد از تصویر ثابت · سرور ${serverId} — صندوق دست‌نخورده`

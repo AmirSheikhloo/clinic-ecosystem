@@ -80,7 +80,12 @@ function resolvePreset(ymd: string, today: string): DatePreset {
   return "custom";
 }
 
-export function AppointmentListView({
+export function AppointmentListView(props: Props) {
+  // Keep previous results only inside one patient-filter context.
+  return <AppointmentListContent key={props.patientProfileId || "all"} {...props} />;
+}
+
+function AppointmentListContent({
   dateYmd,
   onDateChange,
   initialStatus,

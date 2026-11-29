@@ -78,10 +78,10 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     setAcceptCredit(false);
     setPayMethod("CASH");
   }
-  const committedPatientId = useRef<string | null>(null);
+  const committedPatient = useRef<{ id: string | null } | null>(null);
   useLayoutEffect(() => {
-    committedPatientId.current = patientId;
-    return () => { committedPatientId.current = null; };
+    committedPatient.current = { id: patientId };
+    return () => { committedPatient.current = null; };
   }, [patientId]);
 
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
@@ -152,6 +152,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       post: true,
     });
 
+    const requestContext = committedPatient.current;
     const response = await apiJson<CheckoutResult>("/api/v1/finance/desk-checkout", {
       method: "POST",
       body,
@@ -161,7 +162,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     if (response.ok) intentStore.current.complete();
     setBusy(false);
     // The receipt belongs to the submitted patient, never the patient now on screen.
-    if (committedPatientId.current !== patient.patient_profile_id) return;
+    if (!requestContext || requestContext !== committedPatient.current || requestContext.id !== patient.patient_profile_id) return;
     if (!response.ok) {
       setError(response.message);
       return;

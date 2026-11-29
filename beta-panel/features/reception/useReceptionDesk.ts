@@ -15,7 +15,7 @@ export function useReceptionDesk() {
   const booking = useDeskBookingState();
   const catalog = useDeskCatalog(booking.resetForServiceChange);
   const patients = useDeskPatients(feedback, booking.invalidate);
-  const drafts = useDeskDraftLines();
+  const drafts = useDeskDraftLines(patients.selectedPatient?.patient_profile_id ?? null);
   const submit = useDeskSubmit({
     feedback,
     state: booking,
@@ -33,7 +33,7 @@ export function useReceptionDesk() {
     const nextId = patients.selectedPatient?.patient_profile_id ?? null;
     const prevId = prevPatientIdRef.current;
     if (prevId && nextId && prevId !== nextId) {
-      drafts.clearDraftLines();
+      // The queue itself resets synchronously in useDeskDraftLines.
       feedback.setMessage(null);
       feedback.setError(null);
     }

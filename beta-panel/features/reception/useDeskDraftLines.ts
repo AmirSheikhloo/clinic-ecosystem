@@ -15,8 +15,13 @@ type BuildArgs = {
 };
 
 /** Queued multi-service lines for one reception group (independent appointment IDs on submit). */
-export function useDeskDraftLines() {
+export function useDeskDraftLines(patientId: string | null = null) {
   const [draftLines, setDraftLines] = useState<DraftServiceLine[]>([]);
+  const [seenPatientId, setSeenPatientId] = useState(patientId);
+  if (seenPatientId !== patientId) {
+    setSeenPatientId(patientId);
+    setDraftLines([]);
+  }
 
   function buildLine(args: BuildArgs, keyPrefix: string): DraftServiceLine | null {
     if (!args.serviceId || !args.localStart || !args.selectionOk) return null;

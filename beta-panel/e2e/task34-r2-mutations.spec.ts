@@ -139,6 +139,19 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   const invoiceText = await page.getByTestId("cashier-result").innerText();
   expect(invoiceText).toMatch(/ثبت شد|شماره/);
 
+  // Real checkout produces a UUID invoice; read history without implying hardware printing.
+  const printHistory = page.getByRole("region", { name: "تاریخچه چاپ" });
+  await expect(printHistory).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("printer-history-empty").or(page.getByTestId("printer-server-history"))).toBeVisible({ timeout: 15_000 });
+  const historyRoute = "**/api/v1/finance/invoices/*/print-jobs";
+  await page.route(historyRoute, (route) => route.fulfill({ status: 503, json: { error: "test_print_history_failure" } }));
+  await page.getByTestId("printer-history-refresh").click();
+  await expect(page.getByTestId("printer-history-error")).toBeVisible();
+  await expect(page.getByTestId("printer-history-empty")).toHaveCount(0);
+  await page.unroute(historyRoute);
+  await page.getByTestId("printer-history-refresh").click();
+  await expect(page.getByTestId("printer-history-empty").or(page.getByTestId("printer-server-history"))).toBeVisible({ timeout: 15_000 });
+
   // Persist after reload: appointments list still shows the booked row.
   await page.reload();
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });

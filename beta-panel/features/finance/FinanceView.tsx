@@ -24,6 +24,7 @@ import {
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
 import {
   ADJUSTMENT_REASONS,
   MONEY_OUT_APPROVAL_THRESHOLD_IRR,
@@ -85,19 +86,14 @@ type InvoiceDetail = {
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
 function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
-  const refunded = (detail.refunds ?? []).reduce((s, r) => s + r.amount_irr, 0);
+  if (!Array.isArray(detail.refunds)) return true;
+  const refunded = detail.refunds.reduce((s, r) => s + r.amount_irr, 0);
   if (refunded <= 0) {
     return (
       detail.financial_status === "FULL_REFUND" || detail.financial_status === "PARTIAL_REFUND"
     );
   }
   return detail.allocated_total <= 0 || detail.financial_status === "FULL_REFUND" || detail.financial_status === "PARTIAL_REFUND";
-}
-
-function refundableForApply(apply: AllocationRow): number {
-  // Missing server evidence is not permission to refund the original gross amount.
-  if (typeof apply.refundable_irr === "number" && Number.isSafeInteger(apply.refundable_irr)) return Math.max(0, apply.refundable_irr);
-  return 0;
 }
 
 function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
@@ -358,26 +354,8 @@ export function FinanceView() {
       setActionError("مبلغ دریافت باید مثبت و حداکثر برابر مانده باشد");
       return;
     }
-    // Allocate requested amount across lines in order (integer IRR, no float).
-    let remaining = amount;
-    const allocations: Array<{ invoice_line_id: string; amount_irr: number }> = [];
-    for (const line of activeLines) {
-      if (remaining <= 0) break;
-      const applied = detail.data.allocations
-        .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "APPLY")
-        .reduce((s, a) => s + a.amount_irr, 0);
-      const reversed = detail.data.allocations
-        .filter((a) => a.invoice_line_id === line.id && a.allocation_kind === "REVERSE")
-        .reduce((s, a) => s + a.amount_irr, 0);
-      const effectivePayable = line.patient_payable_amount + (line.adjustment_delta_irr ?? 0);
-      const lineLeft = Math.max(0, effectivePayable - (applied - reversed));
-      const take = Math.min(remaining, lineLeft);
-      if (take > 0) {
-        allocations.push({ invoice_line_id: line.id, amount_irr: take });
-        remaining -= take;
-      }
-    }
-    if (allocations.length === 0 || remaining !== 0) {
+    const allocations = allocateOutstanding(amount, activeLines, detail.data.allocations);
+    if (!allocations) {
       setActionError("تخصیص مبلغ به ردیف‌های خدمت ممکن نیست؛ جزئیات را تازه کنید");
       return;
     }
@@ -688,7 +666,7 @@ export function FinanceView() {
           ) : null}
           {detail.data.status === "POSTED" && blockRepayAfterRefund(detail.data) ? (
             <p className="ds-hint border-t border-[var(--ds-border)] pt-3" data-testid="finance-repay-blocked">
-              پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود.
+              {detail.data.refunds === undefined ? "اطلاعات استرداد در پاسخ سرور موجود نیست؛ دریافت تا به‌روزرسانی اطلاعات غیرفعال است." : "پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود."}
             </p>
           ) : null}
           {detailReady && can(P.financeAdjustment) && detail.data.status === "POSTED" && activeLines.length > 0 ? (

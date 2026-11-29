@@ -23,6 +23,7 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
+import { refundableForApply } from "./receipt-allocation";
 import {
   ADJUSTMENT_REASONS,
   DISCOUNT_REASONS,
@@ -167,9 +168,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const serviceLine = appointmentLines.find((line) => line.id === selectedLine) ?? appointmentLines[0];
   const history = detail.data?.allocations.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
-  const refundable = history.filter((item) => item.allocation_kind === "APPLY" && Number.isSafeInteger(item.refundable_irr) && item.refundable_irr > 0 && ["POS", "CASH"].includes(item.payment_method));
+  const refundable = history.filter((item) => refundableForApply(item) > 0);
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
-  const refundEligible = apply?.refundable_irr ?? 0;
+  const refundEligible = apply ? refundableForApply(apply) : 0;
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
   const payable =
     (serviceLine?.patient_payable_amount ?? 0) + (serviceLine?.adjustment_delta_irr ?? 0);
