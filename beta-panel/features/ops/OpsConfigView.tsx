@@ -7,7 +7,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
-import { CourseTemplatesStub } from "@/features/courses/CourseTemplatesStub";
+import { CourseTemplatesView } from "@/features/courses/CourseTemplatesView";
 import { apiJson } from "@/lib/api";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
@@ -504,7 +504,7 @@ export function OpsConfigView() {
           ) : null}
         </section>
       ) : null}
-      <CourseTemplatesStub />
+      <CourseTemplatesView />
 
       {canInventory ? (
         <section data-testid="ops-inventory" className="space-y-3">

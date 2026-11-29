@@ -315,8 +315,14 @@ class TreatmentCourseService:
         course = await self._store.get_course_for_update(tenant_id, course_id)
         if expected_version is not None and int(course["aggregate_version"]) != expected_version:
             raise Conflict("course version conflict", code="course_version_conflict")
+        if course["status"] in {"COMPLETED", "TERMINATED"}:
+            raise Conflict("Terminal course cannot change status", code="course_terminal")
+        if status == "COMPLETED" and int(course["completed_session_count"]) != int(course["planned_sessions"]):
+            raise Conflict("Completion requires all performed sessions", code="course_incomplete")
+        if status == course["status"]:
+            return course
         now = datetime.now(timezone.utc)
-        if status in {"PAUSED", "TERMINATED"}:
+        if status in {"PAUSED", "TERMINATED", "REASSESSMENT_REQUIRED", "COMPLETED"}:
             await self._store.invalidate_pending_reminders(
                 tenant_id=tenant_id, course_id=course_id, now_utc=now
             )

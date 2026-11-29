@@ -14,6 +14,10 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { FormEvent, useMemo, useState } from "react";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
+import { SelectField } from "@/components/forms/SelectField";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { CoursePolicyFields, validCoursePolicy, type CoursePolicy, type TemplateList } from "./course-policy";
 
 type CourseRow = {
   id: string;
@@ -52,8 +56,11 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [showEnroll, setShowEnroll] = useState(false);
   const [serviceId, setServiceId] = useState("");
-  const [planned, setPlanned] = useState(4);
-  const [intervalValue, setIntervalValue] = useState(1);
+  const [policy, setPolicy] = useState<CoursePolicy>({ planned_sessions: 4, interval_kind: "JALALI_CALENDAR_MONTH", interval_value: 1, reminder_lead_days: 2 });
+  const [versionId, setVersionId] = useState("");
+  const [terminate, setTerminate] = useState<CourseRow | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const intent = useIdempotencyKey();
   const [enrolling, setEnrolling] = useState(false);
   const allowed = can(P.coursesView) || can(P.coursesManage);
   const query = useApiQuery<CourseList>(
@@ -61,25 +68,29 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
     "بارگذاری دوره‌های درمان ناموفق بود",
     refresh,
   );
-  const services = useApiQuery<{ items?: Array<{ id: string; service_name: string }> } | Array<{ id: string; service_name: string }>>(
+  const services = useApiQuery<{ items?: Array<{ id: string; service_name: string; is_active?: boolean }> } | Array<{ id: string; service_name: string; is_active?: boolean }>>(
     status === "ready" && can(P.coursesManage) && showEnroll ? "/api/v1/catalog/services" : null,
     "بارگذاری خدمات ناموفق بود",
   );
   const serviceOptions = useMemo(() => {
     const raw = services.data;
     const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
-    return items.map((s) => ({ value: s.id, label: s.service_name }));
+    return items.filter((s) => s.is_active !== false).map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
 
+  const templates = useApiQuery<TemplateList>(status === "ready" && can(P.coursesManage) && showEnroll ? "/api/v1/courses/templates" : null, "بارگذاری قالب دوره ناموفق بود");
+  const eligible = (templates.data?.items ?? []).filter((t) => t.is_active && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" && t.planned_sessions !== null && t.interval_value !== null && t.reminder_lead_days !== null && (t.interval_kind === "JALALI_CALENDAR_MONTH" || t.interval_kind === "FIXED_DAYS") && t.service_id === serviceId);
+  const blocked = !!busyId || enrolling || query.loading || query.refreshing || !!query.error;
   if (!allowed) return null;
 
   async function pauseOrResume(
     course: CourseRow,
     next: "PAUSED" | "ACTIVE" | "TERMINATED" | "REASSESSMENT_REQUIRED",
   ) {
-    if (!can(P.coursesManage) || busyId) return;
+    if (!can(P.coursesManage) || blocked) return;
     setBusyId(course.id);
     setError(null);
+    setMessage(null);
     const result = await apiJson(`/api/v1/courses/${course.id}/lifecycle`, {
       method: "POST",
       version: course.aggregate_version,
@@ -89,31 +100,34 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
     setBusyId(null);
     if (!result.ok) {
       setError(result.message);
+      setTerminate(null);
+      query.reload();
       return;
     }
+    setTerminate(null);
+    setMessage("وضعیت دوره به‌روزرسانی شد");
     setRefresh((v) => v + 1);
   }
 
   async function enroll(event: FormEvent) {
     event.preventDefault();
-    if (!can(P.coursesManage) || enrolling) return;
+    if (!can(P.coursesManage) || blocked || services.loading || services.error) return;
     if (!serviceId) {
       setError("انتخاب خدمت الزامی است");
       return;
     }
+    if (!validCoursePolicy(policy) || (versionId && !eligible.some((t) => t.template_version_id === versionId))) {
+      setError("اطلاعات دوره یا نسخه قالب معتبر نیست");
+      return;
+    }
     setEnrolling(true);
     setError(null);
+    setMessage(null);
+    const body = { patient_id: patientId, service_id: serviceId, ...policy, template_version_id: versionId || null, prepaid_entitlement_enabled: false };
     const result = await apiJson("/api/v1/courses/enroll", {
       method: "POST",
-      body: {
-        patient_id: patientId,
-        service_id: serviceId,
-        planned_sessions: planned,
-        interval_kind: "JALALI_CALENDAR_MONTH",
-        interval_value: intervalValue,
-        reminder_lead_days: 2,
-        prepaid_entitlement_enabled: false,
-      },
+      idempotencyKey: intent.keyFor(body),
+      body,
       fallbackMessage: "ثبت دوره ناموفق بود",
     });
     setEnrolling(false);
@@ -121,8 +135,11 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
       setError(result.message);
       return;
     }
+    intent.reset();
     setShowEnroll(false);
     setServiceId("");
+    setVersionId("");
+    setMessage("دوره ثبت شد");
     setRefresh((v) => v + 1);
   }
 
@@ -135,6 +152,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
             <Button
               variant={showEnroll ? "subtle" : "primary"}
               size="sm"
+              disabled={blocked}
               onClick={() => setShowEnroll((v) => !v)}
               data-testid="courses-toggle-enroll"
             >
@@ -150,47 +168,37 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
         یادآوری نوبت بعدی از تاریخ اتمام واقعی محاسبه می‌شود — نه از نوبت‌دهی یا پرداخت.
         بسته پیش‌پرداخت غیرفعال است.
       </p>
-      {error ? <Alert>{error}</Alert> : null}
-      {query.error ? <Alert>{query.error.message}</Alert> : null}
+      {error ? <Alert testId="courses-action-error">{error}</Alert> : null}
+      {message ? <Alert tone="ok" testId="courses-action-msg">{message}</Alert> : null}
+      {query.error ? <><Alert>{query.error.message}</Alert><Button variant="ghost" onClick={query.reload}>تلاش دوباره</Button></> : null}
+      {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت دوره‌ها…</p> : null}
       {showEnroll && can(P.coursesManage) ? (
         <form className="ds-card space-y-3 p-4" onSubmit={(e) => void enroll(e)} data-testid="courses-enroll-form">
           <SearchableCombobox
             label="خدمت دوره"
             options={serviceOptions}
             value={serviceId}
-            onChange={setServiceId}
+            onChange={(id) => { setServiceId(id); setVersionId(""); }}
             testId="courses-enroll-service"
           />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">
-              تعداد جلسات برنامه‌ریزی‌شده
-              <input
-                type="number"
-                className="ds-input mt-1"
-                min={1}
-                max={100}
-                value={planned}
-                onChange={(e) => setPlanned(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
-                data-testid="courses-enroll-planned"
-              />
-            </label>
-            <label className="text-sm">
-              فاصله (ماه جلالی)
-              <input
-                type="number"
-                className="ds-input mt-1"
-                min={1}
-                max={24}
-                value={intervalValue}
-                onChange={(e) => setIntervalValue(Math.min(24, Math.max(1, Number(e.target.value) || 1)))}
-                data-testid="courses-enroll-interval"
-              />
-            </label>
-          </div>
+          {templates.error ? <Alert>{templates.error.message}؛ ثبت دستی همچنان ممکن است.</Alert> : null}
+          <SelectField label="قالب دوره (اختیاری)" value={versionId} disabled={enrolling || templates.loading || !serviceId} data-testid="courses-enroll-template"
+            onChange={(e) => {
+              const id = e.target.value;
+              setVersionId(id);
+              const t = eligible.find((item) => item.template_version_id === id);
+              if (t && t.planned_sessions !== null && t.interval_value !== null && t.reminder_lead_days !== null && (t.interval_kind === "FIXED_DAYS" || t.interval_kind === "JALALI_CALENDAR_MONTH")) {
+                setPolicy({ planned_sessions: t.planned_sessions, interval_kind: t.interval_kind, interval_value: t.interval_value, reminder_lead_days: t.reminder_lead_days });
+              }
+            }}>
+            <option value="">ثبت دستی</option>
+            {eligible.map((t) => <option key={t.id} value={t.template_version_id!}>{t.template_name} — نسخه {t.version_no}</option>)}
+          </SelectField>
+          <CoursePolicyFields value={policy} onChange={setPolicy} disabled={enrolling} prefix="courses-enroll" />
           <Button
             type="submit"
             loading={enrolling}
-            disabled={enrolling || !serviceId}
+            disabled={blocked || !serviceId || !validCoursePolicy(policy)}
             title={!serviceId ? "انتخاب خدمت دوره الزامی است" : undefined}
             data-testid="courses-enroll-submit"
           >
@@ -198,12 +206,12 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           </Button>
         </form>
       ) : null}
-      {!query.loading && (query.data?.items.length ?? 0) === 0 && !showEnroll ? (
+      {!query.loading && !query.error && query.data && query.data.items.length === 0 && !showEnroll ? (
         <EmptyState
           title="دوره‌ای ثبت نشده"
           description={can(P.coursesManage) ? "با «ثبت دوره» دورهٔ پرداخت-هر-جلسه بسازید." : "دوره‌ای برای این بیمار ثبت نشده است."}
         />
-      ) : (query.data?.items.length ?? 0) > 0 ? (
+      ) : !query.error && (query.data?.items.length ?? 0) > 0 ? (
         <ul className="space-y-2">
           {(query.data?.items ?? []).map((c) => (
             <li key={c.id} className="ds-card px-4 py-3 text-sm" data-testid="patient-course-row">
@@ -216,6 +224,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                 </span>
                 <span className="text-[var(--ds-text-muted)]">پرداخت هر جلسه</span>
               </div>
+              <progress className="mt-2 w-full" max={c.planned_sessions} value={c.completed_session_count} aria-label="پیشرفت دوره" />
               <p className="mt-1 text-[var(--ds-text-muted)]">
                 فاصله: {c.interval_value}{" "}
                 {c.interval_kind === "FIXED_DAYS" ? "روز" : "ماه جلالی"} · یادآوری{" "}
@@ -226,7 +235,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   آخرین اتمام: {formatJalaliFromTehranYmd(c.last_completion_date_tehran)}
                 </p>
               ) : null}
-              {c.next_suggested_date_tehran ? (
+              {c.status === "ACTIVE" && c.next_suggested_date_tehran ? (
                 <p className="tabular-nums" data-testid="course-next-suggested">
                   پیشنهاد مراجعه بعدی: {formatJalaliFromTehranYmd(c.next_suggested_date_tehran)}
                 </p>
@@ -237,7 +246,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   {c.status === "ACTIVE" ? (
                     <Button
                       variant="ghost"
-                      disabled={busyId === c.id}
+                      disabled={blocked}
+                      data-testid="course-pause"
                       onClick={() => void pauseOrResume(c, "PAUSED")}
                     >
                       توقف
@@ -245,7 +255,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   ) : c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED" ? (
                     <Button
                       variant="ghost"
-                      disabled={busyId === c.id}
+                      disabled={blocked}
+                      data-testid="course-resume"
                       onClick={() => void pauseOrResume(c, "ACTIVE")}
                     >
                       ادامه
@@ -255,7 +266,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                     <>
                       <Button
                         variant="ghost"
-                        disabled={busyId === c.id}
+                        disabled={blocked}
                         onClick={() => void pauseOrResume(c, "REASSESSMENT_REQUIRED")}
                         data-testid="course-reassess"
                       >
@@ -263,8 +274,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                       </Button>
                       <Button
                         variant="danger"
-                        disabled={busyId === c.id}
-                        onClick={() => void pauseOrResume(c, "TERMINATED")}
+                        disabled={blocked}
+                        onClick={() => setTerminate(c)}
                         data-testid="course-terminate"
                       >
                         خاتمه
@@ -277,6 +288,9 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           ))}
         </ul>
       ) : null}
+      <ConfirmDialog open={!!terminate} title="خاتمه دوره درمان" tone="danger" confirmLabel="خاتمه دوره" busy={!!busyId} onCancel={() => { if (!busyId) setTerminate(null); }} onConfirm={() => { if (terminate) void pauseOrResume(terminate, "TERMINATED"); }} testId="course-terminate-confirm">
+        این دوره خاتمه می‌یابد و یادآوری‌های باز آن متوقف می‌شوند. سوابق جلسات باقی می‌مانند.
+      </ConfirmDialog>
     </section>
   );
 }

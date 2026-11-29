@@ -85,7 +85,8 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
     patient_id: created.patient_id, service_id: created.service_id,
     preferred_start_utc: "2027-01-01T09:00:00Z",
   } });
-  expect(invalid.status).toBe(422);
+  expect(invalid.status).toBe(400);
+  expect(invalid.body?.error).toBe("invalid_time_range");
 
   // Persisted OPEN -> CONTACTED -> OPEN -> EXPIRED; terminal cannot be reopened.
   await hit.getByTestId("waitlist-contact").click();

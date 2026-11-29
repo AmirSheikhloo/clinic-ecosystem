@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from clinic_ecosystem.application.shared.errors import Conflict, ValidationFailed
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound, PreconditionRequired, ValidationFailed
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.application.treatment_courses.service import TreatmentCourseService
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.treatment_courses import (
@@ -18,6 +20,11 @@ from clinic_ecosystem.infrastructure.persistence.treatment_courses import (
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.common import load_granted, require, require_any
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
+from clinic_ecosystem.infrastructure.persistence.services_catalog import SqlServicesCatalogRepository
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -41,6 +48,58 @@ class EnrollIn(BaseModel):
     template_version_id: UUID | None = None
     # Explicitly rejected if true — prepaid remains disabled.
     prepaid_entitlement_enabled: bool = False
+
+
+class TemplatePolicyIn(BaseModel):
+    planned_sessions: int = Field(ge=1, le=100)
+    interval_kind: Literal["JALALI_CALENDAR_MONTH", "FIXED_DAYS"]
+    interval_value: int = Field(ge=1, le=366)
+    reminder_lead_days: int = Field(default=2, ge=0, le=30)
+
+
+class TemplateCreateIn(TemplatePolicyIn):
+    service_id: UUID
+    template_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    template_name: str = Field(min_length=1, max_length=120)
+
+
+class TemplatePublishIn(TemplatePolicyIn):
+    expected_version: int = Field(ge=1)
+    template_name: str = Field(min_length=1, max_length=120)
+
+
+async def _course_scopes(principal: Principal, uow: Uow, granted: set[str]):
+    scopes = []
+    for permission in (perm.COURSES_VIEW, perm.COURSES_MANAGE):
+        if permission in granted:
+            scopes.extend(await load_scopes(principal, uow, permission))
+    return scopes
+
+
+async def _require_service(principal: Principal, uow: Uow, service_id: UUID):
+    require_object_scope(await load_scopes(principal, uow, perm.COURSES_MANAGE), service_id=service_id)
+    service = await SqlServicesCatalogRepository(uow.session).get_by_id(
+        tenant_id=principal.claims.tenant_id, service_id=service_id
+    )
+    if service is None or not service.is_active:
+        raise ValidationFailed("Service is not active", code="course_service_inactive")
+
+
+async def _publish_template_version(uow: Uow, *, tenant_id: UUID, template_id: UUID,
+                                    service_id: UUID, version: int, body: TemplatePolicyIn):
+    version_id = new_uuid7()
+    await uow.session.execute(text("""
+        INSERT INTO service_course_template_versions (
+          id, tenant_id, template_id, service_id, version_no, planned_sessions,
+          scheduling_mode, interval_kind, interval_value, reminder_lead_days,
+          billing_mode, published_at_utc
+        ) VALUES (:id, :tenant, :template, :service, :version, :planned,
+                  'ROLLING', :kind, :interval, :lead, 'PAY_PER_SESSION', :now)
+        """), dict(id=version_id, tenant=tenant_id, template=template_id, service=service_id,
+                  version=version, planned=body.planned_sessions, kind=body.interval_kind,
+                  interval=body.interval_value, lead=body.reminder_lead_days,
+                  now=datetime.now(timezone.utc)))
+    return {"id": str(template_id), "template_version_id": str(version_id), "version_no": version}
 
 
 class CompleteSessionIn(BaseModel):
@@ -80,6 +139,8 @@ async def list_patient_courses(
     rows = await store.list_courses_for_patient(
         tenant_id=principal.claims.tenant_id, patient_id=patient_id
     )
+    scopes = await _course_scopes(principal, uow, granted)
+    rows = [r for r in rows if SqlPermissionService(session=None).allows(scopes, service_id=r["service_id"])]
     return {
         "items": [
             {
@@ -115,7 +176,8 @@ async def list_patient_courses(
 
 
 @router.post("/enroll")
-async def enroll_course(body: EnrollIn, principal: Principal, uow: Uow) -> dict[str, Any]:
+async def enroll_course(body: EnrollIn, principal: Principal, uow: Uow,
+                        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> dict[str, Any]:
     granted = await load_granted(principal, uow)
     require(granted, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
@@ -124,20 +186,35 @@ async def enroll_course(body: EnrollIn, principal: Principal, uow: Uow) -> dict[
             "prepaid entitlement is disabled pending ratification",
             code="prepaid_disabled",
         )
-    svc = TreatmentCourseService(uow.session)
-    row = await svc.enroll_pay_per_session(
-        tenant_id=principal.claims.tenant_id,
-        patient_id=body.patient_id,
-        service_id=body.service_id,
-        template_version_id=body.template_version_id,
-        planned_sessions=body.planned_sessions,
-        interval_kind=body.interval_kind,
-        interval_value=body.interval_value,
-        reminder_lead_days=body.reminder_lead_days,
-        actor_user_id=principal.claims.user_id,
-    )
-    await uow.commit()
-    return row
+    await _require_service(principal, uow, body.service_id)
+    tenant_id = principal.claims.tenant_id
+    # The selected immutable version must belong to an active template and the service.
+    if body.template_version_id is not None:
+        version = (await uow.session.execute(text("""
+            SELECT v.id, v.planned_sessions, v.interval_kind, v.interval_value,
+                   v.reminder_lead_days, v.billing_mode, v.scheduling_mode
+            FROM service_course_template_versions v
+            JOIN service_course_templates t ON t.tenant_id=v.tenant_id AND t.id=v.template_id
+            WHERE v.tenant_id=:t AND v.id=:v AND v.service_id=:s AND t.is_active
+            """), {"t": tenant_id, "v": body.template_version_id, "s": body.service_id})).mappings().one_or_none()
+        if version is None or version["billing_mode"] != "PAY_PER_SESSION" or version["scheduling_mode"] != "ROLLING":
+            raise ValidationFailed("Template version unavailable", code="course_template_unavailable")
+    async def action():
+        row = await TreatmentCourseService(uow.session).enroll_pay_per_session(
+            tenant_id=tenant_id, patient_id=body.patient_id, service_id=body.service_id,
+            template_version_id=body.template_version_id, planned_sessions=body.planned_sessions,
+            interval_kind=body.interval_kind, interval_value=body.interval_value,
+            reminder_lead_days=body.reminder_lead_days, actor_user_id=principal.account.id,
+        )
+        return jsonable_encoder(row)
+    if idempotency_key is None:  # compatibility with existing disposable callers
+        result = await action()
+        await uow.commit()
+        return result
+    result, _ = await run_idempotent(uow, tenant_id=tenant_id,
+        principal_id=principal.claims.principal_id, scope="courses.enroll",
+        key=validate_key(idempotency_key), request_payload=body.model_dump(mode="json"), action=action)
+    return result
 
 
 @router.post("/{course_id}/sessions/complete")
@@ -151,6 +228,8 @@ async def complete_session(
     granted = await load_granted(principal, uow)
     require(granted, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
+    course = await SqlTreatmentCourseStore(uow.session).get_course(principal.claims.tenant_id, course_id)
+    require_object_scope(await load_scopes(principal, uow, perm.COURSES_MANAGE), service_id=course["service_id"])
     expected = _parse_if_match(if_match)
     svc = TreatmentCourseService(uow.session)
     result = await svc.record_session_completion(
@@ -186,7 +265,11 @@ async def course_lifecycle(
     granted = await load_granted(principal, uow)
     require(granted, perm.COURSES_MANAGE)
     await _require_courses_schema(uow)
+    course = await SqlTreatmentCourseStore(uow.session).get_course(principal.claims.tenant_id, course_id)
+    require_object_scope(await load_scopes(principal, uow, perm.COURSES_MANAGE), service_id=course["service_id"])
     expected = _parse_if_match(if_match)
+    if expected is None or expected < 1:
+        raise PreconditionRequired("Course version is required")
     svc = TreatmentCourseService(uow.session)
     row = await svc.set_lifecycle(
         tenant_id=principal.claims.tenant_id,
@@ -209,7 +292,7 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
             """
             SELECT t.id, t.service_id, t.template_code, t.template_name,
                    t.current_version_no, t.is_active,
-                   v.planned_sessions, v.interval_kind, v.interval_value,
+                   v.id AS template_version_id, v.planned_sessions, v.interval_kind, v.interval_value,
                    v.reminder_lead_days, v.billing_mode, v.scheduling_mode
             FROM service_course_templates t
             LEFT JOIN service_course_template_versions v
@@ -222,12 +305,16 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
         ),
         {"tenant_id": principal.claims.tenant_id},
     )
+    scopes = await _course_scopes(principal, uow, granted)
     items = []
     for r in result.mappings().all():
+        if not SqlPermissionService(session=None).allows(scopes, service_id=r["service_id"]):
+            continue
         items.append(
             {
                 "id": str(r["id"]),
                 "service_id": str(r["service_id"]),
+                "template_version_id": str(r["template_version_id"]) if r["template_version_id"] else None,
                 "template_code": r["template_code"],
                 "template_name": r["template_name"],
                 "version_no": r["current_version_no"],
@@ -236,12 +323,87 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
                 "interval_kind": r["interval_kind"],
                 "interval_value": r["interval_value"],
                 "reminder_lead_days": r["reminder_lead_days"],
-                "billing_mode": r["billing_mode"] or "PAY_PER_SESSION",
-                "scheduling_mode": r["scheduling_mode"] or "ROLLING",
+                "billing_mode": r["billing_mode"],
+                "scheduling_mode": r["scheduling_mode"],
                 "prepaid_enabled": False,
             }
         )
     return {"items": items, "prepaid_entitlement_enabled": False}
+
+
+@router.post("/templates")
+async def create_template(body: TemplateCreateIn, principal: Principal, uow: Uow,
+                          idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+    require(await load_granted(principal, uow), perm.COURSES_MANAGE)
+    await _require_courses_schema(uow)
+    await _require_service(principal, uow, body.service_id)
+    if not body.template_name.strip():
+        raise ValidationFailed("Template name required")
+    tenant = principal.claims.tenant_id
+    async def action():
+        template_id = new_uuid7()
+        now = datetime.now(timezone.utc)
+        inserted = await uow.session.execute(text("""
+            INSERT INTO service_course_templates (
+                id, tenant_id, service_id, template_code, template_name, current_version_no,
+                is_active, created_at_utc, updated_at_utc
+            ) VALUES (:id, :t, :s, :code, :name, 1, TRUE, :now, :now)
+            ON CONFLICT (tenant_id, template_code) DO NOTHING RETURNING id
+            """), dict(id=template_id, t=tenant, s=body.service_id, code=body.template_code.upper(),
+                       name=body.template_name.strip(), now=now))
+        if inserted.scalar_one_or_none() is None:
+            raise Conflict("Template code already exists", code="course_template_duplicate")
+        result = await _publish_template_version(uow, tenant_id=tenant, template_id=template_id,
+                                                 service_id=body.service_id, version=1, body=body)
+        await SqlAuditStore(uow.session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="course.template_created", target_type="course_template",
+            target_id=template_id, details={"version_no": 1})
+        return result
+    result, _ = await run_idempotent(uow, tenant_id=tenant, principal_id=principal.claims.principal_id,
+        scope="courses.template.create", key=validate_key(idempotency_key),
+        request_payload=body.model_dump(mode="json"), action=action)
+    return result
+
+
+@router.post("/templates/{template_id}/versions")
+async def publish_template(template_id: UUID, body: TemplatePublishIn, principal: Principal, uow: Uow,
+                           idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+    require(await load_granted(principal, uow), perm.COURSES_MANAGE)
+    await _require_courses_schema(uow)
+    if not body.template_name.strip():
+        raise ValidationFailed("Template name required")
+    tenant = principal.claims.tenant_id
+    head = (await uow.session.execute(text("""
+        SELECT service_id FROM service_course_templates WHERE tenant_id=:t AND id=:id
+        """), {"t":tenant,"id":template_id})).mappings().one_or_none()
+    if head is None:
+        raise NotFound("Template not found")
+    await _require_service(principal, uow, head["service_id"])
+    async def action():
+        row = (await uow.session.execute(text("""
+            SELECT service_id, current_version_no, is_active FROM service_course_templates
+            WHERE tenant_id=:t AND id=:id FOR UPDATE
+            """), {"t":tenant,"id":template_id})).mappings().one_or_none()
+        if row is None or not row["is_active"]:
+            raise Conflict("Template unavailable", code="course_template_unavailable")
+        if row["current_version_no"] != body.expected_version:
+            raise Conflict("Template version conflict", code="course_version_conflict")
+        version = body.expected_version + 1
+        result = await _publish_template_version(uow, tenant_id=tenant, template_id=template_id,
+                                                 service_id=row["service_id"], version=version, body=body)
+        await uow.session.execute(text("""
+            UPDATE service_course_templates SET current_version_no=:v, template_name=:name,
+              updated_at_utc=:now WHERE tenant_id=:t AND id=:id
+            """), dict(v=version, name=body.template_name.strip(), now=datetime.now(timezone.utc),
+                       t=tenant, id=template_id))
+        await SqlAuditStore(uow.session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="course.template_published", target_type="course_template",
+            target_id=template_id, details={"version_no": version})
+        return result
+    result, _ = await run_idempotent(uow, tenant_id=tenant, principal_id=principal.claims.principal_id,
+        scope="courses.template.publish", key=validate_key(idempotency_key),
+        request_payload={"template_id": str(template_id), **body.model_dump(mode="json")}, action=action)
+    return result
 
 
 @router.get("/health/synthetic-reminders")

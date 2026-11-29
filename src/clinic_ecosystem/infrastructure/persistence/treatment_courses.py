@@ -85,7 +85,7 @@ class SqlTreatmentCourseStore:
                   c.completed_session_count, c.status, c.billing_mode,
                   c.next_suggested_date_tehran, c.last_completion_date_tehran,
                   c.interval_kind, c.interval_value, c.reminder_lead_days,
-                  c.aggregate_version
+                  c.aggregate_version, c.template_version_id
                 FROM treatment_courses c
                 JOIN services s
                   ON s.tenant_id = c.tenant_id AND s.id = c.service_id
