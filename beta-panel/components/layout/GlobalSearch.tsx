@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { apiJson, buildQuery } from "@/lib/api";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import {
   SEARCH_KIND_LABEL,
   SEARCH_MIN_LENGTH,
@@ -23,7 +24,7 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
 
-  const term = query.trim();
+  const term = normalizeInputDigits(query).trim();
   const searchable = term.length >= SEARCH_MIN_LENGTH;
 
   useEffect(() => {
@@ -99,7 +100,7 @@ export function GlobalSearch() {
         value={query}
         data-testid="global-search-input"
         onChange={(event) => {
-          setQuery(event.target.value);
+          setQuery(normalizeInputDigits(event.target.value));
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
