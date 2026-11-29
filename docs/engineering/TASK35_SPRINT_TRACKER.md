@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `9925bbf` (soft-nav e2e 20 PASS)
+**Last updated:** 2026-11-29 · tip `10d750b` (soft-nav e2e 20 PASS)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -159,3 +159,4 @@
 | checkpoint-72 | 1e3eec6 | R-043: staff q URL writeback; remaining course/inventory/notification FA codes |
 | checkpoint-73 | 10ebbe8 | Desk catalog focus throttle; access account search digit normalize |
 | checkpoint-74 | 9925bbf | Deeplink e2e +2 (patients register, catalog q); Task35 batch **20 PASS** |
+| checkpoint-75 | 10d750b | Finance/waitlist status URL soft-nav |

@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `9925bbf`
+**Tip at last draft update:** `10d750b`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -61,6 +61,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - R-042: catalog `q` soft-nav writeback; Services/Resources admin initialQuery sync; Ops depts VIEW|MANAGE fetch; global search staff_kind FA; patients `?register=` sync; desk stage reset on patient switch; desk catalog reload on focus
 - R-043: staff list `q` URL soft-nav writeback; expanded Persian error map for courses/inventory/correction/notifications
 - Desk catalog focus reload throttled to 30s; access account search digit normalize
+- Finance/waitlist `status` URL soft-nav
 - Task35 Playwright deeplinks +2 (`?register=`, catalog `q`); local batch **20 PASS** on rebuilt panel
 - patient_balance pages all POSTED invoices; invoice list projects service_id for scope
 - Desk strips `?patient=` on clear; service deep-link clears when param removed
