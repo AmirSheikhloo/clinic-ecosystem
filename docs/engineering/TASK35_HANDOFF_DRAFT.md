@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `46e721e`
+**Tip at last draft update:** `15d2594`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -22,8 +22,11 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Mobile logout via shared LogoutButton; topbar overflow visible for NotificationBell
 - Session reload after access mutations
 - Appointment channel/pool **server** filters on management list (accurate totals); terminal rows read-only
-- List status filter writeback into appointments URL (including اتاق انتظار)
+- List status + service/resource filter writeback into appointments URL (including اتاق انتظار); list↔calendar filter alignment
+- Eligibility list shows practitioner resource names
+- Audit target column uses type label (UUID in tooltip only)
 - Persian operator copy polish (waitlist, multi-cart, print history time, invoice “بدون شماره”)
+- Extra FA error maps for management/dashboard filter codes
 - Soft-nav deep links: catalog `q`, appointments `view/date/status/open`, finance `patient`
 - Audit operation + target filters + Persian labels for finance/waitlist/ops
 - Phone Persian/Arabic digit normalization; insurance local-note honesty
