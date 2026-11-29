@@ -297,11 +297,22 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               </label>
             </>
           ) : null}
+          {(() => {
+            const checkoutBlocked = busy
+              ? "در حال ارسال درخواست…"
+              : !patient
+                ? "ابتدا بیمار را انتخاب کنید"
+                : lines.length === 0
+                  ? "حداقل یک خدمت یا قلم صورتحساب لازم است"
+                  : undefined;
+            return (
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="primary"
-              disabled={busy || lines.length === 0 || !patient}
+              disabled={Boolean(checkoutBlocked)}
+              title={checkoutBlocked}
+              aria-disabled={Boolean(checkoutBlocked)}
               onClick={() => void checkout(canPay && payMethod !== "NONE" ? "pay" : "post_only")}
               data-testid="cashier-checkout"
             >
@@ -311,14 +322,23 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               <Button
                 type="button"
                 variant="ghost"
-                disabled={busy || lines.length === 0 || !patient}
+                disabled={Boolean(checkoutBlocked)}
+                title={checkoutBlocked}
+                aria-disabled={Boolean(checkoutBlocked)}
                 onClick={() => void checkout("post_only")}
                 data-testid="cashier-post-only"
               >
                 فقط ثبت صورتحساب
               </Button>
             ) : null}
+            {checkoutBlocked ? (
+              <p className="basis-full text-xs text-[var(--ds-text-muted)]" data-testid="cashier-disabled-hint">
+                {checkoutBlocked}
+              </p>
+            ) : null}
           </div>
+            );
+          })()}
         </div>
       ) : null}
 
