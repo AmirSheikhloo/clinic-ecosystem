@@ -14,7 +14,11 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { formatTehran } from "@/lib/client";
-import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
+import {
+  financialStatusFa,
+  invoiceLifecycleFa,
+  paymentMethodFa,
+} from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
@@ -172,7 +176,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
             ? "PARTIAL"
             : "PAID";
   const blockRepayAfterRefund = refundedTotal > 0 && paid <= 0;
-  const methodLabel = (method: string) => ({ CASH: "نقدی", POS: "کارت‌خوان", CARD_TO_CARD: "کارت‌به‌کارت" })[method] ?? method;
+  const methodLabel = (method: string) => paymentMethodFa(method);
 
   function resetOp() {
     setOpOverride(null);
