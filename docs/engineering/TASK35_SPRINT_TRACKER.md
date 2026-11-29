@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `c8b41b8`
+**Last updated:** 2026-11-29 · tip `de67456`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -109,3 +109,5 @@
 | checkpoint-25 | c8b41b8 | desk-open-list; finance invoice labels; Collapsible a11y; 87 screenshots |
 
 | checkpoint-26 | 7b6872a | Eligibility upsert form; cashier disabled hints |
+
+| checkpoint-27 | de67456 | ops eligibility e2e PASS on preview |
