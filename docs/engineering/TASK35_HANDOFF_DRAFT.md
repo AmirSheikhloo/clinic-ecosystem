@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `25c3a0c`
+**Tip at last draft update:** `56c3a29`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -83,11 +83,12 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 - Frontend unit: **134 PASS** (includes `insurance-catalog` coverageKindFa)
 - Typecheck: clean
-- Playwright Task35 focused (rebuilt side panel → disposable API): **16 PASS**
+- Playwright Task35 focused (rebuilt side panel → disposable API): **17 PASS** (incl. cancel-panel)
 - CI on tip `25c3a0c`: in flight (M0/M1/BETA-01B); prior green on `fcb9193`
 - Screenshots **89**; warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 - R-027–R-031: desk afterCheckoutCleared; stage gates; insurance/VOIDED/no_show FA; finance refundable/page clear; waitlist VIEW|MANAGE; staff trim; group startIso; dash hash write
 - R-032: multi-cart booking binds cleared on checkout/patient clear; finance FA error codes; stage-3 gate e2e
+- Scenario 07 CancelPanel coded-reason gate e2e; EXPIRED_HOLD terminal ops; screenshots 91
 
 ## Next unfinished workstreams
 
