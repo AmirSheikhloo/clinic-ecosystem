@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
@@ -117,6 +117,33 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
   const [lastJobId, setLastJobId] = useState<string | null>(null);
   const [lastServerJobId, setLastServerJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [serverHistory, setServerHistory] = useState<
+    Array<{ id: string; job_kind: string; status: string; created_at_utc: string }>
+  >([]);
+  const [historyTick, setHistoryTick] = useState(0);
+
+  const historyInvoiceId = useMemo(
+    () => invoices.map((i) => i.invoiceId).find((id) => isUuid(id)) ?? null,
+    [invoices],
+  );
+
+  useEffect(() => {
+    if (!historyInvoiceId) {
+      setServerHistory([]);
+      return;
+    }
+    let cancelled = false;
+    void apiJson<{ items: Array<{ id: string; job_kind: string; status: string; created_at_utc: string }> }>(
+      `/api/v1/finance/invoices/${historyInvoiceId}/print-jobs`,
+      { fallbackMessage: "بارگذاری سابقه چاپ ناموفق بود" },
+    ).then((result) => {
+      if (cancelled) return;
+      setServerHistory(result.ok ? (result.data.items ?? []).slice(0, 5) : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [historyInvoiceId, historyTick]);
 
   const enrolled = profile.health === "ENROLLED";
 
@@ -144,11 +171,24 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
     });
     if (persisted.ok) {
       setLastServerJobId(persisted.serverJobId);
+      setHistoryTick((v) => v + 1);
       return persisted.serverJobId;
     }
     // Local spool remains authoritative for the UI; server record is best-effort.
     return null;
   }
+
+  const JOB_KIND_FA: Record<string, string> = {
+    RECEIPT: "رسید",
+    TEST: "آزمایشی",
+    BATCH_ITEM: "دسته‌ای",
+    REPRINT: "چاپ مجدد",
+  };
+  const JOB_STATUS_FA: Record<string, string> = {
+    SPOOLED: "صف",
+    PRINTED: "چاپ‌شده",
+    FAILED: "ناموفق",
+  };
 
   async function runTestPrint() {
     setBusy(true);
@@ -401,6 +441,20 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
         <p className="ds-hint text-xs" data-testid="printer-enroll-hint">
           ابتدا چاپ آزمایشی را با موفقیت انجام دهید تا چاپ عادی بدون دیالوگ دستگاه مجاز شود.
         </p>
+      ) : null}
+
+      {serverHistory.length > 0 ? (
+        <ul className="space-y-1 text-xs text-[var(--ds-text-muted)]" data-testid="printer-server-history">
+          {serverHistory.map((job) => (
+            <li key={job.id} className="flex flex-wrap gap-2 tabular-nums">
+              <span>{JOB_KIND_FA[job.job_kind] ?? "چاپ"}</span>
+              <span>· {JOB_STATUS_FA[job.status] ?? job.status}</span>
+              <span className="truncate" title={job.id}>
+                · {job.id.slice(0, 8)}
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {message ? (
