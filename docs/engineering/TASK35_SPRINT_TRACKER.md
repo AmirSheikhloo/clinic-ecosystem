@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `77df3c4`
+**Last updated:** 2026-11-29 · tip `a33dd19`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -17,7 +17,7 @@
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
 | WS03 | Reception desk | IMPLEMENTED | Multi-cart appointment binding; phone normalize; stage honesty | |
-| WS04 | Patient registration / identification | IMPLEMENTED | Phone Persian/Arabic digit normalize; national-id checksum; string-safe phones | |
+| WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
 | WS07 | Calendar (D/W/M) | IMPLEMENTED | Soft-nav sync; day now-indicator; existing lane overlap layout | e6eb637 |
@@ -36,7 +36,7 @@
 | WS20 | Service catalog | PARTIALLY COMPLETED | Soft-nav q sync; manage deep-link carries search | |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | IMPLEMENTED | Department create + online closures form | |
-| WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links: appointments open, finance patient, catalog q, notifications | |
+| WS23 | Global search / notifications / nav | IMPLEMENTED | Deep-links + Persian digit normalize in global/desk/directory/list/dashboard search | a33dd19 |
 | WS24 | Reporting / audit | PARTIALLY COMPLETED | Audit operation+target filters; operational reports remain dashboard/finance summary | |
 | WS25 | Design system / a11y | PARTIALLY COMPLETED | Dialog focus trap exists; overflow/clip; continue shared a11y | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; expanded overflow e2e; 83 screenshots across viewports | beeefc5 |
@@ -97,3 +97,5 @@
 | checkpoint-19 | 5152a23 | Inventory return; PO checklist; perf medians; 83 screenshots |
 
 | checkpoint-20 | 77df3c4 | Focused Playwright PASS on rebuilt preview; overflow PASS |
+
+| checkpoint-21 | a33dd19 | Cross-workspace Persian digit normalize for search inputs |
