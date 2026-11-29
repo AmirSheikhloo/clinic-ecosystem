@@ -78,6 +78,7 @@ export function DeskView() {
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
   const [billableItems, setBillableItems] = useState<BillableItem[]>([]);
+  const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
 
@@ -99,6 +100,19 @@ export function DeskView() {
       cancelled = true;
     };
   }, [status, can]);
+
+  useEffect(() => {
+    const booking = desk.lastBooking;
+    const patientId = desk.selectedPatient?.patient_profile_id;
+    if (!booking || !patientId) return;
+    setBookingBinds((prev) => ({
+      ...prev,
+      [patientId]: {
+        appointmentId: booking.appointmentId,
+        lines: booking.lines,
+      },
+    }));
+  }, [desk.lastBooking, desk.selectedPatient?.patient_profile_id]);
 
   if (desk.bootError) {
     return (
@@ -336,6 +350,7 @@ export function DeskView() {
 
           {showMulti || cartSlots.length > 0 ? (
             <MultiPatientCartPanel
+              bookingsByPatientId={bookingBinds}
               slots={cartSlots}
               activePatientId={desk.selectedPatient?.patient_profile_id ?? null}
               onSelectPatient={(id) => {

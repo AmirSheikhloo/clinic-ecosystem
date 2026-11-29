@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson } from "@/lib/api";
 import { allocateFixedDiscountIrr, CheckoutIntentStore } from "@/lib/checkout-intent";
+import { appointmentIdForLine } from "./checkout-line-binding";
 import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
@@ -36,20 +37,6 @@ type CheckoutResult = {
   applied_irr?: number;
   unapplied_credit_irr?: number;
 };
-
-function appointmentIdForLine(
-  line: DraftServiceLine,
-  lastBooking: BookedSummary | null | undefined,
-): string | null {
-  if (!lastBooking) return null;
-  const fromLines = lastBooking.lines?.find(
-    (item) => item.serviceId === line.serviceId || item.clientLineId === line.key,
-  );
-  if (fromLines) return fromLines.appointmentId;
-  if (lastBooking.lines?.length === 1) return lastBooking.lines[0].appointmentId;
-  if (!lastBooking.lines?.length) return lastBooking.appointmentId;
-  return null;
-}
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
 export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared }: Props) {

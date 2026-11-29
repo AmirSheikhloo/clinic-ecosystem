@@ -14,11 +14,14 @@ import { buildThermalReceiptText, simulatedThermalPrint } from "@/features/print
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { tehranTodayYmd } from "@/lib/tehran";
 import { insuranceLabel } from "./insurance-catalog";
+import { appointmentIdForLine, type BookingLineBind } from "./checkout-line-binding";
 import type { CartPatientSlot, MultiPatientSettlementResult } from "./multi-patient-cart";
 
 type Props = {
   slots: CartPatientSlot[];
   activePatientId: string | null;
+  /** Last successful booking per patient — used to bind lines to appointment ids. */
+  bookingsByPatientId?: Record<string, BookingLineBind | null | undefined>;
   onSelectPatient: (patientId: string) => void;
   onRemovePatient: (patientId: string) => void;
   onRemoveLine: (patientId: string, lineKey: string) => void;
@@ -32,6 +35,7 @@ type Props = {
 export function MultiPatientCartPanel({
   slots,
   activePatientId,
+  bookingsByPatientId = {},
   onSelectPatient,
   onRemovePatient,
   onRemoveLine,
@@ -63,14 +67,18 @@ export function MultiPatientCartPanel({
     const grosses = slot.lines.map((l) => l.priceIrr);
     const discounts = allocateFixedDiscountIrr(grosses, 0);
     const payable = grosses.reduce((s, g, i) => s + g - discounts[i], 0);
-    const lines = slot.lines.map((line, idx) => ({
-      service_id: line.serviceId,
-      appointment_id: null as string | null,
-      description: line.serviceName,
-      discount_amount: discounts[idx] ?? 0,
-      discount_percent_bps: null as number | null,
-      charge_without_service_reason: "desk_manual_charge_authorized",
-    }));
+    const booking = bookingsByPatientId[slot.patient.patient_profile_id];
+    const lines = slot.lines.map((line, idx) => {
+      const appointmentId = appointmentIdForLine(line, booking ?? null);
+      return {
+        service_id: line.serviceId,
+        appointment_id: appointmentId,
+        description: line.serviceName,
+        discount_amount: discounts[idx] ?? 0,
+        discount_percent_bps: null as number | null,
+        charge_without_service_reason: appointmentId == null ? "desk_manual_charge_authorized" : null,
+      };
+    });
     const body = {
       patient_id: slot.patient.patient_profile_id,
       post: true,

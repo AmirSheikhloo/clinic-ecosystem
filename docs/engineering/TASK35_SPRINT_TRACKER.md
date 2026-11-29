@@ -16,7 +16,7 @@
 |----|-------|--------|-------|-----|
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
-| WS03 | Reception desk | PARTIALLY COMPLETED | Insurance/billable/cart truthfulness clarified | |
+| WS03 | Reception desk | IMPLEMENTED | Multi-cart appointment binding; phone normalize; stage honesty | |
 | WS04 | Patient registration / identification | IMPLEMENTED | Phone Persian/Arabic digit normalize; national-id checksum; string-safe phones | |
 | WS05 | Patient management / profile | IMPLEMENTED | Soft-nav guard; history→open appointment; finance deep-link | |
 | WS06 | Appointment list | TESTED | Client-side channel/pool filters (API has no query); terminal rows read-only in list/bulk | c44ce32 |
@@ -89,3 +89,5 @@
 | checkpoint-15 | e9f14be | Responsive overflow-x clip + expanded overflow e2e paths |
 
 | checkpoint-16 | e6eb637 | Day timeline now-indicator |
+
+| checkpoint-17 | (pending) | Multi-patient cart binds appointment ids; FE unit 120 |
