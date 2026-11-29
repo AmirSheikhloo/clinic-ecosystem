@@ -57,8 +57,16 @@
   }
 
   .ds-dialog-body {
-    overflow-y: auto;
+    overflow: auto;
+    min-width: 0;
     padding: 1.25rem;
+  }
+
+  .ds-drawer .ds-btn {
+    white-space: normal;
+    min-width: 0;
+    height: auto;
+    min-height: var(--ds-control-height);
   }
 
   .ds-drawer {

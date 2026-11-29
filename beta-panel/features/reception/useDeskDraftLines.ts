@@ -49,6 +49,11 @@ export function useDeskDraftLines() {
     setDraftLines([]);
   }
 
+  /** Queue an explicit booked line for cashier without clearing the live form. */
+  function ensureDraftLine(line: DraftServiceLine) {
+    setDraftLines((prev) => (prev.some((item) => item.key === line.key) ? prev : [...prev, line]));
+  }
+
   function liveDraftLine(args: BuildArgs): DraftServiceLine | null {
     return buildLine(args, "draft");
   }
@@ -60,6 +65,7 @@ export function useDeskDraftLines() {
   return {
     draftLines,
     addDraftLine,
+    ensureDraftLine,
     removeDraftLine,
     clearDraftLines,
     liveDraftLine,

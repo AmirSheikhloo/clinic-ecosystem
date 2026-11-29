@@ -22,6 +22,7 @@ export function useReceptionDesk() {
     selectedPatient: patients.selectedPatient,
     draftLines: drafts.draftLines,
     clearDraftLines: drafts.clearDraftLines,
+    ensureDraftLine: drafts.ensureDraftLine,
   });
 
   /** Next-patient shortcut: keeps service and resources, clears patient, time and banners. */

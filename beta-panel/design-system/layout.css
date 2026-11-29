@@ -234,7 +234,17 @@
     min-width: var(--ds-topbar-account-track);
     max-width: var(--ds-topbar-account-track);
     min-height: 2.5rem;
-    overflow: hidden;
+    /* Keep visible so NotificationBell panel is not clipped by the sticky header. */
+    overflow: visible;
+  }
+
+  @media (max-width: 47.99rem) {
+    .ds-topbar-account {
+      /* Bell-only track while the user chip is hidden. */
+      width: 2.75rem;
+      min-width: 2.75rem;
+      max-width: 2.75rem;
+    }
   }
 
   .ds-topbar-user {

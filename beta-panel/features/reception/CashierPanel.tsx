@@ -42,8 +42,9 @@ type CheckoutResult = {
 export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
-  const all = draft ? [...lines, draft] : lines;
-  const previewTotal = all.reduce((sum, line) => sum + line.priceIrr, 0);
+  // Preview and submit use the same queued lines — live draft is display-only until added.
+  const checkoutLines = lines;
+  const previewTotal = checkoutLines.reduce((sum, line) => sum + line.priceIrr, 0);
   const [discountFixed, setDiscountFixed] = useState(0);
   const [discountBps, setDiscountBps] = useState(0);
   const [payMethod, setPayMethod] = useState<"CASH" | "POS" | "NONE">("CASH");
@@ -62,14 +63,15 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
   const canPay = canPost && can(P.financeReceiptRecord);
   const canDiscount = can(P.financeDiscount);
+  const unsavedDraft = Boolean(draft);
 
   const fixedCuts =
     canDiscount && discountFixed > 0
       ? allocateFixedDiscountIrr(
-          all.map((line) => line.priceIrr),
+          checkoutLines.map((line) => line.priceIrr),
           discountFixed,
         )
-      : all.map(() => 0);
+      : checkoutLines.map(() => 0);
   const bpsCut = canDiscount && discountBps > 0 ? Math.floor((previewTotal * discountBps) / 10_000) : 0;
   // Preview matches submission: either fixed OR percent (not both) — server rejects combine.
   const usingFixed = discountFixed > 0;
@@ -80,7 +82,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   );
 
   async function checkout(mode: "post_only" | "pay") {
-    if (!patient || lines.length === 0 || busy) return;
+    if (!patient || checkoutLines.length === 0 || busy || unsavedDraft) return;
     if (mode === "pay" && !canPay) return;
     if (mode === "post_only" && !canPost) return;
     if (discountFixed > 0 && discountBps > 0) {
@@ -90,7 +92,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     setBusy(true);
     setError(null);
 
-    const submittedLines = lines.map((line, idx) => ({
+    const submittedLines = checkoutLines.map((line, idx) => ({
       service_id: line.serviceId,
       appointment_id: appointmentIdForLine(line, lastBooking),
       description: line.serviceName,
@@ -116,7 +118,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
     const intentKey = intentStore.current.keyFor({
       patientId: patient.patient_profile_id,
-      lineServiceIds: lines.map((l) => l.serviceId),
+      lineServiceIds: checkoutLines.map((l) => l.serviceId),
       lineAppointmentIds: submittedLines.map((l) => l.appointment_id),
       discountFixed: usingFixed ? discountFixed : 0,
       discountBps: usingBps ? discountBps : 0,
@@ -166,11 +168,11 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
           {patient ? `${patient.first_name} ${patient.last_name}` : "—"}
         </span>
       </p>
-      {all.length === 0 ? (
+      {checkoutLines.length === 0 && !draft ? (
         <p className="ds-hint">هنوز خدمتی به پیش‌فاکتور اضافه نشده است.</p>
       ) : (
         <ul className="space-y-2" data-testid="invoice-lines">
-          {all.map((line) => (
+          {checkoutLines.map((line) => (
             <li
               key={line.key}
               className="rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] px-3 py-2 text-sm"
@@ -185,7 +187,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                 </div>
                 <div className="shrink-0 text-end">
                   <p className="tabular-nums font-medium">{formatCount(line.priceIrr)}</p>
-                  {onRemove && !line.key.startsWith("draft-") ? (
+                  {onRemove ? (
                     <button
                       type="button"
                       className="text-xs text-[var(--ds-danger)]"
@@ -199,6 +201,20 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               </div>
             </li>
           ))}
+          {draft ? (
+            <li
+              className="rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-border-strong)] px-3 py-2 text-sm"
+              data-testid="invoice-live-draft"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{draft.serviceName}</p>
+                  <p className="text-xs text-[var(--ds-text-muted)]">هنوز به پیش‌فاکتور اضافه نشده — در جمع صندوق لحاظ نمی‌شود</p>
+                </div>
+                <p className="shrink-0 tabular-nums font-medium">{formatCount(draft.priceIrr)}</p>
+              </div>
+            </li>
+          ) : null}
         </ul>
       )}
 
@@ -302,9 +318,11 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               ? "در حال ارسال درخواست…"
               : !patient
                 ? "ابتدا بیمار را انتخاب کنید"
-                : lines.length === 0
-                  ? "حداقل یک خدمت یا قلم صورتحساب لازم است"
-                  : undefined;
+                : unsavedDraft
+                  ? "ابتدا خدمت جاری را با «افزودن به صورتحساب» ثبت کنید"
+                  : checkoutLines.length === 0
+                    ? "حداقل یک خدمت یا قلم صورتحساب لازم است"
+                    : undefined;
             return (
           <div className="flex flex-wrap gap-2">
             <Button

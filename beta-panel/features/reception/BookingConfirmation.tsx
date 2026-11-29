@@ -6,10 +6,15 @@ import { Icon } from "@/components/ui/Icon";
 import { formatTehran, tehranYmdOf } from "@/lib/client";
 import type { BookedSummary } from "./useDeskBookingState";
 
-type Props = { message: string; booking: BookedSummary; onNext: () => void };
+type Props = {
+  message: string;
+  booking: BookedSummary;
+  onNext: () => void;
+  onContinueToCashier?: () => void;
+};
 
 /** Success summary shown after a booking; it keeps the form intact so a repeat submit replays safely. */
-export function BookingConfirmation({ message, booking, onNext }: Props) {
+export function BookingConfirmation({ message, booking, onNext, onContinueToCashier }: Props) {
   const trackingCode = message.match(/کد پیگیری: ([0-9a-f-]{36})/i)?.[1] ?? booking.appointmentId;
   return (
     <section className="ds-alert ds-alert-ok flex-col !items-stretch gap-3" role="status" data-testid="desk-status" aria-label="نتیجهٔ ثبت نوبت">
@@ -30,6 +35,11 @@ export function BookingConfirmation({ message, booking, onNext }: Props) {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {onContinueToCashier ? (
+          <Button icon="wallet" onClick={onContinueToCashier} data-testid="desk-continue-cashier">
+            ادامه به صندوق
+          </Button>
+        ) : null}
         <Button icon="user" onClick={onNext} data-testid="desk-next-patient">
           بیمار بعدی
         </Button>

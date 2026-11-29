@@ -159,7 +159,19 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
   const payable = serviceLine?.patient_payable_amount ?? 0;
   const outstanding = Math.max(0, payable - paid);
-  const paymentStatus = paid <= 0 ? "UNPAID" : outstanding > 0 ? "PARTIAL" : "PAID";
+  const refundedTotal = refundHistory.reduce((sum, item) => sum + item.amount_irr, 0);
+  // After REVERSE-before-refund, outstanding can reopen as UNPAID — surface refund state and block silent re-pay.
+  const paymentStatus =
+    refundedTotal > 0 && outstanding <= 0
+      ? "FULL_REFUND"
+      : refundedTotal > 0 && paid <= 0
+        ? "PARTIAL_REFUND"
+        : paid <= 0
+          ? "UNPAID"
+          : outstanding > 0
+            ? "PARTIAL"
+            : "PAID";
+  const blockRepayAfterRefund = refundedTotal > 0 && paid <= 0;
   const methodLabel = (method: string) => ({ CASH: "نقدی", POS: "کارت‌خوان", CARD_TO_CARD: "کارت‌به‌کارت" })[method] ?? method;
 
   function resetOp() {
@@ -175,7 +187,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
     can(P.financeReceiptRecord) &&
     outstanding > 0 &&
     detail.data?.status === "POSTED" &&
-    !!target;
+    !!target &&
+    !blockRepayAfterRefund;
 
   async function postDraftInvoice() {
     if (!detail.data || busy || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
@@ -454,6 +467,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
                 </section>
                 {target?.intent === "pay" && outstanding <= 0 ? (
                   <p className="ds-hint" data-testid="finance-drawer-pay-none">مانده‌ای برای دریافت وجود ندارد.</p>
+                ) : null}
+                {blockRepayAfterRefund ? (
+                  <p className="ds-hint" role="status" data-testid="finance-drawer-repay-blocked">
+                    برای این خدمت استرداد ثبت شده است؛ دریافت مجدد از این کشوی سریع غیرفعال است تا از وصول دوبارهٔ اشتباه جلوگیری شود.
+                  </p>
                 ) : null}
                 {op === "refund" && !refundEligible ? (
                   <p className="ds-hint" role="status">برای این خدمت، مبلغ برگشت‌خورده‌ای که هنوز مسترد نشده باشد وجود ندارد.</p>

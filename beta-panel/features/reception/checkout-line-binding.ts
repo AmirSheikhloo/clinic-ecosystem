@@ -7,19 +7,19 @@ export type BookingLineBind = {
 };
 
 /**
- * Prefer an explicit line match (service or client key), then a single-line booking,
- * then the booking's primary appointment id. Returns null when no safe bind exists.
+ * Prefer an explicit line match (client key, then service). A single-line booking may
+ * bind that appointment. Never blanket-apply a bare appointmentId to unrelated lines.
  */
 export function appointmentIdForLine(
   line: DraftServiceLine,
   lastBooking: BookingLineBind | null | undefined,
 ): string | null {
   if (!lastBooking) return null;
-  const fromLines = lastBooking.lines?.find(
-    (item) => item.serviceId === line.serviceId || item.clientLineId === line.key,
-  );
-  if (fromLines) return fromLines.appointmentId;
-  if (lastBooking.lines?.length === 1) return lastBooking.lines[0].appointmentId;
-  if (!lastBooking.lines?.length) return lastBooking.appointmentId;
+  const booked = lastBooking.lines ?? [];
+  const byClient = booked.find((item) => item.clientLineId === line.key);
+  if (byClient) return byClient.appointmentId;
+  const byService = booked.find((item) => item.serviceId === line.serviceId);
+  if (byService) return byService.appointmentId;
+  if (booked.length === 1) return booked[0].appointmentId;
   return null;
 }

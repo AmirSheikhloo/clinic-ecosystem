@@ -31,7 +31,7 @@ test("appointmentIdForLine matches by client line key", () => {
   assert.equal(id, "appt-c");
 });
 
-test("appointmentIdForLine uses sole booking line or primary id", () => {
+test("appointmentIdForLine uses sole booking line but not a bare primary id", () => {
   assert.equal(
     appointmentIdForLine(line({ key: "k", serviceId: "s" }), {
       appointmentId: "only",
@@ -41,7 +41,7 @@ test("appointmentIdForLine uses sole booking line or primary id", () => {
   );
   assert.equal(
     appointmentIdForLine(line({ key: "k", serviceId: "s" }), { appointmentId: "primary" }),
-    "primary",
+    null,
   );
 });
 

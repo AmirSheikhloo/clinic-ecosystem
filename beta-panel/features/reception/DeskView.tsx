@@ -196,7 +196,12 @@ export function DeskView() {
       />
 
       {desk.message && desk.lastBooking ? (
-        <BookingConfirmation message={desk.message} booking={desk.lastBooking} onNext={startNext} />
+        <BookingConfirmation
+          message={desk.message}
+          booking={desk.lastBooking}
+          onNext={startNext}
+          onContinueToCashier={() => setStage(3)}
+        />
       ) : desk.message ? (
         <Alert tone="ok" testId="desk-status">
           {desk.message}
@@ -374,7 +379,7 @@ export function DeskView() {
         </div>
 
         <aside
-          className="xl:sticky xl:top-4 space-y-4 min-w-0"
+          className="xl:sticky xl:top-[calc(var(--ds-header-height)+0.5rem)] space-y-4 min-w-0"
           aria-label="سبد و صندوق زنده"
           data-testid="desk-cart-column"
         >

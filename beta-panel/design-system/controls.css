@@ -351,7 +351,9 @@
     gap: 0.45rem;
   }
   .ds-day-search {
-    width: clamp(14rem, 22vw, 17rem);
+    width: min(100%, 17rem);
+    min-width: 0;
+    flex: 1 1 12rem;
     height: var(--ds-control-height);
   }
   .ds-schedule-toolbar-actions .ds-dashboard-clear,
@@ -471,6 +473,17 @@
     align-items: center;
     gap: 0.75rem;
     padding-block: 0.5rem;
+  }
+  @media (max-width: 40rem) {
+    .ds-pagination-footer {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      text-align: center;
+    }
+    .ds-pagination-range,
+    .ds-pagination-size {
+      justify-self: center;
+    }
   }
   .ds-pagination-range { justify-self: start; font-size: 0.8125rem; color: var(--ds-text-muted); }
   .ds-pagination-pages {
@@ -682,6 +695,8 @@
 
   .ds-segmented {
     display: inline-flex;
+    max-width: 100%;
+    flex-wrap: wrap;
     border: 1px solid var(--ds-border-strong);
     border-radius: var(--ds-radius-md);
     background: var(--ds-surface-muted);
@@ -689,6 +704,8 @@
   }
 
   .ds-segmented > button {
+    flex: 1 1 auto;
+    min-width: 0;
     min-height: calc(var(--ds-control-height-sm) - 2px);
     border-radius: calc(var(--ds-radius-md) - 2px);
     padding: 0.15rem 0.85rem;

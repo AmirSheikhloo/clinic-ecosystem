@@ -28,6 +28,7 @@ type Inputs = {
   selectedPatient: Patient | null;
   draftLines?: DraftServiceLine[];
   clearDraftLines?: () => void;
+  ensureDraftLine?: (line: DraftServiceLine) => void;
 };
 
 const replayNote = (replayed?: boolean) => (replayed ? " (بازیابی تکرار)" : "");
@@ -40,6 +41,7 @@ export function useDeskSubmit({
   selectedPatient,
   draftLines = [],
   clearDraftLines,
+  ensureDraftLine,
 }: Inputs) {
   const router = useRouter();
   const { setError, setMessage } = feedback;
@@ -91,6 +93,26 @@ export function useDeskSubmit({
       replayed: !!flags.replayed,
       lines: flags.lines,
     });
+  }
+
+  /** After a single-service book, keep a cashier line bound to that appointment. */
+  function queueSingleBookForCashier(appointmentId: string, startLocal: string) {
+    if (!serviceId || !ensureDraftLine) return null;
+    const service = services.find((item) => item.id === serviceId);
+    if (!service) return null;
+    const clientLineId = `booked-${appointmentId}`;
+    const line: DraftServiceLine = {
+      key: clientLineId,
+      serviceId,
+      serviceName: service.service_name,
+      resourceIds: [...selectedResourceIds],
+      resourceNames: selectedResourceIds.map((id) => resourcesById.get(id)?.resource_name ?? id),
+      localStart: startLocal,
+      durationMinutes,
+      priceIrr: service.default_price_irr ?? 0,
+    };
+    ensureDraftLine(line);
+    return { clientLineId, serviceId, appointmentId };
   }
 
   function baseIntent(overrides: Partial<BookingIntent> = {}): BookingIntent | null {
@@ -211,9 +233,12 @@ export function useDeskSubmit({
       setMessage(
         `نوبت ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)}${statusNote} — ${formatTehran(startIso)}`,
       );
-      recordBooking(String(data.appointment_id), startIso, {
+      const appointmentId = String(data.appointment_id);
+      const queued = queueSingleBookForCashier(appointmentId, intent.startLocal);
+      recordBooking(appointmentId, startIso, {
         overlapAcknowledged: false,
         replayed: data.replayed,
+        lines: queued ? [queued] : undefined,
       });
     } catch {
       setError(
@@ -322,9 +347,12 @@ export function useDeskSubmit({
       setMessage(
         `نوبت با تأیید تداخل ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)} — ${formatTehran(startIso)}`,
       );
-      recordBooking(String(data.appointment_id), startIso, {
+      const appointmentId = String(data.appointment_id);
+      const queued = queueSingleBookForCashier(appointmentId, intent.startLocal);
+      recordBooking(appointmentId, startIso, {
         overlapAcknowledged: true,
         replayed: data.replayed,
+        lines: queued ? [queued] : undefined,
       });
     } catch {
       setError(
