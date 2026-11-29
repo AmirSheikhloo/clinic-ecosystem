@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `7d6143d` + docs pending
+**Last updated:** 2026-11-29 · tip `cd3353c`
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -116,4 +116,6 @@
 | checkpoint-30 | 3c00065 | Persian enums; notify focus trap; search a11y; invoice balance batch; FE unit 123; py 206/1s |
 | checkpoint-31 | c65c521 | Notification inbox path/cache dedupe (bell + online toasts) |
 | checkpoint-32 | cf8de00..7d6143d | Error-code FA map; paymentMethodFa reuse; tip for e2e |
-| checkpoint-33 | (pending) | Task35 Playwright 9 PASS on disposable preview (notif/ops/deeplink/lifecycle/waitlist) |
+| checkpoint-33 | 14b1949 | Task35 Playwright focused suites PASS on disposable preview |
+| checkpoint-34 | f95b719 | Desk cashier hint + mobile logout e2e (+2) |
+| checkpoint-35 | cd3353c | Fix BETA-01B reception gate: booked-* lines excluded from queuedCount; reception.spec 2 PASS local |

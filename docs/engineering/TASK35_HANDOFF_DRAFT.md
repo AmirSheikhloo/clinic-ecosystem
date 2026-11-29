@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `7d6143d`
+**Tip at last draft update:** `cd3353c`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -50,7 +50,8 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 - Typecheck: clean
 - Python unit: **206 PASS, 1 SKIP** (`tests/unit`)
 - Playwright Task35 focused (disposable preview): **11 PASS** (notifications 2, ops eligibility 1, deeplinks 2, dashboard lifecycle 3, waitlist-finance 1, desk cashier/mobile logout 2)
-- CI (partial): M0 PostgreSQL integration **success** on `0e9e923`; newer tip CI in progress
+- Playwright BETA-01B `reception.spec.ts`: **2 PASS** after `cd3353c` queuedCount fix (local disposable preview)
+- CI: M0 green on recent tips; M1 BETA-01B was red from `71900c4` reception gate — remediated in `cd3353c`; awaiting tip CI
 - Screenshots: **87** under `/opt/cursor/artifacts/task35-screenshots`
 - Warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
 
