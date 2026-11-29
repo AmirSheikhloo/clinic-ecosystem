@@ -174,8 +174,8 @@ export function MultiPatientCartPanel({
       <div>
         <h2 className="ds-section-title">سبد چندبیمار (موقت)</h2>
         <p className="ds-hint">
-          هر بیمار صورتحساب مستقل دارد. تسویهٔ مشترک تک‌ورودی{" "}
-          {sharedOff ? "غیرفعال است" : "فعال است"} تا تصویب ACR.
+          هر بیمار صورتحساب مستقل دارد. تسویهٔ مشترک تک‌ورودی فعلاً{" "}
+          {sharedOff ? "در دسترس نیست" : "فعال است"}.
         </p>
       </div>
 
@@ -249,7 +249,7 @@ export function MultiPatientCartPanel({
         <Button
           variant="ghost"
           disabled
-          title="تا تصویب ACR و فعال‌سازی پرچم CLINIC_MULTI_PATIENT_SETTLEMENT غیرفعال است"
+          title="تسویهٔ مشترک تک‌ورودی هنوز در این نسخه فعال نشده است"
           data-testid="multi-patient-settle-shared"
         >
           تسویهٔ مشترک (غیرفعال)

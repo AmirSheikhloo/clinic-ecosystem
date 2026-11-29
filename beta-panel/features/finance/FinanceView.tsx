@@ -398,7 +398,7 @@ export function FinanceView() {
                   data-testid="finance-invoice"
                 >
                   <div>
-                    <p className="font-medium tabular-nums">{inv.invoice_number ?? `صورتحساب ${inv.id.slice(0, 8)}`}</p>
+                    <p className="font-medium tabular-nums">{inv.invoice_number ?? "صورتحساب بدون شماره"}</p>
                     <p className="text-xs text-[var(--ds-text-muted)]">
                       {invoiceLifecycleFa(inv.status)} · قابل پرداخت {formatCount(inv.patient_payable_total)} · پرداخت‌شده{" "}
                       {formatCount(inv.allocated_total)} · مانده {formatCount(inv.outstanding)}

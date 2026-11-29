@@ -157,7 +157,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
                     aria-expanded={open}
                     onClick={() => setExpandedInvoice(open ? null : inv.id)}
                   >
-                    <span className="tabular-nums">{inv.invoice_number ?? inv.id.slice(0, 8)}</span>
+                    <span className="tabular-nums">{inv.invoice_number ?? "بدون شماره"}</span>
                     <StatusBadge tone={inv.outstanding === 0 ? "ok" : "warn"}>
                       {financialStatusFa(inv.financial_status)}
                     </StatusBadge>

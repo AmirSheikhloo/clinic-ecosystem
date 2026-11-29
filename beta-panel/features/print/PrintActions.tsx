@@ -5,6 +5,7 @@ import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
 import { financialStatusFa } from "@/lib/format/operational-status";
+import { formatTehran } from "@/lib/tehran";
 import { createPrintJobStore, reprintJob, submitBatchPrintJobs, submitPrintJob } from "./printJobs";
 import { isUuid, persistServerPrintJob } from "./persistPrintJob";
 import type { ThermalReceiptInput, ThermalWidth } from "./thermalReceipt";
@@ -450,7 +451,7 @@ export function PrintActions({ invoices, preferServerSnapshot = true }: Props) {
               <span>{JOB_KIND_FA[job.job_kind] ?? "چاپ"}</span>
               <span>· {JOB_STATUS_FA[job.status] ?? job.status}</span>
               <span className="truncate" title={job.id}>
-                · {job.id.slice(0, 8)}
+                · {job.created_at_utc ? formatTehran(job.created_at_utc) : "—"}
               </span>
             </li>
           ))}

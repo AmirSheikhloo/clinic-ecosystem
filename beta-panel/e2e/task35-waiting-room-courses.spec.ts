@@ -16,6 +16,7 @@ test("Task 35: waiting-room filter sets CHECKED_IN for today", async ({ page }) 
   await expect(page.getByTestId("appointments-list")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("waiting-room-filter").click();
   await expect(page.getByTestId("filter-status")).toHaveValue("CHECKED_IN");
+  await expect(page).toHaveURL(/status=CHECKED_IN/);
 });
 
 test("Task 35: patient courses list returns 200 after profile open", async ({ page }) => {

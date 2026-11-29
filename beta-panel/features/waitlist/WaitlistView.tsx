@@ -196,7 +196,7 @@ export function WaitlistView() {
     <main className="space-y-6" data-testid="waitlist-page">
       <PageHeader
         title="لیست انتظار آینده"
-        description="بیماران در صف انتظار برای نوبت آینده؛ اتاق انتظار فیزیکی از نوبت‌های CHECKED_IN است. تبدیل خودکار به نوبت در قرارداد فعلی وجود ندارد — از میز پذیرش استفاده کنید."
+        description="بیماران در صف انتظار برای نوبت آینده؛ اتاق انتظار فیزیکی از نوبت‌های «حضور ثبت‌شده» است. تبدیل خودکار به نوبت در قرارداد فعلی وجود ندارد — از میز پذیرش استفاده کنید."
         actions={
           <div className="flex flex-wrap gap-2">
             {can(P.waitlistManage) ? (
