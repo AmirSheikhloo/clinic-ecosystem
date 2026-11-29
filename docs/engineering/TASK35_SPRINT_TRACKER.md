@@ -177,7 +177,7 @@
 
 | checkpoint-88 | d3343f4 | r068: resource create ROOM|DEVICE e2e; lifecycle page-size select fix; Task35 **42 PASS** + lifecycle |
 
-| checkpoint-89 | pending | r069: explore P1/P2 residuals — refund disable, online review hash/toast, week/month a11y, audit FA/filters, ops titles/busy, soft-nav q |
+| checkpoint-89 | 7103e3b | r069: explore P1/P2 residuals — refund disable, online review hash/toast, week/month a11y, audit FA/filters, ops titles/busy, soft-nav q |
 
 ## Residual follow-ups (non-blocking for tip)
 
