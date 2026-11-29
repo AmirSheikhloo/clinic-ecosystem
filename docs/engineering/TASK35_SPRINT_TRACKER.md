@@ -173,7 +173,7 @@
 
 | checkpoint-86 | 1b89b07 | r066: finance-refund + lifecycle-sync e2e; scenarios 14/15 VERIFIED; Task35 **39 PASS** |
 
-| checkpoint-87 | pending | r067: overlap a11y + VOIDED soft-nav; harden appointment-lifecycle flake; Task35 **41** + lifecycle PASS |
+| checkpoint-87 | 5182470 | r067: overlap a11y + VOIDED soft-nav; harden appointment-lifecycle flake; Task35 **41** + lifecycle PASS |
 
 ## Residual follow-ups (non-blocking for tip)
 
