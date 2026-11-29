@@ -181,9 +181,11 @@
 
 | checkpoint-90 | ec66af9 | r070: access/waitlist q deeplinks; scenario 04 VERIFIED; handoff polish; screenshots 117 |
 
+| checkpoint-91 | pending | r071: lifecycle affordance + finance patient isolation e2e; scenarios 08/09/17 VERIFIED; Task35 **49 PASS** |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: deeplink subset **18 PASS** (2026-11-29 11:42 UTC); prior tip Task35 **44+** + lifecycle.
+Last local Task35 batch: **49 PASS** (2026-11-29 11:44 UTC) — scenarios 08/09/17 VERIFIED via new soft-skip e2e.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision

@@ -15,6 +15,7 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Completed / advanced this sprint (high level)
 
+- r071: `task35-lifecycle-affordance` + `task35-finance-patient-isolation`; scenarios **08/09/17 VERIFIED**; Task35 **49 PASS** (2026-11-29 11:44 UTC)
 - r070: access/waitlist `q` deeplink e2e; scenario **04 VERIFIED**; handoff next-steps refreshed; screenshots **117** (2026-11-29 11:42 UTC)
 - r069: apply explore residuals — finance refund pre-disable/seed; dashboard online review busy+toast+hash; week/month a11y; audit FA/filters; ops submit titles + lot busy; access/waitlist `q` soft-nav; FA unknown fallbacks; `/ops` overflow (2026-11-29 11:35 UTC)
 - r068: `task35-resource-create-scope` (ROOM|DEVICE only); lifecycle uses `dashboard-day-page-size-select`; Task35 **42 PASS** + lifecycle (2026-11-29 11:30 UTC)

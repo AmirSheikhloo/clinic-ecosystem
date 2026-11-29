@@ -11,8 +11,8 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 05 | Reject invalid online capacity conflict | SUPPORTED | Backend ONLINE single-slot; e2e/domain coverage prior tip |
 | 06 | Check-in and completion | VERIFIED | Details dialog + dashboard ops menu; task35-dashboard-lifecycle e2e |
 | 07 | Cancellation + capacity release | VERIFIED | CancelPanel coded-reason gate e2e (`task35-cancel-panel`); capacity release covered by ops-clinical |
-| 08 | No-show with timing/permission | SUPPORTED | Lifecycle API + UI |
-| 09 | Reschedule with resources | SUPPORTED | ReschedulePanel |
+| 08 | No-show with timing/permission | VERIFIED | `task35-lifecycle-affordance` no-show control on CONFIRMED; lifecycle API |
+| 09 | Reschedule with resources | VERIFIED | `task35-lifecycle-affordance` opens `reschedule-panel`; ops-clinical overlap reschedule |
 | 10 | Reject invalid reschedule | SUPPORTED | Version/conflict errors surfaced |
 | 11 | Full cash payment | VERIFIED | Desk cashier + finance drawer/workspace; draft≠checkout parity; desk-cashier e2e |
 | 11b | Online toast/bell → dashboard detail | VERIFIED | `#dash-online?open=` + `#dash-online?review=` soft-nav (`task35-online-review-hash`); dashboard-lifecycle e2e |
@@ -21,7 +21,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 14 | Partial refund + balance | VERIFIED | `task35-finance-refund` surfaces refund controls or `finance-repay-blocked`; unit reverse-before-refund |
 | 15 | Full refund + over-refund prevention | VERIFIED | Cap + reverse-before-refund unit tests; repay gate e2e + UI |
 | 16 | Multi appointment lines one invoice | SUPPORTED | Desk multi-line + multi-line receipt unit tests |
-| 17 | Two invoices same patient isolation | SUPPORTED | patient_id + appointment_id invoice filters |
+| 17 | Two invoices same patient isolation | VERIFIED | `task35-finance-patient-isolation` patient banner clear; patient_id invoice filters |
 | 18 | Waitlist convert without duplicate | PARTIAL | Desk deep-link booking; **B-WAIT-CONVERT** no convert API |
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
 | 20 | Unauthorized mutation via API | VERIFIED | ops-authorization e2e; require() server-side |
