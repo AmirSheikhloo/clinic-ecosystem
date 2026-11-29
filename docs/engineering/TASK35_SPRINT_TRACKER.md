@@ -185,9 +185,11 @@
 
 | checkpoint-92 | b4cfe9d | r072: multi-service + stale-version e2e; scenarios 03/16/24/28 VERIFIED |
 
+| checkpoint-93 | pending | r073: scenarios 05/10 VERIFIED; draft-post/waitlist-desk/correction e2e; Task35 **57 PASS** |
+
 ## Residual follow-ups (non-blocking for tip)
 
-Last local Task35 batch: multi-service/stale **3 PASS** subset (2026-11-29 11:50 UTC); prior tip Task35 **49+** with scenarios 03/16/24/28 VERIFIED.
+Last local Task35 batch: **57 PASS** (2026-11-29 11:53 UTC) — scenarios 05/10 VERIFIED; 18/30 PARTIAL evidence deepened.
 
 Still open only by architecture / PO:
 - **B-D09-10** exceptional correction decision
