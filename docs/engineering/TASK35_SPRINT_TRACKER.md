@@ -181,7 +181,7 @@
 
 | checkpoint-90 | ec66af9 | r070: access/waitlist q deeplinks; scenario 04 VERIFIED; handoff polish; screenshots 117 |
 
-| checkpoint-91 | pending | r071: lifecycle affordance + finance patient isolation e2e; scenarios 08/09/17 VERIFIED; Task35 **49 PASS** |
+| checkpoint-91 | 917d1d1 | r071: lifecycle affordance + finance patient isolation e2e; scenarios 08/09/17 VERIFIED; Task35 **49 PASS** |
 
 ## Residual follow-ups (non-blocking for tip)
 
