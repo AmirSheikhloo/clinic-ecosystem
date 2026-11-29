@@ -134,17 +134,38 @@ export function DeskView() {
     );
   }
 
+  function clearPatientBinds(patientId: string | undefined) {
+    if (!patientId) return;
+    setBookingBinds((prev) => {
+      if (!(patientId in prev)) return prev;
+      const next = { ...prev };
+      delete next[patientId];
+      return next;
+    });
+  }
+
   function clearPatientContext() {
+    const patientId = desk.selectedPatient?.patient_profile_id;
     desk.clearPatient();
+    clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setStage(1);
   }
 
+  function onCashierCleared() {
+    const patientId = desk.selectedPatient?.patient_profile_id;
+    desk.afterCheckoutCleared();
+    // Drop multi-cart appointment binds for this patient so a new booking cannot reuse them.
+    clearPatientBinds(patientId);
+  }
+
   const hasCheckoutLines = desk.draftLines.length > 0 || !!desk.liveDraftLine;
 
   function startNext() {
+    const patientId = desk.selectedPatient?.patient_profile_id;
     desk.startNext();
+    clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setStage(1);
@@ -432,7 +453,7 @@ export function DeskView() {
               draft={stage >= 2 ? desk.liveDraftLine : null}
               onRemove={desk.removeDraftLine}
               lastBooking={desk.lastBooking}
-              onCleared={() => desk.afterCheckoutCleared()}
+              onCleared={onCashierCleared}
             />
           </div>
         </aside>

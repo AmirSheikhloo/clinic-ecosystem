@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline:** `06a3cac`  
-**Tip at last draft update:** `ae3e2b5`
+**Tip at last draft update:** `a435562`
 
 This draft is updated during the marathon. Final handoff replaces it when the session ends.
 
@@ -81,12 +81,12 @@ This draft is updated during the marathon. Final handoff replaces it when the se
 
 ## Local verification (session update)
 
-- Frontend unit: **133 PASS** (includes `dash-hash` parser)
+- Frontend unit: **134 PASS** (includes `insurance-catalog` coverageKindFa)
 - Typecheck: clean
-- Playwright Task35 focused (rebuilt side panel → disposable API): **15 PASS** (Tehran day-bounds open= e2e)
-- CI on tip `fcb9193`: M0 + M1 + BETA-01B **SUCCESS**; later tips in flight
-- Screenshots **89** (+ `ws11-dashboard-online-open-detail-1440.png`); warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
-- R-021–R-026: dashboard open=, online toast/bell routing, history/waitlist offsets, disabled-submit titles, cancel reason gate
+- Playwright Task35 focused (rebuilt side panel → disposable API): **15 PASS**
+- CI on tip `a435562`: in flight (M0/M1/BETA-01B); prior green on `fcb9193`
+- Screenshots **89**; warm preview medians: `TASK35_PERF_PREVIEW_MEDIANS.json`
+- R-027–R-031: desk afterCheckoutCleared; stage gates; insurance/VOIDED/no_show FA; finance refundable/page clear; waitlist VIEW|MANAGE; staff trim; group startIso; dash hash write
 
 ## Next unfinished workstreams
 

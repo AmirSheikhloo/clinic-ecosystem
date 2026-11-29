@@ -3,7 +3,7 @@
 **Branch:** `cursor/d010-ops-contracts-validation-95a4`  
 **PR:** https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10  
 **Baseline tip at sprint start:** `06a3cac8661eafa75f4711ae3e9f469bbcfd1d39`  
-**Last updated:** 2026-11-29 · tip `4f4389f` (R-021–R-024)
+**Last updated:** 2026-11-29 · tip `a435562` (R-027–R-031 desk/finance/audit)
 **Inventory artifact:** [`TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md`](./TASK35_FUNCTIONAL_INVENTORY_BACKLOG.md)
 
 ## States
@@ -16,34 +16,34 @@
 |----|-------|--------|-------|-----|
 | WS01 | Repository reconciliation + inventory | IMPLEMENTED | Tip reconciled; ~40-item backlog published | |
 | WS02 | Operational dashboard | IMPLEMENTED | Check-in, outcome hint, cancel→CancelPanel, review errors | |
-| WS03 | Reception desk | TESTED | Safe appointment bind (no bare primary); draft≠checkout; desk→cashier stage; sticky review | |
+| WS03 | Reception desk | TESTED | Safe appointment bind; afterCheckoutCleared drops lastBooking; stage gates; insurance FA | a435562 |
 | WS04 | Patient registration / identification | TESTED | Phone+search digit normalize; national-id checksum; string-safe phones; FE unit 120 | a33dd19 |
 | WS05 | Patient management / profile | TESTED | Soft-nav guard; history→open appointment; finance+appointments patient deep-links; courses `service_name` | |
 | WS06 | Appointment list | TESTED | Channel/pool SQL+URL; patient filter deep-link; unrestricted count_calendar totals; bulk clear+hint | |
 | WS07 | Calendar (D/W/M) | TESTED | Soft-nav sync; day now-indicator; channel/pool filters apply to calendar API | |
 | WS08 | Appointment lifecycle | TESTED | Bulk cancel confirm; lifecycle e2e PASS on preview | 7472a8b |
 | WS09 | Exceptional status correction | PARTIALLY COMPLETED | ACR D09-10 blocker remains | 06a3cac |
-| WS10 | Waiting list | TESTED | Pagination+total; preferred window create/display; desk service deep-link; convert API BLOCKED | |
+| WS10 | Waiting list | TESTED | Pagination+total; preferred window; desk service deep-link; list VIEW\|MANAGE; convert API BLOCKED | a435562 |
 | WS11 | Online booking ops | TESTED | Review ack; toast/bell → `#dash-online?open=`; dialog opens from hash; online closures | |
 | WS12 | Invoice / billable services | PARTIALLY COMPLETED | Post from finance workspace; billable tab read-only | |
 | WS13 | Payments / receipts | IMPLEMENTED | Desk cashier + finance workspace CASH/POS receive | |
 | WS14 | Discounts / adjustments / refunds | IMPLEMENTED | Finance workspace reasons + caps | |
 | WS15 | Cashier / shifts | BLOCKED | No approved shift open/close API in existing contracts | |
 | WS16 | Finance workspace / reports | IMPLEMENTED | Patient deep-link filter+offset reset; busy guards; unrestricted count_invoices; refund/adjust UX | |
-| WS17 | Finance drawer comprehension | IMPLEMENTED | Invoice labels; repay blocked after refund; pay/post/refund comprehension | |
-| WS18 | Staff / practitioners | TESTED | Digit-normalize search; ops-admin Playwright PASS on preview | b7841bd |
+| WS17 | Finance drawer comprehension | IMPLEMENTED | Invoice labels; repay blocked after refund; refundable FA; page clears selection | a435562 |
+| WS18 | Staff / practitioners | TESTED | Digit-normalize search; StaffFormDialog trim names; ops-admin PASS | a435562 |
 | WS19 | Roles / access / session | TESTED | Session reload; ops-authorization Playwright PASS on preview | b7841bd |
 | WS20 | Service catalog | TESTED | Soft-nav q + digit normalize; ops-admin services/resources PASS | b7841bd |
 | WS21 | Rooms / devices / resources | PARTIALLY COMPLETED | Optional ROOM/DEVICE | 06a3cac |
 | WS22 | Operational configuration | TESTED | Eligibility `available_mappings`; inventory return via `last_write_off_movement_id`; closures | |
 | WS23 | Global search / notifications / nav | IMPLEMENTED | BFF allowlist; resource search kind + FA subtitle; catalog deep-link | |
-| WS24 | Reporting / audit | IMPLEMENTED | Audit op+target filters + expandable projected details; dashboard/finance summaries | |
+| WS24 | Reporting / audit | IMPLEMENTED | Audit waitlist.created/updated FA; VOIDED status; expandedId clear on filter | a435562 |
 | WS25 | Design system / a11y | IMPLEMENTED | Notify focus trap; GlobalSearch activedescendant; Persian enums across finance/ops/audit | |
 | WS26 | Responsive layouts | TESTED | overflow-x clip; topbar account overflow visible; segmented wrap; pagination stack; drawer buttons | |
 | WS27 | API / mutation consistency | PARTIALLY COMPLETED | Patient override + finance busy/idempotency + list totals | |
 | WS28 | Performance / large data | PARTIALLY COMPLETED | Invoice list balances batched (2 SQL); warm preview medians recorded | |
 | WS29 | Windows preview / demo DX | IMPLEMENTED | PowerShell preview instructions documented | |
-| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **133 PASS**; Task35 Playwright **15 PASS**; tip CI green on `fcb9193`; R-021–R-024 | |
+| WS30 | Acceptance / evidence / handoff | IN PROGRESS | FE unit **134 PASS**; Task35 Playwright **15 PASS**; tip `a435562` CI in flight | a435562 |
 
 ## Material assumptions
 
@@ -145,3 +145,4 @@
 | checkpoint-58 | d71b340 | R-013/014 desk binds + group cashier remap; R-015 refundable_irr; R-016 print snapshot; R-017 waitlist search honesty; R-018 signed adjust; R-019 toast→dashboard online; R-020 preferred practitioner copy |
 | checkpoint-59 | fcb9193 | Docs tip; CI M0+M1+BETA-01B SUCCESS; local Task35 e2e 14 PASS on fresh stack |
 | checkpoint-60 | 71c3cd7 | R-021 hash open dialog; R-022 bell/toast dashboard online; R-023 history offset; R-024 waitlist search offset; Task35 e2e 15 PASS |
+| checkpoint-61 | a435562 | R-027 afterCheckoutCleared; stage gates; insurance/VOIDED/no_show FA; finance UX; waitlist VIEW\|MANAGE; FE 134; e2e 15 PASS |

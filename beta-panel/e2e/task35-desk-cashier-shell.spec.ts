@@ -38,6 +38,20 @@ test("Task 35: desk cashier shows disabled hint until lines are queued", async (
   }
 });
 
+test("Task 35: desk stage-3 jump stays gated without checkout lines", async ({ page }) => {
+  requireCreds();
+  await loginAsReceptionist(page);
+  await page.goto("/desk");
+  await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId("desk-stage-rail")).toBeVisible();
+
+  const stage3 = page.getByTestId("desk-stage-3");
+  await expect(stage3).toBeVisible();
+  // Without a selected patient and queued lines, review stage stays disabled.
+  await expect(stage3).toBeDisabled();
+  await expect(page.getByTestId("desk-stage-review-mobile")).toHaveCount(0);
+});
+
 test("Task 35: mobile nav exposes logout control", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
