@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { buildQuery } from "@/lib/api";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { METRIC_FILTER_LABELS } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
@@ -254,7 +255,7 @@ export function DashboardView() {
           filterKey={activeFilter}
           filterLabel={METRIC_FILTER_LABELS[activeFilter] || "نوبت‌های امروز"}
           search={search}
-          onSearchChange={setSearch}
+          onSearchChange={(value) => setSearch(normalizeInputDigits(value))}
           pageSize={pageSize}
           onPageSizeChange={(size) => setPageSize(size as (typeof DAY_PAGE_SIZES)[number])}
           offset={offset}
