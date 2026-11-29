@@ -167,11 +167,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   const payable = serviceLine?.patient_payable_amount ?? 0;
   const outstanding = Math.max(0, payable - paid);
   const refundedTotal = refundHistory.reduce((sum, item) => sum + item.amount_irr, 0);
-  // After REVERSE-before-refund, outstanding can reopen as UNPAID — surface refund state and block silent re-pay.
+  // After REVERSE-before-refund, outstanding reopens — prefer refund history over outstanding.
   const paymentStatus =
-    refundedTotal > 0 && outstanding <= 0
+    refundedTotal > 0 && (paid <= 0 || refundedTotal >= payable)
       ? "FULL_REFUND"
-      : refundedTotal > 0 && paid <= 0
+      : refundedTotal > 0
         ? "PARTIAL_REFUND"
         : paid <= 0
           ? "UNPAID"

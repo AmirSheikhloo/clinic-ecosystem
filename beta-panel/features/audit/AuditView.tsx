@@ -196,7 +196,10 @@ export function AuditView() {
                 total={query.data.total}
                 limit={AUDIT_PAGE_SIZE}
                 offset={offset}
-                onOffsetChange={setOffset}
+                onOffsetChange={(next) => {
+                  setExpandedId(null);
+                  setOffset(next);
+                }}
               />
             )}
             <p className="text-sm tabular-nums text-[color:var(--ds-text-muted)]" data-testid="audit-total">

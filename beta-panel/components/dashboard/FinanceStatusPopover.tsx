@@ -60,9 +60,21 @@ export function FinanceStatusPopover({
   const text = label && !/^[A-Z_]+$/.test(label) ? label : financialStatusFa(code ?? label);
   const outstanding = typeof outstandingIrr === "number" ? outstandingIrr : null;
   const canPayQuick = !!canRecordReceipt;
-  const payEnabled = (outstanding ?? 0) > 0;
+  const refundStatus =
+    code === "FULL_REFUND" || code === "PARTIAL_REFUND" || text.includes("عودت");
+  // After refund, outstanding can reopen as UNPAID — never quick-pay; drawer enforces history.
+  const payEnabled = (outstanding ?? 0) > 0 && !refundStatus;
+
+  function openDrawer(intent: "view" | "refund" | "pay" = "view") {
+    setOpen(false);
+    onOpenDetail?.(intent);
+  }
 
   async function applyQuick(method: "CASH" | "POS") {
+    if (refundStatus) {
+      openDrawer("pay");
+      return;
+    }
     setBusy(true);
     setError(null);
     const result = await apiJson(`/api/v1/dashboard/appointments/${appointmentId}/finance-quick`, {
@@ -80,11 +92,6 @@ export function FinanceStatusPopover({
     }
     setOpen(false);
     onChanged?.();
-  }
-
-  function openDrawer(intent: "view" | "refund" | "pay" = "view") {
-    setOpen(false);
-    onOpenDetail?.(intent);
   }
 
   const methodLine = paymentMethodLabel || (code && METHOD_FA[code]) || null;
@@ -140,7 +147,15 @@ export function FinanceStatusPopover({
         className="ds-finance-popover-panel"
       >
         <div id={panelId}>
-          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">{payEnabled ? "ثبت دریافتِ مانده نوبت" : outstanding === 0 ? "این نوبت مانده‌ای برای دریافت ندارد" : "مانده این نوبت مشخص نیست"}</p>
+          <p className="mb-2 text-xs font-medium text-[var(--ds-heading)]">
+            {refundStatus
+              ? "پس از استرداد، دریافت سریع غیرفعال است — از جزئیات مالی استفاده کنید"
+              : payEnabled
+                ? "ثبت دریافتِ مانده نوبت"
+                : outstanding === 0
+                  ? "این نوبت مانده‌ای برای دریافت ندارد"
+                  : "مانده این نوبت مشخص نیست"}
+          </p>
           {canPayQuick ? (
             <>
               <button
@@ -149,7 +164,13 @@ export function FinanceStatusPopover({
                 className={`ds-finance-quick-option${!payEnabled ? " is-disabled" : ""}`}
                 disabled={busy || !payEnabled}
                 data-testid="finance-quick-CASH"
-                title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
+                title={
+                  refundStatus
+                    ? "پس از استرداد از جزئیات مالی استفاده کنید"
+                    : payEnabled
+                      ? undefined
+                      : "مانده‌ای برای این نوبت نیست"
+                }
                 onClick={() => void applyQuick("CASH")}
               >
                 <span className="ds-menu-icon" data-tone="green"><Icon name="wallet" size="md" /></span> ثبت دریافت نقدی
@@ -160,7 +181,13 @@ export function FinanceStatusPopover({
                 className={`ds-finance-quick-option${!payEnabled ? " is-disabled" : ""}`}
                 disabled={busy || !payEnabled}
                 data-testid="finance-quick-POS"
-                title={payEnabled ? undefined : "مانده‌ای برای این نوبت نیست"}
+                title={
+                  refundStatus
+                    ? "پس از استرداد از جزئیات مالی استفاده کنید"
+                    : payEnabled
+                      ? undefined
+                      : "مانده‌ای برای این نوبت نیست"
+                }
                 onClick={() => void applyQuick("POS")}
               >
                 <span className="ds-menu-icon" data-tone="blue"><Icon name="paymentCard" size="md" /></span> ثبت دریافت با پوز

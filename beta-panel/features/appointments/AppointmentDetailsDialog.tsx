@@ -282,6 +282,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   <Button
                     loading={correctBusy}
                     disabled={!correctReason.trim() || correctBusy}
+                    title={!correctReason.trim() ? "دلیل اصلاح وضعیت الزامی است" : undefined}
                     onClick={() => void runCorrection()}
                     data-testid="appointment-correct-submit"
                   >
@@ -328,6 +329,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   <Button
                     loading={histBusy}
                     disabled={!histReason.trim()}
+                    title={!histReason.trim() ? "دلیل ثبت دیرهنگام الزامی است" : undefined}
                     onClick={async () => {
                       setHistBusy(true);
                       setHistMsg(null);

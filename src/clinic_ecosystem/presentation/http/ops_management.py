@@ -57,7 +57,9 @@ class OnlineClosureIn(BaseModel):
 @router.get("/departments")
 async def list_departments(principal: Principal, uow: Uow) -> dict:
     granted = await load_granted(principal, uow)
-    require(granted, perm.DEPARTMENTS_VIEW)
+    # Manage-only roles may open Ops UI; list must accept VIEW or MANAGE.
+    if perm.DEPARTMENTS_VIEW not in granted and perm.DEPARTMENTS_MANAGE not in granted:
+        require(granted, perm.DEPARTMENTS_VIEW)
     if not await _ops_table(uow, "departments"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     result = await uow.session.execute(

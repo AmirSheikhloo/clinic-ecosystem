@@ -173,7 +173,11 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
         }}
       >
         <p className="text-sm">
-          {selected.length} نوبت غیرنهایی لغو می‌شود. این عمل برگشت‌پذیر نیست و از مسیر اصلاح وضعیت جدا است.
+          {cancelEligible.length} نوبت واجد شرایط لغو می‌شود
+          {selected.length > cancelEligible.length
+            ? ` (از ${selected.length} انتخاب‌شده؛ نوبت‌های آنلاین یا غیرواجد شرایط نادیده گرفته می‌شوند)`
+            : ""}
+          . این عمل برگشت‌پذیر نیست و از مسیر اصلاح وضعیت جدا است.
         </p>
         <SelectField
           label="دلیل لغو"

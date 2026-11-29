@@ -67,6 +67,15 @@ export function PatientQuickRegister({
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
       : nationalId.trim().length >= 3);
   const ready = firstName.trim().length > 0 && lastName.trim().length > 0 && idOk;
+  const submitDisabledTitle = registering
+    ? undefined
+    : !firstName.trim() || !lastName.trim()
+      ? "نام و نام خانوادگی الزامی است"
+      : !idOk
+        ? identityType === "IR_NATIONAL_ID"
+          ? "کد ملی معتبر 10 رقمی وارد کنید"
+          : "شناسه خارجی را کامل وارد کنید"
+        : undefined;
 
   return (
     <form onSubmit={onRegister} className="space-y-3 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
@@ -147,7 +156,16 @@ export function PatientQuickRegister({
         testId="patient-birth-date"
         allowClear
       />
-      <Button type="submit" variant="ghost" icon="plus" loading={registering} disabled={!ready} data-testid="patient-register-submit" className="w-full">
+      <Button
+        type="submit"
+        variant="ghost"
+        icon="plus"
+        loading={registering}
+        disabled={!ready}
+        title={submitDisabledTitle}
+        data-testid="patient-register-submit"
+        className="w-full"
+      >
         ثبت و انتخاب بیمار
       </Button>
     </form>

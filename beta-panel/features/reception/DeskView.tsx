@@ -160,7 +160,9 @@ export function DeskView() {
     clearPatientBinds(patientId);
   }
 
-  const hasCheckoutLines = desk.draftLines.length > 0 || !!desk.liveDraftLine;
+  // Stage-3 / cashier checkout needs queued lines; a live draft alone is not chargeable.
+  const hasQueuedCheckoutLines = desk.draftLines.length > 0;
+  const hasCheckoutLines = hasQueuedCheckoutLines || !!desk.liveDraftLine;
 
   function startNext() {
     const patientId = desk.selectedPatient?.patient_profile_id;
@@ -226,7 +228,7 @@ export function DeskView() {
             return;
           }
           if (!desk.selectedPatient) return;
-          if (s === 3 && !hasCheckoutLines) return;
+          if (s === 3 && !hasQueuedCheckoutLines) return;
           setStage(s);
         }}
       />
@@ -259,12 +261,18 @@ export function DeskView() {
           <Button
             variant="ghost"
             size="sm"
-            disabled={stage === 2 && !hasCheckoutLines}
-            title={stage === 2 && !hasCheckoutLines ? "ابتدا خدمت و زمان را به پیش‌فاکتور اضافه کنید" : undefined}
+            disabled={stage === 2 && !hasQueuedCheckoutLines}
+            title={
+              stage === 2 && !hasQueuedCheckoutLines
+                ? hasCheckoutLines
+                  ? "ابتدا پیش‌نویس زنده را به پیش‌فاکتور اضافه کنید"
+                  : "ابتدا خدمت و زمان را به پیش‌فاکتور اضافه کنید"
+                : undefined
+            }
             onClick={() =>
               setStage((s) => {
                 if (s === 1) return 2;
-                return hasCheckoutLines ? 3 : 2;
+                return hasQueuedCheckoutLines ? 3 : 2;
               })
             }
             data-testid="desk-forward"

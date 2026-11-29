@@ -68,10 +68,22 @@ type InvoiceDetail = {
   patient_id?: string;
   lines: Array<{ id: string; description: string; patient_payable_amount: number }>;
   allocations: Array<AllocationRow>;
+  refunds?: Array<{ id: string; amount_irr: number }>;
   outstanding: number;
   allocated_total: number;
   financial_status: string;
 };
+
+/** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
+function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
+  const refunded = (detail.refunds ?? []).reduce((s, r) => s + r.amount_irr, 0);
+  if (refunded <= 0) {
+    return (
+      detail.financial_status === "FULL_REFUND" || detail.financial_status === "PARTIAL_REFUND"
+    );
+  }
+  return detail.allocated_total <= 0 || detail.financial_status === "FULL_REFUND" || detail.financial_status === "PARTIAL_REFUND";
+}
 
 function refundableForApply(apply: AllocationRow): number {
   // Prefer authoritative server remaining; fall back only when older payloads omit it.
@@ -153,6 +165,14 @@ export function FinanceView() {
 
   const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
   const maxRefundable = selectedApply ? refundableForApply(selectedApply) : 0;
+
+  useEffect(() => {
+    if (maxRefundable <= 0) {
+      setRefundAmount(0);
+      return;
+    }
+    setRefundAmount((prev) => Math.min(Math.max(0, prev || maxRefundable), maxRefundable));
+  }, [selectedId, maxRefundable]);
 
   if (status === "loading") return <PageSkeleton />;
   if (!allowed && !can(P.financeSummary)) {
@@ -266,6 +286,10 @@ export function FinanceView() {
     if (busy || !detail.data || !can(P.financeReceiptRecord)) return;
     if (detail.data.status !== "POSTED") {
       setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
+      return;
+    }
+    if (blockRepayAfterRefund(detail.data)) {
+      setActionError("پس از استرداد، دریافت مجدد از این صفحه مجاز نیست");
       return;
     }
     const outstanding = detail.data.outstanding;
@@ -426,6 +450,7 @@ export function FinanceView() {
                         setSelectedId(inv.id);
                         setAdjLineId("");
                         setRefundAllocId("");
+                        setRefundAmount(10_000);
                         setActionError(null);
                         setActionMsg(null);
                       }}
@@ -505,8 +530,7 @@ export function FinanceView() {
           {can(P.financeReceiptRecord) &&
           detail.data.status === "POSTED" &&
           detail.data.outstanding > 0 &&
-          detail.data.financial_status !== "FULL_REFUND" &&
-          detail.data.financial_status !== "PARTIAL_REFUND" ? (
+          !blockRepayAfterRefund(detail.data) ? (
             <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
               <Button loading={busy} onClick={() => void recordReceipt("CASH")} data-testid="finance-pay-cash">
                 دریافت نقدی مانده
@@ -516,8 +540,7 @@ export function FinanceView() {
               </Button>
             </div>
           ) : null}
-          {detail.data.status === "POSTED" &&
-          (detail.data.financial_status === "FULL_REFUND" || detail.data.financial_status === "PARTIAL_REFUND") ? (
+          {detail.data.status === "POSTED" && blockRepayAfterRefund(detail.data) ? (
             <p className="ds-hint border-t border-[var(--ds-border)] pt-3" data-testid="finance-repay-blocked">
               پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود.
             </p>
@@ -639,7 +662,17 @@ export function FinanceView() {
                 <Button
                   loading={busy}
                   variant="danger"
-                  disabled={maxRefundable <= 0}
+                  disabled={
+                    maxRefundable <= 0 ||
+                    (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim())
+                  }
+                  title={
+                    maxRefundable <= 0
+                      ? "مبلغ قابل استرداد صفر است"
+                      : reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()
+                        ? "برای این دلیل، توضیح الزامی است"
+                        : undefined
+                  }
                   onClick={() => void applyRefund()}
                   data-testid="finance-refund"
                 >

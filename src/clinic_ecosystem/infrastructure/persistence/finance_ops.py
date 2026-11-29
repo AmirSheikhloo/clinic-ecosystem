@@ -99,6 +99,19 @@ class SqlFinanceOps:
         )
         return int(result.scalar_one())
 
+    @staticmethod
+    def _financial_status(*, payable: int, allocated: int, outstanding: int, refunded: int) -> str:
+        """Derive operator-facing status; refunds must not look like fresh UNPAID."""
+        if refunded > 0 and allocated <= 0:
+            return "FULL_REFUND"
+        if refunded > 0 and outstanding > 0:
+            return "PARTIAL_REFUND"
+        if allocated <= 0:
+            return "UNPAID"
+        if outstanding == 0:
+            return "PAID"
+        return "PARTIAL"
+
     async def invoice_balance(self, *, tenant_id: UUID, invoice_id: UUID) -> dict[str, Any]:
         payable = await self._session.execute(
             text(
@@ -125,19 +138,30 @@ class SqlFinanceOps:
             ),
             {"tenant_id": tenant_id, "invoice_id": invoice_id},
         )
+        refunded_q = await self._session.execute(
+            text(
+                """
+                SELECT COALESCE(SUM(r.amount_irr), 0) AS refunded
+                FROM clinic_payment_refunds r
+                JOIN receipt_allocations ra
+                  ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
+                WHERE r.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_id": invoice_id},
+        )
         p = int(payable.mappings().one()["payable"])
         paid = int(allocated.mappings().one()["paid"])
+        refunded = int(refunded_q.mappings().one()["refunded"])
         outstanding = max(0, p - paid)
-        if paid <= 0:
-            financial_status = "UNPAID"
-        elif outstanding == 0:
-            financial_status = "PAID"
-        else:
-            financial_status = "PARTIAL"
+        financial_status = self._financial_status(
+            payable=p, allocated=paid, outstanding=outstanding, refunded=refunded
+        )
         return {
             "patient_payable_total": p,
             "allocated_total": paid,
             "outstanding": outstanding,
+            "refunded_total": refunded,
             "financial_status": financial_status,
         }
 
@@ -151,6 +175,7 @@ class SqlFinanceOps:
             "patient_payable_total": 0,
             "allocated_total": 0,
             "outstanding": 0,
+            "refunded_total": 0,
             "financial_status": "UNPAID",
         }
         out: dict[UUID, dict[str, Any]] = {iid: dict(empty) for iid in invoice_ids}
@@ -187,17 +212,32 @@ class SqlFinanceOps:
         )
         for row in allocated.mappings().all():
             out[row["invoice_id"]]["allocated_total"] = int(row["paid"])
+        refunded_rows = await self._session.execute(
+            text(
+                """
+                SELECT ra.invoice_id, COALESCE(SUM(r.amount_irr), 0) AS refunded
+                FROM clinic_payment_refunds r
+                JOIN receipt_allocations ra
+                  ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
+                WHERE r.tenant_id = :tenant_id
+                  AND ra.invoice_id = ANY(:invoice_ids)
+                GROUP BY ra.invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
+        )
+        for row in refunded_rows.mappings().all():
+            out[row["invoice_id"]]["refunded_total"] = int(row["refunded"])
         for bal in out.values():
             p = int(bal["patient_payable_total"])
             paid = int(bal["allocated_total"])
+            refunded = int(bal.get("refunded_total") or 0)
             outstanding = max(0, p - paid)
             bal["outstanding"] = outstanding
-            if paid <= 0:
-                bal["financial_status"] = "UNPAID"
-            elif outstanding == 0:
-                bal["financial_status"] = "PAID"
-            else:
-                bal["financial_status"] = "PARTIAL"
+            bal["refunded_total"] = refunded
+            bal["financial_status"] = self._financial_status(
+                payable=p, allocated=paid, outstanding=outstanding, refunded=refunded
+            )
         return out
 
     async def appointment_balance(
@@ -259,13 +299,11 @@ class SqlFinanceOps:
             return None
         payable = int(row["payable"])
         allocated = max(0, int(row["allocated"]))
+        refunded = int(row["refunded"])
         outstanding = max(0, payable - allocated)
-        if allocated <= 0:
-            status = "UNPAID"
-        elif outstanding == 0:
-            status = "PAID"
-        else:
-            status = "PARTIAL"
+        status = self._financial_status(
+            payable=payable, allocated=allocated, outstanding=outstanding, refunded=refunded
+        )
         method_row = await self._session.execute(
             text(
                 """
