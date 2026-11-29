@@ -51,6 +51,10 @@ type Props = {
   onServiceChange?: (serviceId: string) => void;
   initialResourceId?: string;
   onResourceChange?: (resourceId: string) => void;
+  initialBookingChannel?: string;
+  onBookingChannelChange?: (channel: string) => void;
+  initialCapacityPool?: string;
+  onCapacityPoolChange?: (pool: string) => void;
   services: Option[];
   resources: Option[];
   canOpen: boolean;
@@ -83,6 +87,10 @@ export function AppointmentListView({
   onServiceChange,
   initialResourceId = "",
   onResourceChange,
+  initialBookingChannel = "",
+  onBookingChannelChange,
+  initialCapacityPool = "",
+  onCapacityPoolChange,
   services,
   resources,
   canOpen,
@@ -99,8 +107,8 @@ export function AppointmentListView({
   const [status, setStatus] = useState(initialStatus);
   const [serviceId, setServiceId] = useState(initialServiceId);
   const [resourceId, setResourceId] = useState(initialResourceId);
-  const [bookingChannel, setBookingChannel] = useState("");
-  const [capacityPool, setCapacityPool] = useState("");
+  const [bookingChannel, setBookingChannel] = useState(initialBookingChannel);
+  const [capacityPool, setCapacityPool] = useState(initialCapacityPool);
   const [sort, setSort] = useState<SortKey>("time");
   const [limit, setLimit] = useState<(typeof LIST_PAGE_SIZES)[number]>(50);
   const [offset, setOffset] = useState(0);
@@ -125,6 +133,16 @@ export function AppointmentListView({
     setOffset(0);
   }, [initialResourceId]);
 
+  useEffect(() => {
+    setBookingChannel(initialBookingChannel);
+    setOffset(0);
+  }, [initialBookingChannel]);
+
+  useEffect(() => {
+    setCapacityPool(initialCapacityPool);
+    setOffset(0);
+  }, [initialCapacityPool]);
+
   function applyStatus(next: string) {
     setStatus(next);
     setOffset(0);
@@ -141,6 +159,18 @@ export function AppointmentListView({
     setResourceId(next);
     setOffset(0);
     onResourceChange?.(next);
+  }
+
+  function applyBookingChannel(next: string) {
+    setBookingChannel(next);
+    setOffset(0);
+    onBookingChannelChange?.(next);
+  }
+
+  function applyCapacityPool(next: string) {
+    setCapacityPool(next);
+    setOffset(0);
+    onCapacityPoolChange?.(next);
   }
 
   const bounds = tehranDayBoundsUtc(dateYmd);
@@ -282,10 +312,7 @@ export function AppointmentListView({
           label="کانال"
           value={bookingChannel}
           data-testid="filter-booking-channel"
-          onChange={(e) => {
-            setBookingChannel(e.target.value);
-            setOffset(0);
-          }}
+          onChange={(e) => applyBookingChannel(e.target.value)}
         >
           <option value="">همه کانال‌ها</option>
           {BOOKING_CHANNEL_FILTERS.map((c) => (
@@ -298,10 +325,7 @@ export function AppointmentListView({
           label="ظرفیت"
           value={capacityPool}
           data-testid="filter-capacity-pool"
-          onChange={(e) => {
-            setCapacityPool(e.target.value);
-            setOffset(0);
-          }}
+          onChange={(e) => applyCapacityPool(e.target.value)}
         >
           <option value="">همه ظرفیت‌ها</option>
           {CAPACITY_POOL_FILTERS.map((p) => (
@@ -324,8 +348,8 @@ export function AppointmentListView({
             applyService("");
             applyResource("");
             applyStatus("");
-            setBookingChannel("");
-            setCapacityPool("");
+            applyBookingChannel("");
+            applyCapacityPool("");
             setQDraft("");
             setSort("time");
             setForceCustom(false);

@@ -26,6 +26,10 @@ import { AppointmentTable } from "./AppointmentTable";
 import { groupByTehranDay, rangeDays, sortAppointments } from "./calendar-model";
 import { CalendarToolbar, type CalendarFilters, type Option } from "./CalendarToolbar";
 import { DayTimeline } from "./DayTimeline";
+import {
+  BOOKING_CHANNEL_FILTERS,
+  CAPACITY_POOL_FILTERS,
+} from "./list-filters";
 import { MonthView } from "./MonthView";
 import { WeekView } from "./WeekView";
 import {
@@ -35,6 +39,14 @@ import {
   type SortKey,
   type WorkspaceMode,
 } from "./types";
+
+function parseChannelParam(value: string | null): string {
+  return value && (BOOKING_CHANNEL_FILTERS as readonly string[]).includes(value) ? value : "";
+}
+
+function parsePoolParam(value: string | null): string {
+  return value && (CAPACITY_POOL_FILTERS as readonly string[]).includes(value) ? value : "";
+}
 
 type ServiceDto = { id: string; service_name: string };
 type ResourceDto = { id: string; resource_name: string };
@@ -62,8 +74,10 @@ export function AppointmentsView() {
   const requestedStatus = params.get("status") ?? "";
   const requestedService = params.get("service");
   const requestedResource = params.get("resource");
+  const requestedChannel = params.get("channel");
+  const requestedPool = params.get("pool");
   const requestedOpen = params.get("open");
-  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedService ?? ""}|${requestedResource ?? ""}|${requestedOpen ?? ""}`;
+  const urlKey = `${requestedView ?? ""}|${requestedDate ?? ""}|${requestedStatus}|${requestedService ?? ""}|${requestedResource ?? ""}|${requestedChannel ?? ""}|${requestedPool ?? ""}|${requestedOpen ?? ""}`;
   const [mode, setMode] = useState<WorkspaceMode>(() => parseMode(requestedView));
   const [anchor, setAnchor] = useState(() => parseDateParam(requestedDate));
   const [filters, setFilters] = useState<CalendarFilters>({
@@ -71,6 +85,8 @@ export function AppointmentsView() {
     resourceId: parseUuidQueryParam(requestedResource) ?? "",
     status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
   });
+  const [listChannel, setListChannel] = useState(() => parseChannelParam(requestedChannel));
+  const [listPool, setListPool] = useState(() => parsePoolParam(requestedPool));
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
   const [sortKey, setSortKey] = useState<SortKey>("time");
   const [openId, setOpenId] = useState<string | null>(() =>
@@ -85,6 +101,8 @@ export function AppointmentsView() {
       resourceId: parseUuidQueryParam(requestedResource) ?? "",
       status: (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "",
     });
+    setListChannel(parseChannelParam(requestedChannel));
+    setListPool(parsePoolParam(requestedPool));
     setOpenId(parseUuidQueryParam(requestedOpen));
   }
   const [refresh, setRefresh] = useState(0);
@@ -99,13 +117,26 @@ export function AppointmentsView() {
     if (filters.status) next.set("status", filters.status);
     if (filters.serviceId) next.set("service", filters.serviceId);
     if (filters.resourceId) next.set("resource", filters.resourceId);
+    if (listChannel) next.set("channel", listChannel);
+    if (listPool) next.set("pool", listPool);
     if (openId) next.set("open", openId);
     const qs = next.toString();
     const current = params.toString();
     if (qs !== current) {
       router.replace(`/appointments?${qs}`, { scroll: false });
     }
-  }, [mode, anchor, filters.status, filters.serviceId, filters.resourceId, openId, router, params]);
+  }, [
+    mode,
+    anchor,
+    filters.status,
+    filters.serviceId,
+    filters.resourceId,
+    listChannel,
+    listPool,
+    openId,
+    router,
+    params,
+  ]);
   const allowed = can(P.appointmentsList);
   const calendarMode = mode !== "list";
 
@@ -190,6 +221,10 @@ export function AppointmentsView() {
           onServiceChange={(serviceId) => setFilters((current) => ({ ...current, serviceId }))}
           initialResourceId={filters.resourceId}
           onResourceChange={(resourceId) => setFilters((current) => ({ ...current, resourceId }))}
+          initialBookingChannel={listChannel}
+          onBookingChannelChange={setListChannel}
+          initialCapacityPool={listPool}
+          onCapacityPoolChange={setListPool}
           services={serviceOptions}
           resources={resourceOptions}
           canOpen={canOpen}

@@ -17,6 +17,10 @@ test("Task 35: waiting-room filter sets CHECKED_IN for today", async ({ page }) 
   await page.getByTestId("waiting-room-filter").click();
   await expect(page.getByTestId("filter-status")).toHaveValue("CHECKED_IN");
   await expect(page).toHaveURL(/status=CHECKED_IN/);
+  await page.getByTestId("filter-capacity-pool").selectOption("MANUAL");
+  await expect(page).toHaveURL(/pool=MANUAL/);
+  await page.getByTestId("filter-booking-channel").selectOption("MANUAL_STAFF");
+  await expect(page).toHaveURL(/channel=MANUAL_STAFF/);
 });
 
 test("Task 35: patient courses list returns 200 after profile open", async ({ page }) => {
