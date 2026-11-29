@@ -196,7 +196,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
                           })();
                         }}
                       >
-                        چاپ / خروجی مجاز
+                        خروجی فنی JSON
                       </Button>
                     </div>
                   ) : null}
