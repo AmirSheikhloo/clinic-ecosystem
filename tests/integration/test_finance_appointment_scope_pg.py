@@ -275,6 +275,29 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
         paid_b = await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_b)
         assert paid_b["financial_status"] == "PAID" and paid_b["outstanding"] == 0
         assert paid_b["payment_method"] == "MANUAL_CARD_TRANSFER"
+        # Manual money-out uses actual refund rows; reclassification does not replace a receipt.
+        await finance.quick_refund_for_appointment(tenant_id=tenant_id, appointment_id=appt_b,
+            patient_id=patient_id,user_id=user_id,reason_code="PATIENT_REQUEST",note=None,now=now,amount_irr=50_000)
+        await session.commit()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        refund = (await session.execute(text("""SELECT refund_method,amount_irr,instrument_id,provider_reference,verification_evidence_ref FROM clinic_payment_refunds WHERE original_receipt_id=:r"""),{"r":manual_id})).mappings().one()
+        assert refund["refund_method"] == "MANUAL_CARD_TRANSFER" and refund["amount_irr"] == 50_000
+        assert all(refund[field] is None for field in ("instrument_id","provider_reference","verification_evidence_ref"))
+        for revision, previous, target in [(1,"MANUAL_CARD_TRANSFER","CASH"),(2,"CASH","POS")]:
+            await session.execute(text("""INSERT INTO receipt_method_corrections (id,tenant_id,receipt_id,revision,previous_method,new_method,reason,operator_user_id,occurred_at_utc) VALUES (:id,:t,:r,:v,:p,:n,'test correction',:u,:now)"""),{"id":new_uuid7(),"t":tenant_id,"r":manual_id,"v":revision,"p":previous,"n":target,"u":user_id,"now":now})
+        await session.commit()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        corrected = (await session.execute(text("SELECT payment_method,effective_payment_method,method_revision,amount_irr,verified_at_utc FROM ops_effective_payment_receipts WHERE id=:r"),{"r":manual_id})).mappings().one()
+        assert dict(corrected) == {"payment_method":"MANUAL_CARD_TRANSFER","effective_payment_method":"POS","method_revision":2,"amount_irr":250_000,"verified_at_utc":None}
+        balance = await finance.appointment_balance(tenant_id=tenant_id,appointment_id=appt_b)
+        assert balance["payment_method"] == "POS" and balance["allocated_total"] == 200_000
+        summary = await finance.financial_summary(tenant_id=tenant_id,start_at_utc=now-timedelta(seconds=1),end_at_utc=now+timedelta(seconds=1),include_method_breakdown=True)
+        assert any(row["method"]=="POS" and row["amount_irr"]>=250_000 for row in summary["receipt_methods"])
+        with pytest.raises(Exception) as stale:
+            await session.execute(text("""INSERT INTO receipt_method_corrections (id,tenant_id,receipt_id,revision,previous_method,new_method,reason,operator_user_id,occurred_at_utc) VALUES (:id,:t,:r,3,'CASH','MANUAL_CARD_TRANSFER','stale',:u,:now)"""),{"id":new_uuid7(),"t":tenant_id,"r":manual_id,"u":user_id,"now":now})
+        assert "Stale receipt correction" in str(stale.value)
+        await session.rollback()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
         # The verified bank method cannot be activated by this staff receipt API.
         with pytest.raises(Exception) as rejected:
             await finance.record_cash_or_pos_receipt(

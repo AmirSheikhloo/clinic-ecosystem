@@ -1000,6 +1000,8 @@ async def record_refund(
         instrument_id = None
         evidence = None
         if body.refund_method == "POS":
+            if receipt_row["payment_method"] != "POS":
+                raise ValidationFailed("POS refund requires original POS receipt", code="missing_pos_instrument")
             instrument_id = receipt_row["instrument_id"]
             if instrument_id is None:
                 raise ValidationFailed(
@@ -1157,9 +1159,10 @@ async def correct_receipt_method(
         if row["actor_type"] != "STAFF_USER" or row["payment_method"] not in {"CASH","POS","MANUAL_CARD_TRANSFER"}:
             raise Conflict("Externally verified receipt cannot be reclassified", code="payment_method_unsupported")
         lines = (await uow.session.execute(text("""
-            SELECT DISTINCT il.department_id, il.service_id, il.practitioner_mapping_id
+            SELECT DISTINCT COALESCE(il.department_id,inv.department_id) AS department_id, il.service_id
             FROM receipt_allocations ra JOIN invoice_lines il
               ON il.tenant_id=ra.tenant_id AND il.invoice_id=ra.invoice_id AND il.id=ra.invoice_line_id
+            JOIN invoice_documents inv ON inv.tenant_id=il.tenant_id AND inv.id=il.invoice_id
             WHERE ra.tenant_id=:t AND ra.receipt_id=:r
         """), {"t":tenant,"r":receipt_id})).mappings().all()
         if not lines:
@@ -1837,7 +1840,9 @@ async def finance_summary(
     await _require_ops(finance)
     if end_at_utc <= start_at_utc or (end_at_utc - start_at_utc).days > 31:
         raise ValidationFailed("Invalid summary range", code="invalid_time_range")
+    scopes = await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
     return await finance.financial_summary(
+        include_method_breakdown=SqlPermissionService(session=None).is_unrestricted(scopes),  # type: ignore[arg-type]
         tenant_id=principal.claims.tenant_id,
         start_at_utc=start_at_utc.astimezone(timezone.utc),
         end_at_utc=end_at_utc.astimezone(timezone.utc),

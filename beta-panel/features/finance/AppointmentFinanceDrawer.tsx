@@ -621,7 +621,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                       {op === "discount" ? "ثبت تخفیف" : op === "adjust" ? "اصلاح مبلغ خدمت" : "ثبت استرداد وجه"}
                     </h4>
                     {op === "refund" ? (
-                      <SelectField label="رسید قابل استرداد" value={apply?.id ?? ""} onChange={(e) => setSelectedAllocation(e.target.value)}>
+                      <SelectField label="رسید قابل استرداد" value={apply?.id ?? ""} onChange={(e) => {setSelectedAllocation(e.target.value);setApproved(false);setRefundChoice(null);}}>
                           {refundable.map((item) => <option key={item.id} value={item.id}>{methodLabel(item.payment_method)} · {item.receipt_number} · {formatCount(item.refundable_irr)} ریال</option>)}
                       </SelectField>
                     ) : null}

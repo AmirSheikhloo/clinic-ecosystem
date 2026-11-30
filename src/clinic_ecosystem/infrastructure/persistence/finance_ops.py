@@ -874,12 +874,13 @@ class SqlFinanceOps:
         # Appointment-line APPLY candidates only (no invoice-wide latest APPLY).
         # Avoid SELECT FOR UPDATE: tp_app may lack UPDATE privilege on allocations;
         # idempotency + refund remainder checks still prevent double-spend.
+        receipt_source, _, revision_expr = await self.receipt_method_projection()
         alloc = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT ra.id AS allocation_id, ra.receipt_id, ra.invoice_line_id, ra.amount_irr,
                        ra.invoice_id,
-                       pr.payment_method, pr.instrument_id, pr.credit_beneficiary_patient_id,
+                       pr.payment_method, {revision_expr} AS method_revision, pr.instrument_id, pr.credit_beneficiary_patient_id,
                        COALESCE((
                          SELECT SUM(r.amount_irr)
                          FROM clinic_payment_refunds r
@@ -887,7 +888,7 @@ class SqlFinanceOps:
                            AND r.original_allocation_id = ra.id
                        ), 0) AS already_refunded
                 FROM receipt_allocations ra
-                JOIN payment_receipts pr
+                JOIN {receipt_source} pr
                   ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
                 JOIN invoice_lines il
                   ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id
@@ -916,6 +917,8 @@ class SqlFinanceOps:
         refund_amount = remaining if amount_irr is None else min(int(amount_irr), remaining)
         if refund_amount <= 0:
             raise ValidationFailed("مبلغ عودت نامعتبر است", code="invalid_refund_amount")
+        if int(row["method_revision"]) > 0:
+            raise Conflict("Select the actual refund method in invoice details", code="use_finance_detail")
         method = row["payment_method"] if row["payment_method"] in {"CASH", "POS", "MANUAL_CARD_TRANSFER"} else None
         if method == "MANUAL_CARD_TRANSFER" and not await self.receipt_correction_ready():
             raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
@@ -1009,7 +1012,8 @@ class SqlFinanceOps:
         }
 
     async def financial_summary(
-        self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime
+        self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime,
+        include_method_breakdown: bool = False,
     ) -> dict[str, Any]:
         inv = await self._session.execute(
             text(
@@ -1051,7 +1055,7 @@ class SqlFinanceOps:
         i = inv.mappings().one()
         r = receipts.mappings().one()
         rf = refunds.mappings().one()
-        return {
+        result = {
             "posted_invoices": int(i["posted_count"]),
             "draft_invoices": int(i["draft_count"]),
             "receipt_count": int(r["receipt_count"]),
@@ -1060,3 +1064,12 @@ class SqlFinanceOps:
             "refund_total_irr": int(rf["refund_total"]),
             "net_collected_irr": int(r["receipt_total"]) - int(rf["refund_total"]),
         }
+        if include_method_breakdown:
+            source, method, _ = await self.receipt_method_projection()
+            rows = await self._session.execute(text(f"""
+                SELECT {method} AS method, SUM(pr.amount_irr) AS amount_irr, COUNT(*) AS count
+                FROM {source} pr WHERE pr.tenant_id=:tenant_id AND pr.occurred_at_utc>=:start_at AND pr.occurred_at_utc<:end_at
+                GROUP BY {method} ORDER BY {method}
+            """), {"tenant_id":tenant_id,"start_at":start_at_utc,"end_at":end_at_utc})
+            result["receipt_methods"] = [{"method":row["method"],"amount_irr":int(row["amount_irr"]),"count":int(row["count"])} for row in rows.mappings().all()]
+        return result

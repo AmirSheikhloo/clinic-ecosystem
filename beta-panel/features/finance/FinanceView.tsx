@@ -54,6 +54,7 @@ type FinanceSummary = {
   refund_count: number;
   refund_total_irr: number;
   net_collected_irr: number;
+  receipt_methods?: Array<{method:string;amount_irr:number;count:number}>;
 };
 
 type AllocationRow = {
@@ -82,7 +83,7 @@ type InvoiceDetail = {
     adjustment_delta_irr?: number;
   }>;
   allocations: Array<AllocationRow>;
-  refunds?: Array<{ id: string; amount_irr: number }>;
+  refunds?: Array<{ id: string; amount_irr: number; refund_method?: string }>;
   outstanding: number;
   allocated_total: number;
   financial_status: string;
@@ -200,7 +201,7 @@ export function FinanceView() {
   const refundOriginalMethod = selectedApply?.original_payment_method ?? selectedApply?.payment_method ?? "";
   const refundMethod = refundChoice && refundChoice.id === selectedApply?.id && refundMethods(refundOriginalMethod).includes(refundChoice.method) ? refundChoice.method : defaultRefundMethod(selectedApply?.payment_method ?? "", refundOriginalMethod);
 
-  const refundContext = `${selectedId ?? ""}:${selectedApply?.id ?? ""}:${maxRefundable}`;
+  const refundContext = `${selectedId ?? ""}:${selectedApply?.id ?? ""}:${selectedApply?.method_revision ?? 0}:${maxRefundable}`;
   const [seenRefundContext, setSeenRefundContext] = useState(refundContext);
   if (seenRefundContext !== refundContext) {
     setSeenRefundContext(refundContext);
@@ -447,6 +448,7 @@ export function FinanceView() {
         </section>
       ) : null}
 
+      {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatCount(method.amount_irr)} ریال</span></div>)}</section> : null}
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
           <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">
@@ -599,7 +601,7 @@ export function FinanceView() {
                 </li>)}
               </ul>
             )}
-            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه</span><span className="tabular-nums">{formatCount(refund.amount_irr)} ریال</span></li>)}</ul>}
+            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه · {paymentMethodFa(refund.refund_method ?? "")}</span><span className="tabular-nums">{formatCount(refund.amount_irr)} ریال</span></li>)}</ul>}
           </section>
 
 

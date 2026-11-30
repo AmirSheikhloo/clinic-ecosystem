@@ -64,7 +64,7 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={rowKey(row)} data-testid={rowTestId}>
+            <tr key={rowKey(row)} data-testid={rowTestId} data-row-key={rowKey(row)}>
               {columns.map((column) => (
                 <td key={column.key} className={column.className}>
                   {column.cell(row)}
