@@ -50,6 +50,9 @@ export async function persistServerPrintJob(args: PersistArgs): Promise<PersistR
       ? job.status
       : "UNKNOWN";
 
+  if (!job.renderedText || job.renderedText.length > 8000) {
+    return { ok: false, message: "متن رسید از اندازه مجاز ثبت سرور خارج است" };
+  }
   const response = await apiJson<{ id: string }>("/api/v1/finance/print-jobs", {
     method: "POST",
     body: {
@@ -57,10 +60,16 @@ export async function persistServerPrintJob(args: PersistArgs): Promise<PersistR
       workstation_id: job.workstationId.slice(0, 64) || "workstation",
       width_mm: job.widthMm === 58 ? 58 : 80,
       job_kind: kind,
-      rendered_text: job.renderedText.slice(0, 8000),
+      rendered_text: job.renderedText,
       snapshot: {
         invoiceNumber: job.invoiceNumber,
         patientDisplay: job.patientDisplay,
+        clinicName: job.snapshot.clinicName,
+        jalaliDate: job.snapshot.jalaliDate,
+        courseSessionHint: job.snapshot.courseSessionHint ?? null,
+        nextHint: job.snapshot.nextHint ?? null,
+        reprintOfJobId: job.snapshot.reprintOfJobId ?? null,
+        copyIndex: job.snapshot.copyIndex ?? null,
         widthMm: job.widthMm,
         synthetic: true,
         lines: job.snapshot.lines.map((l) => ({
@@ -88,6 +97,9 @@ export async function persistServerPrintJob(args: PersistArgs): Promise<PersistR
 
   if (!response.ok) {
     return { ok: false, message: response.message };
+  }
+  if (!isUuid(response.data.id)) {
+    return { ok: false, message: "شناسه ثبت‌شده چاپ در پاسخ سرور معتبر نیست" };
   }
   return { ok: true, serverJobId: response.data.id };
 }

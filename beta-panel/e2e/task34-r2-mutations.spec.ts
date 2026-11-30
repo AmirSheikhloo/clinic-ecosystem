@@ -156,12 +156,43 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   await page.getByTestId("printer-name").fill("Simulated Thermal E2E");
   await page.getByTestId("printer-test").click();
   await expect(page.getByTestId("printer-status")).toContainText("چاپ آزمایشی موفق");
+  await expect(page.getByTestId("printer-reprint")).toBeDisabled();
+
+  // A failed authoritative snapshot must not silently print client draft values.
+  const snapshotRoute = "**/api/v1/finance/invoices/*/print-snapshot";
+  await page.route(snapshotRoute, (route) => route.fulfill({ status: 503, json: { error: "ops_schema_unavailable" } }));
   await page.getByTestId("printer-print").click();
-  await expect(page.getByTestId("printer-status")).toContainText("سرور", { timeout: 15_000 });
+  await expect(page.getByTestId("printer-error")).toBeVisible();
+  await expect(page.getByTestId("printer-status")).toHaveCount(0);
+  await expect(page.getByTestId("printer-reprint")).toBeDisabled();
+  await page.unroute(snapshotRoute);
+
+  async function printAndRequirePersistence(testId: string) {
+    const responsePromise = page.waitForResponse((response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/finance/print-jobs",
+      { timeout: 30_000 },
+    );
+    await page.getByTestId(testId).click();
+    const response = await responsePromise;
+    const payload = await response.json().catch(() => ({}));
+    expect(response.ok(), `print persistence HTTP ${response.status()} code=${payload.error ?? payload.detail?.error ?? "unknown"}`).toBe(true);
+    expect(payload.finance_mutated).toBe(false);
+    expect(payload.hardware_claim).toBe("none");
+    await expect(page.getByTestId("printer-persistence-warning")).toHaveCount(0);
+    await expect(page.getByTestId("printer-status")).toContainText("سرور", { timeout: 15_000 });
+    return payload.id as string;
+  }
+  const receiptJobId = await printAndRequirePersistence("printer-print");
   await expect(page.getByTestId("printer-server-history")).toContainText("رسید", { timeout: 15_000 });
-  await page.getByTestId("printer-reprint").click();
-  await expect(page.getByTestId("printer-status")).toContainText("سرور", { timeout: 15_000 });
+  const reprintJobId = await printAndRequirePersistence("printer-reprint");
+  expect(reprintJobId).not.toBe(receiptJobId);
   await expect(page.getByTestId("printer-server-history")).toContainText("چاپ مجدد", { timeout: 15_000 });
+
+  // Changing the selected printer/width must require re-enrollment.
+  await page.getByTestId("printer-width").getByRole("button").click();
+  await page.getByTestId("printer-width-panel").getByRole("option", { name: "58 میلی‌متر" }).click();
+  await expect(page.getByTestId("printer-print")).toBeDisabled();
+  await expect(page.getByTestId("printer-reprint")).toBeDisabled();
 
   // Persist after reload: appointments list still shows the booked row.
   await page.reload();

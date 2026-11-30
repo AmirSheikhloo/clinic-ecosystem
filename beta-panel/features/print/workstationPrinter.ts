@@ -126,3 +126,15 @@ export function markEnrolledAfterTestPrint(
 export function markDisconnected(profile: WorkstationPrinterProfile): WorkstationPrinterProfile {
   return { ...profile, health: "DISCONNECTED" };
 }
+
+/** A changed printer identity or roll width requires a new successful test print. */
+export function updateWorkstationPrinterProfile(
+  profile: WorkstationPrinterProfile,
+  patch: Partial<WorkstationPrinterProfile>,
+): WorkstationPrinterProfile {
+  const next = { ...profile, ...patch };
+  if (next.printerName !== profile.printerName || next.widthMm !== profile.widthMm || next.adapter !== profile.adapter) {
+    return { ...next, health: "UNKNOWN", enrolledAtIso: null, lastTestPrintAtIso: null, lastTestPrintJobId: null };
+  }
+  return next;
+}

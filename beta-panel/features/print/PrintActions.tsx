@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -11,7 +12,7 @@ import { createPrintJobStore, reprintJob, submitBatchPrintJobs, submitPrintJob }
 import { isUuid, persistServerPrintJob } from "./persistPrintJob";
 import type { ThermalReceiptInput, ThermalWidth } from "./thermalReceipt";
 import {
-  canAutoPrint,
+  updateWorkstationPrinterProfile,
   loadWorkstationPrinterProfile,
   markDisconnected,
   markEnrolledAfterTestPrint,
@@ -52,7 +53,7 @@ type SnapshotResponse = {
 
 type Props = {
   invoices: PrintableInvoiceRef[];
-  /** When set, prefer server immutable snapshot over client draft fields. */
+  /** Server snapshot required by default; false is reserved for explicit local fixtures. */
   preferServerSnapshot?: boolean;
 };
 
@@ -80,13 +81,18 @@ function toThermalInput(
   };
 }
 
-async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceRef | null> {
+class PrintUiError extends Error {}
+
+async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceRef> {
   const response = await apiJson<SnapshotResponse>(
     `/api/v1/finance/invoices/${invoiceId}/print-snapshot`,
     { fallbackMessage: "بازیابی تصویر ثابت فاکتور ناموفق بود" },
   );
-  if (!response.ok) return null;
+  if (!response.ok) throw new PrintUiError(response.message);
   const s = response.data;
+  if (s.invoice_id !== invoiceId || !Array.isArray(s.lines)) {
+    throw new PrintUiError("تصویر صورتحساب با شناسه مورد انتظار هم‌خوان نیست");
+  }
   return {
     invoiceId: s.invoice_id,
     invoiceNumber: s.invoice_number,
@@ -121,8 +127,9 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [lastJobId, setLastJobId] = useState<string | null>(null);
-  const [lastServerJobId, setLastServerJobId] = useState<string | null>(null);
+  const actionLock = useRef(false);
+  const [lastReceipt, setLastReceipt] = useState<{ localId: string; serverId: string | null } | null>(null);
+  const [persistWarning, setPersistWarning] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [historyTick, setHistoryTick] = useState(0);
   const [selectedHistoryId, setSelectedHistoryId] = useState("");
@@ -136,7 +143,7 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
   );
   const serverHistory = history.data?.items ?? [];
 
-  const enrolled = profile.health === "ENROLLED";
+  const enrolled = profile.health === "ENROLLED" && Boolean(profile.printerName.trim());
 
   const widthLabel = useMemo(
     () => (profile.widthMm === 58 ? "58 میلی‌متر" : "80 میلی‌متر (پیش‌فرض)"),
@@ -145,31 +152,40 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
 
   async function resolveInvoice(inv: PrintableInvoiceRef): Promise<PrintableInvoiceRef> {
     if (!preferServerSnapshot) return inv;
-    const snap = await fetchServerSnapshot(inv.invoiceId);
-    return snap ?? inv;
+    if (!isUuid(inv.invoiceId)) throw new PrintUiError("شناسه صورتحساب معتبر نیست");
+    return fetchServerSnapshot(inv.invoiceId);
+  }
+
+  async function withPrintAction(action: () => Promise<void>) {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    setPersistWarning(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof PrintUiError
+        ? err.message
+        : "آماده‌سازی رسید ناموفق بود؛ پرداخت یا صورتحساب تغییر نکرده است");
+    } finally {
+      actionLock.current = false;
+      setBusy(false);
+    }
   }
 
   async function maybePersist(
     job: Awaited<ReturnType<typeof submitPrintJob>>,
-    opts?: { batchId?: string | null; parentJobId?: string | null; autoIntentKey?: string | null },
+    opts?: { batchId?: string | null; parentJobId?: string | null },
   ): Promise<string | null> {
-    if (job.status !== "SPOOLED") {
-      setLastServerJobId(null);
-      return null;
-    }
-    const persisted = await persistServerPrintJob({
-      job,
-      batchId: opts?.batchId,
-      parentJobId: opts?.parentJobId,
-      autoIntentKey: opts?.autoIntentKey,
-    });
+    if (job.status !== "SPOOLED") return null;
+    const persisted = await persistServerPrintJob({ job, ...opts });
     if (persisted.ok) {
-      setLastServerJobId(persisted.serverJobId);
       setHistoryTick((v) => v + 1);
       return persisted.serverJobId;
     }
-    // Do not link a new local reprint to an older unrelated server job.
-    setLastServerJobId(null);
+    setPersistWarning(persisted.message);
     return null;
   }
 
@@ -188,165 +204,132 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
     CANCELLED: "لغوشده",
   };
 
-  async function runTestPrint() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    const testSnapshot = toThermalInput(
-      {
+  function runTestPrint() {
+    return withPrintAction(async () => {
+      const testSnapshot = toThermalInput(
+        {
+          invoiceId: "test",
+          invoiceNumber: "TEST",
+          jalaliDate: "—",
+          patientDisplay: "آزمایش چاپ",
+          lines: [{ description: "چاپ آزمایشی", amountIrr: 0 }],
+          totalPayableIrr: 0,
+          financialStatus: "آزمایشی",
+        },
+        profile.widthMm,
+      );
+      const job = await submitPrintJob({
+        store: storeRef.current,
+        snapshot: testSnapshot,
         invoiceId: "test",
-        invoiceNumber: "TEST",
-        jalaliDate: "—",
-        patientDisplay: "آزمایش چاپ",
-        lines: [{ description: "چاپ آزمایشی", amountIrr: 0 }],
-        totalPayableIrr: 0,
-        financialStatus: "TEST",
-      },
-      profile.widthMm,
-    );
-    const job = await submitPrintJob({
-      store: storeRef.current,
-      snapshot: testSnapshot,
-      invoiceId: "test",
-      workstationId: profile.workstationId,
-      kind: "TEST",
-      scenario: profile.printerName.trim() ? "success" : "disconnected",
-    });
-    setPreview(job.renderedText);
-    setLastJobId(job.jobId);
-    const serverId = await maybePersist(job);
-    if (job.status === "SPOOLED") {
-      const next = markEnrolledAfterTestPrint(
-        { ...profile, printerName: profile.printerName || "Simulated Thermal" },
-        job.jobId,
-      );
-      saveWorkstationPrinterProfile(next);
-      setProfile(next);
-      setMessage(
-        serverId
-          ? `چاپ آزمایشی موفق (شبیه‌سازی) · سرور ${serverId}`
-          : `چاپ آزمایشی موفق (شبیه‌سازی محلی) · کار ${job.jobId}`,
-      );
-    } else {
-      const next = markDisconnected(profile);
-      saveWorkstationPrinterProfile(next);
-      setProfile(next);
-      setError(job.adapterDetail);
-    }
-    setBusy(false);
-  }
-
-  async function printOne(inv: PrintableInvoiceRef, asReprint = false) {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    const resolved = await resolveInvoice(inv);
-    const snapshot = toThermalInput(resolved, profile.widthMm);
-    const autoIntentKey = asReprint ? undefined : `auto:${resolved.invoiceId}`;
-    const job = await submitPrintJob({
-      store: storeRef.current,
-      snapshot,
-      invoiceId: resolved.invoiceId,
-      workstationId: profile.workstationId,
-      kind: asReprint ? "REPRINT" : "RECEIPT",
-      autoIntentKey,
-      parentJobId: asReprint ? lastJobId ?? undefined : undefined,
-      scenario: profile.health === "DISCONNECTED" ? "disconnected" : "success",
-    });
-    setPreview(job.renderedText);
-    setLastJobId(job.jobId);
-    const serverId = await maybePersist(job, {
-      parentJobId: asReprint ? lastServerJobId : null,
-      autoIntentKey,
-    });
-    if (job.status === "SPOOLED") {
-      const label = asReprint ? "مجدد" : "";
-      setMessage(
-        serverId
-          ? `چاپ ${label} ثبت شد · سرور ${serverId} — بدون تغییر مالی`
-          : `چاپ ${label} ثبت شد · محلی ${job.jobId} — بدون تغییر مالی`,
-      );
-    } else {
-      setError(job.adapterDetail);
-    }
-    setBusy(false);
-  }
-
-  async function printAll() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    const resolved = [];
-    for (const inv of invoices) {
-      resolved.push(await resolveInvoice(inv));
-    }
-    const { batchId, jobs } = await submitBatchPrintJobs(
-      storeRef.current,
-      resolved.map((inv) => ({
-        snapshot: toThermalInput(inv, profile.widthMm),
-        invoiceId: inv.invoiceId,
         workstationId: profile.workstationId,
-      })),
-      profile.health === "DISCONNECTED" ? "disconnected" : "success",
-    );
-    setPreview(jobs.map((j) => j.renderedText).join("\n\n=== برش ===\n\n"));
-    setLastJobId(jobs.at(-1)?.jobId ?? null);
-    const serverBatchId = crypto.randomUUID();
-    let persisted = 0;
-    for (const job of jobs) {
-      if (job.status !== "SPOOLED") continue;
-      if (!isUuid(job.invoiceId)) continue;
-      const result = await persistServerPrintJob({ job, batchId: serverBatchId });
-      if (result.ok) {
-        persisted += 1;
-        setLastServerJobId(result.serverJobId);
+        kind: "TEST",
+        scenario: profile.printerName.trim() ? "success" : "disconnected",
+      });
+      setPreview(job.renderedText);
+      const serverId = await maybePersist(job);
+      // A test job never replaces the receipt reprint anchor.
+      if (job.status === "SPOOLED") {
+        const next = markEnrolledAfterTestPrint(profile, job.jobId);
+        saveWorkstationPrinterProfile(next);
+        setProfile(next);
+        setMessage(serverId
+          ? `چاپ آزمایشی موفق (شبیه‌سازی) · سرور ${serverId}`
+          : `چاپ آزمایشی موفق (شبیه‌سازی محلی) · کار ${job.jobId}`);
+      } else {
+        const next = markDisconnected(profile);
+        saveWorkstationPrinterProfile(next);
+        setProfile(next);
+        setError(job.adapterDetail);
       }
-    }
-    if (persisted > 0) setHistoryTick((v) => v + 1);
-    if (persisted !== jobs.length) setLastServerJobId(null);
-    const failed = jobs.filter((j) => j.status !== "SPOOLED");
-    if (failed.length) {
-      setError(`دسته ${batchId}: ${failed.length} مورد ناموفق — پرداخت تکرار نشده`);
-    } else {
-      setMessage(
-        persisted > 0
-          ? `چاپ دسته‌ای ${jobs.length} رسید · سرور ${persisted}/${jobs.length} · ${serverBatchId}`
-          : `چاپ دسته‌ای ${jobs.length} رسید مستقل · ${batchId}`,
-      );
-    }
-    setBusy(false);
+    });
   }
 
-  async function doReprint() {
-    if (!lastJobId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const job = await reprintJob(storeRef.current, lastJobId);
+  function printOne(inv: PrintableInvoiceRef) {
+    return withPrintAction(async () => {
+      if (!enrolled) throw new PrintUiError("ابتدا چاپ آزمایشی را انجام دهید");
+      const resolved = await resolveInvoice(inv);
+      const job = await submitPrintJob({
+        store: storeRef.current,
+        snapshot: toThermalInput(resolved, profile.widthMm),
+        invoiceId: resolved.invoiceId,
+        workstationId: profile.workstationId,
+        kind: "RECEIPT",
+        // An explicit click is not an automatic-print intent.
+        scenario: "success",
+      });
       setPreview(job.renderedText);
-      setLastJobId(job.jobId);
-      const serverId = await maybePersist(job, { parentJobId: lastServerJobId });
       if (job.status !== "SPOOLED") {
-        setError(job.adapterDetail || "چاپ مجدد ناموفق بود");
-        setMessage(null);
-        setBusy(false);
+        setError(job.adapterDetail);
         return;
       }
-      setMessage(
-        serverId
-          ? `چاپ مجدد از تصویر ثابت · سرور ${serverId} — صندوق دست‌نخورده`
-          : `چاپ مجدد از تصویر ثابت · محلی ${job.jobId} — صندوق دست‌نخورده`,
+      const serverId = await maybePersist(job);
+      setLastReceipt({ localId: job.jobId, serverId });
+      setMessage(serverId
+        ? `چاپ شبیه‌سازی‌شده ثبت شد · سرور ${serverId} — بدون تغییر مالی`
+        : `چاپ شبیه‌سازی‌شده فقط محلی · ${job.jobId} — بدون تغییر مالی`);
+    });
+  }
+
+  function printAll() {
+    return withPrintAction(async () => {
+      if (!enrolled) throw new PrintUiError("ابتدا چاپ آزمایشی را انجام دهید");
+      // Resolve and validate every snapshot before spooling any receipt.
+      const resolved = await Promise.all(invoices.map(resolveInvoice));
+      const { batchId, jobs } = await submitBatchPrintJobs(
+        storeRef.current,
+        resolved.map((inv) => ({
+          snapshot: toThermalInput(inv, profile.widthMm),
+          invoiceId: inv.invoiceId,
+          workstationId: profile.workstationId,
+        })),
+        "success",
       );
-    } catch {
-      setError("کار چاپ برای تجدید یافت نشد");
-    }
-    setBusy(false);
+      setPreview(jobs.map((j) => j.renderedText).join("\n\n=== برش ===\n\n"));
+      const serverBatchId = crypto.randomUUID();
+      let persisted = 0;
+      let spooled = 0;
+      let last: { localId: string; serverId: string | null } | null = null;
+      for (const job of jobs) {
+        if (job.status !== "SPOOLED") continue;
+        spooled += 1;
+        const serverId = await maybePersist(job, { batchId: serverBatchId });
+        if (serverId) persisted += 1;
+        last = { localId: job.jobId, serverId };
+      }
+      if (last) setLastReceipt(last);
+      if (spooled !== jobs.length) {
+        setError(`دسته ${batchId}: ${jobs.length - spooled} مورد ناموفق — پرداخت تکرار نشده`);
+      }
+      setMessage(`چاپ شبیه‌سازی‌شده: ${spooled}/${jobs.length} · ثبت سرور: ${persisted}/${jobs.length}`);
+    });
+  }
+
+  function doReprint() {
+    return withPrintAction(async () => {
+      if (!enrolled || !lastReceipt) return;
+      const job = await reprintJob(storeRef.current, lastReceipt.localId);
+      setPreview(job.renderedText);
+      if (job.status !== "SPOOLED") {
+        setError(job.adapterDetail || "چاپ مجدد ناموفق بود");
+        return;
+      }
+      const serverId = await maybePersist(job, { parentJobId: lastReceipt.serverId });
+      setLastReceipt({ localId: job.jobId, serverId });
+      setMessage(serverId
+        ? `چاپ مجدد شبیه‌سازی‌شده از تصویر ثابت · سرور ${serverId} — صندوق دست‌نخورده`
+        : `چاپ مجدد شبیه‌سازی‌شده فقط محلی · ${job.jobId} — صندوق دست‌نخورده`);
+    });
   }
 
   function updateProfile(patch: Partial<WorkstationPrinterProfile>) {
-    const next = { ...profile, ...patch };
+    if (actionLock.current) return;
+    const next = updateWorkstationPrinterProfile(profile, patch);
     saveWorkstationPrinterProfile(next);
     setProfile(next);
+    if (next.health !== "ENROLLED") {
+      setMessage(null);
+    }
   }
 
   if (invoices.length === 0) return null;
@@ -361,7 +344,7 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
         <h3 className="text-sm font-semibold">چاپ رسید حرارتی</h3>
         <p className="ds-hint text-xs">
           عرض {widthLabel} · آداپتر شبیه‌سازی‌شده · چاپ مجدد پرداخت را تکرار نمی‌کند
-          {canAutoPrint(profile) ? " · چاپ خودکار پس از ثبت فعال است" : ""}
+          {profile.autoPrintAfterCommit ? " · ترجیح چاپ خودکار ذخیره شده؛ اجرای خودکار در این نسخه فعال نیست" : ""}
         </p>
       </div>
 
@@ -373,23 +356,18 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
             value={profile.printerName}
             onChange={(e) => updateProfile({ printerName: e.target.value })}
             data-testid="printer-name"
+            disabled={busy}
             placeholder="Simulated Thermal"
           />
         </label>
-        <label className="block text-xs">
-          عرض رول
-          <select
-            className="ds-input mt-1"
-            value={profile.widthMm}
-            onChange={(e) =>
-              updateProfile({ widthMm: Number(e.target.value) === 58 ? 58 : 80 })
-            }
-            data-testid="printer-width"
-          >
-            <option value={80}>80 میلی‌متر (پیش‌فرض)</option>
-            <option value={58}>58 میلی‌متر</option>
-          </select>
-        </label>
+        <SelectMenu
+          label="عرض رول"
+          value={String(profile.widthMm)}
+          onChange={(value) => updateProfile({ widthMm: value === "58" ? 58 : 80 })}
+          options={[{ value: "80", label: "80 میلی‌متر (پیش‌فرض)" }, { value: "58", label: "58 میلی‌متر" }]}
+          disabled={busy}
+          testId="printer-width"
+        />
       </div>
 
       <label className="flex items-center gap-2 text-xs">
@@ -398,8 +376,9 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
           checked={profile.autoPrintAfterCommit}
           onChange={(e) => updateProfile({ autoPrintAfterCommit: e.target.checked })}
           data-testid="printer-auto"
+          disabled={busy}
         />
-        چاپ خودکار پس از ثبت (فقط پس از ثبت و چاپ آزمایشی موفق)
+        ذخیره ترجیح چاپ خودکار (فعلاً غیرفعال در نسخه آزمایشی)
       </label>
 
       <div className="flex flex-wrap gap-2">
@@ -437,8 +416,8 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
         <Button
           type="button"
           variant="ghost"
-          disabled={busy || !lastJobId}
-          title={!lastJobId ? "پس از یک چاپ موفق، چاپ مجدد فعال می‌شود" : undefined}
+          disabled={busy || !enrolled || !lastReceipt}
+          title={!lastReceipt ? "پس از چاپ موفق رسید، چاپ مجدد فعال می‌شود" : !enrolled ? "ابتدا چاپ آزمایشی را انجام دهید" : undefined}
           onClick={() => void doReprint()}
           data-testid="printer-reprint"
         >
@@ -459,12 +438,14 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
             <Button variant="ghost" size="sm" icon="refresh" onClick={history.reload} disabled={history.loading || history.refreshing} data-testid="printer-history-refresh">به‌روزرسانی</Button>
           </div>
           {historyInvoices.length > 1 ? (
-            <label className="block text-xs">
-              صورتحساب
-              <select className="ds-input mt-1" value={historyInvoiceId} onChange={(e) => setSelectedHistoryId(e.target.value)} data-testid="printer-history-invoice">
-                {historyInvoices.map((invoice) => <option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber}</option>)}
-              </select>
-            </label>
+            <SelectMenu
+              label="صورتحساب"
+              value={historyInvoiceId}
+              onChange={setSelectedHistoryId}
+              options={historyInvoices.map((invoice) => ({ value: invoice.invoiceId, label: invoice.invoiceNumber }))}
+              testId="printer-history-invoice"
+              disabled={busy}
+            />
           ) : null}
           {history.loading || history.refreshing ? <p role="status" className="ds-hint">در حال دریافت تاریخچه چاپ…</p> : null}
           {history.error ? <Alert testId="printer-history-error">{history.error.message}</Alert> : null}
@@ -486,10 +467,11 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
       ) : null}
 
       {message ? (
-        <p className="text-xs text-[var(--ds-success)]" data-testid="printer-status">
+        <p role="status" className={`text-xs ${persistWarning ? "text-[var(--ds-warning)]" : "text-[var(--ds-success)]"}`} data-testid="printer-status">
           {message}
         </p>
       ) : null}
+      {persistWarning ? <Alert tone="warn" testId="printer-persistence-warning">ثبت در سرور تأیید نشد: {persistWarning} — پرداخت تغییر نکرده است.</Alert> : null}
       {error ? <Alert testId="printer-error">{error}</Alert> : null}
       {preview ? (
         <pre

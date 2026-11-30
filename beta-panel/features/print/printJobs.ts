@@ -71,7 +71,7 @@ export type SubmitPrintArgs = {
 export async function submitPrintJob(args: SubmitPrintArgs): Promise<PrintJobRecord> {
   const {
     store,
-    snapshot,
+    snapshot: sourceSnapshot,
     invoiceId,
     workstationId,
     kind = "RECEIPT",
@@ -80,6 +80,8 @@ export async function submitPrintJob(args: SubmitPrintArgs): Promise<PrintJobRec
     autoIntentKey,
     scenario = "success",
   } = args;
+  // Copy nested line records so later edits to the caller’s draft cannot alter a reprint.
+  const snapshot = { ...sourceSnapshot, lines: sourceSnapshot.lines.map((line) => ({ ...line })) };
 
   if (autoIntentKey && store.autoPrintedIntents.has(autoIntentKey)) {
     const dupId = newJobId();
@@ -163,6 +165,9 @@ export async function reprintJob(
   if (!original) {
     throw new Error("print_job_not_found");
   }
+  if (original.kind === "TEST" || original.status !== "SPOOLED") {
+    throw new Error("print_job_not_reprintable");
+  }
   const reprintSnapshot: ThermalReceiptInput = {
     ...original.snapshot,
     reprintOfJobId: original.jobId,
@@ -189,6 +194,8 @@ export async function submitBatchPrintJobs(
   }>,
   scenario: SimulatedPrintScenario = "success",
 ): Promise<{ batchId: string; jobs: PrintJobRecord[] }> {
+  // Reject invalid/privacy-unsafe snapshots before any item is spooled.
+  for (const item of items) buildThermalReceiptText(item.snapshot);
   const batchId = `batch-${crypto.randomUUID?.() ?? Date.now()}`;
   const jobs: PrintJobRecord[] = [];
   for (const item of items) {
@@ -237,7 +244,9 @@ export async function recoverPrintJob(
     parentJobId: existing.jobId,
     scenario,
   });
-  return { ...retried, attempt: existing.attempt + 1 };
+  const updated = { ...retried, attempt: existing.attempt + 1 };
+  store.jobs.set(updated.jobId, updated);
+  return updated;
 }
 
 export function jobsForInvoice(store: PrintJobStore, invoiceId: string): PrintJobRecord[] {

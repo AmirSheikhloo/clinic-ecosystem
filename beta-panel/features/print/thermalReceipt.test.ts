@@ -178,3 +178,43 @@ describe("workstationPrinter", () => {
     assert.equal(canAutoPrint(enrolled), true);
   });
 });
+
+describe("receipt lifecycle regressions", () => {
+  it("preserves the original line snapshot even if caller edits its draft", async () => {
+    const store = createPrintJobStore();
+    const snapshot = { ...baseSnapshot, lines: baseSnapshot.lines.map((line) => ({ ...line })) };
+    const receipt = await submitPrintJob({ store, snapshot, invoiceId: "inv-1", workstationId: "ws-1" });
+    snapshot.lines[0]!.description = "changed";
+    snapshot.lines[0]!.amountIrr = 1;
+    const copy = await reprintJob(store, receipt.jobId);
+    assert.equal(copy.snapshot.lines[0]!.description, baseSnapshot.lines[0]!.description);
+    assert.equal(copy.snapshot.lines[0]!.amountIrr, 500_000);
+  });
+
+  it("never treats test jobs or failed jobs as receipt reprint sources", async () => {
+    const store = createPrintJobStore();
+    const testJob = await submitPrintJob({ store, snapshot: baseSnapshot, invoiceId: "test", workstationId: "ws-1", kind: "TEST" });
+    const failed = await submitPrintJob({ store, snapshot: baseSnapshot, invoiceId: "inv-1", workstationId: "ws-1", scenario: "failed" });
+    await assert.rejects(() => reprintJob(store, testJob.jobId), /print_job_not_reprintable/);
+    await assert.rejects(() => reprintJob(store, failed.jobId), /print_job_not_reprintable/);
+  });
+
+  it("validates the full batch before any spool operation", async () => {
+    const store = createPrintJobStore();
+    await assert.rejects(() => submitBatchPrintJobs(store, [
+      { snapshot: baseSnapshot, invoiceId: "inv-1", workstationId: "ws-1" },
+      { snapshot: { ...baseSnapshot, patientDisplay: "کد ملی 123" }, invoiceId: "inv-2", workstationId: "ws-1" },
+    ]), /privacy_blocked/);
+    assert.equal(store.jobs.size, 0);
+  });
+
+  it("retains attempt increments in the job store on explicit recovery", async () => {
+    const store = createPrintJobStore();
+    const first = await submitPrintJob({ store, snapshot: baseSnapshot, invoiceId: "inv-1", workstationId: "ws-1", scenario: "unknown" });
+    const second = await recoverPrintJob(store, first.jobId, "retry", "failed");
+    const third = await recoverPrintJob(store, second.jobId, "retry", "success");
+    assert.equal(second.attempt, 2);
+    assert.equal(third.attempt, 3);
+    assert.equal(store.jobs.get(third.jobId)?.attempt, 3);
+  });
+});
