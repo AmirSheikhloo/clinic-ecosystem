@@ -26,14 +26,10 @@ import {
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { allocateOutstanding, refundableForApply, refundMethods, defaultRefundMethod, type StaffPaymentMethod } from "./receipt-allocation";
+import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
+import { LineSettlementForm } from "./LineSettlementForm";
+import { readSettlementState } from "./line-settlement";
 import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
-import {
-  ADJUSTMENT_REASONS,
-  MONEY_OUT_APPROVAL_THRESHOLD_IRR,
-  REFUND_REASONS,
-  reasonRequiresExplanation,
-} from "./finance-reasons";
 
 type InvoiceRow = {
   id: string;
@@ -70,6 +66,8 @@ type AllocationRow = {
   method_revision?: number;
   method_correction_enabled?: boolean;
   refundable_irr?: number;
+  reversed_irr?: number;
+  refunded_irr?: number;
 };
 
 type InvoiceDetail = {
@@ -93,7 +91,7 @@ type InvoiceDetail = {
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
 function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
-  if (!Array.isArray(detail.refunds)) return true;
+  if (!Array.isArray(detail.refunds) || detail.allocations.some(a=>a.allocation_kind === "APPLY" && (a.reversed_irr ?? 0) > (a.refunded_irr ?? 0))) return true;
   const refunded = detail.refunds.reduce((s, r) => s + r.amount_irr, 0);
   if (refunded <= 0) {
     return (
@@ -130,17 +128,9 @@ export function FinanceView() {
     setOffset(0);
     setSelectedId(null);
   }
-  const [adjDelta, setAdjDelta] = useState(-10_000);
   const [adjLineId, setAdjLineId] = useState("");
-  const [adjReason, setAdjReason] = useState(ADJUSTMENT_REASONS[0].code);
-  const [adjExplain, setAdjExplain] = useState("");
-  const [refundAllocId, setRefundAllocId] = useState("");
-  const [refundAmount, setRefundAmount] = useState(10_000);
-  const [refundReason, setRefundReason] = useState(REFUND_REASONS[0].code);
-  const [refundExplain, setRefundExplain] = useState("");
-  const [refundChoice, setRefundChoice] = useState<{id:string; method:StaffPaymentMethod} | null>(null);
+  const [settlementOpen,setSettlementOpen] = useState<"DISCOUNT"|"REFUND"|null>(null);
   const [payAmount, setPayAmount] = useState(0);
-  const [moneyOutApproved, setMoneyOutApproved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -154,15 +144,11 @@ export function FinanceView() {
     setSeenPatientFilter(patientIdFilter);
     setOffset(0);
     setSelectedId(null);
-    setAdjLineId("");
-    setRefundAllocId("");
+    setAdjLineId(""); setSettlementOpen(null);
     setActionMsg(null);
     setActionError(null);
-    setMoneyOutApproved(false);
   }
   const receiptIntent = useIdempotencyKey();
-  const refundIntent = useIdempotencyKey();
-  const adjustmentIntent = useIdempotencyKey();
   const summary = useApiQuery<FinanceSummary>(
     status === "ready" && can(P.financeSummary)
       ? `/api/v1/finance/summary${buildQuery({ start_at_utc: bounds.start, end_at_utc: bounds.end })}`
@@ -190,33 +176,13 @@ export function FinanceView() {
 
   const activeLines = useMemo(() => (detail.data?.lines ?? []).filter((line) => line.line_status === "ACTIVE"), [detail.data]);
   const detailReady = !!detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) && !detail.loading && !detail.refreshing && !detail.error;
-  const applyAllocations = useMemo(
-    () =>
-      (detail.data?.allocations ?? []).filter(
-        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0 && activeLines.some((line) => line.id === a.invoice_line_id),
-      ),
-    [detail.data, activeLines],
-  );
-
-  const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
-  const maxRefundable = selectedApply ? refundableForApply(selectedApply) : 0;
-  const refundOriginalMethod = selectedApply?.original_payment_method ?? selectedApply?.payment_method ?? "";
-  const refundMethod = refundChoice && refundChoice.id === selectedApply?.id && refundMethods(refundOriginalMethod).includes(refundChoice.method) ? refundChoice.method : defaultRefundMethod(selectedApply?.payment_method ?? "", refundOriginalMethod);
-
-  const refundContext = `${selectedId ?? ""}:${selectedApply?.id ?? ""}:${selectedApply?.method_revision ?? 0}:${maxRefundable}`;
-  const [seenRefundContext, setSeenRefundContext] = useState(refundContext);
-  if (seenRefundContext !== refundContext) {
-    setSeenRefundContext(refundContext);
-    setRefundChoice(null);
-    setRefundAmount((prev) => maxRefundable > 0 ? Math.min(Math.max(0, prev || maxRefundable), maxRefundable) : 0);
-    setMoneyOutApproved(false);
-  }
+  const settlementLine = activeLines.find(line=>line.id===adjLineId) ?? activeLines[0];
+  const settlement = settlementLine && detail.data ? readSettlementState(settlementLine,detail.data.allocations.filter(a=>a.invoice_line_id===settlementLine.id)) : null;
   const payContext = `${selectedId ?? ""}:${detail.data?.id ?? ""}:${detail.data?.outstanding ?? 0}`;
   const [seenPayContext, setSeenPayContext] = useState(payContext);
   if (seenPayContext !== payContext) {
     setSeenPayContext(payContext);
     setPayAmount(Math.max(0, detail.data?.outstanding ?? 0));
-    setMoneyOutApproved(false);
   }
   if (selectedId && detail.error?.status === 404) {
     setSelectedId(null);
@@ -231,94 +197,6 @@ export function FinanceView() {
         <EmptyState title="دسترسی ندارید" description="مجوز امور مالی لازم است." />
       </main>
     );
-  }
-
-  async function applyAdjustment() {
-    if (busy || !detailReady || !detail.data || detail.data.status !== "POSTED" || !can(P.financeAdjustment) || activeLines.length === 0) return;
-    const lineId = activeLines.find((line) => line.id === adjLineId)?.id ?? activeLines[0].id;
-    if (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) {
-      setActionError("برای دلیل «سایر» توضیح الزامی است");
-      return;
-    }
-    if (!Number.isInteger(adjDelta) || adjDelta === 0) {
-      setActionError("مبلغ تعدیل باید عدد صحیح غیرصفر باشد");
-      return;
-    }
-    if (Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
-      setActionError(`مبالغ از ${formatToman(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} تومان نیاز به تأیید صریح دارند`);
-      return;
-    }
-    setBusy(true);
-    setActionMsg(null);
-    setActionError(null);
-    const result = await apiJson("/api/v1/finance/adjustments", {
-      method: "POST",
-      body: {
-        invoice_id: detail.data.id,
-        invoice_line_id: lineId,
-        adjustment_kind: adjDelta < 0 ? "POST_PAYMENT_DISCOUNT" : "CORRECTION",
-        patient_delta_irr: adjDelta,
-        reason_code: adjReason,
-        reason_text: adjExplain.trim() || ADJUSTMENT_REASONS.find((r) => r.code === adjReason)?.labelFa || "تعدیل",
-      },
-      idempotencyKey: adjustmentIntent.keyFor({ invoice: detail.data.id, lineId, adjDelta, adjReason, adjExplain }),
-      fallbackMessage: "ثبت تعدیل ناموفق بود",
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setActionError(result.message);
-      return;
-    }
-    adjustmentIntent.reset();
-    setMoneyOutApproved(false);
-    setActionMsg("تعدیل ثبت شد");
-    setRefresh((v) => v + 1);
-  }
-
-  async function applyRefund() {
-    if (busy || !detailReady || !detail.data || detail.data.status !== "POSTED" || !can(P.financeRefund) || !selectedApply) return;
-    if (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) {
-      setActionError("برای دلیل «سایر» توضیح الزامی است");
-      return;
-    }
-    const amount = refundAmount;
-    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > maxRefundable) {
-      setActionError("مبلغ استرداد باید مثبت و حداکثر برابر مبلغ قابل استرداد باشد");
-      return;
-    }
-    if (amount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
-      setActionError(`مبالغ از ${formatToman(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} تومان نیاز به تأیید صریح دارند`);
-      return;
-    }
-    setBusy(true);
-    setActionMsg(null);
-    setActionError(null);
-    const refundKey = refundIntent.keyFor({ invoice: detail.data.id, allocation: selectedApply.id, amount, refundReason, refundExplain, refundMethod });
-    const result = await apiJson("/api/v1/finance/refunds", {
-      method: "POST",
-      body: {
-        original_receipt_id: selectedApply.receipt_id,
-        invoice_id: detail.data.id,
-        invoice_line_id: selectedApply.invoice_line_id,
-        original_allocation_id: selectedApply.id,
-        amount_irr: amount,
-        refund_method: refundMethod,
-        reason_code: refundReason,
-        reason_text: refundExplain.trim() || REFUND_REASONS.find((r) => r.code === refundReason)?.labelFa || "استرداد",
-        idempotency_key: refundKey,
-      },
-      idempotencyKey: refundKey,
-      fallbackMessage: "ثبت استرداد ناموفق بود",
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setActionError(result.message);
-      return;
-    }
-    refundIntent.reset();
-    setMoneyOutApproved(false);
-    setActionMsg(`استرداد ${formatToman(amount)} تومان ثبت شد`);
-    setRefresh((v) => v + 1);
   }
 
   async function postInvoice() {
@@ -513,10 +391,7 @@ export function FinanceView() {
                       disabled={busy}
                       onClick={() => {
                         setSelectedId(inv.id);
-                        setAdjLineId("");
-                        setRefundAllocId("");
-                        setRefundAmount(0);
-                        setMoneyOutApproved(false);
+                        setAdjLineId(""); setSettlementOpen(null);
                         setActionError(null);
                         setActionMsg(null);
                       }}
@@ -666,180 +541,16 @@ export function FinanceView() {
               {detail.data.refunds === undefined ? "اطلاعات استرداد در پاسخ سرور موجود نیست؛ دریافت تا به‌روزرسانی اطلاعات غیرفعال است." : "پس از استرداد، دریافت مجدد از این صفحه غیرفعال است تا ماندهٔ استردادشده با ماندهٔ قابل وصول اشتباه نشود."}
             </p>
           ) : null}
-          {detailReady && can(P.financeAdjustment) && detail.data.status === "POSTED" && activeLines.length > 0 ? (
-            <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
-              <h3 className="text-sm font-semibold text-[var(--ds-heading)]">تعدیل مالی</h3>
-              <div className="flex flex-wrap items-end gap-2">
-                <SelectField
-                  label="ردیف خدمت"
-                  value={activeLines.find((line) => line.id === adjLineId)?.id ?? activeLines[0]?.id ?? ""}
-                  data-testid="finance-adj-line"
-                  onChange={(e) => setAdjLineId(e.target.value)}
-                >
-                  {activeLines.map((ln) => (
-                    <option key={ln.id} value={ln.id}>
-                      {ln.description}
-                    </option>
-                  ))}
-                </SelectField>
-                <label className="text-sm">
-                  تعدیل (تومان، منفی = کاهش بدهی)
-                  <MoneyInput className="mt-1" valueIrr={adjDelta || ""} minIrr={-Number.MAX_SAFE_INTEGER} onValueIrrChange={value=>setAdjDelta(value || 0)} data-testid="finance-adj-delta" />
-                </label>
-                <SelectField
-                  label="دلیل"
-                  value={adjReason}
-                  data-testid="finance-adj-reason"
-                  onChange={(e) => setAdjReason(e.target.value)}
-                >
-                  {ADJUSTMENT_REASONS.map((r) => (
-                    <option key={r.code} value={r.code}>
-                      {r.labelFa}
-                    </option>
-                  ))}
-                </SelectField>
-                {reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) ? (
-                  <label className="text-sm">
-                    توضیح
-                    <input
-                      className="ds-input mt-1"
-                      value={adjExplain}
-                      onChange={(e) => setAdjExplain(e.target.value)}
-                      data-testid="finance-adj-explain"
-                    />
-                  </label>
-                ) : null}
-                {Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={moneyOutApproved}
-                      onChange={(e) => setMoneyOutApproved(e.target.checked)}
-                      data-testid="finance-money-out-approve"
-                    />
-                    تأیید خروج وجه بالای آستانهٔ تصویب
-                  </label>
-                ) : null}
-                <Button
-                  loading={busy}
-                  disabled={
-                    busy ||
-                    adjDelta === 0 ||
-                    (reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()) ||
-                    (Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
-                  }
-                  title={
-                    adjDelta === 0
-                      ? "مبلغ تعدیل نمی‌تواند صفر باشد"
-                      : reasonRequiresExplanation(ADJUSTMENT_REASONS, adjReason) && !adjExplain.trim()
-                        ? "برای این دلیل، توضیح الزامی است"
-                        : Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
-                          ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
-                          : undefined
-                  }
-                  onClick={() => void applyAdjustment()}
-                  data-testid="finance-adjust"
-                >
-                  ثبت تعدیل
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {detailReady && can(P.financeRefund) && detail.data.status === "POSTED" && applyAllocations.length > 0 ? (
-            <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
-              <h3 className="text-sm font-semibold text-[var(--ds-heading)]">استرداد</h3>
-              <div className="flex flex-wrap items-end gap-2">
-                <SelectField
-                  label="تخصیص پرداخت"
-                  value={selectedApply?.id ?? ""}
-                  data-testid="finance-refund-alloc"
-                  onChange={(e) => {
-                    setRefundAllocId(e.target.value);
-                    const next = applyAllocations.find((a) => a.id === e.target.value);
-                    if (next && detail.data) {
-                      setRefundAmount(Math.min(refundAmount, refundableForApply(next)) || 0);
-                    }
-                  }}
-                >
-                  {applyAllocations.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {paymentMethodFa(a.payment_method)} · قابل استرداد {formatToman(refundableForApply(a))} تومان
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField label="روش واقعی بازگرداندن وجه" value={refundMethod} disabled={busy} data-testid="finance-refund-method" onChange={(e) => {if(selectedApply) setRefundChoice({id:selectedApply.id,method:e.target.value as StaffPaymentMethod});setMoneyOutApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{paymentMethodFa(method)}</option>)}</SelectField>
-                <label className="text-sm">
-                  مبلغ استرداد (تومان، حداکثر {formatToman(maxRefundable)}):
-                  <MoneyInput className="mt-1" valueIrr={refundAmount || ""} maxIrr={maxRefundable} onValueIrrChange={value=>{setRefundAmount(value || 0);setMoneyOutApproved(false);}} data-testid="finance-refund-amount" />
-                </label>
-                <SelectField
-                  label="دلیل"
-                  value={refundReason}
-                  data-testid="finance-refund-reason"
-                  onChange={(e) => setRefundReason(e.target.value)}
-                >
-                  {REFUND_REASONS.map((r) => (
-                    <option key={r.code} value={r.code}>
-                      {r.labelFa}
-                    </option>
-                  ))}
-                </SelectField>
-                {reasonRequiresExplanation(REFUND_REASONS, refundReason) ? (
-                  <label className="text-sm">
-                    توضیح
-                    <input
-                      className="ds-input mt-1"
-                      value={refundExplain}
-                      onChange={(e) => setRefundExplain(e.target.value)}
-                      data-testid="finance-refund-explain"
-                    />
-                  </label>
-                ) : null}
-                {refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={moneyOutApproved}
-                      onChange={(e) => setMoneyOutApproved(e.target.checked)}
-                      data-testid="finance-money-out-approve"
-                    />
-                    تأیید خروج وجه بالای آستانهٔ تصویب
-                  </label>
-                ) : null}
-                <Button
-                  loading={busy}
-                  variant="danger"
-                  disabled={
-                    busy || maxRefundable <= 0 ||
-                    refundAmount <= 0 || refundAmount > maxRefundable ||
-                    (reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()) ||
-                    (refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved)
-                  }
-                  title={
-                    maxRefundable <= 0
-                      ? "مبلغ قابل استرداد صفر است"
-                      : refundAmount <= 0
-                        ? "مبلغ استرداد باید مثبت باشد"
-                        : reasonRequiresExplanation(REFUND_REASONS, refundReason) && !refundExplain.trim()
-                          ? "برای این دلیل، توضیح الزامی است"
-                          : refundAmount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved
-                            ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
-                            : undefined
-                  }
-                  onClick={() => void applyRefund()}
-                  data-testid="finance-refund"
-                >
-                  ثبت استرداد
-                </Button>
-              </div>
-              {maxRefundable <= 0 ? (
-                <p className="text-xs text-[var(--ds-text-muted)]" data-testid="finance-refund-exhausted">
-                  مبلغ قابل استرداد برای این تخصیص صفر است.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+          {detailReady && settlementLine && settlement && detail.data.status === "POSTED" && (can(P.financeAdjustment) || can(P.financeRefund)) ? (
+            <section className="space-y-3 border-t border-[var(--ds-border)] pt-3">
+              <h3 className="ds-section-title">تخفیف و استرداد</h3>
+              <SelectField label="ردیف خدمت" value={settlementLine.id} disabled={busy} onChange={e=>{setAdjLineId(e.target.value);setSettlementOpen(null);}} data-testid="finance-adj-line">{activeLines.map(line=><option key={line.id} value={line.id}>{line.description}</option>)}</SelectField>
+              {settlementOpen ? <LineSettlementForm key={`${selectedId}:${settlementLine.id}:${settlementOpen}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={settlementLine.id} state={settlement} initialOperation={settlementOpen} canDiscount={can(P.financeAdjustment)} canRefund={can(P.financeRefund)} allowPos={detail.data.allocations.filter(a=>a.invoice_line_id===settlementLine.id&&refundableForApply(a)>0).every(a=>(a.original_payment_method??a.payment_method)==="POS")} disabled={busy} onBusy={setBusy} onDone={message=>{setSettlementOpen(null);setActionMsg(message);setRefresh(v=>v+1);}} onCancel={()=>setSettlementOpen(null)} testPrefix="finance-settlement" /> : <div className="ds-drawer-actions">
+                {can(P.financeAdjustment) && settlement.payable_irr > 0 && settlement.pending_irr===0 && !(settlement.paid_irr===settlement.payable_irr && settlement.refundable_irr>0 && can(P.financeRefund)) ? <Button disabled={busy} variant="subtle" data-testid="finance-adjust" onClick={()=>setSettlementOpen("DISCOUNT")}>تخفیف</Button>:null}
+                {can(P.financeRefund) && settlement.refundable_irr>0 ? <Button disabled={busy} variant="warning" data-testid="finance-refund" onClick={()=>setSettlementOpen("REFUND")}>{settlement.pending_irr?"تسویه عودت":"استرداد / تخفیف پس از پرداخت"}</Button>:null}
+              </div>}
+            </section>
+          ):null}
         </section>
           ) : null}
         </QueryBoundary>

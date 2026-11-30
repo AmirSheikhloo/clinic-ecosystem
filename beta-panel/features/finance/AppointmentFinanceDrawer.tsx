@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SelectField } from "@/components/forms/SelectField";
-import { TextAreaField } from "@/components/forms/TextAreaField";
 import { useSession } from "@/components/session/SessionProvider";
 import { useToast } from "@/components/feedback/Toast";
 import { Button } from "@/components/ui/Button";
@@ -16,7 +15,6 @@ import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentatio
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { formatToman } from "@/lib/format/money";
-import { MoneyInput } from "@/components/forms/MoneyInput";
 import { formatTehran } from "@/lib/client";
 import {
   financialStatusFa,
@@ -27,15 +25,11 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
-import { refundableForApply, refundMethods, defaultRefundMethod, type StaffPaymentMethod } from "./receipt-allocation";
+import { refundableForApply } from "./receipt-allocation";
+import { LineSettlementForm } from "./LineSettlementForm";
+import { readSettlementState } from "./line-settlement";
 import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
-import {
-  ADJUSTMENT_REASONS,
-  DISCOUNT_REASONS,
-  MONEY_OUT_APPROVAL_THRESHOLD_IRR,
-  REFUND_REASONS,
-  reasonRequiresExplanation,
-} from "./finance-reasons";
+import { REFUND_REASONS } from "./finance-reasons";
 
 export type FinanceDrawerTarget = {
   appointmentId: string;
@@ -88,6 +82,8 @@ type InvoiceDetail = {
     invoice_line_id: string;
     allocation_kind: string;
     refundable_irr: number;
+    reversed_irr?: number;
+    refunded_irr?: number;
     amount_irr: number;
     payment_method: string;
     original_payment_method?: string;
@@ -119,14 +115,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opOverride, setOpOverride] = useState<FinanceOp | null | undefined>(undefined);
-  const [reasonCode, setReasonCode] = useState("");
-  const [reasonText, setReasonText] = useState("");
-  const [amount, setAmount] = useState(0);
-  const [approved, setApproved] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [selectedLine, setSelectedLine] = useState("");
-  const [selectedAllocation, setSelectedAllocation] = useState("");
-  const [refundChoice, setRefundChoice] = useState<{id:string; method:StaffPaymentMethod} | null>(null);
   const targetKey = target
     ? `${target.appointmentId}:${target.patientId}:${target.intent ?? "view"}`
     : "";
@@ -134,15 +124,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   if (targetKey !== seenTargetKey) {
     setSeenTargetKey(targetKey);
     setOpOverride(undefined);
-    setReasonCode("");
-    setReasonText("");
-    setAmount(0);
-    setApproved(false);
     setError(null);
     setSelectedId("");
     setSelectedLine("");
-    setSelectedAllocation("");
-    setRefundChoice(null);
   }
   const intentRefund = target?.intent === "refund" && can(P.financeRefund);
   const op: FinanceOp | null =
@@ -172,26 +156,19 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const serviceLine = appointmentLines.find((line) => line.id === selectedLine) ?? appointmentLines[0];
   const history = detail.data?.allocations.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
-  const refundable = history.filter((item) => refundableForApply(item) > 0);
-  const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
-  const refundEligible = apply ? refundableForApply(apply) : 0;
-  const refundOriginalMethod = apply?.original_payment_method ?? apply?.payment_method ?? "";
-  const refundMethod = refundChoice && refundChoice.id === apply?.id && refundMethods(refundOriginalMethod).includes(refundChoice.method) ? refundChoice.method : defaultRefundMethod(apply?.payment_method ?? "", refundOriginalMethod);
+  const settlement = serviceLine ? readSettlementState(serviceLine, history) : null;
+  const refundEligible = settlement?.refundable_irr ?? 0;
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
   const payable =
     (serviceLine?.patient_payable_amount ?? 0) + (serviceLine?.adjustment_delta_irr ?? 0);
   const outstanding = Math.max(0, payable - paid);
   const refundedTotal = refundHistory.reduce((sum, item) => sum + item.amount_irr, 0);
-  const paymentStatus = appointmentLineFinanceStatus({ payable, paid, refundedTotal, hasHistory: history.length > 0, refundHistoryKnown: detail.data?.refunds !== undefined });
-  const blockRepayAfterRefund = refundedTotal > 0 && paid <= 0;
+  const paymentStatus = (settlement?.pending_irr ?? 0) > 0 ? "REFUND_PENDING" : appointmentLineFinanceStatus({ payable, paid, refundedTotal, hasHistory: history.length > 0, refundHistoryKnown: detail.data?.refunds !== undefined });
+  const blockRepayAfterRefund = (settlement?.pending_irr ?? 0) > 0 || (refundedTotal > 0 && paid <= 0);
   const methodLabel = (method: string) => paymentMethodFa(method);
 
   function resetOp() {
     setOpOverride(null);
-    setReasonCode("");
-    setReasonText("");
-    setAmount(0);
-    setApproved(false);
     setError(null);
   }
 
@@ -251,140 +228,6 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     onChanged?.();
   }
 
-  async function submitOp() {
-    if (!detailReady || !detail.data || !op || busy) return;
-    const catalog =
-      op === "discount" ? DISCOUNT_REASONS : op === "adjust" ? ADJUSTMENT_REASONS : REFUND_REASONS;
-    if (!reasonCode) {
-      setError("انتخاب دلیل الزامی است");
-      return;
-    }
-    if (reasonRequiresExplanation(catalog, reasonCode) && !reasonText.trim()) {
-      setError("برای «سایر» توضیح الزامی است");
-      return;
-    }
-    if (!Number.isSafeInteger(amount) || amount === 0) {
-      setError(op === "adjust" ? "تغییر مبلغ نباید صفر باشد" : "مبلغ باید بزرگ‌تر از صفر باشد");
-      return;
-    }
-    if (op !== "adjust" && amount <= 0) {
-      setError("مبلغ باید بزرگ‌تر از صفر باشد");
-      return;
-    }
-    if (op !== "discount" && Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !approved) {
-      setError(`مبالغ از ${formatToman(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} تومان نیاز به تأیید صریح دارند`);
-      return;
-    }
-    if (!serviceLine) {
-      setError("ردیف خدمت مرتبط یافت نشد");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-
-    let result;
-    if (op === "discount") {
-      if (!can(P.financeDiscount) || detail.data.status !== "DRAFT") {
-        setBusy(false);
-        setError(detail.data.status !== "DRAFT" ? "تخفیف فقط روی صورتحساب پیش‌نویس مجاز است" : "مجوز تخفیف ندارید");
-        return;
-      }
-      result = await apiJson("/api/v1/finance/discounts", {
-        method: "POST",
-        body: {
-          invoice_id: detail.data.id,
-          invoice_line_id: serviceLine.id,
-          discount_scope: "LINE",
-          calculation_kind: "FIXED_IRR",
-          requested_value: amount,
-          reason_code: reasonCode,
-        },
-        idempotencyKey: idem.keyFor({ op, id: detail.data.id, line: serviceLine.id, amount, reasonCode }),
-        fallbackMessage: "ثبت تخفیف ناموفق بود",
-      });
-    } else if (op === "adjust") {
-      if (!can(P.financeAdjustment)) {
-        setBusy(false);
-        setError("مجوز تعدیل ندارید");
-        return;
-      }
-      if (detail.data.status !== "POSTED") {
-        setBusy(false);
-        setError("تعدیل فقط روی صورتحساب ثبت‌شده مجاز است");
-        return;
-      }
-      result = await apiJson("/api/v1/finance/adjustments", {
-        method: "POST",
-        body: {
-          invoice_id: detail.data.id,
-          invoice_line_id: serviceLine.id,
-          adjustment_kind: amount < 0 ? "POST_PAYMENT_DISCOUNT" : "CORRECTION",
-          patient_delta_irr: amount,
-          reason_code: reasonCode,
-          reason_text: reasonText.trim() || catalog.find((r) => r.code === reasonCode)?.labelFa || "",
-        },
-        idempotencyKey: idem.keyFor({ op, id: detail.data.id, line: serviceLine.id, amount, reasonCode }),
-        fallbackMessage: "ثبت تعدیل ناموفق بود",
-      });
-    } else {
-      if (!can(P.financeRefund)) {
-        setBusy(false);
-        setError("مجوز استرداد ندارید");
-        return;
-      }
-
-      if (!apply) {
-        setBusy(false);
-        setError("تخصیص قابل استرداد وجود ندارد");
-        return;
-      }
-      if (amount > refundEligible) {
-        setBusy(false);
-        setError("مبلغ از مانده قابل استرداد این رسید بیشتر است");
-        return;
-      }
-      const refundKey = idem.keyFor({
-        op,
-        id: detail.data.id,
-        alloc: apply.id,
-        amount,
-        reasonCode,
-        reasonText,
-        refundMethod,
-      });
-      result = await apiJson("/api/v1/finance/refunds", {
-        method: "POST",
-        body: {
-          original_receipt_id: apply.receipt_id,
-          invoice_id: detail.data.id,
-          invoice_line_id: apply.invoice_line_id,
-          original_allocation_id: apply.id,
-          amount_irr: amount,
-          refund_method: refundMethod,
-          reason_code: reasonCode,
-          reason_text: reasonText.trim() || undefined,
-          idempotency_key: refundKey,
-        },
-        idempotencyKey: refundKey,
-        fallbackMessage: "ثبت استرداد ناموفق بود",
-      });
-    }
-
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    idem.reset();
-    toast.success(op === "discount" ? "تخفیف ثبت شد" : op === "adjust" ? "تعدیل ثبت شد" : "استرداد ثبت شد");
-    resetOp();
-    setRefresh((v) => v + 1);
-    onChanged?.();
-  }
-
-  const reasons =
-    op === "discount" ? DISCOUNT_REASONS : op === "adjust" ? ADJUSTMENT_REASONS : op === "refund" ? REFUND_REASONS : [];
-
   return (
     <Dialog
       open={!!target}
@@ -398,11 +241,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
           : undefined
       }
       onClose={() => {
+        if (busy) return;
         resetOp();
         onClose();
       }}
       testId="appointment-finance-drawer"
-      headerActions={target && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${target.patientId}`} data-testid="finance-drawer-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}
+      headerActions={target && !busy && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${target.patientId}`} data-testid="finance-drawer-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}
     >
       {target && onOpenAppointment && can(P.appointmentsDetails) ? (
         <Button variant="navigation" icon="list" className="mb-2 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
@@ -440,7 +284,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 صورتحساب مرتبط
                 <select
                   className="ds-input mt-1"
-                  value={invoiceId ?? ""}
+                  value={invoiceId ?? ""} disabled={busy}
                   onChange={(e) => { resetOp(); setSelectedId(e.target.value); }}
                   data-testid="finance-drawer-invoice-select"
                 >
@@ -466,7 +310,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   <span className="text-xs text-[var(--ds-text-muted)]">صورتحساب: {invoiceLifecycleFa(detail.data.status)}</span>
                 </div>
                 {appointmentLines.length > 1 ? (
-                  <SelectField label="ردیف خدمت" value={serviceLine.id} onChange={(e) => { resetOp(); setSelectedLine(e.target.value); }}>
+                  <SelectField label="ردیف خدمت" disabled={busy} value={serviceLine.id} onChange={(e) => { resetOp(); setSelectedLine(e.target.value); }}>
                     {appointmentLines.map((line) => <option key={line.id} value={line.id}>{line.description}</option>)}
                   </SelectField>
                 ) : null}
@@ -478,14 +322,15 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   <div className="flex justify-between gap-2"><dt>سهم بیمار</dt><dd className="font-semibold tabular-nums">{formatToman(payable)} تومان</dd></div>
                   <div className="flex justify-between gap-2"><dt>خالص پرداخت</dt><dd className="font-semibold tabular-nums text-emerald-700">{formatToman(paid)} تومان</dd></div>
                   <div className="flex justify-between gap-2 border-t border-[var(--ds-border)] pt-3"><dt className="font-semibold">مانده قابل پرداخت</dt><dd className="ds-finance-summary-balance font-bold tabular-nums" data-testid="finance-drawer-outstanding">{formatToman(outstanding)} تومان</dd></div>
+                  {(settlement?.pending_irr ?? 0) > 0 ? <div className="flex justify-between gap-2 text-orange-700"><dt>در انتظار عودت</dt><dd>{formatToman(settlement!.pending_irr)} تومان</dd></div> : null}
                 </dl>
                 <div>
-                  <h4 className="ds-section-title mb-2">تاریخچهٔ پرداخت</h4>
+                  <h4 className="ds-section-title mb-2">تراکنش‌های این نوبت</h4>
                   {history.length === 0 ? (
                     <p className="ds-hint">پرداخت ثبت‌شده‌ای نیست.</p>
                   ) : (
                     <ul className="space-y-1 text-sm" data-testid="finance-drawer-payments">
-                      {history.map((a) => (
+                      {history.filter(a => a.allocation_kind === "APPLY").map((a) => (
                         <li key={a.id} className="rounded-lg border border-[var(--ds-border)] p-3 space-y-1">
                           <div className="flex justify-between gap-2">
                             <span className="font-medium">{a.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "دریافت"} · {methodLabel(a.payment_method)}</span>
@@ -501,7 +346,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 </div>
 
                 <section className="space-y-2" aria-label="سوابق استرداد">
-                  <h4 className="ds-section-title">سوابق استرداد وجه</h4>
+                  <h4 className="ds-hint">عودت وجه</h4>
                   {detail.data.refunds === undefined ? <p className="ds-hint">اطلاعات استرداد از سرور دریافت نشده است.</p> : refundHistory.length === 0 ? <p className="ds-hint">استردادی برای این ردیف ثبت نشده است.</p> : (
                     <ul className="space-y-2" data-testid="finance-drawer-refund-history">
                       {refundHistory.map((r) => <li key={r.id} className="rounded-lg border border-[var(--ds-border)] p-3 text-sm space-y-1">
@@ -568,23 +413,21 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         variant="subtle" icon="edit"
                         onClick={() => {
                           setOpOverride("discount");
-                          setAmount(0);
                         }}
                         data-testid="finance-drawer-discount"
                       >
                         تخفیف پیش‌نویس
                       </Button>
                     ) : null}
-                    {detailReady && can(P.financeAdjustment) && detail.data.status === "POSTED" ? (
+                    {detailReady && settlement && settlement.payable_irr > 0 && settlement.pending_irr === 0 && can(P.financeAdjustment) && detail.data.status === "POSTED" && !(outstanding === 0 && refundEligible > 0 && can(P.financeRefund)) ? (
                       <Button
                         variant="subtle" icon="edit"
                         onClick={() => {
                           setOpOverride("adjust");
-                          setAmount(0);
                         }}
                         data-testid="finance-drawer-adjust"
                       >
-                        اصلاح مبلغ خدمت
+                        تخفیف
                       </Button>
                     ) : null}
                     {detailReady && can(P.financeRefund) && refundEligible > 0 ? (
@@ -592,113 +435,16 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         variant="warning" icon="refresh"
                         onClick={() => {
                           setOpOverride("refund");
-                          setAmount(0);
                         }}
                         data-testid="finance-drawer-refund"
                       >
-                        استرداد
+                        {settlement?.pending_irr ? "تسویه عودت" : outstanding === 0 && can(P.financeAdjustment) ? "استرداد / تخفیف پس از پرداخت" : "استرداد"}
                       </Button>
                     ) : null}
                     </div>
                   </div>
                 ) : (
-                  <section className="space-y-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] p-3" data-testid="finance-drawer-op">
-                    <h4 className="ds-section-title">
-                      {op === "discount" ? "ثبت تخفیف" : op === "adjust" ? "اصلاح مبلغ خدمت" : "ثبت استرداد وجه"}
-                    </h4>
-                    {op === "refund" ? (
-                      <SelectField label="دریافت قابل استرداد:" value={apply?.id ?? ""} onChange={(e) => {setSelectedAllocation(e.target.value);setApproved(false);setRefundChoice(null);}}>
-                          {refundable.map((item) => <option key={item.id} value={item.id}>{methodLabel(item.payment_method)} · {item.occurred_at_utc ? formatTehran(item.occurred_at_utc) : "زمان نامشخص"} · {formatToman(item.refundable_irr)} تومان</option>)}
-                      </SelectField>
-                    ) : null}
-                    {op === "refund" && apply ? <SelectField label="روش بازگرداندن وجه:" value={refundMethod} disabled={busy} data-testid="finance-drawer-refund-method" onChange={(e)=>{setRefundChoice({id:apply.id,method:e.target.value as StaffPaymentMethod});setApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{methodLabel(method)}</option>)}</SelectField> : null}
-                    <SelectField
-                      label="دلیل از پیش‌تعریف‌شده"
-                      value={reasonCode}
-                      onChange={(e) => setReasonCode(e.target.value)}
-                      data-testid="finance-drawer-reason"
-                      required
-                    >
-                      <option value="">انتخاب کنید</option>
-                      {reasons.map((r) => (
-                        <option key={r.code} value={r.code}>
-                          {r.labelFa}
-                        </option>
-                      ))}
-                    </SelectField>
-                    {reasonRequiresExplanation(reasons, reasonCode) ? (
-                      <TextAreaField
-                        label="توضیح الزامی"
-                        rows={2}
-                        maxLength={400}
-                        value={reasonText}
-                        onChange={(e) => setReasonText(e.target.value)}
-                        data-testid="finance-drawer-reason-text"
-                      />
-                    ) : (
-                      <TextAreaField
-                        label="توضیح تکمیلی (اختیاری)"
-                        rows={2}
-                        maxLength={400}
-                        value={reasonText}
-                        onChange={(e) => setReasonText(e.target.value)}
-                        data-testid="finance-drawer-reason-text"
-                      />
-                    )}
-                    <label className="block text-sm">
-                      {op === "adjust" ? "تغییر مبلغ بیمار (تومان، منفی = کاهش)" : "مبلغ (تومان)"}
-                      <MoneyInput className="mt-1" valueIrr={amount || ""} minIrr={op === "adjust" ? -Number.MAX_SAFE_INTEGER : 0} maxIrr={op === "refund" ? refundEligible : Number.MAX_SAFE_INTEGER} onValueIrrChange={value=>{setAmount(value || 0);setApproved(false);}} data-testid="finance-drawer-amount" />
-                    </label>
-                    {Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && op !== "discount" ? (
-                      <label className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={approved}
-                          onChange={(e) => setApproved(e.target.checked)}
-                          data-testid="finance-drawer-approve"
-                        />
-                        تأیید خروج وجه بالای آستانهٔ تصویب
-                      </label>
-                    ) : null}
-                    <div className="ds-drawer-actions">
-                      <Button
-                        variant={op === "refund" ? "warning" : "primary"}
-                        disabled={
-                          busy || !detailReady ||
-                          !reasonCode ||
-                          (reasonRequiresExplanation(reasons, reasonCode) && !reasonText.trim()) ||
-                          amount === 0 ||
-                          (op === "refund" && (!refundEligible || amount > refundEligible)) ||
-                          (op !== "discount" && Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !approved)
-                        }
-                        title={
-                          !reasonCode
-                            ? "انتخاب دلیل الزامی است"
-                            : reasonRequiresExplanation(reasons, reasonCode) && !reasonText.trim()
-                              ? "برای این دلیل، توضیح الزامی است"
-                              : amount === 0
-                                ? op === "adjust"
-                                  ? "تغییر مبلغ نباید صفر باشد"
-                                  : "مبلغ باید بزرگ‌تر از صفر باشد"
-                                : op === "refund" && !refundEligible
-                                  ? "پرداخت قابل استرداد برای این ردیف وجود ندارد"
-                                  : op !== "discount" &&
-                                      Math.abs(amount) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR &&
-                                      !approved
-                                    ? "تأیید صریح برای مبلغ بالای آستانه الزامی است"
-                                    : undefined
-                        }
-                        loading={busy}
-                        onClick={() => void submitOp()}
-                        data-testid="finance-drawer-submit"
-                      >
-                        {op === "refund" ? "تأیید استرداد" : op === "discount" ? "ثبت تخفیف" : "ثبت اصلاح مبلغ"}
-                      </Button>
-                      <Button variant="cancel" disabled={busy} onClick={resetOp}>
-                        انصراف
-                      </Button>
-                    </div>
-                  </section>
+                  settlement ? <LineSettlementForm key={`${detail.data.id}:${serviceLine.id}:${op}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={serviceLine.id} state={settlement} initialOperation={op === "refund" ? "REFUND" : "DISCOUNT"} draft={detail.data.status === "DRAFT"} canDiscount={detail.data.status === "DRAFT" ? can(P.financeDiscount) : can(P.financeAdjustment)} canRefund={can(P.financeRefund)} allowPos={history.filter(a => refundableForApply(a)>0).every(a => (a.original_payment_method ?? a.payment_method) === "POS")} disabled={busy || !detailReady} onBusy={setBusy} onDone={message=>{toast.success(message);resetOp();setRefresh(v=>v+1);onChanged?.();}} onCancel={resetOp} /> : <Alert tone="danger" action={<Button variant="cancel" onClick={resetOp}>انصراف</Button>}>اطلاعات مالی کامل نیست؛ ابتدا به‌روزرسانی کنید.</Alert>
                 )}
               </section>
             ) : null}

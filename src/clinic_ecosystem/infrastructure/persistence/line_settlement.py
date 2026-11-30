@@ -90,6 +90,8 @@ def plan_moves(
     elif operation == "REFUND":
         if method is None:
             raise ValidationFailed("Refund method required", code="refund_method_required")
+        if state['pending_irr'] > 0 and amount > min(state['pending_irr'], sum(a.pending for a in eligible)):
+            raise Conflict('Settle pending refund before additional refunds', code='settlement_receipt_limit')
         new_payable = payable
         remaining = amount
         # Consume already reversed, unsettled credit first. Only then reverse
