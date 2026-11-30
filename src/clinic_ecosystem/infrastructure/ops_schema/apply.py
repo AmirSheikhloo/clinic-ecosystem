@@ -237,12 +237,14 @@ async def apply_ops_schema(
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
+        manual_card = await apply_manual_card_schema(conn, explicit=explicit)
         return {
             "applied": False,
             "reason": "already_present",
             "treatment_courses": courses,
             "dashboard_r2": dashboard,
             "print_jobs": printing,
+            "manual_card": manual_card,
         }
 
     applied: list[str] = []
@@ -258,6 +260,7 @@ async def apply_ops_schema(
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)
+    manual_card = await apply_manual_card_schema(conn, explicit=explicit)
     return {
         "applied": True,
         "files": applied,
@@ -265,6 +268,7 @@ async def apply_ops_schema(
         "treatment_courses": courses,
         "dashboard_r2": dashboard,
         "print_jobs": printing,
+        "manual_card": manual_card,
     }
 
 
@@ -381,3 +385,14 @@ async def apply_print_jobs_schema(
     async with conn.transaction():
         await _exec_script(conn, (EXTRACTED / "proposed_print_jobs.sql").read_text(encoding="utf-8"))
     return {"applied": True, "file": "proposed_print_jobs.sql"}
+
+
+async def apply_manual_card_schema(conn: asyncpg.Connection, *, explicit: bool = False) -> dict:
+    """Apply the staff-attested receipt candidate only to disposable ops DBs."""
+    if not ops_schema_authorized(explicit=explicit):
+        raise RuntimeError("Manual card schema apply refused outside disposable mode")
+    if await conn.fetchval("SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL"):
+        return {"applied": False, "reason": "already_present"}
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_manual_card_transfer.sql").read_text(encoding="utf-8"))
+    return {"applied": True, "file": "proposed_manual_card_transfer.sql"}

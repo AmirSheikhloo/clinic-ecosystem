@@ -38,3 +38,8 @@ def test_correct_to_confirmed_rejected_from_non_outcomes(from_status: str) -> No
 def test_correction_cannot_target_other_statuses() -> None:
     with pytest.raises(InvalidStatusTransition):
         validate_correction(from_status="COMPLETED", to_status="CHECKED_IN")
+
+
+@pytest.mark.parametrize("source,target", [("COMPLETED","CANCELLED"),("CANCELLED","COMPLETED"),("NO_SHOW","COMPLETED"),("CANCELLED","NO_SHOW"),("COMPLETED","NO_SHOW"),("NO_SHOW","CANCELLED")])
+def test_terminal_to_terminal_corrections(source, target):
+    assert validate_correction(from_status=source,to_status=target).startswith("correct_to_")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -53,9 +53,10 @@ class CancelBody(BaseModel):
 
 
 class CorrectStatusBody(BaseModel):
-    """Correct a mistaken outcome back to CONFIRMED — not cancel/complete/no-show."""
+    """Explicit correction, separate from ordinary lifecycle transitions."""
 
     reason: str = Field(min_length=1, max_length=200)
+    target_status: Literal["CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"] = "CONFIRMED"
     acknowledge_overlap: bool = False
     acknowledged_conflict_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
@@ -647,6 +648,7 @@ async def correct_appointment_status(
         request_payload={
             "expected_version": expected,
             "reason": body.reason.strip(),
+            "target_status": body.target_status,
             "acknowledge_overlap": body.acknowledge_overlap,
             "acknowledged_conflict_ids": sorted(
                 str(i) for i in body.acknowledged_conflict_ids
@@ -658,6 +660,7 @@ async def correct_appointment_status(
             appointment_id,
             expected,
             body.reason,
+            target_status=body.target_status,
             acknowledge_overlap=body.acknowledge_overlap,
             acknowledged_conflict_ids=body.acknowledged_conflict_ids,
         ),

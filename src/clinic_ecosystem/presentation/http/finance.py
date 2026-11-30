@@ -88,7 +88,7 @@ class AllocationIn(BaseModel):
 class ReceiptIn(BaseModel):
     invoice_id: UUID
     amount_irr: int = Field(gt=0)
-    payment_method: Literal["CASH", "POS"]
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
     allocations: list[AllocationIn] = Field(min_length=1, max_length=40)
     idempotency_key: str | None = Field(default=None, max_length=64)
 
@@ -450,7 +450,7 @@ async def invoice_print_snapshot(
     method = method_row.mappings().one_or_none()
     method_label = None
     if method:
-        method_label = "نقدی" if method["payment_method"] == "CASH" else "کارتخوان"
+        method_label = {"CASH": "نقدی", "POS": "کارتخوان", "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)", "CARD_TO_CARD": "کارت‌به‌کارت", "ONLINE": "آنلاین"}.get(method["payment_method"], "نامشخص")
 
     # Optional course / next-visit hints from disposable course tables when present.
     course_hint = None
@@ -925,6 +925,8 @@ async def record_refund(
         receipt_row = receipt.mappings().one_or_none()
         if receipt_row is None:
             raise NotFound("Original receipt not found", code="receipt_not_found")
+        if receipt_row["payment_method"] == "MANUAL_CARD_TRANSFER":
+            raise Conflict("Manual card refund method not yet implemented", code="refund_method_unsupported")
         apply_row = await uow.session.execute(
             text(
                 """
@@ -1130,7 +1132,7 @@ class DeskCheckoutIn(BaseModel):
     patient_id: UUID
     lines: list[DeskCheckoutLineIn] = Field(min_length=1, max_length=40)
     post: bool = True
-    payment_method: Literal["CASH", "POS"] | None = None
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"] | None = None
     payment_amount_irr: int | None = Field(default=None, ge=0)
     accept_unapplied_credit: bool = False
 

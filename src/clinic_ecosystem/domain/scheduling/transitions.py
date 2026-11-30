@@ -31,13 +31,20 @@ ALLOWED_TRANSITIONS: dict[tuple[str, str], str] = {
 }
 
 # Distinct from ordinary transitions: authorized correction of mistaken outcomes.
-# Target is always CONFIRMED (waiting). Capacity reclaim rules are enforced in
-# the application service (overlap / availability), not here.
+# Disposable PO correction candidate: direct terminal-to-terminal corrections.
+# Timing and capacity rules are enforced under lock in the application service.
 CORRECTION_TRANSITIONS: dict[tuple[str, str], str] = {
     ("CHECKED_IN", "CONFIRMED"): "correct_to_confirmed",
     ("COMPLETED", "CONFIRMED"): "correct_to_confirmed",
     ("NO_SHOW", "CONFIRMED"): "correct_to_confirmed",
     ("CANCELLED", "CONFIRMED"): "correct_to_confirmed",
+    ("COMPLETED", "CANCELLED"): "correct_to_cancelled",
+    ("COMPLETED", "NO_SHOW"): "correct_to_no_show",
+    ("CANCELLED", "COMPLETED"): "correct_to_completed",
+    ("CANCELLED", "NO_SHOW"): "correct_to_no_show",
+    ("NO_SHOW", "COMPLETED"): "correct_to_completed",
+    ("NO_SHOW", "CANCELLED"): "correct_to_cancelled",
+    ("CHECKED_IN", "NO_SHOW"): "correct_to_no_show",
 }
 
 
@@ -100,9 +107,8 @@ def validate_correction(
 ) -> str:
     """Return the correction action name, or raise InvalidStatusTransition.
 
-    Corrections are permitted both before and after the scheduled start —
-    mistaken outcomes are often noticed after the fact. Timing gates that
-    apply to ordinary no-show do not apply here.
+    The service checks the scheduled-start boundary under the appointment lock:
+    CONFIRMED is future-only, NO_SHOW is not allowed before the scheduled start.
     """
     action = CORRECTION_TRANSITIONS.get((from_status, to_status))
     if action is None:

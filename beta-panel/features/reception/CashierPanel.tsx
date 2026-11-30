@@ -48,7 +48,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   const previewTotal = checkoutLines.reduce((sum, line) => sum + line.priceIrr, 0);
   const [discountFixed, setDiscountFixed] = useState(0);
   const [discountBps, setDiscountBps] = useState(0);
-  const [payMethod, setPayMethod] = useState<"CASH" | "POS" | "NONE">("CASH");
+  const [payMethod, setPayMethod] = useState<"CASH" | "POS" | "MANUAL_CARD_TRANSFER" | "NONE">("CASH");
   const [payAmount, setPayAmount] = useState<number | "">("");
   const [acceptCredit, setAcceptCredit] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     Array<{ description: string; amountIrr: number }>
   >([]);
   const [resultDiscountIrr, setResultDiscountIrr] = useState(0);
-  const [resultPayMethod, setResultPayMethod] = useState<"CASH" | "POS" | "NONE">("NONE");
+  const [resultPayMethod, setResultPayMethod] = useState<"CASH" | "POS" | "MANUAL_CARD_TRANSFER" | "NONE">("NONE");
 
   // Reset patient-specific UI before render; the busy guard remains active until the old request settles.
   const patientId = patient?.patient_profile_id ?? null;
@@ -186,7 +186,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       <div>
         <h2 className="ds-section-title">صندوق و صورتحساب</h2>
         <p className="ds-hint">
-          پیش‌نویس زنده به صورتحساب رسمی، تخفیف، پرداخت نقدی/POS شبیه‌سازی‌شده و مانده تبدیل می‌شود. پرداخت زنده و بیمه فعال نیست.
+          ثبت دریافت نقدی، کارت‌خوان آزمایشی و کارت‌به‌کارت دستی؛ بدون اتصال به بانک.
         </p>
       </div>
       <p className="text-sm" data-testid="invoice-patient">
@@ -298,7 +298,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
           {canPay ? (
             <div className="flex flex-wrap gap-2" role="group" aria-label="روش پرداخت">
-              {(["CASH", "POS", "NONE"] as const).map((m) => (
+              {(["CASH", "POS", "MANUAL_CARD_TRANSFER", "NONE"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -306,7 +306,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                   onClick={() => setPayMethod(m)}
                   data-testid={`cashier-pay-${m.toLowerCase()}`}
                 >
-                  {m === "CASH" ? "نقد" : m === "POS" ? "کارتخوان" : "بدون دریافت"}
+                  {m === "CASH" ? "نقد" : m === "POS" ? "کارتخوان" : m === "MANUAL_CARD_TRANSFER" ? "کارت‌به‌کارت" : "بدون دریافت"}
                 </button>
               ))}
             </div>
@@ -417,7 +417,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                       ? "نقدی"
                       : resultPayMethod === "POS"
                         ? "کارتخوان"
-                        : "بدون دریافت",
+                        : resultPayMethod === "MANUAL_CARD_TRANSFER" ? "کارت‌به‌کارت (ثبت دستی)" : "بدون دریافت",
                   financialStatus: financialStatusFa(result.financial_status),
                 },
               ]}

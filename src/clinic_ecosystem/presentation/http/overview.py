@@ -56,6 +56,7 @@ PAYMENT_METHOD_FA: dict[str, str] = {
     "CASH": "نقدی",
     "POS": "دستگاه پوز",
     "CARD_TO_CARD": "کارت‌به‌کارت",
+    "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)",
     "REFUND": "عودت وجه",
 }
 
@@ -563,9 +564,9 @@ async def finance_quick(
         )
     if action == "MORE":
         raise ValidationFailed("از مسیر جزئیات مالی استفاده کنید", code="use_finance_detail")
-    if action not in {"UNPAID", "CASH", "POS", "REFUND"}:
+    if action not in {"UNPAID", "CASH", "POS", "MANUAL_CARD_TRANSFER", "REFUND"}:
         raise ValidationFailed("اقدام مالی نامعتبر", code="invalid_finance_action")
-    if action in {"CASH", "POS"} and perm.FINANCE_RECEIPT_RECORD not in granted:
+    if action in {"CASH", "POS", "MANUAL_CARD_TRANSFER"} and perm.FINANCE_RECEIPT_RECORD not in granted:
         from fastapi import HTTPException, status
 
         raise HTTPException(
@@ -607,7 +608,7 @@ async def finance_quick(
 
     async def _action() -> dict:
         now = datetime.now(timezone.utc)
-        if action in {"CASH", "POS"}:
+        if action in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
             invoice_id = await finance.invoice_id_for_appointment(
                 tenant_id=tenant_id, appointment_id=appointment_id
             )
@@ -654,7 +655,7 @@ async def finance_quick(
                 "action": action,
                 "financial_status_code": "PAID",
                 "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
-                "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
+                "payment_method_label": PAYMENT_METHOD_FA[action],
                 "amount_irr": outstanding,
                 "note": body.note,
                 "replayed": False,

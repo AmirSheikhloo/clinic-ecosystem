@@ -156,7 +156,7 @@ def test_lifecycle_unauthorized_is_forbidden(ops) -> None:
         assert _post(ops, ops.deputy(), appt, action, version).status_code == 403
 
 
-def _correct(ops, headers, appt, version, reason="mistaken outcome", key=None):
+def _correct(ops, headers, appt, version, reason="mistaken outcome", key=None, target_status="CONFIRMED"):
     return ops.client.post(
         f"/api/v1/appointments/{appt}/correct-status",
         headers={
@@ -164,7 +164,7 @@ def _correct(ops, headers, appt, version, reason="mistaken outcome", key=None):
             "If-Match": f'"{version}"',
             "Idempotency-Key": key or str(uuid.uuid4()),
         },
-        json={"reason": reason},
+        json={"reason": reason, "target_status": target_status},
     )
 
 
@@ -230,8 +230,18 @@ def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
     detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
     assert detail["status"] == "NO_SHOW"
     restored = _correct(ops, rec, appt, detail["aggregate_version"], reason="patient arrived late")
-    assert restored.status_code == 200, restored.text
-    assert restored.json()["status"] == "CONFIRMED"
+    assert restored.status_code == 409, restored.text
+    assert restored.json()["error"] == "correction_waiting_past"
+    fixed_outcome = _correct(ops, rec, appt, detail["aggregate_version"], target_status="COMPLETED")
+    assert fixed_outcome.status_code == 200, fixed_outcome.text
+    assert fixed_outcome.json()["status"] == "COMPLETED"
+    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    cancelled = _correct(ops, rec, appt, detail["aggregate_version"], target_status="CANCELLED")
+    assert cancelled.status_code == 200, cancelled.text
+    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    assert {a["allocation_status"] for a in detail["allocations"]} == {"CANCELLED"}
+    no_show = _correct(ops, rec, appt, detail["aggregate_version"], target_status="NO_SHOW")
+    assert no_show.status_code == 200, no_show.text
 
     cancelled_appt = _create(ops, rec)
     assert _post(ops, rec, cancelled_appt, "check-in", _version(ops, rec, cancelled_appt)).status_code == 200

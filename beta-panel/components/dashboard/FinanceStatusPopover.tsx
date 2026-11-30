@@ -29,6 +29,7 @@ const METHOD_FA: Record<string, string> = {
   CASH: "نقدی",
   POS: "دستگاه پوز",
   CARD_TO_CARD: "کارت‌به‌کارت",
+  MANUAL_CARD_TRANSFER: "کارت‌به‌کارت (ثبت دستی)",
   UNPAID: "پرداخت‌نشده",
   REFUND: "عودت وجه",
 };
@@ -71,7 +72,7 @@ export function FinanceStatusPopover({
     onOpenDetail?.(intent);
   }
 
-  async function applyQuick(method: "CASH" | "POS") {
+  async function applyQuick(method: "CASH" | "POS" | "MANUAL_CARD_TRANSFER") {
     if (busy || !canPayQuick || !payEnabled) return;
     setBusy(true);
     setError(null);
@@ -193,16 +194,15 @@ export function FinanceStatusPopover({
               </button>
             </>
           ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            className="ds-finance-quick-option is-disabled"
-            disabled
-            data-testid="finance-quick-CARD_TO_CARD"
-            title="ثبت دستی کارت‌به‌کارت هنوز در قرارداد مالی تأیید نشده است"
-          >
-            <span className="ds-menu-icon" data-tone="neutral"><Icon name="lock" size="md" /></span> کارت‌به‌کارت · هنوز قابل ثبت نیست
-          </button>
+          {canPayQuick ? (
+            <button type="button" role="menuitem"
+              className={`ds-finance-quick-option${!payEnabled ? " is-disabled" : ""}`}
+              disabled={busy || !payEnabled} data-testid="finance-quick-CARD_TO_CARD"
+              title="ثبت دستی دریافت وجه؛ بدون استعلام بانک"
+              onClick={() => void applyQuick("MANUAL_CARD_TRANSFER")}>
+              <span className="ds-menu-icon" data-tone="blue"><Icon name="paymentCard" size="md" /></span> ثبت دریافت کارت‌به‌کارت
+            </button>
+          ) : null}
           {canRefund && canViewDetail && onOpenDetail ? (
             <button
               type="button"

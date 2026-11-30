@@ -224,7 +224,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     onChanged?.();
   }
 
-  async function recordPayment(method: "CASH" | "POS") {
+  async function recordPayment(method: "CASH" | "POS" | "MANUAL_CARD_TRANSFER") {
     if (!target || busy || !showPay || !detail.data || !serviceLine) return;
     setBusy(true);
     setError(null);
@@ -241,7 +241,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       return;
     }
     idem.reset();
-    toast.success(method === "CASH" ? "پرداخت نقدی ثبت شد" : "پرداخت کارتخوان ثبت شد");
+    toast.success(`پرداخت ${paymentMethodFa(method)} ثبت شد`);
     setRefresh((v) => v + 1);
     onChanged?.();
   }
@@ -542,6 +542,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         >
                           دریافت کارتخوان
                         </Button>
+                        <Button variant="subtle" icon="wallet" loading={busy} disabled={busy} onClick={() => void recordPayment("MANUAL_CARD_TRANSFER")} data-testid="finance-drawer-pay-card-transfer">دریافت کارت‌به‌کارت</Button>
                       </>
                     ) : null}
                     {detailReady && can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (

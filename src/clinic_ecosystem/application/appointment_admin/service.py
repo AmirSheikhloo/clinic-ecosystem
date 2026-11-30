@@ -239,10 +239,11 @@ class AppointmentLifecycleService:
         expected_version: int,
         reason: str,
         *,
+        target_status: str = "CONFIRMED",
         acknowledge_overlap: bool = False,
         acknowledged_conflict_ids: list[UUID] | None = None,
     ) -> dict[str, Any]:
-        """Correct a mistaken outcome back to CONFIRMED (waiting).
+        """Correct a mistaken outcome directly (disposable PO candidate).
 
         Distinct from cancel / complete / no-show. Restores occupying
         allocations when capacity was released. Prior arrival/service facts
@@ -262,7 +263,7 @@ class AppointmentLifecycleService:
         self._require_manual_pool(current)
         from_status = current["status"]
         try:
-            action = validate_correction(from_status=from_status, to_status="CONFIRMED")
+            action = validate_correction(from_status=from_status, to_status=target_status)
         except InvalidStatusTransition as exc:
             raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
 
@@ -273,7 +274,7 @@ class AppointmentLifecycleService:
         await self._repo.lock_resources(actor.tenant_id, resource_ids)
 
         # Capacity reclaim for statuses that released allocations.
-        needs_reclaim = from_status in {"COMPLETED", "NO_SHOW", "CANCELLED"}
+        needs_reclaim = target_status == "CONFIRMED" and from_status in {"COMPLETED", "NO_SHOW", "CANCELLED"}
         snapshot: list[dict[str, Any]] | None = None
         candidates: list[UUID] = []
         if needs_reclaim and resource_ids:
@@ -336,11 +337,30 @@ class AppointmentLifecycleService:
                 ]
 
         now = datetime.now(timezone.utc)
+        if target_status == "CONFIRMED" and now >= appt["scheduled_start_at_utc"]:
+            raise Conflict("Waiting is only available before scheduled start", code="correction_waiting_past")
+        if target_status == "NO_SHOW" and now < appt["scheduled_start_at_utc"]:
+            raise Conflict("No-show cannot be recorded before scheduled start", code="no_show_before_start")
+        # A staff correction to COMPLETED explicitly attests actual service.
+        # Missing facts carry the recording time, not an invented past time.
+        if target_status == "COMPLETED":
+            arrival = SqlArrivalOps(self._uow.session)
+            if not await arrival.schema_ready():
+                raise Conflict("Arrival schema unavailable", code="ops_schema_unavailable")
+            await arrival.record_check_in_arrival(
+                tenant_id=actor.tenant_id, patient_id=appt["patient_profile_id"],
+                appointment_id=appointment_id, operator_user_id=actor.account_id, now=now,
+            )
+            await arrival.record_completion_service(
+                tenant_id=actor.tenant_id, patient_id=appt["patient_profile_id"],
+                appointment_id=appointment_id, service_id=appt["service_id"],
+                operator_user_id=actor.account_id, now=now,
+            )
         version = await self._admin.transition_appointment(
             tenant_id=actor.tenant_id,
             appointment_id=appointment_id,
             expected_version=expected_version,
-            new_status="CONFIRMED",
+            new_status=target_status,
             start_at_utc=None,
             end_at_utc=None,
             now=now,
@@ -352,15 +372,15 @@ class AppointmentLifecycleService:
             await self._admin.reactivate_allocations(
                 tenant_id=actor.tenant_id,
                 appointment_id=appointment_id,
-                to_status="CONFIRMED",
+                to_status=target_status,
             )
         else:
-            # CHECKED_IN → CONFIRMED: allocations stay occupying; demote status only.
+            # Direct terminal corrections retain released capacity; no temporary booking.
             await self._admin.set_allocation_status(
                 tenant_id=actor.tenant_id,
                 appointment_id=appointment_id,
-                new_status="CONFIRMED",
-                from_states=("CHECKED_IN",),
+                new_status=target_status,
+                from_states=("CHECKED_IN", "COMPLETED", "NO_SHOW", "CANCELLED"),
             )
 
         await self._audit.append(
@@ -373,7 +393,7 @@ class AppointmentLifecycleService:
             details={
                 "action": action,
                 "from_status": from_status,
-                "to_status": "CONFIRMED",
+                "to_status": target_status,
                 "from_version": expected_version,
                 "to_version": version,
                 "reason": reason,
@@ -403,13 +423,13 @@ class AppointmentLifecycleService:
                 "event_type": "appointment.status_corrected",
                 "appointment_id": str(appointment_id),
                 "from_status": from_status,
-                "to_status": "CONFIRMED",
+                "to_status": target_status,
                 "aggregate_version": version,
             },
         )
         return {
             "appointment_id": str(appointment_id),
-            "status": "CONFIRMED",
+            "status": target_status,
             "aggregate_version": version,
             "from_status": from_status,
             "correction": True,

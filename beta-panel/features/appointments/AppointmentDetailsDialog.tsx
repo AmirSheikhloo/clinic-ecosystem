@@ -7,6 +7,7 @@ import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
+import { SelectField } from "@/components/forms/SelectField";
 import { Dialog } from "@/components/ui/Dialog";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
 import { apiJson, type ApiFail } from "@/lib/api";
@@ -63,6 +64,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [histBusy, setHistBusy] = useState(false);
   const [histMsg, setHistMsg] = useState<string | null>(null);
   const [correctReason, setCorrectReason] = useState("");
+  const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
   const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -129,12 +131,20 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const hasLifecycle = !!(detail?.can_check_in || detail?.can_complete || detail?.can_mark_no_show);
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
   const canCorrect = !!detail?.can_correct_to_confirmed;
+  const beforeStart = !!detail && now > 0 && now < Date.parse(detail.scheduled_start_at_utc);
+  const correctionOptions = [
+    { value: "COMPLETED", label: "انجام‌شده" },
+    { value: "CANCELLED", label: "لغوشده" },
+    ...(!beforeStart ? [{ value: "NO_SHOW", label: "عدم حضور" }] : []),
+    ...(beforeStart ? [{ value: "CONFIRMED", label: "در انتظار" }] : []),
+  ].filter((option) => option.value !== detail?.status && !(detail?.status === "CHECKED_IN" && ["COMPLETED", "CANCELLED"].includes(option.value)));
+  const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
 
   async function runCorrection(acknowledge = false) {
-    if (!detail || correctBusy || !correctReason.trim()) return;
+    if (!detail || correctBusy || !correctReason.trim() || !validCorrectionTarget) return;
     setCorrectBusy(true);
     setFailure(null);
-    const body = { reason: correctReason.trim(), acknowledge_overlap: acknowledge, acknowledged_conflict_ids: acknowledge && correctionConflicts ? sortedConflictIds(correctionConflicts) : [] };
+    const body = { reason: correctReason.trim(), target_status: correctTarget, acknowledge_overlap: acknowledge, acknowledged_conflict_ids: acknowledge && correctionConflicts ? sortedConflictIds(correctionConflicts) : [] };
     const result = await apiJson(`/api/v1/appointments/${detail.appointment_id}/correct-status`, {
       method: "POST",
       version: detail.aggregate_version,
@@ -155,7 +165,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     }
     setCorrectionConflicts(null);
     idem.reset();
-    done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت به در انتظار اصلاح شد");
+    done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت نوبت اصلاح شد");
   }
 
   return (
@@ -295,7 +305,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       className="ds-appointment-correct-action"
                       icon="refresh"
                       disabled={!!busy}
-                      onClick={() => { setMode("correct"); setCorrectReason(""); setFailure(null); setCorrectionConflicts(null); }}
+                      onClick={() => { setMode("correct"); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
                       data-testid="appointment-correct-status"
                     >
                       اصلاح وضعیت
@@ -321,10 +331,13 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
             {mode === "correct" && canCorrect ? (
               <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" data-testid="appointment-correct-panel" aria-label="اصلاح وضعیت نوبت">
-                <h3 className="ds-section-title">اصلاح وضعیت به در انتظار</h3>
-                <p className="ds-hint">
-                  برای تصحیح نتیجهٔ ثبت‌شدهٔ اشتباه (متمایز از لغو، تکمیل یا عدم حضور). سوابق حضور و خدمت حذف نمی‌شوند.
-                </p>
+                <h3 className="ds-section-title">اصلاح وضعیت نوبت</h3>
+                <SelectField label="وضعیت جدید" value={correctTarget} disabled={correctBusy} onChange={(e) => { setCorrectTarget(e.target.value); setCorrectionConflicts(null); setFailure(null); }} data-testid="appointment-correct-target">
+                  <option value="">انتخاب وضعیت</option>
+                  {correctionOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </SelectField>
+                {correctTarget === "COMPLETED" ? <Alert tone="warn">با ثبت این اصلاح تأیید می‌کنید که خدمت واقعاً انجام شده است.</Alert> : null}
+                <p className="ds-hint">سوابق قبلی حضور و خدمت حذف نمی‌شوند.</p>
                 <input
                   className="ds-input"
                   placeholder="دلیل اصلاح وضعیت (الزامی)"
@@ -336,12 +349,12 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <div className="flex flex-wrap gap-2">
                   <Button
                     loading={correctBusy}
-                    disabled={!correctReason.trim() || correctBusy}
+                    disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy}
                     title={!correctReason.trim() ? "دلیل اصلاح وضعیت الزامی است" : undefined}
                     onClick={() => void runCorrection()}
                     data-testid="appointment-correct-submit"
                   >
-                    بازگردانی به در انتظار
+                    ثبت اصلاح وضعیت
                   </Button>
                   <Button variant="danger-solid" disabled={correctBusy} onClick={() => backToView(false)}>
                     انصراف

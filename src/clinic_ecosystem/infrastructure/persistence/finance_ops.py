@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+from clinic_ecosystem.application.shared.errors import Conflict
 
 
 # Fixed SQL fragment; callers use the literal appointments alias a.
@@ -719,6 +720,13 @@ class SqlFinanceOps:
         now: datetime,
         receipt_number: str | None = None,
     ) -> UUID:
+        if payment_method not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
+            raise Conflict("Unsupported staff payment method", code="payment_method_unsupported")
+        manual_card = payment_method == "MANUAL_CARD_TRANSFER"
+        if manual_card:
+            ready = await self._session.execute(text("SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL AS ok"))
+            if not ready.scalar_one():
+                raise Conflict("Manual card receipt schema unavailable", code="ops_schema_unavailable")
         receipt_id = new_uuid7()
         number = receipt_number or f"R{str(receipt_id).replace('-', '')[:31]}"
         evidence = f"pos-sim-{receipt_id}" if payment_method == "POS" else None
@@ -753,7 +761,7 @@ class SqlFinanceOps:
                   :now, :user_id, 'STAFF_USER', :user_id, :corr,
                   :patient_id, :patient_id, 'patient',
                   :department_id, :shift_id, :instrument_id, :evidence,
-                  :terminal, :now, :now
+                  :terminal, :verified_at, :now
                 )
                 """
             ),
@@ -772,6 +780,7 @@ class SqlFinanceOps:
                 "instrument_id": instrument_id,
                 "evidence": evidence,
                 "terminal": terminal,
+                "verified_at": None if manual_card else now,
             },
         )
         for alloc in allocations:

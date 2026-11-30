@@ -334,7 +334,7 @@ export function FinanceView() {
     setRefresh((v) => v + 1);
   }
 
-  async function recordReceipt(method: "CASH" | "POS") {
+  async function recordReceipt(method: "CASH" | "POS" | "MANUAL_CARD_TRANSFER") {
     if (busy || !detailReady || !detail.data || !can(P.financeReceiptRecord)) return;
     if (detail.data.status !== "POSTED") {
       setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
@@ -382,9 +382,7 @@ export function FinanceView() {
     }
     receiptIntent.reset();
     setActionMsg(
-      method === "CASH"
-        ? `دریافت نقدی ${formatCount(amount)} ریال ثبت شد`
-        : `دریافت کارتخوان ${formatCount(amount)} ریال ثبت شد`,
+      `دریافت ${paymentMethodFa(method)} ${formatCount(amount)} ریال ثبت شد`,
     );
     setRefresh((v) => v + 1);
   }
@@ -661,6 +659,7 @@ export function FinanceView() {
                 >
                   دریافت کارتخوان
                 </Button>
+                <Button variant="subtle" loading={busy} disabled={busy || payAmount <= 0 || payAmount > detail.data.outstanding} onClick={() => void recordReceipt("MANUAL_CARD_TRANSFER")} data-testid="finance-pay-card-transfer">دریافت کارت‌به‌کارت</Button>
               </div>
             </div>
           ) : null}

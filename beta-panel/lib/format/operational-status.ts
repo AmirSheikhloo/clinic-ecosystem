@@ -93,6 +93,7 @@ export function paymentMethodFa(code: string | null | undefined): string {
     CASH: "نقدی",
     POS: "کارت‌خوان",
     CARD_TO_CARD: "کارت‌به‌کارت",
+    MANUAL_CARD_TRANSFER: "کارت‌به‌کارت (ثبت دستی)",
     NONE: "بدون دریافت",
   };
   return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
