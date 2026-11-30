@@ -8,7 +8,7 @@ from uuid import UUID
 
 import asyncpg
 
-from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle
+from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle, AppointmentRow
 from clinic_ecosystem.infrastructure.demo.builders_catalog import CatalogBundle
 from clinic_ecosystem.infrastructure.demo.builders_people import PeopleBundle
 from clinic_ecosystem.infrastructure.demo.ids import demo_uuid
@@ -16,6 +16,30 @@ from clinic_ecosystem.infrastructure.demo.profiles import DemoTargets
 from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
 
 TEHRAN = require_tehran_zoneinfo()
+
+
+def demo_invoice_appointments(
+    appointments: list[AppointmentRow], *, today: date, invoice_budget: int
+) -> list[AppointmentRow]:
+    """Allocate real appointment-linked demo invoices first, not chance matches.
+
+    Cover every eligible appointment today. Retain standalone historical invoice
+    examples in the remaining budget; cancelled/no-show rows are not charged by
+    this fixture planner. Each appointment is selected at most once.
+    """
+    if invoice_budget <= 0:
+        return []
+    eligible = {a.id: a for a in appointments
+                if a.status in {"COMPLETED", "CHECKED_IN", "CONFIRMED"}}
+    today_rows = sorted(
+        (a for a in eligible.values() if a.start_utc.astimezone(TEHRAN).date() == today),
+        key=lambda a: (a.start_utc, a.id),
+    )
+    other_rows = sorted(
+        (a for a in eligible.values() if a.start_utc.astimezone(TEHRAN).date() != today),
+        key=lambda a: (a.start_utc, a.id), reverse=True,
+    )
+    return today_rows + other_rows[:max(0, (invoice_budget - len(today_rows)) // 2)]
 
 
 async def ops_schema_present(conn: asyncpg.Connection) -> bool:
@@ -76,6 +100,7 @@ async def persist_ops_demo(
 
     # Practitioner resources for practitioner staff + eligibility for all services
     pract_mappings: list[UUID] = []
+    pract_by_resource: dict[UUID, UUID] = {}
     pract_staff = [
         s for s in staff.staff if s.staff_kind in {"PRACTITIONER", "MULTI_PRACTITIONER"}
     ]
@@ -106,6 +131,7 @@ async def persist_ops_demo(
         )
         if actual:
             pract_mappings.append(actual)
+            pract_by_resource[resource_id] = actual
             await conn.execute(
                 """
                 INSERT INTO department_practitioner_links (
@@ -281,6 +307,7 @@ async def persist_ops_demo(
         a
         for a in appts.appointments
         if a.status == "CONFIRMED" and a.start_utc.astimezone(TEHRAN).date() == today
+        and a.start_utc <= now
     ]
     confirmed_past = [
         a
@@ -414,7 +441,7 @@ async def persist_ops_demo(
 
     # Complete a healthy slice of today's remaining CONFIRMED rows (past wall-clock)
     # so the receptionist default view is not dominated by "needs status".
-    remaining_today = confirmed_today[target_waiting:]
+    remaining_today = [a for a in confirmed_today[target_waiting:] if a.end_utc <= now]
     today_complete_n = max(2, min(len(remaining_today), max(targets.appointments_today // 3, 4)))
     for j, appt in enumerate(remaining_today[:today_complete_n]):
         await _check_in(5_000 + j, appt, complete_after=True)
@@ -425,32 +452,31 @@ async def persist_ops_demo(
         await _check_in(10_000 + j, appt, complete_after=True)
 
     # Invoices: mix of unpaid / partial / paid / discounted / refunded
-    invoice_n = targets.invoices
+    invoice_plan = demo_invoice_appointments(appts.appointments, today=today, invoice_budget=targets.invoices)
+    invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
     refund_budget = targets.refunds
     discounts_made = 0
     refunds_made = 0
     receipts_made = 0
-    pract = pract_mappings[0] if pract_mappings else None
-    completed_appts = [a for a in appts.appointments if a.status in {"COMPLETED", "CHECKED_IN", "CONFIRMED"}]
+    patients_by_id = {p.id: p for p in people.patients}
+    services_by_id = {s.id: s for s in catalog.services}
 
     for i in range(invoice_n):
-        patient = patients[i % len(patients)]
-        svc = catalog.services[i % len(catalog.services)]
-        # Link appointment only when patient+service match (FK MATCH SIMPLE).
-        linked_appt = None
-        if completed_appts:
-            candidate = completed_appts[i % len(completed_appts)]
-            if candidate.patient_id == patient.id and candidate.service_id == svc.id:
-                linked_appt = candidate.id
-            else:
-                for a in completed_appts[i : i + 20]:
-                    if a.patient_id == patient.id and a.service_id == svc.id:
-                        linked_appt = a.id
-                        break
+        appointment = invoice_plan[i] if i < len(invoice_plan) else None
+        if appointment is not None:
+            patient = patients_by_id[appointment.patient_id]
+            svc = services_by_id[appointment.service_id]
+            linked_appt = appointment.id
+            pract = pract_by_resource.get(appointment.practitioner_resource_id)
+        else:
+            patient = patients[i % len(patients)]
+            svc = catalog.services[i % len(catalog.services)]
+            linked_appt = None
+            pract = None
         inv_id = demo_uuid(seed, "invoice", i)
         line_id = demo_uuid(seed, "inv_line", i)
-        unit_price = 80_000 + (i % 40) * 2_500
+        unit_price = svc.price_irr
         discount = 0
         if discounts_made < discount_budget and i % max(1, invoice_n // max(1, discount_budget)) == 0:
             discount = min(10_000 + (i % 5) * 1_000, unit_price // 4)
@@ -910,6 +936,8 @@ async def persist_ops_demo(
         "arrival_facts": arrival_count,
         "completed_via_service_records": completed_count,
         "invoices": invoice_n,
+        "appointment_linked_invoices": len(invoice_plan),
+        "today_appointment_linked_invoices": sum(a.start_utc.astimezone(TEHRAN).date() == today for a in invoice_plan),
         "discounts": discounts_made,
         "receipts": receipts_made,
         "refunds": refunds_made,

@@ -624,21 +624,11 @@ async def finance_quick(
                 tenant_id=tenant_id, appointment_id=appointment_id
             )
             if not line_outs:
-                bal = await finance.appointment_balance(
-                    tenant_id=tenant_id, appointment_id=appointment_id
-                )
-                if bal and int(bal["outstanding"]) <= 0:
-                    return {
-                        "appointment_id": str(appointment_id),
-                        "action": action,
-                        "financial_status_code": "PAID",
-                        "financial_status_label": FINANCIAL_STATUS_FA["PAID"],
-                        "payment_method_label": "نقدی" if action == "CASH" else "دستگاه پوز",
-                        "replayed": False,
-                    }
+                raise Conflict("مانده قابل دریافت برای این نوبت وجود ندارد", code="no_appointment_lines")
+            if any(line["invoice_id"] != invoice_id for line in line_outs):
                 raise Conflict(
-                    "سطر فعال صورتحساب برای این نوبت نیست",
-                    code="no_appointment_lines",
+                    "نوبت چند صورتحساب مرتبط دارد؛ از جزئیات مالی استفاده کنید",
+                    code="use_finance_detail",
                 )
             outstanding = sum(int(x["outstanding"]) for x in line_outs)
             allocations = [

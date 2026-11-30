@@ -52,7 +52,12 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
   await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
   await expect(drawer.getByTestId("finance-drawer-empty")).toBeVisible();
   await expect(drawer.getByTestId("finance-drawer-pay-cash")).toHaveCount(0);
-  await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
+  // A successful empty result is not a request error. Reopen for a new read.
+  await expect(drawer.getByRole("button", { name: "تلاش دوباره" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await page.getByTestId("dashboard-open-finance").first().click();
+  await page.getByTestId("finance-quick-MORE").click();
   await expect(drawer.getByTestId("finance-drawer-detail-error")).toBeVisible();
   await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
   await expect(drawer.getByTestId("finance-drawer-status")).toContainText("عودت جزئی");
@@ -61,4 +66,12 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
   await expect(drawer.getByText("خدمت نامرتبط", { exact: true })).toHaveCount(0);
   expect(patientId).not.toBe("");
   expect(appointmentId).not.toBe("");
+  // Bidirectional navigation keeps the same appointment, without stacking drawers.
+  await drawer.getByTestId("finance-drawer-open-appointment").click();
+  await expect(drawer).toHaveCount(0);
+  const appointment = page.getByTestId("appointment-dialog");
+  await expect(appointment).toBeVisible();
+  await appointment.getByTestId("appointment-open-finance").click();
+  await expect(appointment).toHaveCount(0);
+  await expect(drawer).toBeVisible();
 });

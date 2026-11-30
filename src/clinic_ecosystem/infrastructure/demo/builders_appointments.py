@@ -154,6 +154,9 @@ def build_appointments(
         svc = services[service_idx % len(services)]
         dur = duration or svc.duration_minutes
         start, end = tehran_day_window(day, hour, minute, dur)
+        # Do not generate outcome evidence in the future merely from a fixture bucket.
+        if (start > now and status in {"CHECKED_IN", "NO_SHOW"}) or (end > now and status == "COMPLETED"):
+            status = "CONFIRMED"
         if channel is None:
             channel = "MANUAL_STAFF" if manual else "ONLINE_WEB"
         pool = "MANUAL" if channel == "MANUAL_STAFF" else "ONLINE"

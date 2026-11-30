@@ -95,6 +95,7 @@ type Props = {
   target: FinanceDrawerTarget | null;
   onClose: () => void;
   onChanged?: () => void;
+  onOpenAppointment?: (appointmentId: string) => void;
 };
 
 function tone(fs: string): "ok" | "warn" | "danger" | "neutral" {
@@ -109,7 +110,7 @@ function tone(fs: string): "ok" | "warn" | "danger" | "neutral" {
  * Does not mutate historical verified financial facts — only appends discounts/
  * adjustments/refunds through authorized APIs.
  */
-export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) {
+export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenAppointment }: Props) {
   const { can, status } = useSession();
   const toast = useToast();
   const idem = useIdempotencyKey();
@@ -191,6 +192,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
 
   const showPay =
     detailReady &&
+    !!serviceLine &&
+    detail.data?.refunds !== undefined &&
     can(P.financeReceiptRecord) &&
     outstanding > 0 &&
     detail.data?.status === "POSTED" &&
@@ -222,13 +225,14 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
   }
 
   async function recordPayment(method: "CASH" | "POS") {
-    if (!target || busy || !showPay) return;
+    if (!target || busy || !showPay || !detail.data || !serviceLine) return;
     setBusy(true);
     setError(null);
-    const result = await apiJson(`/api/v1/dashboard/appointments/${target.appointmentId}/finance-quick`, {
+    const body = { invoice_id: detail.data.id, amount_irr: outstanding, payment_method: method, allocations: [{ invoice_line_id: serviceLine.id, amount_irr: outstanding }] };
+    const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
-      body: { patient_id: target.patientId, action: method },
-      idempotencyKey: idem.keyFor({ op: "pay", id: target.appointmentId, method, outstanding }),
+      body,
+      idempotencyKey: idem.keyFor({ op: "pay", ...body }),
       fallbackMessage: "ثبت پرداخت ناموفق بود",
     });
     setBusy(false);
@@ -391,6 +395,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
       }}
       testId="appointment-finance-drawer"
     >
+      {target && onOpenAppointment && can(P.appointmentsDetails) ? (
+        <Button variant="subtle" icon="list" className="mb-3 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
+      ) : null}
       {status === "loading" ? (
         <p role="status">در حال بررسی دسترسی مالی…</p>
       ) : status === "error" ? (
@@ -402,13 +409,23 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
           <div className="space-y-4" data-testid="finance-drawer-body">
             {invoices.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی اطلاعات مالی…</p> : null}
             {error ? <Alert tone="danger" testId="finance-drawer-action-error">{error}</Alert> : null}
-            {linked.length === 0 ? (
+            {linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
               <div className="space-y-2" data-testid="finance-drawer-empty">
                 {target?.financialStatusCode === "NO_PAYMENT" && !invoices.refreshing ? <StatusBadge tone="neutral">بدون پرداخت</StatusBadge> : null}
-                <p className="ds-hint">هیچ صورتحساب مرتبطِ قابل مشاهده‌ای برای این نوبت یافت نشد.</p>
-                <p className="ds-hint">از نبود صورتحساب به‌تنهایی نمی‌توان تسویه یا نبود بدهی بیمار را نتیجه گرفت.</p>
-                {target?.intent === "refund" ? <p className="ds-hint">رسید قابل استردادی در اطلاعات قابل مشاهده وجود ندارد.</p> : null}
-                <Button variant="ghost" size="sm" icon="refresh" onClick={invoices.reload}>تلاش دوباره</Button>
+                <section className="rounded-xl border border-[var(--ds-border)] p-4 space-y-3">
+                  <h3 className="ds-section-title">صورتحساب نوبت</h3>
+                  <p className="text-sm">صورتحساب مرتبطی در اطلاعات قابل مشاهده ثبت نشده است.</p>
+                  <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                    <div><dt className="ds-hint">مبلغ خدمت</dt><dd>مشخص نشده</dd></div>
+                    <div><dt className="ds-hint">پرداخت ثبت‌شده</dt><dd>سابقه قابل مشاهده ندارد</dd></div>
+                  </dl>
+                  <p className="ds-hint">برای ثبت دریافت ابتدا صورتحساب مرتبط لازم است. نبود صورتحساب به معنای تسویه نیست.</p>
+                </section>
+                <section className="rounded-xl border border-[var(--ds-border)] p-4 space-y-2" aria-label="سوابق مالی">
+                  <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
+                  <p className="ds-hint">رسید قابل مشاهده یا قابل استردادی برای این نوبت یافت نشد.</p>
+                </section>
+                {target && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-subtle" href={`/patients/${target.patientId}`}>پرونده بیمار</Link> : null}
               </div>
             ) : linked.length > 1 ? (
               <label className="block text-sm">
@@ -433,7 +450,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged }: Props) 
             {detail.loading ? <p>در حال دریافت صورتحساب…</p> : null}
             {detail.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی جزئیات…</p> : null}
             {detail.error ? <Alert tone="danger" testId="finance-drawer-detail-error" action={<Button variant="ghost" size="sm" icon="refresh" onClick={detail.reload}>تلاش دوباره</Button>}>{detail.error.message}</Alert> : null}
-            {detail.data && !serviceLine ? <p className="ds-hint" data-testid="finance-drawer-no-line">ردیف فعالی برای این نوبت در صورتحساب انتخاب‌شده یافت نشد. صورتحساب دیگری را انتخاب کنید یا دوباره بارگذاری کنید.</p> : null}
+            {detail.data && !serviceLine ? <p className="ds-hint" data-testid="finance-drawer-no-line">ردیف فعالی برای این نوبت در صورتحساب انتخاب‌شده یافت نشد.</p> : null}
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
                 <div className="flex flex-wrap items-center gap-2">

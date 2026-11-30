@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
 import { apiJson, type ApiFail } from "@/lib/api";
-import { formatTehran } from "@/lib/client";
+import { extractOverlapConflicts, formatTehran, sortedConflictIds, type OverlapConflict } from "@/lib/client";
+import { OverlapDialog } from "@/features/reception/OverlapDialog";
 import { bookingChannelLabel } from "@/lib/format/status";
 import { needsOperationalStatus } from "@/lib/format/operational-status";
 import { useNow } from "@/lib/use-now";
@@ -63,6 +64,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [histMsg, setHistMsg] = useState<string | null>(null);
   const [correctReason, setCorrectReason] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
+  const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
@@ -80,6 +82,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
 
   function backToView(reload: boolean) {
     setMode("view");
+    setCorrectionConflicts(null);
     setFailure(null);
     if (reload) query.reload();
   }
@@ -127,22 +130,30 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
   const canCorrect = !!detail?.can_correct_to_confirmed;
 
-  async function runCorrection() {
+  async function runCorrection(acknowledge = false) {
     if (!detail || correctBusy || !correctReason.trim()) return;
     setCorrectBusy(true);
     setFailure(null);
+    const body = { reason: correctReason.trim(), acknowledge_overlap: acknowledge, acknowledged_conflict_ids: acknowledge && correctionConflicts ? sortedConflictIds(correctionConflicts) : [] };
     const result = await apiJson(`/api/v1/appointments/${detail.appointment_id}/correct-status`, {
       method: "POST",
       version: detail.aggregate_version,
-      body: { reason: correctReason.trim() },
-      idempotencyKey: idem.keyFor({ id: detail.appointment_id, v: detail.aggregate_version, action: "correct" }),
+      body,
+      idempotencyKey: idem.keyFor({ id: detail.appointment_id, v: detail.aggregate_version, action: "correct", body }),
       fallbackMessage: "اصلاح وضعیت ناموفق بود",
     });
     setCorrectBusy(false);
     if (!result.ok) {
+      const conflicts = extractOverlapConflicts(result.body);
+      if (conflicts && conflicts.length > 0 && can(P.allowManualOverbooking)) {
+        setCorrectionConflicts(conflicts);
+        return;
+      }
+      setCorrectionConflicts(null);
       setFailure(result);
       return;
     }
+    setCorrectionConflicts(null);
     idem.reset();
     done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت به در انتظار اصلاح شد");
   }
@@ -284,7 +295,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       className="ds-appointment-correct-action"
                       icon="refresh"
                       disabled={!!busy}
-                      onClick={() => { setMode("correct"); setCorrectReason(""); setFailure(null); }}
+                      onClick={() => { setMode("correct"); setCorrectReason(""); setFailure(null); setCorrectionConflicts(null); }}
                       data-testid="appointment-correct-status"
                     >
                       اصلاح وضعیت
@@ -344,6 +355,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     ) : null}
                   </div>
                 ) : null}
+                {correctionConflicts ? <OverlapDialog conflicts={correctionConflicts} submitting={correctBusy} confirmLabel="تأیید تداخل و اصلاح وضعیت" onConfirm={() => void runCorrection(true)} onDismiss={() => { if (!correctBusy) setCorrectionConflicts(null); }} /> : null}
               </section>
             ) : null}
             {mode === "view" ? (
