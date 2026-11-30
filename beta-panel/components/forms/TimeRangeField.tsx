@@ -40,6 +40,14 @@ function joinTime(parts: TimeParts): string {
   return `${parts.hour.padStart(2, "0")}:${parts.minute.padStart(2, "0")}`;
 }
 
+/** Reject invalid two-digit segments, never silently reverse digits. */
+export function normalizeTimeSegment(raw: string, part: keyof TimeParts): string | null {
+  const digits = normalizeInputDigits(raw).replace(/[^0-9]/g, "").slice(0, 2);
+  if (digits.length < 2) return digits;
+  if (part === "hour" && digits === "24") return "00";
+  return Number(digits) <= (part === "hour" ? 23 : 59) ? digits : null;
+}
+
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isValidHhMm(value: string): boolean {
@@ -73,11 +81,20 @@ export function TimeRangeField({
   const [open, setOpen] = useState(false);
   const [parts, setParts] = useState(() => splitRange(value));
   const anchor = useRef<HTMLButtonElement>(null);
+  const segments = useRef<Array<HTMLInputElement | null>>([]);
+  const [segmentError, setSegmentError] = useState(false);
   const draft = { from: joinTime(parts.from), to: joinTime(parts.to) };
-  const error = timeRangeError(draft, enforceOrder);
+  const error = segmentError ? "ساعت باید بین 00 تا 23 و دقیقه بین 00 تا 59 باشد" : timeRangeError(draft, enforceOrder);
   function updatePart(end: "from" | "to", part: keyof TimeParts, raw: string) {
-    const digits = normalizeInputDigits(raw).replace(/[^0-9]/g, "").slice(0, 2);
+    const digits = normalizeTimeSegment(raw, part);
+    setSegmentError(digits === null);
+    if (digits === null) return;
     setParts((previous) => ({ ...previous, [end]: { ...previous[end], [part]: digits } }));
+    if (digits.length === 2) {
+      const index = (end === "from" ? 0 : 2) + (part === "hour" ? 0 : 1);
+      segments.current[index + 1]?.focus();
+      segments.current[index + 1]?.select();
+    }
   }
   const summary = [value.from && `از ${value.from}`, value.to && `تا ${value.to}`].filter(Boolean).join(" ");
   function apply(range: TimeRangeValue) {
@@ -86,10 +103,10 @@ export function TimeRangeField({
   }
   return (
     <fieldset className={`min-w-0 text-sm ${className}`} disabled={disabled} data-testid={testId}>
-      <legend className="ds-field-label mb-1">{label}</legend>
+      <legend className="ds-field-label mb-1">{label.endsWith(":") ? label : `${label}:`}</legend>
       <button type="button" ref={anchor} className="ds-input flex items-center justify-between gap-2"
         aria-label={`${label}، ${summary || "همه ساعت‌ها"}`} aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => { setParts(splitRange(value)); setOpen(!open); }}>
+        onClick={() => { setParts(splitRange(value)); setSegmentError(false); setOpen(!open); }}>
         <span>{summary || "همه ساعت‌ها"}</span><Icon name="clock" size="sm" />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} returnFocusRef={anchor} role="dialog" label={label}>
@@ -103,7 +120,23 @@ export function TimeRangeField({
                     <span key={part} className="contents">
                       {part === "minute" ? <span aria-hidden="true">:</span> : null}
                       <input type="text" inputMode="numeric" autoComplete="off" maxLength={2}
-                        className="ds-time-segment" placeholder={part === "hour" ? "HH" : "MM"}
+                        className="ds-time-segment" placeholder="00"
+                        ref={node => {segments.current[(end === "from" ? 0 : 2) + (part === "hour" ? 0 : 1)] = node;}}
+                        onFocus={event => event.currentTarget.select()}
+                        onClick={event => event.currentTarget.select()}
+                        onPaste={event => {
+                          const pasted = normalizeInputDigits(event.clipboardData.getData("text")).trim();
+                          if (!/^\d{1,2}:\d{2}$/.test(pasted)) return;
+                          event.preventDefault();
+                          const [h,m] = pasted.split(":");
+                          const hour = normalizeTimeSegment(h.padStart(2,"0"),"hour");
+                          const minute = normalizeTimeSegment(m,"minute");
+                          setSegmentError(hour === null || minute === null);
+                          if (hour !== null && minute !== null) {
+                            setParts(previous => ({...previous,[end]:{hour,minute}}));
+                            if (end === "from") segments.current[2]?.focus();
+                          }
+                        }}
                         aria-label={`${end === "from" ? "شروع" : "پایان"} — ${part === "hour" ? "ساعت" : "دقیقه"}`}
                         aria-invalid={!!error}
                         data-testid={`${testId}-${end}-${part}`}

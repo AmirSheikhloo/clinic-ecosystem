@@ -400,6 +400,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
         onClose();
       }}
       testId="appointment-finance-drawer"
+      headerActions={target && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${target.patientId}`} data-testid="finance-drawer-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}
     >
       {target && onOpenAppointment && can(P.appointmentsDetails) ? (
         <Button variant="navigation" icon="list" className="mb-2 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
@@ -431,7 +432,6 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
                   <p className="ds-hint">رسید قابل مشاهده یا قابل استردادی برای این نوبت یافت نشد.</p>
                 </section>
-                {target && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-subtle" href={`/patients/${target.patientId}`}>پرونده بیمار</Link> : null}
               </div>
             ) : linked.length > 1 ? (
               <label className="block text-sm">
@@ -490,7 +490,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                             <span className={a.allocation_kind === "REVERSE" ? "tabular-nums text-amber-700" : "tabular-nums text-emerald-700"}>{formatCount(a.amount_irr)} ریال</span>
                           </div>
                           {a.occurred_at_utc ? <p className="ds-hint">{formatTehran(a.occurred_at_utc)}</p> : null}
-                          {a.receipt_number ? <details className="text-xs"><summary className="cursor-pointer text-[var(--ds-text-muted)]">شماره رسید</summary><span dir="ltr" className="break-all">{a.receipt_number}</span></details> : null}
+
                           {detailReady && can(P.financeReceiptRecord) && a.allocation_kind === "APPLY" && history.find(item => item.receipt_id === a.receipt_id && item.allocation_kind === "APPLY")?.id === a.id ? <ReceiptMethodEditor key={`${a.receipt_id}:${a.method_revision ?? 0}`} receipt={a} disabled={busy || !!op} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);onChanged?.();toast.success("روش دریافت اصلاح شد");}} /> : null}
                         </li>
                       ))}
@@ -506,7 +506,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         <div className="flex justify-between gap-2 font-semibold"><span>استرداد · {methodLabel(r.refund_method)}</span><span className="text-[var(--ds-danger)] tabular-nums">{formatCount(r.amount_irr)} ریال</span></div>
                         <p>دلیل: {REFUND_REASONS.find((reason) => reason.code === r.reason_code)?.labelFa ?? (r.reason_code === "PATIENT_REQUEST" ? "درخواست بیمار" : "دلیل ثبت‌شده: " + r.reason_code)}</p>
                         <p className="ds-hint">{formatTehran(r.occurred_at_utc)}</p>
-                        <details className="text-xs"><summary className="cursor-pointer text-[var(--ds-text-muted)]">شماره استرداد</summary><span dir="ltr" className="break-all">{r.refund_number}</span></details>
+
                       </li>)}
                     </ul>
                   )}
@@ -596,15 +596,6 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                       >
                         استرداد
                       </Button>
-                    ) : null}
-                    {can(P.patientsViewProfile) ? (
-                      <Link
-                        href={`/patients/${detail.data.patient_id}`}
-                        className="ds-btn ds-btn-subtle ds-btn-sm"
-                        data-testid="finance-drawer-patient-link"
-                      >
-                        پرونده بیمار
-                      </Link>
                     ) : null}
                     </div>
                   </div>

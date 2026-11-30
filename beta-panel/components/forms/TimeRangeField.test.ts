@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isValidHhMm, sanitizeTimeRangeForFilter, timeRangeError } from "./TimeRangeField";
+import { isValidHhMm, sanitizeTimeRangeForFilter, timeRangeError, normalizeTimeSegment } from "./TimeRangeField";
 
 describe("TimeRangeField helpers", () => {
   it("accepts 24h HH:mm without seconds", () => {
@@ -24,4 +24,13 @@ describe("TimeRangeField helpers", () => {
       to: "12:00",
     });
   });
+});
+
+it("normalizes midnight and rejects out-of-range segments", () => {
+  assert.equal(normalizeTimeSegment("۲۴", "hour"), "00");
+  assert.equal(normalizeTimeSegment("30", "hour"), null);
+  assert.equal(normalizeTimeSegment("60", "minute"), null);
+  assert.equal(normalizeTimeSegment("۵۹", "minute"), "59");
+  assert.equal(normalizeTimeSegment("3", "hour"), "3");
+  assert.equal(normalizeTimeSegment("", "minute"), "");
 });

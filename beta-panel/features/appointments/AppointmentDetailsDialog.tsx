@@ -7,6 +7,7 @@ import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { SelectField } from "@/components/forms/SelectField";
 import { Dialog } from "@/components/ui/Dialog";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
@@ -169,32 +170,14 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   }
 
   return (
-    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={onClose} testId="appointment-dialog">
+    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={onClose} testId="appointment-dialog" headerActions={detail && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
       <QueryBoundary loading={query.loading} error={query.error} deniedWhat="مشاهدهٔ جزئیات نوبت" onRetry={query.reload}>
         {detail ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-lg font-semibold text-[var(--ds-heading)]">
-                {can(P.patientsViewProfile) ? (
-                  <Link className="hover:underline" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link">
-                    {detail.patient_first_name} {detail.patient_last_name}
-                  </Link>
-                ) : (
-                  `${detail.patient_first_name} ${detail.patient_last_name}`
-                )}
-              </p>
-              <span data-testid="appointment-status">
-                <OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} />
-              </span>
-            </div>
-            {["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED_HOLD"].includes(detail.status) ? (
-              <p className="ds-hint" data-testid="appointment-terminal-hint">
-                وضعیت این نوبت نهایی شده است. عملیات عادی پذیرش در دسترس نیست
-                {canCorrect ? "؛ در صورت ثبت اشتباه می‌توانید از «اصلاح وضعیت» استفاده کنید." : "."}
-              </p>
-            ) : null}
+            <p className="text-lg font-semibold text-[var(--ds-heading)]">{detail.patient_first_name} {detail.patient_last_name}</p>
             <section className="space-y-2 rounded-xl border border-[var(--ds-border)] p-3" aria-label="اطلاعات نوبت">
             <h3 className="ds-section-title">اطلاعات نوبت</h3>
+            <div className="flex items-center justify-between gap-2 text-sm"><span>وضعیت نوبت:</span><span data-testid="appointment-status"><OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} /></span></div>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="appointment-detail">
               <Row label="خدمت">{detail.service_name}</Row>
               <Row label="روش نوبت‌گیری">{bookingChannelLabel(detail.booking_channel)}</Row>
@@ -320,6 +303,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     ) : null}
                   </div>
                 ) : null}
+                {canCorrect ? <p className="ds-hint" data-testid="appointment-terminal-hint">در صورت ثبت اشتباه می‌توانید از «اصلاح وضعیت» استفاده کنید.</p> : null}
                 {!hasEdit && !hasLifecycle && !canCorrect ? (
                   <p className="text-sm text-[var(--ds-text-muted)]" data-testid="appointment-readonly">
                     فقط نوبت‌های دستیِ قابل‌اقدام در وضعیت مناسب، با مجوز مربوط، قابل تغییرند.

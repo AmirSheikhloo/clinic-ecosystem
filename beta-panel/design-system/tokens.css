@@ -128,8 +128,8 @@
   --ds-action-warning-bg: #f97316;
   --ds-action-warning-hover: #fb923c;
   --ds-action-warning-fg: #431407;
-  --ds-action-destructive-bg: #c81e4d;
-  --ds-action-destructive-hover: #a11238;
+  --ds-action-destructive-bg: #dc2626;
+  --ds-action-destructive-hover: #b91c1c;
   --ds-action-cancel-bg: #e9edf2;
   --ds-action-cancel-hover: #dbe2ea;
   --ds-action-cancel-fg: #475569;
@@ -142,9 +142,9 @@
   --ds-finance-partial-bg: #FFFBEB;
   --ds-finance-partial-badge: #FDE68A;
   --ds-finance-partial-fg: #92400E;
-  --ds-finance-unpaid-bg: #FFF1F4;
-  --ds-finance-unpaid-badge: #FECDD3;
-  --ds-finance-unpaid-fg: #9F1239;
+  --ds-finance-unpaid-bg: #fef2f2;
+  --ds-finance-unpaid-badge: #fecaca;
+  --ds-finance-unpaid-fg: #991b1b;
   --ds-finance-refund-bg: #FAF5FF;
   --ds-finance-refund-badge: #E9D5FF;
   --ds-finance-refund-fg: #6B21A8;

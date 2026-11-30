@@ -56,8 +56,13 @@
     padding: 1rem 1.25rem;
   }
 
+  .ds-dialog-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex-shrink: 0; }
+  .ds-drawer .ds-dialog-header-actions .ds-btn { min-height: var(--ds-control-height-sm); }
+  .ds-drawer .ds-dialog-head { padding: .875rem 1rem; align-items: center; }
+  .ds-drawer .ds-dialog-body { padding: 1rem; }
   .ds-dialog-body {
     overflow: auto;
+    min-height: 0;
     min-width: 0;
     padding: 1.25rem;
   }
