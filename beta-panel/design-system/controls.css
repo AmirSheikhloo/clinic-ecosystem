@@ -164,13 +164,17 @@
   }
 
   .ds-btn-subtle {
-    background: transparent;
+    background: var(--ds-primary-soft);
     color: var(--ds-link);
   }
 
-  .ds-btn-subtle:hover:not(:disabled) {
-    background: var(--ds-primary-soft);
-  }
+  .ds-btn-subtle:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-primary) 19%, var(--ds-surface)); }
+  .ds-btn-cancel { background: var(--ds-action-cancel-bg); color: var(--ds-action-cancel-fg); }
+  .ds-btn-cancel:hover:not(:disabled) { background: var(--ds-action-cancel-hover); }
+  .ds-btn-navigation { background: var(--ds-action-navigation-bg); color: var(--ds-action-navigation-fg); }
+  .ds-btn-navigation:hover:not(:disabled) { background: var(--ds-action-navigation-hover); }
+  .ds-btn-warning { background: var(--ds-action-warning-bg); color: var(--ds-action-warning-fg); }
+  .ds-btn-warning:hover:not(:disabled) { background: var(--ds-action-warning-hover); }
 
   .ds-btn-danger {
     border-color: color-mix(in srgb, var(--ds-danger) 55%, transparent);
@@ -183,7 +187,7 @@
   }
 
   .ds-btn-danger-solid {
-    background: var(--ds-danger);
+    background: var(--ds-action-destructive-bg);
     color: #fff;
   }
   /* PO-approved palette 2, orange correction. Scoped to appointment actions. */
@@ -206,23 +210,23 @@
     border-color: #065f46;
   }
   .ds-appointment-cancel-action.ds-btn-danger-solid {
-    background: #dc2626;
-    border-color: #dc2626;
+    background: var(--ds-action-destructive-bg);
+    border-color: var(--ds-action-destructive-bg);
     color: #fff;
   }
   .ds-appointment-cancel-action.ds-btn-danger-solid:hover:not(:disabled) {
-    background: #b91c1c;
-    border-color: #b91c1c;
+    background: var(--ds-action-destructive-hover);
+    border-color: var(--ds-action-destructive-hover);
   }
   .ds-appointment-correct-action.ds-btn-primary {
-    background: #f97316;
-    border-color: #f97316;
-    color: #fff;
+    background: var(--ds-action-warning-bg);
+    border-color: var(--ds-action-warning-bg);
+    color: var(--ds-action-warning-fg);
   }
   .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
-    background: #ea580c;
-    border-color: #ea580c;
-    color: #fff;
+    background: var(--ds-action-warning-hover);
+    border-color: var(--ds-action-warning-hover);
+    color: var(--ds-action-warning-fg);
   }
 
   .ds-spinner {
@@ -355,7 +359,18 @@
     color: inherit;
     padding: 0;
   }
-  .ds-finance-status-label { font-weight: 600; font-size: 0.8125rem; }
+  [data-finance-tone] { --finance-bg: var(--ds-finance-neutral-bg); --finance-badge: var(--ds-finance-neutral-badge); --finance-fg: var(--ds-finance-neutral-fg); }
+  [data-finance-tone="paid"] { --finance-bg: var(--ds-finance-paid-bg); --finance-badge: var(--ds-finance-paid-badge); --finance-fg: var(--ds-finance-paid-fg); }
+  [data-finance-tone="partial"] { --finance-bg: var(--ds-finance-partial-bg); --finance-badge: var(--ds-finance-partial-badge); --finance-fg: var(--ds-finance-partial-fg); }
+  [data-finance-tone="unpaid"] { --finance-bg: var(--ds-finance-unpaid-bg); --finance-badge: var(--ds-finance-unpaid-badge); --finance-fg: var(--ds-finance-unpaid-fg); }
+  [data-finance-tone="refund"] { --finance-bg: var(--ds-finance-refund-bg); --finance-badge: var(--ds-finance-refund-badge); --finance-fg: var(--ds-finance-refund-fg); }
+  [data-finance-tone="review"] { --finance-bg: var(--ds-finance-review-bg); --finance-badge: var(--ds-finance-review-badge); --finance-fg: var(--ds-finance-review-fg); }
+  .ds-finance-status-label { font-weight: 600; font-size: 0.8125rem; background: var(--finance-badge); color: var(--finance-fg); }
+  .ds-finance-summary { background: var(--finance-bg); border-color: color-mix(in srgb, var(--finance-fg) 23%, var(--ds-border)); }
+  .ds-finance-summary-balance { color: var(--finance-fg); }
+  .ds-drawer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-items: stretch; }
+  .ds-drawer-actions > :only-child { grid-column: 1 / -1; }
+  .ds-drawer-actions > .ds-btn { width: 100%; height: 100%; min-height: var(--ds-control-height); }
   .ds-finance-method, .ds-finance-outstanding { font-size: 0.7rem; color: var(--ds-text-muted); }
   .ds-finance-review-warn {
     font-size: 0.7rem;
@@ -1188,8 +1203,10 @@
     inset-block-start: 50%;
     inset-inline-end: 0.45rem;
     translate: 0 -50%;
-    min-width: 1.4rem;
+    width: 1.4rem;
     height: 1.4rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
     border-radius: 999px;
     display: grid;
     place-items: center;
@@ -1199,8 +1216,8 @@
     color: var(--ds-text-muted);
   }
   .ds-digit-counter-wrap.is-valid .ds-digit-counter-badge {
-    background: color-mix(in srgb, var(--ds-success) 18%, transparent);
-    color: var(--ds-success);
+    background: var(--ds-finance-paid-badge);
+    color: var(--ds-finance-paid-fg);
   }
   .ds-digit-counter-wrap.is-invalid .ds-digit-counter-badge {
     background: color-mix(in srgb, var(--ds-danger) 16%, transparent);

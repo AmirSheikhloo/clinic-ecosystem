@@ -47,7 +47,7 @@ export function ReceiptMethodEditor({receipt,disabled,onBusy,onChanged}: {
         </SelectField>
         <label className="block text-sm">دلیل اصلاح<input className="ds-input mt-1" maxLength={500} value={reason} disabled={disabled} onChange={(e)=>setReason(e.target.value)} data-testid="receipt-method-reason"/></label>
         {error ? <Alert testId="receipt-method-error">{error}</Alert> : null}
-        <div className="flex flex-wrap gap-2"><Button variant="primary" loading={saving} disabled={disabled || !method || !reason.trim()} onClick={()=>void submit()} data-testid="receipt-method-submit">ثبت اصلاح</Button><Button variant="ghost" disabled={disabled} onClick={()=>{setOpen(false);setError(null);setMethod("");setReason("");}}>انصراف</Button></div>
+        <div className="ds-drawer-actions"><Button variant="primary" loading={saving} disabled={disabled || !method || !reason.trim()} onClick={()=>void submit()} data-testid="receipt-method-submit">ثبت اصلاح</Button><Button variant="cancel" disabled={disabled} onClick={()=>{setOpen(false);setError(null);setMethod("");setReason("");}}>انصراف</Button></div>
       </div>}
   </div>;
 }

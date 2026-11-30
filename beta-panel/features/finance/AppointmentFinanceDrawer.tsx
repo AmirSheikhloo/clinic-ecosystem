@@ -11,6 +11,8 @@ import { useToast } from "@/components/feedback/Toast";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Icon } from "@/components/ui/Icon";
+import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentation";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
 import { formatTehran } from "@/lib/client";
@@ -101,13 +103,6 @@ type Props = {
   onChanged?: () => void;
   onOpenAppointment?: (appointmentId: string) => void;
 };
-
-function tone(fs: string): "ok" | "warn" | "danger" | "neutral" {
-  if (fs === "PAID" || fs === "ZERO_PAYABLE") return "ok";
-  if (fs === "PARTIAL" || fs === "PARTIAL_REFUND") return "warn";
-  if (fs === "FULL_REFUND" || fs === "UNPAID") return "danger";
-  return "neutral";
-}
 
 /**
  * Shared left-side overlay finance drawer (FIN-03).
@@ -407,7 +402,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       testId="appointment-finance-drawer"
     >
       {target && onOpenAppointment && can(P.appointmentsDetails) ? (
-        <Button variant="subtle" icon="list" className="mb-3 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
+        <Button variant="navigation" icon="list" className="mb-2 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
       ) : null}
       {status === "loading" ? (
         <p role="status">در حال بررسی دسترسی مالی…</p>
@@ -417,7 +412,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
         <Alert tone="danger">مشاهدهٔ وضعیت مالی نیازمند مجوز مالی است.</Alert>
       ) : (
         <QueryBoundary loading={invoices.loading} error={invoices.error} deniedWhat="مشاهدهٔ مالی" onRetry={invoices.reload}>
-          <div className="space-y-4" data-testid="finance-drawer-body">
+          <div className="space-y-3" data-testid="finance-drawer-body">
             {invoices.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی اطلاعات مالی…</p> : null}
             {error ? <Alert tone="danger" testId="finance-drawer-action-error">{error}</Alert> : null}
             {linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
@@ -465,9 +460,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge tone={tone(paymentStatus)} testId="finance-drawer-status">
-                    {financialStatusFa(paymentStatus)}
-                  </StatusBadge>
+                  <span className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1" data-finance-tone={financeTone(paymentStatus)} data-testid="finance-drawer-status"><Icon name={financeStatusIcon(paymentStatus)} size="sm" />{financialStatusFa(paymentStatus)}</span>
                   <span className="text-xs text-[var(--ds-text-muted)]">صورتحساب: {invoiceLifecycleFa(detail.data.status)}</span>
                 </div>
                 {appointmentLines.length > 1 ? (
@@ -479,10 +472,10 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   <h4 className="ds-section-title">خلاصه مالی خدمت</h4>
                   <p className="ds-hint">{serviceLine.description}</p>
                 </div>
-                <dl className="space-y-3 rounded-xl border border-[var(--ds-border)] p-4 text-sm">
+                <dl data-finance-tone={financeTone(paymentStatus)} className="ds-finance-summary space-y-2 rounded-xl border p-3 text-sm">
                   <div className="flex justify-between gap-2"><dt>سهم بیمار</dt><dd className="font-semibold tabular-nums">{formatCount(payable)} ریال</dd></div>
-                  <div className="flex justify-between gap-2"><dt>پرداخت خالص تخصیص‌یافته</dt><dd className="font-semibold tabular-nums text-emerald-700">{formatCount(paid)} ریال</dd></div>
-                  <div className="flex justify-between gap-2 border-t border-[var(--ds-border)] pt-3"><dt className="font-semibold">مانده قابل پرداخت</dt><dd className="font-bold tabular-nums" data-testid="finance-drawer-outstanding">{formatCount(outstanding)} ریال</dd></div>
+                  <div className="flex justify-between gap-2"><dt>خالص پرداخت</dt><dd className="font-semibold tabular-nums text-emerald-700">{formatCount(paid)} ریال</dd></div>
+                  <div className="flex justify-between gap-2 border-t border-[var(--ds-border)] pt-3"><dt className="font-semibold">مانده قابل پرداخت</dt><dd className="ds-finance-summary-balance font-bold tabular-nums" data-testid="finance-drawer-outstanding">{formatCount(outstanding)} ریال</dd></div>
                 </dl>
                 <div>
                   <h4 className="ds-section-title mb-2">تاریخچهٔ پرداخت</h4>
@@ -532,7 +525,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 {!op || (op === "refund" && !refundEligible) ? (
                   <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
                     <h4 className="ds-section-title">عملیات مالی</h4>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="ds-drawer-actions">
                     {showPay ? (
                       <>
                         <Button
@@ -594,7 +587,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                     ) : null}
                     {detailReady && can(P.financeRefund) && refundEligible > 0 ? (
                       <Button
-                        variant="danger" icon="refresh"
+                        variant="warning" icon="refresh"
                         onClick={() => {
                           setOpOverride("refund");
                           setAmount(0);
@@ -621,11 +614,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                       {op === "discount" ? "ثبت تخفیف" : op === "adjust" ? "اصلاح مبلغ خدمت" : "ثبت استرداد وجه"}
                     </h4>
                     {op === "refund" ? (
-                      <SelectField label="رسید قابل استرداد" value={apply?.id ?? ""} onChange={(e) => {setSelectedAllocation(e.target.value);setApproved(false);setRefundChoice(null);}}>
-                          {refundable.map((item) => <option key={item.id} value={item.id}>{methodLabel(item.payment_method)} · {item.receipt_number} · {formatCount(item.refundable_irr)} ریال</option>)}
+                      <SelectField label="دریافت قابل استرداد:" value={apply?.id ?? ""} onChange={(e) => {setSelectedAllocation(e.target.value);setApproved(false);setRefundChoice(null);}}>
+                          {refundable.map((item) => <option key={item.id} value={item.id}>{methodLabel(item.payment_method)} · {item.occurred_at_utc ? formatTehran(item.occurred_at_utc) : "زمان نامشخص"} · {formatCount(item.refundable_irr)} ریال</option>)}
                       </SelectField>
                     ) : null}
-                    {op === "refund" && apply ? <SelectField label="روش واقعی بازگرداندن وجه" value={refundMethod} disabled={busy} data-testid="finance-drawer-refund-method" onChange={(e)=>{setRefundChoice({id:apply.id,method:e.target.value as StaffPaymentMethod});setApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{methodLabel(method)}</option>)}</SelectField> : null}
+                    {op === "refund" && apply ? <SelectField label="روش بازگرداندن وجه:" value={refundMethod} disabled={busy} data-testid="finance-drawer-refund-method" onChange={(e)=>{setRefundChoice({id:apply.id,method:e.target.value as StaffPaymentMethod});setApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{methodLabel(method)}</option>)}</SelectField> : null}
                     <SelectField
                       label="دلیل از پیش‌تعریف‌شده"
                       value={reasonCode}
@@ -684,9 +677,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         تأیید خروج وجه بالای آستانهٔ تصویب
                       </label>
                     ) : null}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="ds-drawer-actions">
                       <Button
-                        variant={op === "refund" ? "danger-solid" : "primary"}
+                        variant={op === "refund" ? "warning" : "primary"}
                         disabled={
                           busy || !detailReady ||
                           !reasonCode ||
@@ -718,7 +711,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                       >
                         {op === "refund" ? "تأیید استرداد" : op === "discount" ? "ثبت تخفیف" : "ثبت اصلاح مبلغ"}
                       </Button>
-                      <Button variant="ghost" disabled={busy} onClick={resetOp}>
+                      <Button variant="cancel" disabled={busy} onClick={resetOp}>
                         انصراف
                       </Button>
                     </div>

@@ -36,7 +36,7 @@ export function digitCounterState(kind: DigitCounterKind, value: string): {
   const digits = normalizePhone(value);
   const target = 11;
   const remaining = Math.max(0, target - digits.length);
-  const prefixOk = digits.length === 0 || digits.startsWith("09");
+  const prefixOk = digits.length < 2 ? "09".startsWith(digits) : digits.startsWith("09");
   const valid = digits.length === 11 && digits.startsWith("09");
   const invalid = digits.length > 0 && (!prefixOk || (digits.length === 11 && !valid) || digits.length > 11);
   return { remaining, target, valid, invalid };
@@ -60,10 +60,11 @@ export function DigitCounterInput({
 
   return (
     <label className="block space-y-1 text-sm" htmlFor={fieldId}>
-      {label ? <span className="ds-field-label">{label}</span> : null}
+      {label ? <span className="ds-field-label">{label.endsWith(":") ? label : `${label}:`}</span> : null}
       <span className={`ds-digit-counter-wrap${state.valid ? " is-valid" : ""}${state.invalid ? " is-invalid" : ""}`}>
         <input
           {...props}
+          placeholder={props.placeholder ?? (kind === "national_id" ? "کد ملی را وارد کنید" : "شماره تلفن را وارد کنید")}
           id={fieldId}
           type="text"
           inputMode="numeric"

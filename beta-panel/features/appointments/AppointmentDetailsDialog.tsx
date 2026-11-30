@@ -45,7 +45,7 @@ const LIFECYCLE_COPY: Record<LifecycleAction, { done: string; replayed: string; 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-xs text-[var(--ds-text-muted)]">{label}</dt>
+      <dt className="text-xs text-[var(--ds-text-muted)]">{label.endsWith(":") ? label : `${label}:`}</dt>
       <dd className="text-sm">{children}</dd>
     </div>
   );
@@ -172,7 +172,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={onClose} testId="appointment-dialog">
       <QueryBoundary loading={query.loading} error={query.error} deniedWhat="مشاهدهٔ جزئیات نوبت" onRetry={query.reload}>
         {detail ? (
-          <div className="space-y-5">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-lg font-semibold text-[var(--ds-heading)]">
                 {can(P.patientsViewProfile) ? (
@@ -193,7 +193,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 {canCorrect ? "؛ در صورت ثبت اشتباه می‌توانید از «اصلاح وضعیت» استفاده کنید." : "."}
               </p>
             ) : null}
-            <section className="space-y-3 rounded-xl border border-[var(--ds-border)] p-4" aria-label="اطلاعات نوبت">
+            <section className="space-y-2 rounded-xl border border-[var(--ds-border)] p-3" aria-label="اطلاعات نوبت">
             <h3 className="ds-section-title">اطلاعات نوبت</h3>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="appointment-detail">
               <Row label="خدمت">{detail.service_name}</Row>
@@ -206,7 +206,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               <Row label="زمان نوبت"><span className="tabular-nums">{formatTehran(detail.scheduled_start_at_utc)}</span></Row>
             </dl>
             </section>
-            <section className="rounded-xl border border-[var(--ds-border)] p-4" aria-label="منابع تخصیص‌یافته">
+            <section className="rounded-xl border border-[var(--ds-border)] p-3" aria-label="منابع تخصیص‌یافته">
               <h3 className="ds-section-title mb-2">درمانگر و منابع نوبت</h3>
               <ul className="space-y-1 text-sm" data-testid="appointment-allocations">
                 {[...detail.allocations].sort((a, b) => Number(b.resource_type === "PRACTITIONER") - Number(a.resource_type === "PRACTITIONER")).map((a) => (
@@ -243,7 +243,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     نتیجهٔ پذیرش را مشخص کنید: «عدم حضور» برای انجام‌نشده، یا سایر اقدامات مجاز.
                   </Alert>
                 ) : null}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="ds-drawer-actions">
                   {onOpenFinance && can(P.financeInvoiceView) ? (
                     <Button
                       variant="primary" className="ds-appointment-finance-action" icon="wallet"
@@ -346,8 +346,9 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   maxLength={200}
                   data-testid="appointment-correct-reason"
                 />
-                <div className="flex flex-wrap gap-2">
+                <div className="ds-drawer-actions">
                   <Button
+                    variant="warning"
                     loading={correctBusy}
                     disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy}
                     title={!correctReason.trim() ? "دلیل اصلاح وضعیت الزامی است" : undefined}
@@ -356,7 +357,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   >
                     ثبت اصلاح وضعیت
                   </Button>
-                  <Button variant="danger-solid" disabled={correctBusy} onClick={() => backToView(false)}>
+                  <Button variant="cancel" disabled={correctBusy} onClick={() => backToView(false)}>
                     انصراف
                   </Button>
                 </div>
