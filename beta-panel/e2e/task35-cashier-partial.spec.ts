@@ -32,7 +32,7 @@ test("Task 35: cashier pay-amount can be set below payable when checkout is read
 
   const partial = Math.max(1, Math.floor(payable / 2));
   await payAmount.fill(String(partial));
-  await expect(payAmount).toHaveValue(String(partial));
+  await expect(payAmount).toHaveValue(partial.toLocaleString("en-US"));
   // Do not invent a checkout success — assert the partial amount is honored in the control.
   const checkout = page.getByTestId("cashier-checkout").or(page.getByTestId("cashier-pay-cash"));
   if (await checkout.isVisible().catch(() => false)) {

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/feedback/Toast";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { useSession } from "@/components/session/SessionProvider";
@@ -38,6 +39,7 @@ type CatalogServices = { items: Array<{ id: string; service_name: string }> };
 
 export function DashboardView() {
   const { can, status, me } = useSession();
+  const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [activeFilter, setActiveFilter] = useState<string>(() => {
     if (typeof window === "undefined") return "today";
@@ -239,7 +241,17 @@ export function DashboardView() {
     }
   }
 
+  const filterSnapshot = JSON.stringify([activeFilter,onlineReview,search,adv]);
+  const latestFilterSnapshot = useRef(filterSnapshot);
+  useEffect(()=>{latestFilterSnapshot.current=filterSnapshot;},[filterSnapshot]);
+
   function clearAll() {
+    const previous={activeFilter,onlineReview,search,adv};
+    const cleared=JSON.stringify(["today","all","",EMPTY_ADV_FILTERS]);
+    if(filterSnapshot!==cleared) toast.notify("info","فیلترها پاک شدند",{action:{label:"بازگردانی",run:()=>{
+      if(latestFilterSnapshot.current!==cleared) return;
+      setActiveFilter(previous.activeFilter);setOnlineReview(previous.onlineReview);setSearch(previous.search);setDebouncedQ(previous.search);setAdv(previous.adv);setDebouncedAdv(previous.adv);setOffset(0);writeDashHash(previous.activeFilter,previous.onlineReview);
+    }}});
     setActiveFilter("today");
     setOnlineReview("all");
     setSearch("");

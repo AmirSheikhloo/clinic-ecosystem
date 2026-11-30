@@ -5,10 +5,10 @@ import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 
 export type ToastTone = "ok" | "danger" | "info";
-type ToastItem = { id: number; tone: ToastTone; message: string; href?: string; leaving: boolean };
+type ToastItem = { id: number; tone: ToastTone; message: string; href?: string; action?: { label: string; run: () => void }; leaving: boolean };
 
 type ToastApi = {
-  notify: (tone: ToastTone, message: string, opts?: { href?: string }) => void;
+  notify: (tone: ToastTone, message: string, opts?: { href?: string; action?: { label: string; run: () => void } }) => void;
   success: (message: string) => void;
   failure: (message: string) => void;
 };
@@ -37,13 +37,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const notify = useCallback(
-    (tone: ToastTone, message: string, opts?: { href?: string }) => {
+    (tone: ToastTone, message: string, opts?: { href?: string; action?: { label: string; run: () => void } }) => {
       const id = nextId.current++;
       setItems((current) => [
         ...current.slice(-(MAX_VISIBLE - 1)),
-        { id, tone, message, href: opts?.href, leaving: false },
+        { id, tone, message, href: opts?.href, action: opts?.action, leaving: false },
       ]);
-      window.setTimeout(() => dismiss(id), LIFETIME_MS[tone]);
+      window.setTimeout(() => dismiss(id), opts?.action ? 10000 : LIFETIME_MS[tone]);
     },
     [dismiss],
   );
@@ -81,6 +81,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : (
               <span className="min-w-0 flex-1">{item.message}</span>
             )}
+            {item.action ? <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" disabled={item.leaving} onClick={() => {item.action?.run();dismiss(item.id);}}>{item.action.label}</button> : null}
             <button
               type="button"
               className="rounded text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]"

@@ -40,9 +40,9 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   const dialog = page.getByTestId("appointment-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("appointment-status")).toContainText(/در انتظار|نیازمند تعیین وضعیت/);
-  await expect(dialog.getByTestId("appointment-detail").getByText("زمان نوبت", { exact: true })).toBeVisible();
+  await expect(dialog.getByTestId("appointment-detail").getByText("زمان نوبت:", { exact: true })).toBeVisible();
   for (const label of ["زمان شروع", "زمان پایان", "زمان ثبت", "آخرین تغییر"]) {
-    await expect(dialog.getByTestId("appointment-detail").getByText(label, { exact: true })).toHaveCount(0);
+    await expect(dialog.getByTestId("appointment-detail").getByText(new RegExp("^" + label + ":?$"))).toHaveCount(0);
   }
   const practitionerLabel = dialog.getByTestId("appointment-allocations").getByText("درمانگر:", { exact: true }).first();
   await expect(practitionerLabel).toBeVisible();
