@@ -99,9 +99,16 @@ class RefundIn(BaseModel):
     invoice_line_id: UUID
     original_allocation_id: UUID
     amount_irr: int = Field(gt=0)
-    refund_method: Literal["CASH", "POS"]
+    refund_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
     reason_code: str = Field(min_length=1, max_length=64)
+    reason_text: str | None = Field(default=None, max_length=500)
     idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class ReceiptMethodCorrectionIn(BaseModel):
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
+    expected_revision: int = Field(ge=0)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 async def _require_ops(finance: SqlFinanceOps) -> None:
@@ -217,18 +224,20 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
     )
     from sqlalchemy import text
 
+    receipt_source, method_expr, revision_expr = await finance.receipt_method_projection()
     alloc_rows = await uow.session.execute(
         text(
-            """
+            f"""
             SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
-                   ra.amount_irr, pr.payment_method, pr.receipt_number, ra.occurred_at_utc,
+                   ra.amount_irr, {method_expr} AS payment_method, pr.payment_method AS original_payment_method,
+                   {revision_expr} AS method_revision, pr.receipt_number, ra.occurred_at_utc,
                    CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
                        ra.amount_irr
                        - COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
                                    WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id), 0)
                    ) ELSE 0 END AS refundable_irr
             FROM receipt_allocations ra
-            JOIN payment_receipts pr
+            JOIN {receipt_source} pr
               ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
             WHERE ra.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
             ORDER BY ra.created_at_utc
@@ -244,6 +253,9 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             "allocation_kind": a["allocation_kind"],
             "amount_irr": int(a["amount_irr"]),
             "payment_method": a["payment_method"],
+            "original_payment_method": a["original_payment_method"],
+            "method_revision": int(a["method_revision"]),
+            "method_correction_enabled": receipt_source == "public.ops_effective_payment_receipts" and a["original_payment_method"] in {"CASH", "POS", "MANUAL_CARD_TRANSFER"},
             "receipt_number": a["receipt_number"],
             "occurred_at_utc": a["occurred_at_utc"].isoformat(),
             "refundable_irr": int(a["refundable_irr"]),
@@ -433,12 +445,13 @@ async def invoice_print_snapshot(
     paid_irr = int(bal.get("allocated_total") or 0)
     from sqlalchemy import text
 
+    receipt_source, method_expr, _ = await finance.receipt_method_projection()
     method_row = await uow.session.execute(
         text(
-            """
-            SELECT pr.payment_method
+            f"""
+            SELECT {method_expr} AS payment_method
             FROM receipt_allocations ra
-            JOIN payment_receipts pr
+            JOIN {receipt_source} pr
               ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
             WHERE ra.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
             ORDER BY ra.created_at_utc
@@ -934,8 +947,10 @@ async def record_refund(
         receipt_row = receipt.mappings().one_or_none()
         if receipt_row is None:
             raise NotFound("Original receipt not found", code="receipt_not_found")
-        if receipt_row["payment_method"] == "MANUAL_CARD_TRANSFER":
-            raise Conflict("Manual card refund method not yet implemented", code="refund_method_unsupported")
+        if receipt_row["payment_method"] not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
+            raise Conflict("External provider refund unsupported", code="refund_method_unsupported")
+        if body.refund_method == "MANUAL_CARD_TRANSFER" and not await finance.receipt_correction_ready():
+            raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
         apply_row = await uow.session.execute(
             text(
                 """
@@ -967,6 +982,14 @@ async def record_refund(
                 "Refund linkage does not match the APPLY allocation",
                 code="refund_linkage_mismatch",
             )
+        invoice = await finance.get_invoice(tenant_id=tenant_id, invoice_id=body.invoice_id)
+        if invoice is None or invoice["status"] != "POSTED":
+            raise Conflict("Refund requires a posted invoice", code="invoice_not_posted")
+        line = next((ln for ln in await finance.list_lines(tenant_id=tenant_id, invoice_id=body.invoice_id) if ln["id"] == body.invoice_line_id), None)
+        if line is None:
+            raise NotFound("Invoice line not found")
+        require_object_scope(await load_scopes(principal, uow, perm.FINANCE_REFUND), department_id=line.get("department_id") or invoice.get("department_id"), service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+        dept = invoice["department_id"]
         remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
         if body.amount_irr > remaining:
             raise ValidationFailed(
@@ -1024,12 +1047,12 @@ async def record_refund(
                     INSERT INTO clinic_payment_refunds (
                       id, tenant_id, refund_number, original_receipt_id, invoice_id,
                       invoice_line_id, original_allocation_id, amount_irr, currency_code,
-                      refund_method, instrument_id, verification_evidence_ref, reason_code,
+                      refund_method, instrument_id, verification_evidence_ref, reason_code, reason_text,
                       operator_user_id, actor_type, actor_id, department_id, shift_id,
                       correlation_id, occurred_at_utc, created_at_utc
                     ) VALUES (
                       :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
-                      :amount, 'IRR', :method, :instrument, :evidence, :reason,
+                      :amount, 'IRR', :method, :instrument, :evidence, :reason, :reason_text,
                       :user_id, 'STAFF_USER', :user_id, :dept, :shift,
                       :corr, :now, :now
                     )
@@ -1048,6 +1071,7 @@ async def record_refund(
                     "instrument": instrument_id,
                     "evidence": evidence,
                     "reason": body.reason_code,
+                    "reason_text": body.reason_text,
                     "user_id": principal.account.id,
                     "dept": dept,
                     "shift": shift,
@@ -1095,6 +1119,81 @@ async def record_refund(
     out = dict(result)
     out["replayed"] = replayed
     return out
+
+
+@router.post("/receipts/{receipt_id}/correct-method")
+async def correct_receipt_method(
+    receipt_id: UUID, body: ReceiptMethodCorrectionIn, principal: Principal, uow: Uow,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    """Correct classification, never rewrite a payment or imply settlement."""
+    from sqlalchemy import text
+    key = validate_key(idempotency_key)
+    tenant = principal.claims.tenant_id
+    reason = body.reason.strip()
+    if not reason:
+        raise ValidationFailed("Correction reason required", code="correction_reason_required")
+
+    async def action():
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        require(granted, perm.FINANCE_INVOICE_VIEW)
+        finance = SqlFinanceOps(uow.session)
+        if not await finance.receipt_correction_ready():
+            raise Conflict("Correction schema unavailable", code="ops_schema_unavailable")
+        # Serialize correction revisions with the existing receipt lock.
+        lock = await uow.session.execute(text("""
+            SELECT receipt_id FROM ledger_receipt_guards
+            WHERE tenant_id=:t AND receipt_id=:r FOR UPDATE
+        """), {"t":tenant,"r":receipt_id})
+        if lock.first() is None:
+            raise NotFound("Receipt not found", code="receipt_not_found")
+        row = (await uow.session.execute(text("""
+            SELECT payment_method, effective_payment_method, method_revision, amount_irr, actor_type
+            FROM ops_effective_payment_receipts WHERE tenant_id=:t AND id=:r
+        """), {"t":tenant,"r":receipt_id})).mappings().one_or_none()
+        if row is None:
+            raise NotFound("Receipt not found", code="receipt_not_found")
+        if row["actor_type"] != "STAFF_USER" or row["payment_method"] not in {"CASH","POS","MANUAL_CARD_TRANSFER"}:
+            raise Conflict("Externally verified receipt cannot be reclassified", code="payment_method_unsupported")
+        lines = (await uow.session.execute(text("""
+            SELECT DISTINCT il.department_id, il.service_id, il.practitioner_mapping_id
+            FROM receipt_allocations ra JOIN invoice_lines il
+              ON il.tenant_id=ra.tenant_id AND il.invoice_id=ra.invoice_id AND il.id=ra.invoice_line_id
+            WHERE ra.tenant_id=:t AND ra.receipt_id=:r
+        """), {"t":tenant,"r":receipt_id})).mappings().all()
+        if not lines:
+            raise Conflict("Receipt has no invoice allocation", code="receipt_allocation_required")
+        for permission in (perm.FINANCE_RECEIPT_RECORD, perm.FINANCE_INVOICE_VIEW):
+            scopes = await load_scopes(principal, uow, permission)
+            for line in lines:
+                # A practitioner mapping is not a resource ID. No inferred provider scope.
+                require_object_scope(scopes, department_id=line["department_id"], service_id=line["service_id"])
+        if int(row["method_revision"]) != body.expected_revision:
+            raise Conflict("Receipt method changed", code="receipt_method_conflict")
+        if row["effective_payment_method"] == body.payment_method:
+            raise ValidationFailed("Method unchanged", code="receipt_method_unchanged")
+        revision = body.expected_revision + 1
+        event_id = new_uuid7()
+        now = datetime.now(timezone.utc)
+        await uow.session.execute(text("""
+            INSERT INTO receipt_method_corrections
+              (id,tenant_id,receipt_id,revision,previous_method,new_method,reason,operator_user_id,occurred_at_utc)
+            VALUES (:id,:t,:r,:v,:previous,:new,:reason,:actor,:now)
+        """), {"id":event_id,"t":tenant,"r":receipt_id,"v":revision,"previous":row["effective_payment_method"],
+                "new":body.payment_method,"reason":reason,"actor":principal.account.id,"now":now})
+        await SqlAuditStore(uow.session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="finance.receipt_method_corrected",
+            target_type="payment_receipt", target_id=receipt_id,
+            details={"previous_method":row["effective_payment_method"],"new_method":body.payment_method,
+                     "revision":revision,"reason":reason,"correction_id":str(event_id)})
+        return {"receipt_id":str(receipt_id),"payment_method":body.payment_method,
+                "original_payment_method":row["payment_method"],"method_revision":revision,
+                "amount_irr":int(row["amount_irr"])}
+    result, replayed = await run_idempotent(uow, tenant_id=tenant,
+        principal_id=principal.claims.principal_id, scope="finance.receipt.correct_method", key=key,
+        request_payload={"receipt_id":str(receipt_id),**body.model_dump(mode="json")},action=action)
+    return {**result,"replayed":replayed}
 
 
 class DiscountIn(BaseModel):

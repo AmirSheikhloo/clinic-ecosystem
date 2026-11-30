@@ -54,6 +54,19 @@ class SqlFinanceOps:
         )
         return bool(row.mappings().one()["ok"])
 
+    async def receipt_correction_ready(self) -> bool:
+        result = await self._session.execute(text(
+            "SELECT to_regclass('public.ops_effective_payment_receipts') IS NOT NULL "
+            "AND to_regclass('public.receipt_method_corrections') IS NOT NULL"
+        ))
+        return bool(result.scalar_one())
+
+    async def receipt_method_projection(self) -> tuple[str, str, str]:
+        """Only fixed internal SQL fragments; never interpolate user input."""
+        if await self.receipt_correction_ready():
+            return "public.ops_effective_payment_receipts", "pr.effective_payment_method", "pr.method_revision"
+        return "public.payment_receipts", "pr.payment_method", "0"
+
     async def no_payment_evidence_ready(self) -> bool:
         """Only classify absent records when the complete relevant schema exists."""
         result = await self._session.execute(
@@ -426,12 +439,13 @@ class SqlFinanceOps:
         status = self._financial_status(
             payable=payable, allocated=allocated, outstanding=outstanding, refunded=refunded
         )
+        receipt_source, method_expr, _ = await self.receipt_method_projection()
         method_row = await self._session.execute(
             text(
-                """
-                SELECT pr.payment_method
+                f"""
+                SELECT {method_expr} AS payment_method
                 FROM receipt_allocations ra
-                JOIN payment_receipts pr
+                JOIN {receipt_source} pr
                   ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
                 JOIN invoice_lines il
                   ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id
@@ -902,7 +916,9 @@ class SqlFinanceOps:
         refund_amount = remaining if amount_irr is None else min(int(amount_irr), remaining)
         if refund_amount <= 0:
             raise ValidationFailed("مبلغ عودت نامعتبر است", code="invalid_refund_amount")
-        method = row["payment_method"] if row["payment_method"] in {"CASH", "POS"} else None
+        method = row["payment_method"] if row["payment_method"] in {"CASH", "POS", "MANUAL_CARD_TRANSFER"} else None
+        if method == "MANUAL_CARD_TRANSFER" and not await self.receipt_correction_ready():
+            raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
         if method is None:
             # Do not fabricate POS/card evidence for unsupported methods.
             raise Conflict(

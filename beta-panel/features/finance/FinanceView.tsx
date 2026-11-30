@@ -24,7 +24,8 @@ import {
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
+import { allocateOutstanding, refundableForApply, refundMethods, defaultRefundMethod, type StaffPaymentMethod } from "./receipt-allocation";
+import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
 import {
   ADJUSTMENT_REASONS,
   MONEY_OUT_APPROVAL_THRESHOLD_IRR,
@@ -62,6 +63,9 @@ type AllocationRow = {
   allocation_kind: string;
   amount_irr: number;
   payment_method: string;
+  original_payment_method?: string;
+  method_revision?: number;
+  method_correction_enabled?: boolean;
   refundable_irr?: number;
 };
 
@@ -131,6 +135,7 @@ export function FinanceView() {
   const [refundAmount, setRefundAmount] = useState(10_000);
   const [refundReason, setRefundReason] = useState(REFUND_REASONS[0].code);
   const [refundExplain, setRefundExplain] = useState("");
+  const [refundChoice, setRefundChoice] = useState<{id:string; method:StaffPaymentMethod} | null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [moneyOutApproved, setMoneyOutApproved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -185,18 +190,21 @@ export function FinanceView() {
   const applyAllocations = useMemo(
     () =>
       (detail.data?.allocations ?? []).filter(
-        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0 && ["CASH", "POS"].includes(a.payment_method) && activeLines.some((line) => line.id === a.invoice_line_id),
+        (a) => a.allocation_kind === "APPLY" && refundableForApply(a) > 0 && activeLines.some((line) => line.id === a.invoice_line_id),
       ),
     [detail.data, activeLines],
   );
 
   const selectedApply = applyAllocations.find((a) => a.id === refundAllocId) ?? applyAllocations[0] ?? null;
   const maxRefundable = selectedApply ? refundableForApply(selectedApply) : 0;
+  const refundOriginalMethod = selectedApply?.original_payment_method ?? selectedApply?.payment_method ?? "";
+  const refundMethod = refundChoice && refundChoice.id === selectedApply?.id && refundMethods(refundOriginalMethod).includes(refundChoice.method) ? refundChoice.method : defaultRefundMethod(selectedApply?.payment_method ?? "", refundOriginalMethod);
 
   const refundContext = `${selectedId ?? ""}:${selectedApply?.id ?? ""}:${maxRefundable}`;
   const [seenRefundContext, setSeenRefundContext] = useState(refundContext);
   if (seenRefundContext !== refundContext) {
     setSeenRefundContext(refundContext);
+    setRefundChoice(null);
     setRefundAmount((prev) => maxRefundable > 0 ? Math.min(Math.max(0, prev || maxRefundable), maxRefundable) : 0);
     setMoneyOutApproved(false);
   }
@@ -282,7 +290,7 @@ export function FinanceView() {
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
-    const refundKey = refundIntent.keyFor({ invoice: detail.data.id, allocation: selectedApply.id, amount, refundReason, refundExplain });
+    const refundKey = refundIntent.keyFor({ invoice: detail.data.id, allocation: selectedApply.id, amount, refundReason, refundExplain, refundMethod });
     const result = await apiJson("/api/v1/finance/refunds", {
       method: "POST",
       body: {
@@ -291,7 +299,7 @@ export function FinanceView() {
         invoice_line_id: selectedApply.invoice_line_id,
         original_allocation_id: selectedApply.id,
         amount_irr: amount,
-        refund_method: selectedApply.payment_method === "POS" ? "POS" : "CASH",
+        refund_method: refundMethod,
         reason_code: refundReason,
         reason_text: refundExplain.trim() || REFUND_REASONS.find((r) => r.code === refundReason)?.labelFa || "استرداد",
         idempotency_key: refundKey,
@@ -587,6 +595,7 @@ export function FinanceView() {
                 {detail.data.allocations.map((allocation) => <li key={allocation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--ds-border)] p-2">
                   <span>{allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
                   <span className="tabular-nums">{formatCount(allocation.amount_irr)} ریال</span>
+                  {detailReady && can(P.financeReceiptRecord) && allocation.allocation_kind === "APPLY" && detail.data!.allocations.find(a => a.receipt_id === allocation.receipt_id && a.allocation_kind === "APPLY")?.id === allocation.id ? <ReceiptMethodEditor key={`${allocation.receipt_id}:${allocation.method_revision ?? 0}`} receipt={allocation} disabled={busy} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);setActionMsg("روش دریافت اصلاح شد");}} /> : null}
                 </li>)}
               </ul>
             )}
@@ -776,6 +785,7 @@ export function FinanceView() {
                     </option>
                   ))}
                 </SelectField>
+                <SelectField label="روش واقعی بازگرداندن وجه" value={refundMethod} disabled={busy} data-testid="finance-refund-method" onChange={(e) => {if(selectedApply) setRefundChoice({id:selectedApply.id,method:e.target.value as StaffPaymentMethod});setMoneyOutApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{paymentMethodFa(method)}</option>)}</SelectField>
                 <label className="text-sm">
                   مبلغ استرداد (حداکثر {formatCount(maxRefundable)})
                   <input

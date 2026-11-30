@@ -20,7 +20,7 @@ export function refundableForApply(entry: {
   refundable_irr?: number;
 }): number {
   const amount = entry.refundable_irr;
-  if (entry.allocation_kind !== "APPLY" || !["CASH", "POS"].includes(entry.payment_method)) return 0;
+  if (entry.allocation_kind !== "APPLY" || !["CASH", "POS", "MANUAL_CARD_TRANSFER"].includes(entry.payment_method)) return 0;
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || !Number.isSafeInteger(entry.amount_irr)) return 0;
   return amount > 0 && amount <= entry.amount_irr ? amount : 0;
 }
@@ -60,4 +60,17 @@ export function allocateOutstanding(
     }
   }
   return remaining === 0 && out.length > 0 ? out : null;
+}
+
+
+export type StaffPaymentMethod = "CASH" | "POS" | "MANUAL_CARD_TRANSFER";
+export const STAFF_PAYMENT_METHODS: StaffPaymentMethod[] = ["CASH", "POS", "MANUAL_CARD_TRANSFER"];
+
+export function refundMethods(originalMethod: string): StaffPaymentMethod[] {
+  return originalMethod === "POS" ? ["CASH", "POS", "MANUAL_CARD_TRANSFER"] : ["CASH", "MANUAL_CARD_TRANSFER"];
+}
+
+export function defaultRefundMethod(effective: string, original: string): StaffPaymentMethod {
+  if (effective === "MANUAL_CARD_TRANSFER") return "MANUAL_CARD_TRANSFER";
+  return effective === "POS" && original === "POS" ? "POS" : "CASH";
 }

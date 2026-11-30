@@ -238,6 +238,7 @@ async def apply_ops_schema(
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
         manual_card = await apply_manual_card_schema(conn, explicit=explicit)
+        receipt_correction = await apply_receipt_correction_schema(conn, explicit=explicit)
         return {
             "applied": False,
             "reason": "already_present",
@@ -245,6 +246,7 @@ async def apply_ops_schema(
             "dashboard_r2": dashboard,
             "print_jobs": printing,
             "manual_card": manual_card,
+            "receipt_correction": receipt_correction,
         }
 
     applied: list[str] = []
@@ -261,6 +263,7 @@ async def apply_ops_schema(
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)
     manual_card = await apply_manual_card_schema(conn, explicit=explicit)
+    receipt_correction = await apply_receipt_correction_schema(conn, explicit=explicit)
     return {
         "applied": True,
         "files": applied,
@@ -269,6 +272,7 @@ async def apply_ops_schema(
         "dashboard_r2": dashboard,
         "print_jobs": printing,
         "manual_card": manual_card,
+        "receipt_correction": receipt_correction,
     }
 
 
@@ -396,3 +400,14 @@ async def apply_manual_card_schema(conn: asyncpg.Connection, *, explicit: bool =
     async with conn.transaction():
         await _exec_script(conn, (EXTRACTED / "proposed_manual_card_transfer.sql").read_text(encoding="utf-8"))
     return {"applied": True, "file": "proposed_manual_card_transfer.sql"}
+
+
+async def apply_receipt_correction_schema(conn: asyncpg.Connection, *, explicit: bool = False) -> dict:
+    """Add manual money-out and immutable classification events in disposable DBs."""
+    if not ops_schema_authorized(explicit=explicit):
+        raise RuntimeError("Receipt correction schema refused outside disposable mode")
+    if await conn.fetchval("SELECT to_regclass('public.ops_effective_payment_receipts') IS NOT NULL"):
+        return {"applied": False, "reason": "already_present"}
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_receipt_method_correction.sql").read_text(encoding="utf-8"))
+    return {"applied": True, "file": "proposed_receipt_method_correction.sql"}

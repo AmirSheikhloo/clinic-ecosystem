@@ -23,7 +23,8 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
-import { refundableForApply } from "./receipt-allocation";
+import { refundableForApply, refundMethods, defaultRefundMethod, type StaffPaymentMethod } from "./receipt-allocation";
+import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
 import {
   ADJUSTMENT_REASONS,
   DISCOUNT_REASONS,
@@ -85,6 +86,9 @@ type InvoiceDetail = {
     refundable_irr: number;
     amount_irr: number;
     payment_method: string;
+    original_payment_method?: string;
+    method_revision?: number;
+    method_correction_enabled?: boolean;
     receipt_number?: string;
     occurred_at_utc?: string;
   }>;
@@ -125,6 +129,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const [selectedId, setSelectedId] = useState("");
   const [selectedLine, setSelectedLine] = useState("");
   const [selectedAllocation, setSelectedAllocation] = useState("");
+  const [refundChoice, setRefundChoice] = useState<{id:string; method:StaffPaymentMethod} | null>(null);
   const targetKey = target
     ? `${target.appointmentId}:${target.patientId}:${target.intent ?? "view"}`
     : "";
@@ -140,6 +145,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     setSelectedId("");
     setSelectedLine("");
     setSelectedAllocation("");
+    setRefundChoice(null);
   }
   const intentRefund = target?.intent === "refund" && can(P.financeRefund);
   const op: FinanceOp | null =
@@ -172,6 +178,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const refundable = history.filter((item) => refundableForApply(item) > 0);
   const apply = refundable.find((item) => item.id === selectedAllocation) ?? refundable[0];
   const refundEligible = apply ? refundableForApply(apply) : 0;
+  const refundOriginalMethod = apply?.original_payment_method ?? apply?.payment_method ?? "";
+  const refundMethod = refundChoice && refundChoice.id === apply?.id && refundMethods(refundOriginalMethod).includes(refundChoice.method) ? refundChoice.method : defaultRefundMethod(apply?.payment_method ?? "", refundOriginalMethod);
   const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
   const payable =
     (serviceLine?.patient_payable_amount ?? 0) + (serviceLine?.adjustment_delta_irr ?? 0);
@@ -344,6 +352,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
         alloc: apply.id,
         amount,
         reasonCode,
+        reasonText,
+        refundMethod,
       });
       result = await apiJson("/api/v1/finance/refunds", {
         method: "POST",
@@ -353,8 +363,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
           invoice_line_id: apply.invoice_line_id,
           original_allocation_id: apply.id,
           amount_irr: amount,
-          refund_method: apply.payment_method === "POS" ? "POS" : "CASH",
+          refund_method: refundMethod,
           reason_code: reasonCode,
+          reason_text: reasonText.trim() || undefined,
           idempotency_key: refundKey,
         },
         idempotencyKey: refundKey,
@@ -487,6 +498,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                           </div>
                           {a.occurred_at_utc ? <p className="ds-hint">{formatTehran(a.occurred_at_utc)}</p> : null}
                           {a.receipt_number ? <details className="text-xs"><summary className="cursor-pointer text-[var(--ds-text-muted)]">شماره رسید</summary><span dir="ltr" className="break-all">{a.receipt_number}</span></details> : null}
+                          {detailReady && can(P.financeReceiptRecord) && a.allocation_kind === "APPLY" && history.find(item => item.receipt_id === a.receipt_id && item.allocation_kind === "APPLY")?.id === a.id ? <ReceiptMethodEditor key={`${a.receipt_id}:${a.method_revision ?? 0}`} receipt={a} disabled={busy || !!op} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);onChanged?.();toast.success("روش دریافت اصلاح شد");}} /> : null}
                         </li>
                       ))}
                     </ul>
@@ -515,7 +527,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   </p>
                 ) : null}
                 {op === "refund" && !refundEligible ? (
-                  <p className="ds-hint" role="status" data-testid="finance-drawer-no-refundable">برای این خدمت رسید قابل استردادِ تأییدشده‌ای در اطلاعات فعلی وجود ندارد.</p>
+                  <p className="ds-hint" role="status" data-testid="finance-drawer-no-refundable">برای این خدمت رسید قابل استردادی در اطلاعات فعلی وجود ندارد.</p>
                 ) : null}
                 {!op || (op === "refund" && !refundEligible) ? (
                   <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
@@ -613,6 +625,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                           {refundable.map((item) => <option key={item.id} value={item.id}>{methodLabel(item.payment_method)} · {item.receipt_number} · {formatCount(item.refundable_irr)} ریال</option>)}
                       </SelectField>
                     ) : null}
+                    {op === "refund" && apply ? <SelectField label="روش واقعی بازگرداندن وجه" value={refundMethod} disabled={busy} data-testid="finance-drawer-refund-method" onChange={(e)=>{setRefundChoice({id:apply.id,method:e.target.value as StaffPaymentMethod});setApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{methodLabel(method)}</option>)}</SelectField> : null}
                     <SelectField
                       label="دلیل از پیش‌تعریف‌شده"
                       value={reasonCode}

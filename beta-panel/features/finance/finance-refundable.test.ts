@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { refundableForApply as serverRefundable } from "./receipt-allocation";
+import { refundableForApply as serverRefundable, refundMethods, defaultRefundMethod } from "./receipt-allocation";
 
 /** Mirror FinanceView refundableForApply — APPLY minus REVERSE on the same line. */
 function refundableForApply(
@@ -23,6 +23,7 @@ describe("finance refundable amount", () => {
     assert.equal(serverRefundable({ ...entry, refundable_irr: 1.5 }), 0);
     assert.equal(serverRefundable({ ...entry, allocation_kind: "REVERSE", refundable_irr: 10 }), 0);
     assert.equal(serverRefundable({ ...entry, payment_method: "CARD_TO_CARD", refundable_irr: 10 }), 0);
+    assert.equal(serverRefundable({ ...entry, payment_method: "MANUAL_CARD_TRANSFER", refundable_irr: 10 }), 10);
   });
   it("caps at APPLY after REVERSE and never goes negative", () => {
     const allocations = [
@@ -43,3 +44,14 @@ describe("finance refundable amount", () => {
     );
   });
 });
+
+
+testRefundMethods();
+function testRefundMethods() {
+  it("keeps actual refund rail independent from corrected receipt classification", () => {
+    assert.deepEqual(refundMethods("CASH"), ["CASH", "MANUAL_CARD_TRANSFER"]);
+    assert.deepEqual(refundMethods("POS"), ["CASH", "POS", "MANUAL_CARD_TRANSFER"]);
+    assert.equal(defaultRefundMethod("POS", "CASH"), "CASH");
+    assert.equal(defaultRefundMethod("MANUAL_CARD_TRANSFER", "POS"), "MANUAL_CARD_TRANSFER");
+  });
+}
