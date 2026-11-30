@@ -298,6 +298,36 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
         assert "Stale receipt correction" in str(stale.value)
         await session.rollback()
         await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        # A paid-line discount creates pending credit; settling it does not reverse twice.
+        from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
+        line_id = outs_b[0]["invoice_line_id"]
+        settlement = SqlLineSettlement(session)
+        common = dict(tenant_id=tenant_id, invoice_id=invoice_id, line_id=line_id,
+                      user_id=user_id, now=now, shift_id=shift_id,
+                      reason_code="MANAGER_APPROVED", reason_text="test discount")
+        before = dict(payable_irr=250_000, paid_irr=200_000, refundable_irr=200_000, pending_irr=0)
+        changed = await settlement.execute(**common, operation="DISCOUNT", amount=75_000,
+                                           method=None, expected=before, confirm_money_out=False)
+        assert changed["payable_irr"] == 175_000 and changed["pending_irr"] == 25_000
+        assert changed["paid_irr"] == 175_000 and not changed["refund_ids"]
+        await session.commit()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        pending = await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_b)
+        assert pending["financial_status"] == "REFUND_PENDING"
+        with pytest.raises(Exception) as stale_state:
+            await settlement.execute(**common, operation="DISCOUNT", amount=75_000,
+                                     method=None, expected=before, confirm_money_out=False)
+        assert getattr(stale_state.value, "code", None) == "settlement_stale"
+        await session.rollback()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        after_discount = dict(payable_irr=175_000, paid_irr=175_000, refundable_irr=200_000, pending_irr=25_000)
+        returned = await settlement.execute(**common, operation="REFUND", amount=25_000,
+                                            method="CASH", expected=after_discount, confirm_money_out=True)
+        assert returned["paid_irr"] == 175_000 and returned["pending_irr"] == 0
+        assert returned["refunded_irr"] == 25_000 and returned["outstanding_irr"] == 0
+        await session.commit()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t":str(tenant_id)})
+        assert (await session.execute(text("SELECT amount_irr FROM payment_receipts WHERE id=:r"), {"r":manual_id})).scalar_one() == 250_000
         # The verified bank method cannot be activated by this staff receipt API.
         with pytest.raises(Exception) as rejected:
             await finance.record_cash_or_pos_receipt(

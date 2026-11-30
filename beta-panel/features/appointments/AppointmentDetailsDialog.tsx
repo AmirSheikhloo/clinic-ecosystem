@@ -60,10 +60,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [outcomeHint, setOutcomeHint] = useState(initialMode === "outcome");
   const [busy, setBusy] = useState<LifecycleAction | null>(null);
   const [failure, setFailure] = useState<ApiFail | null>(null);
-  const [histReason, setHistReason] = useState("");
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [histBusy, setHistBusy] = useState(false);
-  const [histMsg, setHistMsg] = useState<string | null>(null);
+
+
+
+
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
@@ -71,10 +71,6 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [reviewBusy, setReviewBusy] = useState(false);
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
-  const hist = useApiQuery<{ entry: { late_entry_reason: string; recorded_at_utc: string } | null }>(
-    `/api/v1/appointments/${appointmentId}/historical-entry`,
-    "بارگذاری سابقهٔ ثبت دیرهنگام ناموفق بود",
-  );
   const detail = query.data;
 
   function done(message: string) {
@@ -356,64 +352,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 {correctionConflicts ? <OverlapDialog conflicts={correctionConflicts} submitting={correctBusy} confirmLabel="تأیید تداخل و اصلاح وضعیت" onConfirm={() => void runCorrection(true)} onDismiss={() => { if (!correctBusy) setCorrectionConflicts(null); }} /> : null}
               </section>
             ) : null}
-            {mode === "view" ? (
-            <section className="space-y-2 border-t border-[var(--ds-border)] pt-4" data-testid="historical-entry">
-              <button type="button" className="ds-btn ds-btn-subtle w-full justify-between" aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)} data-testid="historical-toggle">
-                سوابق و ثبت با تأخیر
-                <span aria-hidden="true">{historyOpen ? "−" : "+"}</span>
-              </button>
-              {historyOpen ? <div className="space-y-2">
-              <p className="ds-hint">فقط وقتی اطلاعات یک نوبت گذشته دیرتر وارد سامانه شده است، دلیل تأخیر را ثبت کنید. این کار وضعیت پذیرش را تغییر نمی‌دهد و جایگزین اصلاح وضعیت نیست.</p>
-              {hist.data?.entry ? (
-                <p className="text-sm">
-                  دلیل: {hist.data.entry.late_entry_reason}
-                  <span className="ms-2 tabular-nums text-[var(--ds-text-muted)]">
-                    ثبت: {formatTehran(hist.data.entry.recorded_at_utc)}
-                  </span>
-                </p>
-              ) : can(P.appointmentsSchedule) ? (
-                <div className="flex flex-col gap-2">
-                  <input
-                    className="ds-input"
-                    placeholder="دلیل ثبت دیرهنگام"
-                    value={histReason}
-                    onChange={(e) => setHistReason(e.target.value)}
-                    data-testid="historical-reason"
-                  />
-                  <Button
-                    loading={histBusy}
-                    disabled={!histReason.trim()}
-                    title={!histReason.trim() ? "دلیل ثبت دیرهنگام الزامی است" : undefined}
-                    onClick={async () => {
-                      setHistBusy(true);
-                      setHistMsg(null);
-                      const result = await apiJson(`/api/v1/appointments/${appointmentId}/historical-entry`, {
-                        method: "POST",
-                        body: { late_entry_reason: histReason.trim() },
-                      });
-                      setHistBusy(false);
-                      if (!result.ok) {
-                        setHistMsg(result.message);
-                        return;
-                      }
-                      setHistReason("");
-                      hist.reload();
-                      onChanged();
-                      toast.success("ثبت تاریخی ذخیره شد");
-                    }}
-                    data-testid="historical-save"
-                  >
-                    ثبت با دلیل و زمان واقعی
-                  </Button>
-                  {histMsg ? <Alert>{histMsg}</Alert> : null}
-                </div>
-              ) : (
-                <p className="text-sm text-[var(--ds-text-muted)]">ثبت تاریخی موجود نیست.</p>
-              )}
-              </div> : null}
-            </section>
 
-            ) : null}
           </div>
         ) : null}
       </QueryBoundary>

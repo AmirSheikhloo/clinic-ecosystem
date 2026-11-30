@@ -100,7 +100,7 @@ export function SelectMenu({
 
   return (
     <div className={`ds-select ${className}`.trim()} data-testid={testId}>
-      {label ? <span className="ds-field-label mb-1 block text-sm">{label}</span> : null}
+      {label ? <span className="ds-field-label mb-1 block text-sm">{label.endsWith(":") ? label : label + ":"}</span> : null}
       <div ref={triggerWrapRef}>
         <button
           ref={triggerRef}
