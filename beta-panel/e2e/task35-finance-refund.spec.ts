@@ -40,9 +40,10 @@ test("Task 35: finance workspace refund surface or repay-blocked when applicable
 
     if ((await refund.count()) > 0) {
       await expect(refund).toBeVisible();
-      await expect(detail.getByTestId("finance-refund-alloc")).toBeVisible();
-      await expect(detail.getByTestId("finance-refund-amount")).toBeVisible();
-      await expect(detail.getByTestId("finance-refund-reason")).toBeVisible();
+      await refund.click();
+      await expect(detail.getByTestId("finance-settlement-amount")).toBeVisible();
+      await expect(detail.getByTestId("finance-settlement-reason")).toBeVisible();
+      await expect(detail.getByTestId("finance-settlement-refund-all")).toBeVisible();
       return;
     }
 

@@ -205,6 +205,10 @@ export function DashboardView() {
     };
   }, [ready, bump]);
 
+  const filterSnapshot = JSON.stringify([activeFilter,onlineReview,search,adv]);
+  const latestFilterSnapshot = useRef(filterSnapshot);
+  useEffect(()=>{latestFilterSnapshot.current=filterSnapshot;},[filterSnapshot]);
+
   if (status === "loading") return <PageSkeleton />;
   const loading = summary.loading;
   const data = summary.data;
@@ -241,9 +245,6 @@ export function DashboardView() {
     }
   }
 
-  const filterSnapshot = JSON.stringify([activeFilter,onlineReview,search,adv]);
-  const latestFilterSnapshot = useRef(filterSnapshot);
-  useEffect(()=>{latestFilterSnapshot.current=filterSnapshot;},[filterSnapshot]);
 
   function clearAll() {
     const previous={activeFilter,onlineReview,search,adv};
