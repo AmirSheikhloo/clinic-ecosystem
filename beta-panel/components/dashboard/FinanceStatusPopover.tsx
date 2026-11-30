@@ -64,7 +64,7 @@ export function FinanceStatusPopover({
   const outstanding = typeof outstandingIrr === "number" ? outstandingIrr : null;
   const canPayQuick = !!canRecordReceipt;
   const refundStatus =
-    code === "FULL_REFUND" || code === "PARTIAL_REFUND" || text.includes("عودت");
+    code === "FULL_REFUND" || code === "PARTIAL_REFUND" || code === "REFUND_PENDING" || text.includes("عودت");
   // After refund, outstanding can reopen as UNPAID — never quick-pay; drawer enforces history.
   const payEnabled = (outstanding ?? 0) > 0 && !refundStatus;
 

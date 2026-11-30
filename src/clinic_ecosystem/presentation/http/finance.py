@@ -50,6 +50,7 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "ZERO_PAYABLE": "بدون مبلغ قابل پرداخت",
     "FULL_REFUND": "عودت کامل",
     "PARTIAL_REFUND": "عودت جزئی",
+    "REFUND_PENDING": "در انتظار عودت",
     "UNKNOWN": "وضعیت مالی نامشخص",
     "NONE": "وضعیت مالی نامشخص",
 }

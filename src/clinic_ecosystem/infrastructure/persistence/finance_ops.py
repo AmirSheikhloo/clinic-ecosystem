@@ -406,7 +406,22 @@ class SqlFinanceOps:
                     WHERE il3.tenant_id = :tenant_id
                       AND il3.appointment_id = :appointment_id
                       AND il3.line_status = 'ACTIVE'
-                  ), 0) AS refunded
+                  ), 0) AS refunded,
+                  COALESCE((
+                    SELECT SUM(GREATEST(0, COALESCE((
+                        SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                        WHERE rev.tenant_id=ra.tenant_id AND rev.reverses_allocation_id=ra.id AND rev.allocation_kind='REVERSE'
+                    ),0) - COALESCE((
+                        SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                        WHERE r.tenant_id=ra.tenant_id AND r.original_allocation_id=ra.id
+                    ),0)))
+                    FROM receipt_allocations ra JOIN payment_receipts pr
+                      ON pr.tenant_id=ra.tenant_id AND pr.id=ra.receipt_id
+                    JOIN invoice_lines il4 ON il4.tenant_id=ra.tenant_id AND il4.id=ra.invoice_line_id
+                    WHERE il4.tenant_id=:tenant_id AND il4.appointment_id=:appointment_id
+                      AND il4.line_status='ACTIVE' AND ra.allocation_kind='APPLY'
+                      AND pr.actor_type='STAFF_USER' AND pr.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
+                  ),0) AS pending
                 FROM invoice_lines il
                 WHERE il.tenant_id = :tenant_id
                   AND il.appointment_id = :appointment_id
@@ -436,14 +451,21 @@ class SqlFinanceOps:
         allocated = max(0, int(row["allocated"]))
         refunded = int(row["refunded"])
         outstanding = max(0, payable - allocated)
+        pending = int(row["pending"])
         status = self._financial_status(
             payable=payable, allocated=allocated, outstanding=outstanding, refunded=refunded
         )
+        if pending > 0:
+            status = "REFUND_PENDING"
+        elif refunded > 0:
+            status = "FULL_REFUND" if allocated == 0 else "PARTIAL_REFUND"
+        elif payable == 0 and allocated == 0:
+            status = "ZERO_PAYABLE"
         receipt_source, method_expr, _ = await self.receipt_method_projection()
         method_row = await self._session.execute(
             text(
                 f"""
-                SELECT {method_expr} AS payment_method
+                SELECT DISTINCT {method_expr} AS payment_method
                 FROM receipt_allocations ra
                 JOIN {receipt_source} pr
                   ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
@@ -453,13 +475,11 @@ class SqlFinanceOps:
                   AND il.appointment_id = :appointment_id
                   AND il.line_status = 'ACTIVE'
                   AND ra.allocation_kind = 'APPLY'
-                ORDER BY ra.occurred_at_utc DESC, ra.id DESC
-                LIMIT 1
                 """
             ),
             {"tenant_id": tenant_id, "appointment_id": appointment_id},
         )
-        method = method_row.mappings().one_or_none()
+        methods = [r["payment_method"] for r in method_row.mappings().all()]
         return {
             "patient_payable_total": payable,
             "adjustment_delta_total": adj,
@@ -467,7 +487,8 @@ class SqlFinanceOps:
             "outstanding": outstanding,
             "refunded_total": int(row["refunded"]),
             "financial_status": status,
-            "payment_method": method["payment_method"] if method else None,
+            "pending_refund_irr": pending,
+            "payment_method": "MIXED" if len(methods) > 1 else methods[0] if methods else None,
         }
 
     async def appointment_line_outstandings(
@@ -871,6 +892,9 @@ class SqlFinanceOps:
         )
         if invoice_id is None:
             raise NotFound("صورتحساب مرتبط یافت نشد", code="invoice_not_found")
+        balance = await self.appointment_balance(tenant_id=tenant_id, appointment_id=appointment_id)
+        if balance and balance.get("pending_refund_irr", 0) > 0:
+            raise Conflict("Settle pending refund in invoice details", code="use_finance_detail")
         # Appointment-line APPLY candidates only (no invoice-wide latest APPLY).
         # Avoid SELECT FOR UPDATE: tp_app may lack UPDATE privilege on allocations;
         # idempotency + refund remainder checks still prevent double-spend.

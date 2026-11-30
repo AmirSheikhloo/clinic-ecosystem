@@ -49,6 +49,7 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "NO_PAYMENT": "بدون پرداخت",
     "FULL_REFUND": "عودت کامل",
     "PARTIAL_REFUND": "عودت جزئی",
+    "REFUND_PENDING": "در انتظار عودت",
     "UNKNOWN": "وضعیت مالی نامشخص",
     "NONE": "وضعیت مالی نامشخص",
 }
@@ -59,6 +60,7 @@ PAYMENT_METHOD_FA: dict[str, str] = {
     "CARD_TO_CARD": "کارت‌به‌کارت",
     "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)",
     "REFUND": "عودت وجه",
+    "MIXED": "پرداخت ترکیبی",
 }
 
 DAY_METRICS = frozenset({"today", "upcoming", "needs_status", "cancelled", "online"})

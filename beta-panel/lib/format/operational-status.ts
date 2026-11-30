@@ -67,6 +67,7 @@ export function financialStatusFa(code: string | null | undefined): string {
     NO_PAYMENT: "بدون پرداخت",
     FULL_REFUND: "عودت کامل",
     PARTIAL_REFUND: "عودت جزئی",
+    REFUND_PENDING: "در انتظار عودت",
     UNKNOWN: "وضعیت مالی نامشخص",
     NONE: "وضعیت مالی نامشخص",
   };
@@ -94,6 +95,7 @@ export function paymentMethodFa(code: string | null | undefined): string {
     POS: "کارت‌خوان",
     CARD_TO_CARD: "کارت‌به‌کارت",
     MANUAL_CARD_TRANSFER: "کارت‌به‌کارت (ثبت دستی)",
+    MIXED: "پرداخت ترکیبی",
     NONE: "بدون دریافت",
   };
   return map[code] ?? (code.match(/^[A-Z_]+$/) ? "نامشخص" : code);
