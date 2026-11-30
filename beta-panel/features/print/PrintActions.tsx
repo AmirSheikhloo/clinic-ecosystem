@@ -314,7 +314,12 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
         setError(job.adapterDetail || "چاپ مجدد ناموفق بود");
         return;
       }
-      const serverId = await maybePersist(job, { parentJobId: lastReceipt.serverId });
+      const serverId = lastReceipt.serverId
+        ? await maybePersist(job, { parentJobId: lastReceipt.serverId })
+        : null;
+      if (!lastReceipt.serverId) {
+        setPersistWarning("رسید اصلی در سرور ثبت نشده است؛ چاپ مجدد فقط محلی است.");
+      }
       setLastReceipt({ localId: job.jobId, serverId });
       setMessage(serverId
         ? `چاپ مجدد شبیه‌سازی‌شده از تصویر ثابت · سرور ${serverId} — صندوق دست‌نخورده`

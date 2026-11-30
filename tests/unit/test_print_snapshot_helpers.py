@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from clinic_ecosystem.presentation.http.finance import (
     _gregorian_to_jalali,
+    _jalali_label_from_civil_date,
     _jalali_label_from_utc,
 )
 
@@ -24,3 +25,11 @@ def test_jalali_label_format() -> None:
     parts = label.split("/")
     assert len(parts[0]) == 4
     assert all(p.isdigit() for p in parts)
+
+
+def test_missing_timestamp_does_not_invent_print_date() -> None:
+    assert _jalali_label_from_utc(None) == "—"
+
+
+def test_course_suggestion_uses_jalali_civil_date() -> None:
+    assert _jalali_label_from_civil_date(date(2025, 3, 21)) == "1404/01/01"

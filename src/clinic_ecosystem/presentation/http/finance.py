@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -403,13 +403,17 @@ def _gregorian_to_jalali(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
     return jy, jm, jd
 
 
+def _jalali_label_from_civil_date(value: date) -> str:
+    jy, jm, jd = _gregorian_to_jalali(value.year, value.month, value.day)
+    return f"{jy:04d}/{jm:02d}/{jd:02d}"
+
+
 def _jalali_label_from_utc(dt: datetime | None) -> str:
     from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
 
-    tehran = require_tehran_zoneinfo()
-    local = (dt or datetime.now(timezone.utc)).astimezone(tehran)
-    jy, jm, jd = _gregorian_to_jalali(local.year, local.month, local.day)
-    return f"{jy:04d}/{jm:02d}/{jd:02d}"
+    if dt is None:
+        return "—"
+    return _jalali_label_from_civil_date(dt.astimezone(require_tehran_zoneinfo()).date())
 
 
 @router.get("/invoices/{invoice_id}/print-snapshot")
@@ -502,39 +506,54 @@ async def invoice_print_snapshot(
     if method:
         method_label = {"CASH": "نقدی", "POS": "کارتخوان", "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)", "CARD_TO_CARD": "کارت‌به‌کارت", "ONLINE": "آنلاین"}.get(method["payment_method"], "نامشخص")
 
-    # Optional course / next-visit hints from disposable course tables when present.
+    # Optional course data requires independent course access, and must not
+    # refer to an unrelated service or an ambiguous choice of active course.
     course_hint = None
     next_hint = None
-    course_tbl = await uow.session.execute(
-        text("SELECT to_regclass('public.treatment_courses') IS NOT NULL AS ok")
-    )
-    if course_tbl.mappings().one()["ok"]:
-        course = await uow.session.execute(
-            text(
-                """
-                SELECT completed_sessions, planned_sessions, next_suggested_date_tehran
-                FROM treatment_courses
-                WHERE tenant_id = :tenant_id
-                  AND patient_id = :patient_id
-                  AND status = 'ACTIVE'
-                ORDER BY updated_at_utc DESC
-                LIMIT 1
-                """
-            ),
-            {
-                "tenant_id": principal.claims.tenant_id,
-                "patient_id": row["beneficiary_patient_id"],
-            },
-        )
-        crow = course.mappings().one_or_none()
-        if crow:
-            course_hint = (
-                f"جلسه {int(crow['completed_sessions'])} از {int(crow['planned_sessions'])}"
+    active_services = {
+        ln["service_id"]
+        for ln in lines
+        if ln.get("line_status", "ACTIVE") == "ACTIVE" and ln.get("service_id")
+    }
+    course_scopes = []
+    for permission in (perm.COURSES_VIEW, perm.COURSES_MANAGE):
+        if permission in granted:
+            course_scopes.extend(await load_scopes(principal, uow, permission))
+    if len(active_services) == 1:
+        service_id = next(iter(active_services))
+        if SqlPermissionService(session=None).allows(course_scopes, service_id=service_id):
+            course_tbl = await uow.session.execute(
+                text("SELECT to_regclass('public.treatment_courses') IS NOT NULL AS ok")
             )
-            if crow["next_suggested_date_tehran"]:
-                next_hint = (
-                    f"پیشنهاد مراجعه بعدی: {crow['next_suggested_date_tehran']}"
+            if course_tbl.mappings().one()["ok"]:
+                course = await uow.session.execute(
+                    text(
+                        """
+                        SELECT completed_session_count, planned_sessions, next_suggested_date_tehran
+                        FROM treatment_courses
+                        WHERE tenant_id = :tenant_id
+                          AND patient_id = :patient_id
+                          AND service_id = :service_id
+                          AND status = 'ACTIVE'
+                        LIMIT 2
+                        """
+                    ),
+                    {
+                        "tenant_id": principal.claims.tenant_id,
+                        "patient_id": row["beneficiary_patient_id"],
+                        "service_id": service_id,
+                    },
                 )
+                candidates = course.mappings().all()
+                if len(candidates) == 1:
+                    crow = candidates[0]
+                    course_hint = (
+                        f"جلسات تکمیل‌شده: {int(crow['completed_session_count'])}"
+                        f" از {int(crow['planned_sessions'])}"
+                    )
+                    if crow["next_suggested_date_tehran"]:
+                        label = _jalali_label_from_civil_date(crow["next_suggested_date_tehran"])
+                        next_hint = f"پیشنهاد مراجعه بعدی: {label}"
 
     return {
         "invoice_id": str(row["id"]),
