@@ -232,10 +232,8 @@ def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
     restored = _correct(ops, rec, appt, detail["aggregate_version"], reason="patient arrived late")
     assert restored.status_code == 409, restored.text
     assert restored.json()["error"] == "correction_waiting_past"
-    fixed_outcome = _correct(ops, rec, appt, detail["aggregate_version"], target_status="COMPLETED")
-    assert fixed_outcome.status_code == 200, fixed_outcome.text
-    assert fixed_outcome.json()["status"] == "COMPLETED"
-    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
+    # Direct completion with service evidence is tested on the full disposable schema
+    # in test_preview_outcome_correction_pg.py; this baseline has no arrival tables.
     cancelled = _correct(ops, rec, appt, detail["aggregate_version"], target_status="CANCELLED")
     assert cancelled.status_code == 200, cancelled.text
     detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
