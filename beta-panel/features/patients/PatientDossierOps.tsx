@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { financialStatusFa, invoiceLifecycleFa } from "@/lib/format/operational-status";
 import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useSession } from "@/components/session/SessionProvider";
@@ -139,8 +140,8 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
           <h3 className="ds-section-title">وضعیت مالی</h3>
           {balance.data ? (
             <p className="text-sm tabular-nums">
-              مانده {formatCount(balance.data.outstanding_irr)} · پرداخت‌شده {formatCount(balance.data.allocated_irr)} · اعتبار{" "}
-              {formatCount(balance.data.patient_credit_irr)} · {formatCount(balance.data.posted_invoices)} صورتحساب
+              مانده {formatToman(balance.data.outstanding_irr)} · پرداخت‌شده {formatToman(balance.data.allocated_irr)} · اعتبار{" "}
+              {formatToman(balance.data.patient_credit_irr)} تومان · {formatCount(balance.data.posted_invoices)} صورتحساب
             </p>
           ) : null}
           {!invoices.loading && (invoices.data?.items.length ?? 0) === 0 ? (
@@ -174,7 +175,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
                       data-testid="patient-invoice-detail"
                     >
                       <p className="tabular-nums text-[var(--ds-text-muted)]">
-                        قابل پرداخت {formatCount(inv.patient_payable_total)} · مانده {formatCount(inv.outstanding)}
+                        قابل پرداخت {formatToman(inv.patient_payable_total)} · مانده {formatToman(inv.outstanding)} تومان
                       </p>
                       <Button
                         variant="ghost"

@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
 import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentation";
 import { financialStatusFa } from "@/lib/format/operational-status";
-import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { apiJson } from "@/lib/api";
 
 export type FinanceQuickMethod = "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
@@ -103,7 +103,7 @@ export function FinanceStatusPopover({
       {methodLine && methodLine !== text ? <span className="ds-finance-method">{methodLine}</span> : null}
       {outstanding != null && outstanding > 0 ? (
         <span className="ltr-isolate ds-finance-outstanding" dir="ltr">
-          مانده {formatCount(outstanding)} ریال
+          مانده {formatToman(outstanding)} تومان
         </span>
       ) : null}
       {financeReviewRequired ? (

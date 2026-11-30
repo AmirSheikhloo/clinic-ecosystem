@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson } from "@/lib/api";
 import { allocateFixedDiscountIrr, CheckoutIntentStore } from "@/lib/checkout-intent";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
-import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { financialStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
@@ -226,7 +226,7 @@ export function MultiPatientCartPanel({
                     <li key={line.key} className="flex justify-between gap-2">
                       <span className="truncate">{line.serviceName}</span>
                       <span className="flex items-center gap-2">
-                        <span className="tabular-nums">{formatCount(line.priceIrr)}</span>
+                        <span className="tabular-nums">{formatToman(line.priceIrr)} تومان</span>
                         <button
                           type="button"
                           className="text-xs text-[var(--ds-danger)]"
@@ -238,7 +238,7 @@ export function MultiPatientCartPanel({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1 text-sm font-semibold tabular-nums">{formatCount(total)} ریال · {slot.lines.length} خدمت</p>
+                <p className="mt-1 text-sm font-semibold tabular-nums">{formatToman(total)} تومان · {slot.lines.length} خدمت</p>
               </li>
             );
           })}

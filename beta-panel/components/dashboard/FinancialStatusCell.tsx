@@ -1,3 +1,6 @@
+import { formatToman } from "@/lib/format/money";
+import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentation";
+import { Icon } from "@/components/ui/Icon";
 import { financialStatusFa } from "@/lib/format/operational-status";
 
 type Props = {
@@ -23,11 +26,11 @@ export function FinancialStatusCell({
   const text = label && !/^[A-Z_]+$/.test(label) ? label : financialStatusFa(code ?? label);
   const body = (
     <span className="ds-finance-cell" data-testid="finance-status-cell">
-      <span className="ds-finance-status-label">{text}</span>
+      <span data-finance-tone={financeTone(code)} className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1"><Icon name={financeStatusIcon(code)} size="sm"/>{text}</span>
       {paymentMethodLabel ? <span className="ds-finance-method">{paymentMethodLabel}</span> : null}
       {typeof outstandingIrr === "number" && outstandingIrr > 0 ? (
         <span className="ltr-isolate ds-finance-outstanding" dir="ltr" data-testid="dashboard-outstanding">
-          مانده {outstandingIrr.toLocaleString("en-US")} ریال
+          مانده {formatToman(outstandingIrr)} تومان
         </span>
       ) : null}
       {financeReviewRequired ? (

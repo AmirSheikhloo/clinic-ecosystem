@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { resourceTypeLabel, type Requirement, type Resource } from "@/lib/resources";
 import { tehranLocalToUtcIso } from "@/lib/tehran";
 import { BookingSummary } from "./BookingSummary";
@@ -207,7 +208,7 @@ export function BookingForm(props: Props) {
                       <span className="font-medium">{item.item_name}</span>
                       <span className="ms-2 text-xs text-[var(--ds-text-muted)]">{item.item_code}</span>
                     </span>
-                    <span className="tabular-nums text-[var(--ds-text-muted)]">{formatCount(item.default_price_irr)}</span>
+                    <span className="tabular-nums text-[var(--ds-text-muted)]">{formatToman(item.default_price_irr)} تومان</span>
                   </li>
                 ))}
             </ul>

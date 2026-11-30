@@ -13,6 +13,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -130,7 +131,7 @@ export function ServicesAdmin({
               columns={[
                 { key: "name", header: "خدمت", cell: (r) => <span><span className="font-medium">{r.service_name}</span>{r.service_code && <span className="ms-2 text-xs text-[var(--ds-text-muted)]" dir="ltr">{r.service_code}</span>}</span> },
                 { key: "dur", header: "مدت (دقیقه)", cell: (r) => formatCount(r.default_duration_minutes), className: "tabular-nums" },
-                { key: "price", header: "تعرفه (ریال)", cell: (r) => formatCount(r.default_price_irr), className: "tabular-nums" },
+                { key: "price", header: "تعرفه (تومان)", cell: (r) => formatToman(r.default_price_irr), className: "tabular-nums" },
                 { key: "req", header: "الزامات منابع", cell: (r) => formatCount(r.requirement_count ?? 0), className: "tabular-nums" },
                 { key: "status", header: "وضعیت", cell: (r) => <ActiveBadge active={r.is_active} /> },
                 {
