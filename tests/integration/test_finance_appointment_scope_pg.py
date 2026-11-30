@@ -254,4 +254,35 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
         assert bal_a_after["outstanding"] == 100_000
         assert bal_a_after["allocated_total"] == 0
 
+        manual_id = await finance.record_cash_or_pos_receipt(
+            tenant_id=tenant_id, patient_id=patient_id, amount_irr=250_000,
+            payment_method="MANUAL_CARD_TRANSFER", department_id=dept_id, shift_id=shift_id,
+            user_id=user_id, invoice_id=invoice_id,
+            allocations=[{"invoice_line_id": outs_b[0]["invoice_line_id"], "amount_irr": 250_000}],
+            now=now,
+        )
+        await session.commit()
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :t, true)"), {"t": str(tenant_id)})
+        manual = (await session.execute(text("""
+            SELECT payment_method, amount_irr, actor_id, verified_at_utc,
+                   provider_reference, verification_evidence_ref, verified_claim_id
+            FROM payment_receipts WHERE id=:id AND tenant_id=:tenant
+            """), {"id": manual_id, "tenant": tenant_id})).mappings().one()
+        assert manual["payment_method"] == "MANUAL_CARD_TRANSFER"
+        assert manual["amount_irr"] == 250_000 and manual["actor_id"] == user_id
+        for field in ("verified_at_utc", "provider_reference", "verification_evidence_ref", "verified_claim_id"):
+            assert manual[field] is None
+        paid_b = await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_b)
+        assert paid_b["financial_status"] == "PAID" and paid_b["outstanding"] == 0
+        assert paid_b["payment_method"] == "MANUAL_CARD_TRANSFER"
+        # The verified bank method cannot be activated by this staff receipt API.
+        with pytest.raises(Exception) as rejected:
+            await finance.record_cash_or_pos_receipt(
+                tenant_id=tenant_id, patient_id=patient_id, amount_irr=1,
+                payment_method="CARD_TO_CARD", department_id=dept_id, shift_id=shift_id,
+                user_id=user_id, invoice_id=invoice_id, allocations=[], now=now,
+            )
+        assert getattr(rejected.value, "code", None) == "payment_method_unsupported"
+        await session.rollback()
+
     await engine.dispose()

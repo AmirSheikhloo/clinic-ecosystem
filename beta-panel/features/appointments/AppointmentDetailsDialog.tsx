@@ -130,13 +130,13 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
 
   const hasLifecycle = !!(detail?.can_check_in || detail?.can_complete || detail?.can_mark_no_show);
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
-  const canCorrect = !!detail?.can_correct_to_confirmed;
+  const canCorrect = !!(detail?.can_correct_outcome ?? detail?.can_correct_to_confirmed);
   const beforeStart = !!detail && now > 0 && now < Date.parse(detail.scheduled_start_at_utc);
   const correctionOptions = [
     { value: "COMPLETED", label: "انجام‌شده" },
     { value: "CANCELLED", label: "لغوشده" },
     ...(!beforeStart ? [{ value: "NO_SHOW", label: "عدم حضور" }] : []),
-    ...(beforeStart ? [{ value: "CONFIRMED", label: "در انتظار" }] : []),
+    ...(beforeStart && detail?.can_correct_to_confirmed ? [{ value: "CONFIRMED", label: "در انتظار" }] : []),
   ].filter((option) => option.value !== detail?.status && !(detail?.status === "CHECKED_IN" && ["COMPLETED", "CANCELLED"].includes(option.value)));
   const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
 

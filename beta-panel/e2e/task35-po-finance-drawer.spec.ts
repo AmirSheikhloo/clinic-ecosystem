@@ -1,6 +1,6 @@
 /** UI contract regression with controlled synthetic read responses. Does not prove ledger mutations. */
 import { expect, test } from "@playwright/test";
-import { loginAs, receptionistCreds } from "./ops-helpers";
+import { bff, loginAs, receptionistCreds } from "./ops-helpers";
 
 test("finance drawer renders explicit list error, retry, empty, detail error and real-shaped history", async ({ page }) => {
   await loginAs(page, receptionistCreds(), "receptionist");
@@ -74,4 +74,31 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
   await appointment.getByTestId("appointment-open-finance").click();
   await expect(appointment).toHaveCount(0);
   await expect(drawer).toBeVisible();
+});
+
+
+test("manual card transfer records a real receipt from the dashboard", async ({page}) => {
+  await loginAs(page, receptionistCreds(), "receptionist");
+  await page.goto("/dashboard#dash-today");
+  const row = page.getByTestId("dashboard-row").filter({hasText:"پرداخت‌نشده"}).first();
+  await expect(row).toBeVisible({timeout:30_000});
+  await row.getByTestId("dashboard-open-finance").click();
+  const button = page.getByTestId("finance-quick-CARD_TO_CARD");
+  await expect(button).toBeEnabled();
+  const responsePromise = page.waitForResponse(r => r.url().includes("/finance-quick") && r.request().method()==="POST");
+  await button.click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(200);
+  const payment = await response.json();
+  expect(payment.action).toBe("MANUAL_CARD_TRANSFER");
+  expect(payment.financial_status_code).toBe("PAID");
+  expect(payment.amount_irr).toBeGreaterThan(0);
+  await page.reload();
+  const result = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${payment.appointment_id}`);
+  expect(result.status).toBe(200);
+  const invoice = (result.body?.items as Array<{id:string}>)[0];
+  expect(invoice?.id).toBeTruthy();
+  const detail = await bff(page, "GET", `/api/v1/finance/invoices/${invoice.id}`);
+  expect(detail.status).toBe(200);
+  expect((detail.body?.allocations as Array<{payment_method:string;amount_irr:number}>).some(a => a.payment_method === "MANUAL_CARD_TRANSFER" && a.amount_irr === payment.amount_irr)).toBe(true);
 });

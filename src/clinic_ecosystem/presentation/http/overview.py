@@ -30,6 +30,7 @@ from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonP
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.common import load_granted
+from clinic_ecosystem.presentation.http.scope_access import load_scopes as load_payment_scopes, require_object_scope
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -631,6 +632,12 @@ async def finance_quick(
                     "نوبت چند صورتحساب مرتبط دارد؛ از جزئیات مالی استفاده کنید",
                     code="use_finance_detail",
                 )
+            if action == "MANUAL_CARD_TRANSFER":
+                scopes = await load_payment_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+                selected_ids = {line["invoice_line_id"] for line in line_outs}
+                for line in await finance.list_lines(tenant_id=tenant_id, invoice_id=invoice_id):
+                    if line["id"] in selected_ids:
+                        require_object_scope(scopes, department_id=inv.get("department_id"), service_id=line.get("service_id"))
             outstanding = sum(int(x["outstanding"]) for x in line_outs)
             allocations = [
                 {"invoice_line_id": x["invoice_line_id"], "amount_irr": int(x["outstanding"])}

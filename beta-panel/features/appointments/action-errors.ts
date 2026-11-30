@@ -7,5 +7,7 @@ export function failureMessage(failure: Pick<ApiFail, "status" | "error" | "mess
   if (failure.status === 425) return "درخواست قبلی هنوز در حال پردازش است؛ چند لحظه بعد دوباره تلاش کنید.";
   if (failure.status === 0) return "ارتباط قطع شد؛ دوباره تلاش کنید — درخواست تکراری دوبار اعمال نمی‌شود.";
   if (failure.status === 403) return "برای این عملیات مجوز لازم را ندارید.";
+  if (failure.error === "correction_waiting_past") return "بعد از رسیدن زمان نوبت، بازگردانی به در انتظار ممکن نیست.";
+  if (failure.error === "no_show_before_start") return "قبل از رسیدن زمان نوبت، عدم حضور قابل ثبت نیست.";
   return failure.message;
 }

@@ -494,9 +494,13 @@ async def appointment_details(
             and perm.APPOINTMENTS_COMPLETE in granted,
         "can_mark_no_show": manual and status_now == "CONFIRMED"
             and perm.APPOINTMENTS_MARK_NO_SHOW in granted,
-        "can_correct_to_confirmed": manual
+        "can_correct_outcome": manual
             and correction_eligible(status_now)
             and perm.APPOINTMENTS_CORRECT_STATUS in granted,
+        "can_correct_to_confirmed": manual
+            and correction_eligible(status_now)
+            and perm.APPOINTMENTS_CORRECT_STATUS in granted
+            and datetime.now(timezone.utc) < row["scheduled_start_at_utc"],
     }
 
 
@@ -628,7 +632,7 @@ async def correct_appointment_status(
     if_match: Annotated[str | None, Header()] = None,
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> dict:
-    """Correct a mistaken outcome back to CONFIRMED (waiting).
+    """Correct an outcome directly, with future-only waiting.
 
     Distinct from cancel / complete / no-show. Never simulated in the frontend —
     capacity, overlap, version and permission checks run on the server.

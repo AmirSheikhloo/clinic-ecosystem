@@ -818,6 +818,15 @@ async def record_receipt(
             raise NotFound("Invoice not found", code="invoice_not_found")
         if inv["status"] != "POSTED":
             raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
+        if body.payment_method == "MANUAL_CARD_TRANSFER":
+            scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+            lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
+            by_id = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
+            for allocation in body.allocations:
+                line = by_id.get(allocation.invoice_line_id)
+                if line is None:
+                    raise ValidationFailed("Invalid invoice line", code="allocation_mismatch")
+                require_object_scope(scopes, department_id=inv.get("department_id"), service_id=line.get("service_id"))
         alloc_sum = sum(a.amount_irr for a in body.allocations)
         if alloc_sum != body.amount_irr:
             raise ValidationFailed(
@@ -1449,6 +1458,7 @@ async def desk_checkout(
         now = datetime.now(timezone.utc)
         dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
         scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
+        manual_scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD) if body.payment_method == "MANUAL_CARD_TRANSFER" else None
         draft_lines = []
         for ln in body.lines:
             svc = await catalog.get_by_id(
@@ -1461,6 +1471,8 @@ async def desk_checkout(
                 department_id=dept,
                 service_id=ln.service_id,
             )
+            if manual_scopes is not None:
+                require_object_scope(manual_scopes, department_id=dept, service_id=ln.service_id)
             server_price = int(svc.default_price_irr)
             if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
                 raise ValidationFailed(

@@ -73,6 +73,7 @@ export type AppointmentDetails = CalendarItem & {
   can_complete: boolean;
   can_mark_no_show: boolean;
   can_correct_to_confirmed?: boolean;
+  can_correct_outcome?: boolean;
 };
 
 export type ManagementResponse = {
