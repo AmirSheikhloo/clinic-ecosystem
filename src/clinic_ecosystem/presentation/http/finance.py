@@ -20,6 +20,7 @@ from clinic_ecosystem.application.shared.idempotent import run_idempotent, valid
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
+from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.services_catalog import (
     SqlServicesCatalogRepository,
@@ -103,6 +104,25 @@ class RefundIn(BaseModel):
     reason_code: str = Field(min_length=1, max_length=64)
     reason_text: str | None = Field(default=None, max_length=500)
     idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class LineSettlementStateIn(BaseModel):
+    payable_irr: int = Field(ge=0)
+    paid_irr: int = Field(ge=0)
+    refundable_irr: int = Field(ge=0)
+    pending_irr: int = Field(ge=0)
+
+
+class LineSettlementIn(BaseModel):
+    invoice_id: UUID
+    invoice_line_id: UUID
+    operation: Literal["DISCOUNT", "REFUND"]
+    amount_irr: int = Field(gt=0)
+    refund_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"] | None = None
+    reason_code: str = Field(min_length=1, max_length=64)
+    reason_text: str = Field(default="", max_length=500)
+    expected: LineSettlementStateIn
+    confirm_money_out: bool = False
 
 
 class ReceiptMethodCorrectionIn(BaseModel):
@@ -231,6 +251,12 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
                    ra.amount_irr, {method_expr} AS payment_method, pr.payment_method AS original_payment_method,
                    {revision_expr} AS method_revision, pr.receipt_number, ra.occurred_at_utc,
+                   pr.actor_type,
+                   COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                     WHERE rev.tenant_id=ra.tenant_id AND rev.reverses_allocation_id=ra.id
+                     AND rev.allocation_kind='REVERSE'),0) AS reversed_irr,
+                   COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                     WHERE r.tenant_id=ra.tenant_id AND r.original_allocation_id=ra.id),0) AS refunded_irr,
                    CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
                        ra.amount_irr
                        - COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
@@ -258,7 +284,9 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             "method_correction_enabled": receipt_source == "public.ops_effective_payment_receipts" and a["original_payment_method"] in {"CASH", "POS", "MANUAL_CARD_TRANSFER"},
             "receipt_number": a["receipt_number"],
             "occurred_at_utc": a["occurred_at_utc"].isoformat(),
-            "refundable_irr": int(a["refundable_irr"]),
+            "refundable_irr": int(a["refundable_irr"]) if a["actor_type"] == "STAFF_USER" and a["original_payment_method"] in {"CASH","POS","MANUAL_CARD_TRANSFER"} else 0,
+            "reversed_irr": int(a["reversed_irr"]),
+            "refunded_irr": int(a["refunded_irr"]),
         }
         for a in alloc_rows.mappings().all()
     ]
@@ -303,6 +331,11 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
     adj_by_line = {
         row["invoice_line_id"]: int(row["delta"]) for row in adj_rows.mappings().all()
     }
+    adjustment_history = (await uow.session.execute(text("""
+        SELECT id,invoice_line_id,adjustment_kind,patient_delta_irr,reason_code,occurred_at_utc
+        FROM financial_adjustments WHERE tenant_id=:tenant_id AND invoice_id=:invoice_id
+        ORDER BY occurred_at_utc DESC,id DESC
+    """), {"tenant_id":principal.claims.tenant_id,"invoice_id":invoice_id})).mappings().all()
     return {
         "id": str(row["id"]),
         "invoice_number": row["invoice_number"],
@@ -333,6 +366,9 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         ],
         "allocations": allocations,
         "refunds": refunds,
+        "adjustments": [{"id":str(a["id"]),"invoice_line_id":str(a["invoice_line_id"]),
+            "adjustment_kind":a["adjustment_kind"],"patient_delta_irr":int(a["patient_delta_irr"]),
+            "reason_code":a["reason_code"],"occurred_at_utc":a["occurred_at_utc"].isoformat()} for a in adjustment_history],
         **bal,
     }
 
@@ -1418,6 +1454,67 @@ async def apply_discount(
     out = dict(result)
     out["replayed"] = replayed
     return out
+
+
+@router.post("/line-settlement")
+async def settle_invoice_line(
+    principal: Principal, uow: Uow, body: LineSettlementIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    tenant = principal.claims.tenant_id
+
+    async def action() -> dict:
+        granted = await load_granted(principal, uow)
+        permissions = [perm.FINANCE_INVOICE_VIEW]
+        if body.operation == "DISCOUNT":
+            permissions.append(perm.FINANCE_ADJUSTMENT)
+        if body.operation == "REFUND" or body.refund_method is not None or (
+            body.operation == "DISCOUNT" and body.expected.paid_irr > body.expected.payable_irr - body.amount_irr
+        ):
+            permissions.append(perm.FINANCE_REFUND)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        if not await finance.receipt_correction_ready():
+            raise Conflict("Disposable settlement schema unavailable", code="ops_schema_unavailable")
+        invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=body.invoice_id)
+        if invoice is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        lines = await finance.list_lines(tenant_id=tenant, invoice_id=body.invoice_id)
+        line = next((ln for ln in lines if ln["id"] == body.invoice_line_id and ln["line_status"] == "ACTIVE"), None)
+        if line is None:
+            raise NotFound("Invoice line not found", code="invoice_line_not_found")
+        for permission in permissions:
+            require(granted, permission)
+            scopes = await load_scopes(principal, uow, permission)
+            targets = lines if permission == perm.FINANCE_INVOICE_VIEW else [line]
+            for target in targets:
+                require_object_scope(scopes, department_id=target.get("department_id") or invoice.get("department_id"),
+                                     service_id=target.get("service_id"), provider_resource_id=target.get("provider_resource_id"))
+        reasons = {"MANAGER_APPROVED","STAFF_COURTESY","PACKAGE_ADJUST","OTHER"} if body.operation == "DISCOUNT" else {
+            "SERVICE_NOT_RENDERED","DUPLICATE_PAYMENT","PATIENT_WITHDRAWAL","PATIENT_REQUEST","OTHER"}
+        if body.reason_code not in reasons or (body.reason_code == "OTHER" and not body.reason_text.strip()):
+            raise ValidationFailed("Valid reason required", code="settlement_reason_required")
+        result = await SqlLineSettlement(uow.session).execute(
+            tenant_id=tenant, invoice_id=body.invoice_id,line_id=body.invoice_line_id,
+            user_id=principal.account.id,now=datetime.now(timezone.utc),
+            shift_id=await finance.open_shift(tenant_id=tenant),operation=body.operation,
+            amount=body.amount_irr,method=body.refund_method,reason_code=body.reason_code,
+            reason_text=body.reason_text.strip() or body.reason_code,expected=body.expected.model_dump(),
+            confirm_money_out=body.confirm_money_out,
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="finance.line_settlement",target_type="invoice",target_id=body.invoice_id,
+            details={"line_id":str(body.invoice_line_id),"operation":body.operation,
+                     "amount_irr":body.amount_irr,"reason_code":body.reason_code,**result},
+        )
+        return result
+
+    result, replayed = await run_idempotent(uow,tenant_id=tenant,
+        principal_id=principal.claims.principal_id,scope="finance.line_settlement",key=key,
+        request_payload=body.model_dump(mode="json"),action=action)
+    return {**result,"replayed":replayed}
 
 
 @router.post("/adjustments")
