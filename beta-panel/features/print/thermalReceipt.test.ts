@@ -37,7 +37,7 @@ describe("thermalReceipt", () => {
     assert.match(text, /مریم احمدی/);
     assert.match(text, /نمونه مصنوعی/);
     assert.doesNotMatch(text, /کد ملی/);
-    assert.match(text, /ریال/);
+    assert.match(text, /50,000 تومان/);
   });
 
   it("supports optional 58mm width with shorter rule", () => {

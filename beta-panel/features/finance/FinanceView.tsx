@@ -16,6 +16,8 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
+import { MoneyInput } from "@/components/forms/MoneyInput";
 import {
   financialStatusFa,
   invoiceLifecycleFa,
@@ -243,7 +245,7 @@ export function FinanceView() {
       return;
     }
     if (Math.abs(adjDelta) >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
-      setActionError(`مبالغ از ${formatCount(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} ریال نیاز به تأیید صریح دارند`);
+      setActionError(`مبالغ از ${formatToman(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} تومان نیاز به تأیید صریح دارند`);
       return;
     }
     setBusy(true);
@@ -285,7 +287,7 @@ export function FinanceView() {
       return;
     }
     if (amount >= MONEY_OUT_APPROVAL_THRESHOLD_IRR && !moneyOutApproved) {
-      setActionError(`مبالغ از ${formatCount(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} ریال نیاز به تأیید صریح دارند`);
+      setActionError(`مبالغ از ${formatToman(MONEY_OUT_APPROVAL_THRESHOLD_IRR)} تومان نیاز به تأیید صریح دارند`);
       return;
     }
     setBusy(true);
@@ -315,7 +317,7 @@ export function FinanceView() {
     }
     refundIntent.reset();
     setMoneyOutApproved(false);
-    setActionMsg(`استرداد ${formatCount(amount)} ریال ثبت شد`);
+    setActionMsg(`استرداد ${formatToman(amount)} تومان ثبت شد`);
     setRefresh((v) => v + 1);
   }
 
@@ -391,7 +393,7 @@ export function FinanceView() {
     }
     receiptIntent.reset();
     setActionMsg(
-      `دریافت ${paymentMethodFa(method)} ${formatCount(amount)} ریال ثبت شد`,
+      `دریافت ${paymentMethodFa(method)} ${formatToman(amount)} تومان ثبت شد`,
     );
     setRefresh((v) => v + 1);
   }
@@ -436,9 +438,9 @@ export function FinanceView() {
             <p className="text-xl font-semibold tabular-nums">{formatCount(summary.data.receipt_count)}</p>
           </div>
           <div className="ds-card p-4">
-            <p className="text-xs text-[var(--ds-text-muted)]">خالص دریافتی (ریال)</p>
+            <p className="text-xs text-[var(--ds-text-muted)]">خالص دریافتی (تومان)</p>
             <p className="text-xl font-semibold tabular-nums" data-testid="finance-net">
-              {formatCount(summary.data.net_collected_irr)}
+              {formatToman(summary.data.net_collected_irr)}
             </p>
           </div>
           <div className="ds-card p-4">
@@ -448,7 +450,7 @@ export function FinanceView() {
         </section>
       ) : null}
 
-      {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatCount(method.amount_irr)} ریال</span></div>)}</section> : null}
+      {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatToman(method.amount_irr)} تومان</span></div>)}</section> : null}
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
           <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">
@@ -498,8 +500,8 @@ export function FinanceView() {
                   <div>
                     <p className="font-medium tabular-nums">{inv.invoice_number ?? "صورتحساب بدون شماره"}</p>
                     <p className="text-xs text-[var(--ds-text-muted)]">
-                      {invoiceLifecycleFa(inv.status)} · قابل پرداخت {formatCount(inv.patient_payable_total)} · پرداخت‌شده{" "}
-                      {formatCount(inv.allocated_total)} · مانده {formatCount(inv.outstanding)}
+                      {invoiceLifecycleFa(inv.status)} · قابل پرداخت {formatToman(inv.patient_payable_total)} · پرداخت‌شده{" "}
+                      {formatToman(inv.allocated_total)} · مانده {formatToman(inv.outstanding)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -582,13 +584,13 @@ export function FinanceView() {
               <li key={ln.id} className="flex justify-between gap-2">
                 <span>{ln.description}</span>
                 <span className="tabular-nums">
-                  {formatCount(ln.patient_payable_amount + (ln.adjustment_delta_irr ?? 0))}
+                  {formatToman(ln.patient_payable_amount + (ln.adjustment_delta_irr ?? 0))}
                 </span>
               </li>
             ))}
           </ul>
           <p className="text-sm tabular-nums">
-            پرداخت‌شده {formatCount(detail.data.allocated_total)} · مانده {formatCount(detail.data.outstanding)}
+            پرداخت‌شده {formatToman(detail.data.allocated_total)} · مانده {formatToman(detail.data.outstanding)}
           </p>
           <section aria-label="سوابق دریافت و استرداد" className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="finance-receipt-history">
             <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
@@ -596,12 +598,12 @@ export function FinanceView() {
               <ul className="space-y-1 text-sm">
                 {detail.data.allocations.map((allocation) => <li key={allocation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--ds-border)] p-2">
                   <span>{allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
-                  <span className="tabular-nums">{formatCount(allocation.amount_irr)} ریال</span>
+                  <span className="tabular-nums">{formatToman(allocation.amount_irr)} تومان</span>
                   {detailReady && can(P.financeReceiptRecord) && allocation.allocation_kind === "APPLY" && detail.data!.allocations.find(a => a.receipt_id === allocation.receipt_id && a.allocation_kind === "APPLY")?.id === allocation.id ? <ReceiptMethodEditor key={`${allocation.receipt_id}:${allocation.method_revision ?? 0}`} receipt={allocation} disabled={busy} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);setActionMsg("روش دریافت اصلاح شد");}} /> : null}
                 </li>)}
               </ul>
             )}
-            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه · {paymentMethodFa(refund.refund_method ?? "")}</span><span className="tabular-nums">{formatCount(refund.amount_irr)} ریال</span></li>)}</ul>}
+            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه · {paymentMethodFa(refund.refund_method ?? "")}</span><span className="tabular-nums">{formatToman(refund.amount_irr)} تومان</span></li>)}</ul>}
           </section>
 
 
@@ -620,23 +622,8 @@ export function FinanceView() {
           !blockRepayAfterRefund(detail.data) ? (
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <label className="text-sm">
-                مبلغ دریافت (ریال، حداکثر {formatCount(detail.data.outstanding)})
-                <input
-                  type="number"
-                  className="ds-input mt-1"
-                  min={1}
-                  max={detail.data.outstanding}
-                  value={payAmount || ""}
-                  onChange={(e) =>
-                    setPayAmount(
-                      Math.min(
-                        detail.data!.outstanding,
-                        Math.max(0, Math.trunc(Number(e.target.value) || 0)),
-                      ),
-                    )
-                  }
-                  data-testid="finance-pay-amount"
-                />
+                مبلغ دریافت (تومان، حداکثر {formatToman(detail.data.outstanding)})
+                <MoneyInput className="mt-1" valueIrr={payAmount || ""} maxIrr={detail.data.outstanding} onValueIrrChange={value=>setPayAmount(value || 0)} data-testid="finance-pay-amount" />
               </label>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -696,14 +683,8 @@ export function FinanceView() {
                   ))}
                 </SelectField>
                 <label className="text-sm">
-                  تعدیل (ریال، منفی = کاهش بدهی)
-                  <input
-                    type="number"
-                    className="ds-input mt-1"
-                    value={adjDelta}
-                    onChange={(e) => setAdjDelta(Math.trunc(Number(e.target.value) || 0))}
-                    data-testid="finance-adj-delta"
-                  />
+                  تعدیل (تومان، منفی = کاهش بدهی)
+                  <MoneyInput className="mt-1" valueIrr={adjDelta || ""} minIrr={-Number.MAX_SAFE_INTEGER} onValueIrrChange={value=>setAdjDelta(value || 0)} data-testid="finance-adj-delta" />
                 </label>
                 <SelectField
                   label="دلیل"
@@ -783,23 +764,14 @@ export function FinanceView() {
                 >
                   {applyAllocations.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {paymentMethodFa(a.payment_method)} · قابل استرداد {formatCount(refundableForApply(a))} ریال
+                      {paymentMethodFa(a.payment_method)} · قابل استرداد {formatToman(refundableForApply(a))} تومان
                     </option>
                   ))}
                 </SelectField>
                 <SelectField label="روش واقعی بازگرداندن وجه" value={refundMethod} disabled={busy} data-testid="finance-refund-method" onChange={(e) => {if(selectedApply) setRefundChoice({id:selectedApply.id,method:e.target.value as StaffPaymentMethod});setMoneyOutApproved(false);}}>{refundMethods(refundOriginalMethod).map(method=><option key={method} value={method}>{paymentMethodFa(method)}</option>)}</SelectField>
                 <label className="text-sm">
-                  مبلغ استرداد (حداکثر {formatCount(maxRefundable)})
-                  <input
-                    type="number"
-                    className="ds-input mt-1"
-                    min={0}
-                    max={maxRefundable}
-                    step={1}
-                    value={refundAmount}
-                    onChange={(e) => setRefundAmount(Math.trunc(Number(e.target.value) || 0))}
-                    data-testid="finance-refund-amount"
-                  />
+                  مبلغ استرداد (تومان، حداکثر {formatToman(maxRefundable)}):
+                  <MoneyInput className="mt-1" valueIrr={refundAmount || ""} maxIrr={maxRefundable} onValueIrrChange={value=>{setRefundAmount(value || 0);setMoneyOutApproved(false);}} data-testid="finance-refund-amount" />
                 </label>
                 <SelectField
                   label="دلیل"

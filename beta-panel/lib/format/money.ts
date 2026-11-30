@@ -16,7 +16,7 @@ export function parseTomanInput(raw: string, minIrr = 0, maxIrr = Number.MAX_SAF
   if (!/^-?\d+(?:\.\d?)?$/.test(clean) || (clean.startsWith("-") && minIrr >= 0)) return null;
   const [whole,fraction=""] = clean.replace(/^-/, "").split(".");
   if (whole.length > 30) return null;
-  const integer = (BigInt(whole) * 10n + BigInt(fraction || "0")) * (clean.startsWith("-") ? -1n : 1n);
+  const integer = (BigInt(whole) * BigInt(10) + BigInt(fraction || "0")) * (clean.startsWith("-") ? BigInt(-1) : BigInt(1));
   const min = BigInt(minIrr), max = BigInt(Math.max(minIrr,maxIrr));
   const clamped = integer < min ? min : integer > max ? max : integer;
   const irr = Number(clamped);

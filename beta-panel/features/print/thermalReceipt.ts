@@ -1,5 +1,7 @@
 /** Compact 80mm (default) / 58mm thermal receipt text builder — synthetic preview. */
 
+import { formatToman } from "../../lib/format/money";
+
 export type ThermalWidth = 58 | 80;
 
 export type ThermalLine = {
@@ -32,7 +34,7 @@ export type ThermalReceiptInput = {
 };
 
 function money(n: number): string {
-  return new Intl.NumberFormat("en-US").format(Math.trunc(n));
+  return formatToman(n);
 }
 
 const FORBIDDEN_PATTERNS: RegExp[] = [
@@ -84,7 +86,7 @@ export function buildThermalReceiptText(input: ThermalReceiptInput): string {
   }
   if (input.discountIrr) lines.push(`تخفیف: ${money(input.discountIrr)}`);
   lines.push(rule);
-  lines.push(`مبلغ قابل پرداخت: ${money(input.totalPayableIrr)} ریال`);
+  lines.push(`مبلغ قابل پرداخت: ${money(input.totalPayableIrr)} تومان`);
   if (input.paidIrr != null) {
     lines.push(`پرداخت‌شده: ${money(input.paidIrr)} · ${input.methodLabel || ""}`.trimEnd());
   }

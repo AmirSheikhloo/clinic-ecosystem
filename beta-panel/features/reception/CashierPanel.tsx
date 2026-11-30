@@ -7,7 +7,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson } from "@/lib/api";
 import { allocateFixedDiscountIrr, CheckoutIntentStore } from "@/lib/checkout-intent";
 import { appointmentIdForLine } from "./checkout-line-binding";
-import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
+import { MoneyInput } from "@/components/forms/MoneyInput";
 import { financialStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
@@ -213,7 +214,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                   </p>
                 </div>
                 <div className="shrink-0 text-end">
-                  <p className="tabular-nums font-medium">{formatCount(line.priceIrr)}</p>
+                  <p className="tabular-nums font-medium">{formatToman(line.priceIrr)} تومان</p>
                   {onRemove ? (
                     <button
                       type="button"
@@ -238,7 +239,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                   <p className="font-medium truncate">{draft.serviceName}</p>
                   <p className="text-xs text-[var(--ds-text-muted)]">هنوز به پیش‌فاکتور اضافه نشده — در جمع صندوق لحاظ نمی‌شود</p>
                 </div>
-                <p className="shrink-0 tabular-nums font-medium">{formatCount(draft.priceIrr)}</p>
+                <p className="shrink-0 tabular-nums font-medium">{formatToman(draft.priceIrr)} تومان</p>
               </div>
             </li>
           ) : null}
@@ -248,25 +249,15 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       <div className="flex items-center justify-between border-t border-[var(--ds-border)] pt-3 text-sm font-semibold">
         <span>جمع ناخالص</span>
         <span className="tabular-nums" data-testid="invoice-total">
-          {formatCount(previewTotal)} ریال
+          {formatToman(previewTotal)} تومان
         </span>
       </div>
 
       {canDiscount ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block text-sm">
-            تخفیف ثابت (ریال)
-            <input
-              type="number"
-              min={0}
-              className="ds-input mt-1"
-              value={discountFixed}
-              onChange={(e) => {
-                setDiscountFixed(Math.max(0, Number(e.target.value) || 0));
-                if (Number(e.target.value) > 0) setDiscountBps(0);
-              }}
-              data-testid="cashier-discount"
-            />
+            تخفیف ثابت (تومان)
+            <MoneyInput className="mt-1" valueIrr={discountFixed || ""} maxIrr={previewTotal} onValueIrrChange={value=>{setDiscountFixed(value || 0);if(value) setDiscountBps(0);}} data-testid="cashier-discount" />
           </label>
           <label className="block text-sm">
             تخفیف درصدی (10000 = 100%)
@@ -290,7 +281,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       <div className="flex items-center justify-between text-sm">
         <span>قابل پرداخت پس از تخفیف</span>
         <span className="tabular-nums font-semibold" data-testid="cashier-payable">
-          {formatCount(payablePreview)} ریال
+          {formatToman(payablePreview)} تومان
         </span>
       </div>
 
@@ -316,18 +307,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
           {canPay && payMethod !== "NONE" ? (
             <>
               <label className="block text-sm">
-                مبلغ دریافتی (ریال)
-                <input
-                  type="number"
-                  min={0}
-                  className="ds-input mt-1"
-                  value={payAmount}
-                  placeholder={String(payablePreview)}
-                  onChange={(e) =>
-                    setPayAmount(e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0))
-                  }
-                  data-testid="cashier-pay-amount"
-                />
+                مبلغ دریافتی (تومان)
+                <MoneyInput className="mt-1" valueIrr={payAmount} placeholder={formatToman(payablePreview)} onValueIrrChange={setPayAmount} data-testid="cashier-pay-amount" />
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input
@@ -397,7 +378,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
             </div>
             <p className="mt-1 text-[var(--ds-text-muted)]">
               وضعیت مالی: {financialStatusFa(result.financial_status)} · مانده:{" "}
-              {formatCount(result.outstanding)} ریال
+              {formatToman(result.outstanding)} تومان
             </p>
           </div>
           {can(P.financeInvoiceView) ? (
