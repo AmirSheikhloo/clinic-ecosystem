@@ -198,9 +198,14 @@ def build_appointments(
             if i < targets.checked_in_waiting_today
             else _pick_status(i, day=today, today=today, hour=hour)
         )
-        if status == "CHECKED_IN":
-            bundle.checked_in_waiting_today += 1
-        add(
+        # The dedicated waiting-room fixtures must be reachable at any preview
+        # start time. Clamp only these synthetic slots to the current local minute,
+        # never manufacture an arrival for a future slot.
+        if i < targets.checked_in_waiting_today:
+            local_now = now.astimezone(TEHRAN)
+            if (hour, minute) > (local_now.hour, local_now.minute):
+                hour, minute = local_now.hour, local_now.minute
+        row = add(
             seq=seq,
             patient=patient,
             service_idx=i,
@@ -212,6 +217,8 @@ def build_appointments(
             note=None,
             manual=True,
         )
+        if row.status == "CHECKED_IN":
+            bundle.checked_in_waiting_today += 1
         seq += 1
 
     # Dedicated online bookings created today (CONFIRMED) for the online metric card
