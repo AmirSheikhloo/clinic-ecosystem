@@ -50,6 +50,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
     function onKeyDown(event: KeyboardEvent) {
       if (openStack[openStack.length - 1] !== self) return;
       if (event.key === "Escape") {
+        if (event.defaultPrevented || panel?.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) return;
         onCloseRef.current();
         return;
       }

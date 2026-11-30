@@ -106,6 +106,7 @@ export function SelectMenu({
           ref={triggerRef}
           type="button"
           className="ds-select-trigger"
+          aria-label={label || placeholder}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listId}
