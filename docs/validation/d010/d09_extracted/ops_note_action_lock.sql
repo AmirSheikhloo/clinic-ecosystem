@@ -16,7 +16,7 @@ BEGIN
     SELECT 1 FROM public.patient_note_actions
       WHERE tenant_id = NEW.tenant_id AND note_id = NEW.note_id AND action_kind = 'RETRACT'
   ) THEN
-    RAISE EXCEPTION 'retracted operational note cannot receive further actions' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'retracted operational note cannot receive further actions' USING ERRCODE = '23514', CONSTRAINT = 'patient_note_actions_terminal';
   END IF;
   RETURN NEW;
 END $$;

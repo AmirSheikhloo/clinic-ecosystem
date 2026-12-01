@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
 from clinic_ecosystem.domain.access import permissions as perm
@@ -37,6 +38,14 @@ async def _ops_ready(uow: Uow) -> bool:
         text("SELECT to_regclass('public.patient_operational_notes') IS NOT NULL AS ok")
     )
     return bool(row.mappings().one()["ok"])
+
+
+async def _require_patient(uow: Uow, tenant_id: UUID, patient_id: UUID) -> None:
+    result = await uow.session.execute(text("""
+        SELECT id FROM patient_profiles WHERE tenant_id=:tenant_id AND id=:patient_id
+    """), {"tenant_id": tenant_id, "patient_id": patient_id})
+    if result.scalar_one_or_none() is None:
+        raise NotFound("Patient not found", code="patient_not_found")
 
 
 class NoteIn(BaseModel):
@@ -78,23 +87,23 @@ async def list_notes(principal: Principal, uow: Uow, patient_id: UUID) -> dict:
                        AND NOT EXISTS (
                          SELECT 1 FROM patient_note_actions u
                          WHERE u.tenant_id = a.tenant_id AND u.note_id = a.note_id
-                           AND u.action_kind = 'UNPIN' AND u.created_at_utc > a.created_at_utc
+                           AND u.action_kind = 'UNPIN'
+                           AND (u.created_at_utc, u.id) > (a.created_at_utc, a.id)
                        )
-                   ) AS pinned,
-                   EXISTS (
-                     SELECT 1 FROM patient_note_actions a
-                     WHERE a.tenant_id = n.tenant_id AND a.note_id = n.id
-                       AND a.action_kind = 'RETRACT'
-                   ) AS retracted
+                   ) AS pinned
             FROM patient_operational_notes n
             WHERE n.tenant_id = :tenant_id AND n.patient_id = :patient_id
+              AND NOT EXISTS (
+                 SELECT 1 FROM patient_note_actions a
+                 WHERE a.tenant_id=n.tenant_id AND a.note_id=n.id AND a.action_kind='RETRACT'
+              )
             ORDER BY n.created_at_utc DESC, n.id DESC
             LIMIT 100
             """
         ),
         {"tenant_id": principal.claims.tenant_id, "patient_id": patient_id},
     )
-    raw = [dict(r) for r in result.mappings().all() if not r["retracted"]]
+    raw = [dict(r) for r in result.mappings().all()]
     scoped = filter_rows_by_scope(scopes, raw)
     return {
         "items": [
@@ -105,7 +114,7 @@ async def list_notes(principal: Principal, uow: Uow, patient_id: UUID) -> dict:
                 "service_id": str(r["service_id"]) if r["service_id"] else None,
                 "created_at_utc": r["created_at_utc"].isoformat(),
                 "pinned": bool(r["pinned"]),
-                "retracted": bool(r["retracted"]),
+                "retracted": False,
             }
             for r in scoped
         ]
@@ -127,6 +136,7 @@ async def create_note(
     if not body.body.strip():
         raise ValidationFailed("Note body required", code="empty_note")
     now = datetime.now(timezone.utc)
+    await _require_patient(uow, principal.claims.tenant_id, patient_id)
     note_id = new_uuid7()
     await uow.session.execute(
         text(
@@ -198,23 +208,34 @@ async def note_action(
         service_id=note_row["service_id"],
     )
     now = datetime.now(timezone.utc)
-    await uow.session.execute(
-        text(
-            """
-            INSERT INTO patient_note_actions (
-              id, tenant_id, note_id, action_kind, reason, operator_user_id, created_at_utc
-            ) VALUES (:id, :tenant_id, :note_id, :kind, :reason, :user_id, :now)
-            """
-        ),
-        {
-            "id": new_uuid7(),
-            "tenant_id": principal.claims.tenant_id,
-            "note_id": note_id,
-            "kind": body.action_kind,
-            "reason": body.reason.strip(),
-            "user_id": principal.account.id,
-            "now": now,
-        },
+    try:
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO patient_note_actions (
+                  id, tenant_id, note_id, action_kind, reason, operator_user_id, created_at_utc
+                ) VALUES (:id, :tenant_id, :note_id, :kind, :reason, :user_id, :now)
+                """
+            ),
+            {
+                "id": new_uuid7(),
+                "tenant_id": principal.claims.tenant_id,
+                "note_id": note_id,
+                "kind": body.action_kind,
+                "reason": body.reason.strip(),
+                "user_id": principal.account.id,
+                "now": now,
+            },
+        )
+    except IntegrityError as exc:
+        cause = exc.orig.__cause__
+        if getattr(cause, "constraint_name", None) == "patient_note_actions_terminal":
+            raise Conflict("Operational note is already retracted", code="note_already_retracted") from exc
+        raise
+    await SqlAuditStore(uow.session).append(
+        tenant_id=principal.claims.tenant_id, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="patient.note_action", target_type="patient", target_id=patient_id,
+        details={"note_id": str(note_id), "action_kind": body.action_kind},
     )
     await uow.commit()
     return {"note_id": str(note_id), "action_kind": body.action_kind}
@@ -270,6 +291,7 @@ async def assign_tag(
     )
     if not await _ops_ready(uow):
         raise Conflict("Ops tags schema unavailable", code="ops_schema_unavailable")
+    await _require_patient(uow, principal.claims.tenant_id, patient_id)
     now = datetime.now(timezone.utc)
     tag_id = await uow.session.execute(
         text(
@@ -337,6 +359,16 @@ async def remove_tag(
 ) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.PATIENTS_UPDATE)
+    if not await _ops_ready(uow):
+        raise Conflict("Ops tags schema unavailable", code="ops_schema_unavailable")
+    scopes = await load_scopes(principal, uow, perm.PATIENTS_UPDATE)
+    assignment = (await uow.session.execute(text("""
+        SELECT department_id, service_id FROM patient_staff_tags
+        WHERE tenant_id=:tenant_id AND patient_id=:patient_id AND id=:id AND removed_at_utc IS NULL
+    """), {"tenant_id": principal.claims.tenant_id, "patient_id": patient_id, "id": assignment_id})).mappings().one_or_none()
+    if assignment is None:
+        raise NotFound("Tag assignment not found", code="tag_not_found")
+    require_object_scope(scopes, department_id=assignment["department_id"], service_id=assignment["service_id"])
     now = datetime.now(timezone.utc)
     result = await uow.session.execute(
         text(

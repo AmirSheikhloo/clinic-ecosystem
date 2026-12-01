@@ -104,6 +104,9 @@ def test_patient_note_reason_and_preserved_history(ops):
     removed=ops.client.post(action,headers=owner,json={"action_kind":"RETRACT","reason":"synthetic correction"})
     assert removed.status_code==200,removed.text
     assert all(row["id"]!=note for row in ops.client.get(url,headers=owner).json()["items"])
+    blocked=ops.client.post(action,headers=owner,json={"action_kind":"PIN","reason":"repeat after retraction"})
+    assert blocked.status_code==409,blocked.text
+    assert blocked.json()["error"]=="note_already_retracted"
     history=ops.admin_query("SELECT body FROM patient_operational_notes WHERE id=$1::uuid",note)
     assert history[0]["body"]==body
 
