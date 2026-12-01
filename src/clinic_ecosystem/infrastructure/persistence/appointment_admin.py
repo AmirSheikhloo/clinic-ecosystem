@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope, appointment_scope_predicate
 from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 
 _ACTIVE_ALLOCATION_STATES = ("PENDING_PAYMENT_HOLD", "CONFIRMED", "CHECKED_IN")
@@ -59,6 +60,7 @@ class SqlAppointmentAdmin:
         q: str | None,
         booking_channel: str | None = None,
         capacity_pool: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
         where = [
             "a.tenant_id = :tenant_id",
@@ -70,6 +72,7 @@ class SqlAppointmentAdmin:
             "start_at": start_at_utc,
             "end_at": end_at_utc,
         }
+        where.append(appointment_scope_predicate(scopes, params))
         if service_id:
             where.append("a.service_id = :service_id")
             params["service_id"] = service_id
@@ -115,6 +118,7 @@ class SqlAppointmentAdmin:
         q: str | None = None,
         booking_channel: str | None = None,
         capacity_pool: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> list[dict[str, Any]]:
         where, params = self._range_filters(
             tenant_id=tenant_id,
@@ -127,6 +131,7 @@ class SqlAppointmentAdmin:
             q=q,
             booking_channel=booking_channel,
             capacity_pool=capacity_pool,
+            scopes=scopes,
         )
         order = _SORT_SQL.get(sort, _SORT_SQL["time"])
         params["limit"] = limit
@@ -153,6 +158,7 @@ class SqlAppointmentAdmin:
         q: str | None = None,
         booking_channel: str | None = None,
         capacity_pool: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> int:
         where, params = self._range_filters(
             tenant_id=tenant_id,
@@ -165,6 +171,7 @@ class SqlAppointmentAdmin:
             q=q,
             booking_channel=booking_channel,
             capacity_pool=capacity_pool,
+            scopes=scopes,
         )
         # Joins needed when q filters on person name; always join for a single path.
         result = await self._session.execute(
@@ -190,6 +197,7 @@ class SqlAppointmentAdmin:
         limit: int,
         day_start_at_utc: datetime | None = None,
         day_end_at_utc: datetime | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> list[dict[str, Any]]:
         where = [
             "a.tenant_id = :tenant_id",
@@ -202,6 +210,7 @@ class SqlAppointmentAdmin:
             "statuses": ["CONFIRMED", "CHECKED_IN"],
             "limit": limit,
         }
+        where.append(appointment_scope_predicate(scopes, params))
         if day_start_at_utc is not None:
             where.append("a.scheduled_start_at_utc >= :day_start")
             params["day_start"] = day_start_at_utc
@@ -218,11 +227,13 @@ class SqlAppointmentAdmin:
         return [dict(r._mapping) for r in result]
 
     async def get_appointment(
-        self, *, tenant_id: UUID, appointment_id: UUID
+        self, *, tenant_id: UUID, appointment_id: UUID, scopes: list[PermissionScope] | None = None
     ) -> dict[str, Any] | None:
+        params = {"tenant_id": tenant_id, "id": appointment_id}
+        scope_sql = appointment_scope_predicate(scopes, params)
         result = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT a.id AS appointment_id, a.beneficiary_patient_id AS patient_profile_id,
                        tp.first_name AS patient_first_name, tp.last_name AS patient_last_name,
                        a.service_id, s.service_name, a.status, a.booking_channel,
@@ -234,13 +245,25 @@ class SqlAppointmentAdmin:
                   ON p.tenant_id = a.tenant_id AND p.id = a.beneficiary_patient_id
                 JOIN tenant_persons tp ON tp.tenant_id = p.tenant_id AND tp.id = p.person_id
                 JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
-                WHERE a.tenant_id = :tenant_id AND a.id = :id
+                WHERE a.tenant_id = :tenant_id AND a.id = :id AND ({scope_sql})
                 """
             ),
-            {"tenant_id": tenant_id, "id": appointment_id},
+            params,
         )
         row = result.first()
         return dict(row._mapping) if row else None
+
+    async def has_appointment_scope(
+        self, *, tenant_id: UUID, appointment_id: UUID, scopes: list[PermissionScope]
+    ) -> bool:
+        if any(scope.scope_mode == "ALL" for scope in scopes):
+            return True
+        params = {"tenant": tenant_id, "appointment": appointment_id}
+        scope_sql = appointment_scope_predicate(scopes, params)
+        return bool(await self._session.scalar(text(f"""
+            SELECT EXISTS (SELECT 1 FROM appointments a
+                WHERE a.tenant_id=:tenant AND a.id=:appointment AND ({scope_sql}))
+        """), params))
 
     async def get_allocations(
         self, *, tenant_id: UUID, appointment_id: UUID

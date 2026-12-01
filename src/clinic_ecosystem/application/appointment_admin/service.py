@@ -26,7 +26,7 @@ from clinic_ecosystem.application.shared.errors import (
     PreconditionFailed,
     ValidationFailed,
 )
-from clinic_ecosystem.domain.access.permissions import ALLOW_MANUAL_OVERBOOKING
+from clinic_ecosystem.domain.access.permissions import ALLOW_MANUAL_OVERBOOKING, APPOINTMENTS_LIST
 from clinic_ecosystem.domain.scheduling.transitions import (
     InvalidStatusTransition,
     validate_correction,
@@ -40,6 +40,7 @@ from clinic_ecosystem.infrastructure.persistence.arrival_ops import SqlArrivalOp
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.outbox import SqlOutboxStore
 from clinic_ecosystem.infrastructure.persistence.patient_display import SqlPatientDisplayDirectory
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 
 MANUAL_POOL = "MANUAL"
@@ -548,6 +549,14 @@ class AppointmentLifecycleService:
                 "aggregate_version": version}
 
     async def _display_conflicts(self, actor: Actor, facts) -> list[dict[str, Any]]:
+        scopes = await SqlPermissionService(self._uow.session).permission_scopes(
+            tenant_id=actor.tenant_id, principal_id=actor.account_id, permission_code=APPOINTMENTS_LIST,
+        )
+        for appointment_id in {fact.appointment_id for fact in facts}:
+            if not await self._admin.has_appointment_scope(
+                tenant_id=actor.tenant_id, appointment_id=appointment_id, scopes=scopes,
+            ):
+                raise Conflict("An overlapping appointment is outside your access", code="overlap_outside_scope")
         names = await self._display.display_safe_names(
             tenant_id=actor.tenant_id,
             patient_ids=sorted({f.beneficiary_patient_id for f in facts}),

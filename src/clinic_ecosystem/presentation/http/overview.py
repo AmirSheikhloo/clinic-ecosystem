@@ -23,15 +23,18 @@ from clinic_ecosystem.infrastructure.crypto.pii_box import (
     normalize_phone_e164,
 )
 from clinic_ecosystem.infrastructure.persistence.dashboard_ops import SqlDashboardOps
+from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
-from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
+from clinic_ecosystem.infrastructure.persistence.permissions import (
+    SqlPermissionService, appointment_scope_predicate, department_aggregate_scope,
+)
 from clinic_ecosystem.infrastructure.persistence.overview_queries import SqlOverviewQueries
 from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPersonIdentifierStore
 from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.common import load_granted
-from clinic_ecosystem.presentation.http.scope_access import load_scopes as load_payment_scopes, require_object_scope
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -190,15 +193,6 @@ class OnlineReviewIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
-def _service_only_scope_ids(scopes):
-    # These legacy queries have only a service axis. Compound grants are not
-    # interchangeable with a grant over every department or practitioner.
-    if any(row.scope_mode == "ALL" for row in scopes):
-        return None
-    return {row.service_id for row in scopes if row.scope_mode == "FILTER"
-            and row.service_id is not None and row.department_id is None and row.provider_resource_id is None}
-
-
 @router.get("/dashboard/my-schedule")
 async def dashboard_my_schedule(principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime) -> dict:
     granted = await load_granted(principal, uow)
@@ -217,19 +211,32 @@ async def dashboard_my_schedule(principal: Principal, uow: Uow, start_at_utc: da
     """), {"tenant":tenant,"person":principal.account.person_id})
     if resource is None:
         return {"items": [], "assigned": False}
-    scopes = await load_payment_scopes(principal,uow,perm.APPOINTMENTS_LIST)
-    allowed = SqlPermissionService(uow.session)
-    rows = (await uow.session.execute(text("""
-        SELECT a.id, a.scheduled_start_at_utc, a.status, s.service_name, s.id AS service_id
-        FROM appointments a JOIN services s ON s.tenant_id=a.tenant_id AND s.id=a.service_id
+    scopes = await load_scopes(principal,uow,perm.APPOINTMENTS_LIST)
+    details_scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_VIEW_DETAILS)
+    history_scopes = await load_scopes(principal, uow, perm.PATIENTS_VIEW_HISTORY)
+    full_profile = SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE)
+    )
+    params = {"tenant": tenant, "start": start, "end": end, "resource": resource}
+    detail_sql = appointment_scope_predicate(details_scopes, params, bind_name="detail_scope_rows")
+    history_sql = appointment_scope_predicate(history_scopes, params, bind_name="history_scope_rows")
+    scope_sql = appointment_scope_predicate(scopes, params)
+    rows = (await uow.session.execute(text(f"""
+        SELECT a.id, a.scheduled_start_at_utc, a.status, s.service_name, s.id AS service_id,
+          CASE WHEN ({detail_sql}) THEN concat_ws(' ', person.first_name,person.last_name) END AS patient_name,
+          CASE WHEN ({detail_sql}) THEN p.id END AS patient_id,
+          ({detail_sql}) AS can_view_details, ({history_sql}) AS can_view_history
+        FROM appointments a
+        JOIN services s ON s.tenant_id=a.tenant_id AND s.id=a.service_id
+        JOIN patient_profiles p ON p.tenant_id=a.tenant_id AND p.id=a.beneficiary_patient_id
+        JOIN tenant_persons person ON person.tenant_id=p.tenant_id AND person.id=p.person_id
         WHERE a.tenant_id=:tenant AND a.scheduled_start_at_utc>=:start AND a.scheduled_start_at_utc<:end
           AND EXISTS (SELECT 1 FROM appointment_resource_allocations ra WHERE ra.tenant_id=a.tenant_id
             AND ra.appointment_id=a.id AND ra.resource_id=:resource)
+          AND ({scope_sql})
         ORDER BY a.scheduled_start_at_utc,a.id
-    """), {"tenant":tenant,"start":start,"end":end,"resource":resource})).mappings().all()
-    return {"assigned": True, "items": [dict(row) for row in rows
-        if allowed.allows(scopes, service_id=row["service_id"], provider_resource_id=resource)]}
-
+    """), params)).mappings().all()
+    return {"assigned": True, "can_view_full_profile": full_profile, "items": [dict(row) for row in rows]}
 
 @router.get("/dashboard/summary")
 async def dashboard_summary(
@@ -247,32 +254,27 @@ async def dashboard_summary(
     tenant_id = principal.claims.tenant_id
     appointments = None
     tomorrow_appointments = None
-    allowed_services: set[UUID] | None = set()
+    appt_scopes = []
     if perm.APPOINTMENTS_LIST in granted:
-        from clinic_ecosystem.presentation.http.scope_access import (
-            load_scopes,
-        )
-
         appt_scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
-        allowed_services = _service_only_scope_ids(appt_scopes)
         by_status = await queries.appointment_status_counts(
             tenant_id=tenant_id,
             start_at_utc=start,
             end_at_utc=end,
-            service_ids=allowed_services,
+            scopes=appt_scopes,
         )
         unique_patients = await queries.unique_patient_count(
             tenant_id=tenant_id,
             start_at_utc=start,
             end_at_utc=end,
-            service_ids=allowed_services,
+            scopes=appt_scopes,
         )
         ops_metrics = await queries.operational_metric_counts(
             tenant_id=tenant_id,
             start_at_utc=start,
             end_at_utc=end,
             now_utc=datetime.now(timezone.utc),
-            service_ids=allowed_services,
+            scopes=appt_scopes,
         )
         # Single scoped CHECKED_IN source — never diverge from waiting_room.
         waiting_checked_in = int(by_status.get("CHECKED_IN", 0))
@@ -294,7 +296,7 @@ async def dashboard_summary(
                 tenant_id=tenant_id,
                 start_at_utc=end,
                 end_at_utc=end + span,
-                service_ids=allowed_services,
+                scopes=appt_scopes,
             )
             tomorrow_appointments = {
                 "total": sum(tomorrow_by.values()),
@@ -303,7 +305,7 @@ async def dashboard_summary(
                     tenant_id=tenant_id,
                     start_at_utc=end,
                     end_at_utc=end + span,
-                    service_ids=allowed_services,
+                    scopes=appt_scopes,
                 ),
             }
     waiting_room = None
@@ -311,48 +313,50 @@ async def dashboard_summary(
     if perm.WAITLIST_VIEW in granted or perm.APPOINTMENTS_LIST in granted:
         wait_ops = SqlWaitlistOps(uow.session)
         if await wait_ops.schema_ready():
-            # Same scoped CHECKED_IN count as appointments.waiting_checked_in.
+            # Appointment permission controls checked-in counts; a waitlist grant alone
+            # never grants access to the appointment register.
             if appointments is not None:
-                wr_count = int(appointments["waiting_checked_in"])
-            else:
-                from clinic_ecosystem.presentation.http.scope_access import (
-                    load_scopes,
-                        )
-
-                wr_scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
-                wr_services = _service_only_scope_ids(wr_scopes)
-                wr_by = await queries.appointment_status_counts(
-                    tenant_id=tenant_id,
-                    start_at_utc=start,
-                    end_at_utc=end,
-                    service_ids=wr_services,
-                )
-                wr_count = int(wr_by.get("CHECKED_IN", 0))
-            waiting_room = {"checked_in_count": wr_count}
+                waiting_room = {"checked_in_count": appointments["waiting_checked_in"]}
             if perm.WAITLIST_VIEW in granted:
                 future_waitlist = {
                     "open_count": (await wait_ops.status_counts(tenant_id=tenant_id, q=None,
-                        scopes=await load_payment_scopes(principal,uow,perm.WAITLIST_VIEW))).get("OPEN",0)
+                        scopes=await load_scopes(principal,uow,perm.WAITLIST_VIEW))).get("OPEN",0)
                 }
     finance = None
-    if perm.FINANCE_SUMMARY in granted and SqlPermissionService(uow.session).is_unrestricted(
-        await load_payment_scopes(principal,uow,perm.FINANCE_SUMMARY)
-    ):
+    finance_departments = department_aggregate_scope(await load_scopes(principal, uow, perm.FINANCE_SUMMARY)) \
+        if perm.FINANCE_SUMMARY in granted else set()
+    if finance_departments is None or finance_departments:
         finance_ops = SqlFinanceOps(uow.session)
         if await finance_ops.schema_ready():
             finance = await finance_ops.financial_summary(
-                tenant_id=tenant_id, start_at_utc=start, end_at_utc=end
+                tenant_id=tenant_id, start_at_utc=start, end_at_utc=end, department_ids=finance_departments,
             )
+            finance["outstanding_irr"] = await finance_ops.outstanding_posted_irr(
+                tenant_id=tenant_id, cutoff=min(end, datetime.now(timezone.utc)), department_ids=finance_departments,
+            )
+            finance["department_scoped"] = finance_departments is not None
     new_patients = None
     clinic_patients = perm.PATIENTS_SEARCH in granted and SqlPermissionService(uow.session).is_unrestricted(
-        await load_payment_scopes(principal,uow,perm.PATIENTS_SEARCH))
+        await load_scopes(principal,uow,perm.PATIENTS_SEARCH))
     if clinic_patients:
         new_patients = await uow.session.scalar(text("""
             SELECT count(*) FROM patient_profiles
             WHERE tenant_id=:tenant AND created_at_utc>=:start AND created_at_utc<:end
         """), {"tenant":tenant_id,"start":start,"end":end})
+    departments = None
+    department_scopes = []
+    if appointments is not None:
+        for permission in (perm.DEPARTMENTS_VIEW, perm.DEPARTMENTS_MANAGE):
+            if permission in granted:
+                department_scopes.extend(await load_scopes(principal, uow, permission))
+    if department_scopes and await uow.session.scalar(text("SELECT to_regclass('public.departments') IS NOT NULL")):
+        departments = await queries.department_activity(
+            tenant_id=tenant_id, start_at_utc=start, end_at_utc=end,
+            appointment_scopes=appt_scopes, department_scopes=department_scopes,
+        )
     return {
         "new_patients": new_patients,
+        "departments": departments,
         "appointments": appointments,
         "tomorrow_appointments": tomorrow_appointments,
         "waiting_room": waiting_room,
@@ -403,7 +407,6 @@ async def dashboard_day(
     granted = await load_granted(principal, uow)
     if perm.APPOINTMENTS_LIST not in granted:
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
-    from clinic_ecosystem.presentation.http.scope_access import load_scopes
 
     start, end = _aware(start_at_utc, "start_at_utc"), _aware(end_at_utc, "end_at_utc")
     if end <= start or (end - start).days > 31:
@@ -428,8 +431,7 @@ async def dashboard_day(
             "online_review only valid for metric=online",
             code="invalid_metric_filter",
         )
-    scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
-    allowed_services = _service_only_scope_ids(scopes)
+    appt_scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
     queries = SqlOverviewQueries(uow.session)
     tenant_id = principal.claims.tenant_id
     # Resolve exact NID/phone via HMAC before pagination; never LIKE masked fields.
@@ -467,7 +469,7 @@ async def dashboard_day(
         q=name_q,
         limit=limit,
         offset=offset,
-        service_ids=allowed_services,
+        scopes=appt_scopes,
         online_review=None if online_review in {None, "all"} else online_review,
         booking_channel=booking_channel,
         gender=gender,
@@ -577,6 +579,11 @@ async def review_online_booking(
     if not await ops.reviews_schema_ready():
         raise Conflict("Online booking reviews schema unavailable", code="ops_schema_unavailable")
     tenant_id = principal.claims.tenant_id
+    scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
+    if not await SqlAppointmentAdmin(uow.session).has_appointment_scope(
+        tenant_id=tenant_id, appointment_id=appointment_id, scopes=scopes,
+    ):
+        raise NotFound("Online confirmed appointment not found", code="appointment_not_found")
     if not await ops.appointment_is_online_confirmed(
         tenant_id=tenant_id, appointment_id=appointment_id
     ):
@@ -651,7 +658,7 @@ async def finance_quick(
 
     permission = {"REFUND": perm.FINANCE_REFUND, "UNPAID": perm.FINANCE_INVOICE_VIEW}.get(
         action, perm.FINANCE_RECEIPT_RECORD)
-    scopes = await load_payment_scopes(principal,uow,permission)
+    scopes = await load_scopes(principal,uow,permission)
     if not SqlPermissionService(uow.session).is_unrestricted(scopes):
         # The quick path operates on a complete appointment projection. Scoped
         # users can use the detailed invoice workflow and its line checks.
@@ -693,7 +700,7 @@ async def finance_quick(
                     code="use_finance_detail",
                 )
             if action == "MANUAL_CARD_TRANSFER":
-                scopes = await load_payment_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+                scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
                 selected_ids = {line["invoice_line_id"] for line in line_outs}
                 for line in await finance.list_lines(tenant_id=tenant_id, invoice_id=invoice_id):
                     if line["id"] in selected_ids:
@@ -788,7 +795,9 @@ async def global_search(
     if len(term) < 2:
         raise ValidationFailed("Search term is too short", code="query_too_short")
     results: list[dict] = []
-    if perm.PATIENTS_SEARCH in granted:
+    if perm.PATIENTS_SEARCH in granted and SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.PATIENTS_SEARCH)
+    ):
         for r in await queries.search_patients(tenant_id=tenant_id, q=term, limit=5):
             results.append({
                 "kind": "patient", "id": str(r["id"]),

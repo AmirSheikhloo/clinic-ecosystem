@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -44,6 +45,54 @@ class PermissionScope:
             return False
         # FILTER row must constrain at least one dimension (enforced by schema CHECK).
         return True
+
+
+def appointment_scope_predicate(
+    scopes: list[PermissionScope] | None, params: dict, *, bind_name: str = "appointment_scope_rows"
+) -> str:
+    """SQL predicate for a trusted appointments alias `a`, before paging or aggregation.
+
+    Legacy callers without scope filtering pass None. A supplied empty set
+    denies access. FILTER scopes exist only after the department schema.
+    """
+    if scopes is None or any(scope.scope_mode == "ALL" for scope in scopes):
+        return "TRUE"
+    rows = [
+        {name: str(value) if value is not None else None for name, value in (
+            ("department_id", scope.department_id), ("service_id", scope.service_id),
+            ("provider_resource_id", scope.provider_resource_id),
+        )}
+        for scope in scopes if scope.scope_mode == "FILTER"
+    ]
+    if not rows:
+        return "FALSE"
+    params[bind_name] = json.dumps(rows)
+    return f"""
+        NOT EXISTS (
+            SELECT 1 FROM (VALUES (1)) AS target(value)
+            LEFT JOIN LATERAL (
+                SELECT ar.resource_id FROM appointment_resource_allocations ar
+                JOIN bookable_resources r ON r.tenant_id = ar.tenant_id AND r.id = ar.resource_id
+                WHERE ar.tenant_id = a.tenant_id AND ar.appointment_id = a.id
+                  AND r.resource_type = 'PRACTITIONER'
+            ) practitioner ON TRUE
+            WHERE NOT EXISTS (
+                SELECT 1 FROM jsonb_to_recordset(CAST(:{bind_name} AS jsonb))
+                    AS grant_scope(department_id uuid, service_id uuid, provider_resource_id uuid)
+                WHERE (grant_scope.department_id IS NULL OR grant_scope.department_id = a.department_id)
+                  AND (grant_scope.service_id IS NULL OR grant_scope.service_id = a.service_id)
+                  AND (grant_scope.provider_resource_id IS NULL OR grant_scope.provider_resource_id = practitioner.resource_id)
+            )
+        )
+    """
+
+
+def department_aggregate_scope(scopes: list[PermissionScope]) -> set[UUID] | None:
+    """Only a whole-department or tenant-wide grant covers an aggregate row."""
+    if any(scope.scope_mode == "ALL" for scope in scopes):
+        return None
+    return {scope.department_id for scope in scopes if scope.scope_mode == "FILTER" and scope.department_id is not None
+            and scope.service_id is None and scope.provider_resource_id is None}
 
 
 class SqlPermissionService:

@@ -21,7 +21,7 @@ from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
-from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService, department_aggregate_scope
 from clinic_ecosystem.infrastructure.persistence.services_catalog import (
     SqlServicesCatalogRepository,
 )
@@ -760,6 +760,32 @@ async def _require_invoice_mutation_scope(principal, uow, finance, permission, i
                              service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
 
 
+async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_department=None):
+    contexts = await finance.booked_charge_context(
+        tenant_id=tenant_id, patient_id=patient_id,
+        appointment_ids=[line.appointment_id for line in lines if line.appointment_id],
+    )
+    for line in lines:
+        if line.appointment_id:
+            context = contexts.get(line.appointment_id)
+            if context is None or context["service_id"] != line.service_id:
+                raise NotFound("Appointment not found for patient and service", code="appointment_not_found")
+    departments = {context["department_id"] for context in contexts.values() if context["department_id"] is not None}
+    if requested_department is not None:
+        departments.add(requested_department)
+    if len(departments) > 1:
+        raise Conflict("Checkout lines must belong to one cashier department", code="invoice_department_mismatch")
+    department_id = next(iter(departments), None) or await finance.default_department(tenant_id=tenant_id)
+    return department_id, contexts
+
+
+def _require_charge_line_scope(scopes, department_id, line, contexts):
+    practitioners = contexts.get(line.appointment_id, {}).get("practitioners", [])
+    for practitioner in practitioners or [None]:
+        require_object_scope(scopes, department_id=department_id, service_id=line.service_id,
+                             provider_resource_id=practitioner)
+
+
 @router.post("/invoices/draft")
 async def create_draft(
     principal: Principal,
@@ -795,16 +821,16 @@ async def create_draft(
                 raise Forbidden("Discount not authorized", code="permission_denied")
 
         now = datetime.now(timezone.utc)
-        dept = body.department_id or await finance.default_department(
-            tenant_id=principal.claims.tenant_id
+        dept, contexts = await _booked_charge_scope(
+            finance, principal.claims.tenant_id, body.patient_id, body.lines, body.department_id,
         )
         draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
         discount_scopes = await load_scopes(principal, uow, perm.FINANCE_DISCOUNT) if any(
             line.discount_amount for line in body.lines) else []
         for line in body.lines:
-            require_object_scope(draft_scopes, department_id=dept, service_id=line.service_id)
+            _require_charge_line_scope(draft_scopes, dept, line, contexts)
             if line.discount_amount:
-                require_object_scope(discount_scopes, department_id=dept, service_id=line.service_id)
+                _require_charge_line_scope(discount_scopes, dept, line, contexts)
         invoice_id = await finance.create_draft_invoice(
             tenant_id=principal.claims.tenant_id,
             patient_id=body.patient_id,
@@ -1708,7 +1734,7 @@ async def desk_checkout(
         await _require_ops(finance)
         catalog = SqlServicesCatalogRepository(uow.session)
         now = datetime.now(timezone.utc)
-        dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
+        dept, contexts = await _booked_charge_scope(finance, principal.claims.tenant_id, body.patient_id, body.lines)
         scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
         receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
         post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
@@ -1720,14 +1746,10 @@ async def desk_checkout(
             )
             if svc is None or not svc.is_active:
                 raise NotFound("Service not found", code="service_not_found")
-            require_object_scope(
-                scopes,
-                department_id=dept,
-                service_id=ln.service_id,
-            )
+            _require_charge_line_scope(scopes, dept, ln, contexts)
             for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
                 if required_scopes is not None:
-                    require_object_scope(required_scopes, department_id=dept, service_id=ln.service_id)
+                    _require_charge_line_scope(required_scopes, dept, ln, contexts)
             server_price = int(svc.default_price_irr)
             if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
                 raise ValidationFailed(
@@ -2023,12 +2045,13 @@ async def finance_summary(
             or end_at_utc <= start_at_utc or end_at_utc - start_at_utc > timedelta(days=31)):
         raise ValidationFailed("Invalid summary range", code="invalid_time_range")
     scopes = await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
-    # The current aggregate has no safe partial-scope projection. Do not expose tenant totals.
-    if not SqlPermissionService(uow.session).is_unrestricted(scopes):
-        raise Forbidden("Tenant-wide finance summary requires unrestricted scope", code="permission_denied")
+    departments = department_aggregate_scope(scopes)
+    if departments == set():
+        raise Forbidden("Finance summary requires a complete department or tenant scope", code="permission_denied")
     return await finance.financial_summary(
         include_method_breakdown=True,
         tenant_id=principal.claims.tenant_id,
         start_at_utc=start_at_utc.astimezone(timezone.utc),
         end_at_utc=end_at_utc.astimezone(timezone.utc),
+        department_ids=departments,
     )

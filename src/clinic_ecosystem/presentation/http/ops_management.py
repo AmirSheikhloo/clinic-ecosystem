@@ -136,7 +136,9 @@ async def create_department(principal: Principal, uow: Uow, body: DepartmentIn) 
 
 
 class DepartmentUpdateIn(BaseModel):
-    department_name: str = Field(min_length=1, max_length=200)
+    department_name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
+    reason: str | None = Field(default=None, max_length=200)
     expected_version: int = Field(ge=1)
 
 
@@ -146,21 +148,91 @@ async def update_department(principal: Principal, uow: Uow, department_id: UUID,
     require_object_scope(await load_scopes(principal,uow,perm.DEPARTMENTS_MANAGE),department_id=department_id)
     if not await _ops_table(uow,"departments"):
         raise Conflict("Ops schema unavailable",code="ops_schema_unavailable")
-    name = body.department_name.strip()
-    if not name:
-        raise ValidationFailed("Department name is required",code="invalid_department_name")
+    name = body.department_name.strip() if body.department_name is not None else None
+    reason = (body.reason or "").strip()
+    if name == "" or (name is None and body.is_active is None):
+        raise ValidationFailed("Department change is required",code="invalid_department_name")
+    if body.is_active is not None and not reason:
+        raise ValidationFailed("A status-change reason is required",code="department_reason_required")
     version = await uow.session.scalar(text("""
-        UPDATE departments SET department_name=:name, aggregate_version=aggregate_version+1, updated_at_utc=now()
+        UPDATE departments SET department_name=COALESCE(:name,department_name),
+            is_active=COALESCE(:active,is_active), aggregate_version=aggregate_version+1, updated_at_utc=now()
         WHERE tenant_id=:tenant AND id=:id AND aggregate_version=:version
         RETURNING aggregate_version
-    """), {"tenant":principal.claims.tenant_id,"id":department_id,"name":name,"version":body.expected_version})
+    """), {"tenant":principal.claims.tenant_id,"id":department_id,"name":name,"active":body.is_active,
+           "version":body.expected_version})
     if version is None:
         raise Conflict("Department missing or changed",code="version_conflict")
     await SqlAuditStore(uow.session).append(tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",actor_id=principal.account.id,operation="ops.department_renamed",
-        target_type="department",target_id=department_id,details={"department_name":name})
+        actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+        operation="ops.department_renamed" if body.is_active is None else "ops.department_status_changed",
+        target_type="department",target_id=department_id,
+        details={"department_name":name,"is_active":body.is_active,"reason":reason or None})
     await uow.commit()
     return {"id":str(department_id),"aggregate_version":version}
+
+
+class DepartmentLinkIn(BaseModel):
+    kind: Literal["service", "practitioner"]
+    target_id: UUID
+    is_active: bool
+
+
+@router.get("/departments/{department_id}/links")
+async def list_department_links(principal: Principal, uow: Uow, department_id: UUID) -> dict:
+    require(await load_granted(principal, uow), perm.DEPARTMENTS_MANAGE)
+    require_object_scope(await load_scopes(principal, uow, perm.DEPARTMENTS_MANAGE), department_id=department_id)
+    if not await _ops_table(uow, "department_service_links"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    params = {"tenant": principal.claims.tenant_id, "dept": department_id}
+    rows = (await uow.session.execute(text("""
+        SELECT 'service' AS kind, s.id AS target_id, s.service_name AS label, l.is_active
+        FROM department_service_links l
+        JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
+        WHERE l.tenant_id=:tenant AND l.department_id=:dept
+        UNION ALL
+        SELECT 'practitioner', m.id, r.resource_name, l.is_active
+        FROM department_practitioner_links l
+        JOIN staff_practitioner_resources m ON m.tenant_id=l.tenant_id AND m.id=l.practitioner_mapping_id
+        JOIN bookable_resources r ON r.tenant_id=m.tenant_id AND r.id=m.bookable_resource_id
+        WHERE l.tenant_id=:tenant AND l.department_id=:dept
+        ORDER BY kind,label,target_id
+    """), params)).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.put("/departments/{department_id}/links")
+async def save_department_link(principal: Principal, uow: Uow, department_id: UUID, body: DepartmentLinkIn) -> dict:
+    require(await load_granted(principal, uow), perm.DEPARTMENTS_MANAGE)
+    require_object_scope(await load_scopes(principal, uow, perm.DEPARTMENTS_MANAGE), department_id=department_id)
+    if not await _ops_table(uow, "department_service_links"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    table, target_column, target_table = {
+        "service": ("department_service_links", "service_id", "services"),
+        "practitioner": ("department_practitioner_links", "practitioner_mapping_id", "staff_practitioner_resources"),
+    }[body.kind]
+    tenant = principal.claims.tenant_id
+    params = {"tenant": tenant, "dept": department_id, "target": body.target_id,
+              "active": body.is_active, "id": new_uuid7()}
+    link_id = await uow.session.scalar(text(f"""
+        INSERT INTO {table} (id,tenant_id,department_id,{target_column},is_active,created_at_utc,updated_at_utc)
+        SELECT :id,d.tenant_id,d.id,target.id,:active,now(),now()
+        FROM departments d JOIN {target_table} target ON target.tenant_id=d.tenant_id
+        WHERE d.tenant_id=:tenant AND d.id=:dept AND target.id=:target
+          AND (target.is_active OR NOT :active)
+        ON CONFLICT (tenant_id,department_id,{target_column})
+        DO UPDATE SET is_active=EXCLUDED.is_active, updated_at_utc=now()
+        RETURNING id
+    """), params)
+    if link_id is None:
+        raise NotFound("Department or eligible target not found", code="department_link_target_not_found")
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="ops.department_link_saved", target_type="department", target_id=department_id,
+        details={"kind": body.kind, "target_id": str(body.target_id), "is_active": body.is_active},
+    )
+    await uow.commit()
+    return {"id": link_id, "is_active": body.is_active}
 
 
 @router.get("/eligibility")
@@ -171,6 +243,7 @@ async def list_eligibility(
 ) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.ELIGIBILITY_MANAGE)
+    scopes = await load_scopes(principal,uow,perm.ELIGIBILITY_MANAGE)
     if not await _ops_table(uow, "staff_service_links"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     clauses = ["ssl.tenant_id = :tenant_id"]
@@ -206,7 +279,8 @@ async def list_eligibility(
             "practitioner_name": r["practitioner_name"],
             "is_active": r["is_active"],
         }
-        for r in result.mappings().all()
+        for r in filter_rows_by_scope(scopes, [dict(row) for row in result.mappings().all()],
+                                      provider_key="bookable_resource_id")
     ]
     # Practitioners with a mapping row — needed so first-time service links can be created.
     mappings = await uow.session.execute(
@@ -229,9 +303,11 @@ async def list_eligibility(
             "bookable_resource_id": str(r["bookable_resource_id"]),
             "practitioner_name": r["practitioner_name"],
         }
-        for r in mappings.mappings().all()
+        for r in filter_rows_by_scope(scopes, [dict(row, service_id=service_id) for row in mappings.mappings().all()],
+                                      provider_key="bookable_resource_id")
     ]
-    return {"items": items, "available_mappings": available_mappings}
+    return {"items": items, "available_mappings": available_mappings,
+            "can_map_practitioners": SqlPermissionService(uow.session).is_unrestricted(scopes)}
 
 
 @router.post("/eligibility")
@@ -240,6 +316,16 @@ async def upsert_eligibility(principal: Principal, uow: Uow, body: EligibilityIn
     require(granted, perm.ELIGIBILITY_MANAGE)
     if not await _ops_table(uow, "staff_service_links"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    target = await uow.session.scalar(text("""
+        SELECT mapping.bookable_resource_id FROM staff_practitioner_resources mapping
+        JOIN services s ON s.tenant_id=mapping.tenant_id AND s.id=:service
+        WHERE mapping.tenant_id=:tenant AND mapping.id=:mapping AND (NOT :active OR (s.is_active AND mapping.is_active))
+    """), {"service":body.service_id,"tenant":principal.claims.tenant_id,
+           "mapping":body.practitioner_mapping_id,"active":body.is_active})
+    if target is None:
+        raise NotFound("Practitioner or service not available",code="department_link_target_not_found")
+    require_object_scope(await load_scopes(principal,uow,perm.ELIGIBILITY_MANAGE),
+                         service_id=body.service_id,provider_resource_id=target)
     now = datetime.now(timezone.utc)
     link_id = new_uuid7()
     await uow.session.execute(
@@ -271,6 +357,59 @@ async def upsert_eligibility(principal: Principal, uow: Uow, body: EligibilityIn
         "service_id": str(body.service_id),
         "is_active": body.is_active,
     }
+
+
+class PractitionerMappingIn(BaseModel):
+    staff_profile_id: UUID
+    resource_id: UUID
+
+
+@router.get("/practitioner-mapping-options")
+async def practitioner_mapping_options(principal: Principal, uow: Uow) -> dict:
+    require_object_scope(await load_scopes(principal,uow,perm.ELIGIBILITY_MANAGE))
+    if not await _ops_table(uow, "staff_practitioner_resources"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    params = {"tenant": principal.claims.tenant_id}
+    staff = (await uow.session.execute(text("""
+        SELECT s.id, concat_ws(' ', p.first_name,p.last_name) AS label FROM staff_profiles s
+        JOIN tenant_persons p ON p.tenant_id=s.tenant_id AND p.id=s.person_id
+        WHERE s.tenant_id=:tenant AND s.is_active AND s.staff_kind='PRACTITIONER'
+          AND NOT EXISTS (SELECT 1 FROM staff_practitioner_resources m WHERE m.tenant_id=s.tenant_id AND m.staff_profile_id=s.id)
+        ORDER BY label,s.id
+    """), params)).mappings().all()
+    resources = (await uow.session.execute(text("""
+        SELECT r.id,r.resource_name AS label FROM bookable_resources r
+        WHERE r.tenant_id=:tenant AND r.is_active AND r.resource_type='PRACTITIONER'
+          AND NOT EXISTS (SELECT 1 FROM staff_practitioner_resources m WHERE m.tenant_id=r.tenant_id AND m.bookable_resource_id=r.id)
+        ORDER BY label,r.id
+    """), params)).mappings().all()
+    return {"staff": [dict(row) for row in staff], "resources": [dict(row) for row in resources]}
+
+
+@router.post("/practitioner-mappings")
+async def connect_practitioner_resource(principal: Principal, uow: Uow, body: PractitionerMappingIn) -> dict:
+    require_object_scope(await load_scopes(principal,uow,perm.ELIGIBILITY_MANAGE))
+    if not await _ops_table(uow, "staff_practitioner_resources"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    tenant = principal.claims.tenant_id
+    link_id = await uow.session.scalar(text("""
+        INSERT INTO staff_practitioner_resources (id,tenant_id,staff_profile_id,bookable_resource_id,
+            is_active,created_at_utc,updated_at_utc)
+        SELECT :id,s.tenant_id,s.id,r.id,true,now(),now()
+        FROM staff_profiles s JOIN bookable_resources r ON r.tenant_id=s.tenant_id
+        WHERE s.tenant_id=:tenant AND s.id=:staff AND r.id=:resource AND s.is_active AND r.is_active
+          AND s.staff_kind='PRACTITIONER' AND r.resource_type='PRACTITIONER'
+        ON CONFLICT DO NOTHING RETURNING id
+    """), {"id":new_uuid7(),"tenant":tenant,"staff":body.staff_profile_id,"resource":body.resource_id})
+    if link_id is None:
+        raise Conflict("An eligible staff profile or unused practitioner resource is required",code="practitioner_mapping_conflict")
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+        operation="ops.practitioner_mapped",target_type="staff_profile",target_id=body.staff_profile_id,
+        details={"resource_id":str(body.resource_id),"mapping_id":str(link_id)},
+    )
+    await uow.commit()
+    return {"id":link_id}
 
 
 async def _inventory_access(principal: Principal, uow: Uow, *, write: bool = False) -> None:

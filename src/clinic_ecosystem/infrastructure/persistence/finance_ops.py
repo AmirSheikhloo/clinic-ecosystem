@@ -1056,46 +1056,100 @@ class SqlFinanceOps:
             "allocation_id": row["allocation_id"],
         }
 
+    async def outstanding_posted_irr(
+        self, *, tenant_id: UUID, cutoff: datetime, department_ids: set[UUID] | None = None,
+    ) -> str:
+        """Current posted receivables, including documents issued before the selected day."""
+        params = {"tenant_id": tenant_id, "cutoff": cutoff}
+        scope_sql = _finance_document_department_filter(department_ids, params)
+        return str(await self._session.scalar(text(f"""
+            WITH documents AS (
+                SELECT i.id FROM invoice_documents i
+                WHERE i.tenant_id=:tenant_id AND i.status='POSTED' AND i.posted_at_utc<:cutoff {scope_sql}
+            ), charges AS (
+                SELECT l.invoice_id, SUM(l.patient_payable_amount) AS amount
+                FROM invoice_lines l JOIN documents d ON d.id=l.invoice_id
+                WHERE l.tenant_id=:tenant_id AND l.line_status='ACTIVE' GROUP BY l.invoice_id
+            ), adjustments AS (
+                SELECT a.invoice_id, SUM(a.patient_delta_irr) AS amount
+                FROM financial_adjustments a JOIN documents d ON d.id=a.invoice_id
+                WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
+            ), allocations AS (
+                SELECT a.invoice_id, SUM(CASE a.allocation_kind
+                    WHEN 'APPLY' THEN a.amount_irr WHEN 'REVERSE' THEN -a.amount_irr ELSE 0 END) AS amount
+                FROM receipt_allocations a JOIN documents d ON d.id=a.invoice_id
+                WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
+            )
+            SELECT COALESCE(SUM(GREATEST(0, c.amount+COALESCE(x.amount,0)-COALESCE(a.amount,0))),0)::text
+            FROM charges c LEFT JOIN adjustments x ON x.invoice_id=c.invoice_id
+            LEFT JOIN allocations a ON a.invoice_id=c.invoice_id
+        """), params))
+
+    async def booked_charge_context(
+        self, *, tenant_id: UUID, patient_id: UUID, appointment_ids: list[UUID],
+    ) -> dict[UUID, dict[str, Any]]:
+        if not appointment_ids:
+            return {}
+        rows = (await self._session.execute(text("""
+            SELECT a.id, a.department_id, a.service_id, ARRAY(
+                SELECT ar.resource_id FROM appointment_resource_allocations ar
+                JOIN bookable_resources r ON r.tenant_id=ar.tenant_id AND r.id=ar.resource_id
+                WHERE ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id AND r.resource_type='PRACTITIONER'
+                ORDER BY ar.resource_id
+            ) AS practitioners
+            FROM appointments a
+            WHERE a.tenant_id=:tenant_id AND a.beneficiary_patient_id=:patient_id AND a.id=ANY(:appointment_ids)
+        """), {"tenant_id": tenant_id, "patient_id": patient_id,
+                "appointment_ids": appointment_ids})).mappings().all()
+        return {row["id"]: dict(row) for row in rows}
+
     async def financial_summary(
         self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime,
         include_method_breakdown: bool = False,
+        department_ids: set[UUID] | None = None,
     ) -> dict[str, Any]:
+        params = {"tenant_id": tenant_id, "start_at": start_at_utc, "end_at": end_at_utc}
+        invoice_scope = _finance_document_department_filter(department_ids, params)
+        cash_scope = "AND mv.department_id=ANY(:department_ids)" if department_ids is not None else ""
         inv = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT
                   COUNT(*) FILTER (WHERE status = 'POSTED') AS posted_count,
                   COUNT(*) FILTER (WHERE status = 'DRAFT') AS draft_count
-                FROM invoice_documents
+                FROM invoice_documents i
                 WHERE tenant_id = :tenant_id
                   AND created_at_utc >= :start_at AND created_at_utc < :end_at
+                  {invoice_scope}
                 """
             ),
-            {"tenant_id": tenant_id, "start_at": start_at_utc, "end_at": end_at_utc},
+            params,
         )
         receipts = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT COALESCE(SUM(amount_irr), 0) AS receipt_total,
                        COUNT(*) AS receipt_count
-                FROM payment_receipts
+                FROM payment_receipts mv
                 WHERE tenant_id = :tenant_id
                   AND occurred_at_utc >= :start_at AND occurred_at_utc < :end_at
+                  {cash_scope}
                 """
             ),
-            {"tenant_id": tenant_id, "start_at": start_at_utc, "end_at": end_at_utc},
+            params,
         )
         refunds = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT COALESCE(SUM(amount_irr), 0) AS refund_total,
                        COUNT(*) AS refund_count
-                FROM clinic_payment_refunds
+                FROM clinic_payment_refunds mv
                 WHERE tenant_id = :tenant_id
                   AND occurred_at_utc >= :start_at AND occurred_at_utc < :end_at
+                  {cash_scope}
                 """
             ),
-            {"tenant_id": tenant_id, "start_at": start_at_utc, "end_at": end_at_utc},
+            params,
         )
         i = inv.mappings().one()
         r = receipts.mappings().one()
@@ -1114,7 +1168,21 @@ class SqlFinanceOps:
             rows = await self._session.execute(text(f"""
                 SELECT {method} AS method, SUM(pr.amount_irr) AS amount_irr, COUNT(*) AS count
                 FROM {source} pr WHERE pr.tenant_id=:tenant_id AND pr.occurred_at_utc>=:start_at AND pr.occurred_at_utc<:end_at
+                {cash_scope.replace('mv.', 'pr.')}
                 GROUP BY {method} ORDER BY {method}
-            """), {"tenant_id":tenant_id,"start_at":start_at_utc,"end_at":end_at_utc})
+            """), params)
             result["receipt_methods"] = [{"method":row["method"],"amount_irr":int(row["amount_irr"]),"count":int(row["count"])} for row in rows.mappings().all()]
         return result
+
+
+def _finance_document_department_filter(department_ids: set[UUID] | None, params: dict) -> str:
+    if department_ids is None:
+        return ""
+    params["department_ids"] = list(department_ids)
+    return """
+        AND i.department_id=ANY(:department_ids)
+        AND NOT EXISTS (
+            SELECT 1 FROM invoice_lines l WHERE l.tenant_id=i.tenant_id AND l.invoice_id=i.id
+              AND l.line_status='ACTIVE' AND NOT (COALESCE(l.department_id,i.department_id)=ANY(:department_ids))
+        )
+    """

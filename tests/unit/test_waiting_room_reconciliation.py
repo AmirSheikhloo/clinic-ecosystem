@@ -46,8 +46,8 @@ def test_dashboard_summary_does_not_call_unscoped_physical_waiting() -> None:
     assert 'appointments["waiting_checked_in"]' in summary_src
 
 
-def test_status_and_unique_patient_counts_pass_service_ids() -> None:
+def test_status_and_unique_patient_counts_pass_appointment_scopes() -> None:
     src = _overview_source()
-    assert "service_ids=allowed_services" in src
+    assert "appt_scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)" in src
     # Both status counts and unique patients must be scoped like ops metrics.
-    assert src.count("service_ids=allowed_services") >= 4
+    assert src.count("scopes=appt_scopes") >= 4

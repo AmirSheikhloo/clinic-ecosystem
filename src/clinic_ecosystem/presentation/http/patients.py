@@ -34,6 +34,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_uow,
     require_permission,
 )
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 
 router = APIRouter(prefix="/api/v1/patients", tags=["patients"])
 
@@ -129,6 +130,7 @@ async def register_patient(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
 ) -> PatientResponse:
     await require_permission(PATIENTS_REGISTER, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_REGISTER))
     first, last = body.first_name.strip(), body.last_name.strip()
     if not first or not last:
         raise HTTPException(
@@ -290,6 +292,7 @@ async def lookup_by_identifier(
 ) -> IdentifierLookupResponse:
     """Exact official-identifier lookup. Body-only — never put raw IDs in URLs."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_SEARCH))
     kind = body.id_type.strip().upper()
     if kind not in _DEFAULT_AUTHORITY:
         raise HTTPException(
@@ -331,6 +334,7 @@ async def lookup_by_phone(
 ) -> PatientListResponse:
     """Shared-phone search. Body-only — never put raw phones in query strings."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_SEARCH))
     try:
         keys = load_pii_keys()
     except CryptoUnavailable:
@@ -375,6 +379,7 @@ async def search_patients(
 ) -> PatientListResponse:
     """Name/dossier text search only. Official IDs and phones use POST lookup routes."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_SEARCH))
     name_q = (q or "").strip()
     if not name_q:
         raise HTTPException(

@@ -10,6 +10,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope, appointment_scope_predicate
+
 from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 
 _PROFILE_SELECT = """
@@ -236,7 +238,8 @@ class SqlPatientRegistry:
         )
 
     async def appointment_history(
-        self, *, tenant_id: UUID, patient_profile_id: UUID, limit: int, offset: int
+        self, *, tenant_id: UUID, patient_profile_id: UUID, limit: int, offset: int,
+        scopes: list[PermissionScope] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         params = {
             "tenant_id": tenant_id,
@@ -244,22 +247,25 @@ class SqlPatientRegistry:
             "limit": limit,
             "offset": offset,
         }
+        scope_sql = appointment_scope_predicate(scopes, params)
         total = await self._session.execute(
             text(
-                "SELECT count(*) FROM appointments "
-                "WHERE tenant_id = :tenant_id AND beneficiary_patient_id = :patient_id"
+                "SELECT count(*) FROM appointments a "
+                "WHERE a.tenant_id = :tenant_id AND a.beneficiary_patient_id = :patient_id "
+                f"AND ({scope_sql})"
             ),
             params,
         )
         rows = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT a.id AS appointment_id, a.status, a.booking_channel,
                        a.scheduled_start_at_utc, a.scheduled_end_at_utc,
                        s.id AS service_id, s.service_name
                 FROM appointments a
                 JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
                 WHERE a.tenant_id = :tenant_id AND a.beneficiary_patient_id = :patient_id
+                  AND ({scope_sql})
                 ORDER BY a.scheduled_start_at_utc DESC, a.id
                 LIMIT :limit OFFSET :offset
                 """

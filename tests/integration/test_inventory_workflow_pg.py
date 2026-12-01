@@ -1,8 +1,10 @@
 """Real PG15 intake, threshold, FEFO service completion and return evidence."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 
 from tests.integration.beta02_support import make_ops_stack
@@ -166,3 +168,49 @@ def test_inspection_and_versioned_catalog_changes(ops):
     movements = client.get(INVENTORY + f"/items/{item_id}/movements", headers=owner)
     assert movements.status_code == 200
     assert [r["quantity_delta"] for r in movements.json()["items"]] == ["-3", "3"]
+
+
+def test_previously_received_expired_lot_can_be_discarded_but_not_released(ops):
+    owner = ops.owner()
+    client = ops.client
+    code = "EXPIRED-" + uuid4().hex[:8]
+    created = client.post(INVENTORY + "/items", headers={**owner,"Idempotency-Key":str(uuid4())}, json={
+        "item_code": code,"item_name":"Synthetic expired lot","unit_code":"EA","quantity_scale":0,
+        "is_lot_tracked":True,"requires_expiry":True,
+    })
+    assert created.status_code == 200, created.text
+    item, lot = UUID(created.json()["id"]), uuid4()
+    tenant, actor = ops.seed.base.tenant_a_id, ops.seed.owner_account_id
+
+    async def seed_older_stock():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(tenant))
+            async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO inventory_lots (id,tenant_id,item_id,lot_code,is_lot_tracked,requires_expiry,
+                        expires_on,lot_status,received_at_utc,created_at_utc,updated_at_utc,aggregate_version)
+                    VALUES ($1,$2,$3,$4,true,true,(now() AT TIME ZONE 'Asia/Tehran')::date-1,
+                            'AVAILABLE',now()-interval '3 days',now()-interval '3 days',now()-interval '3 days',1)
+                """, lot, tenant, item, code)
+                await conn.execute("""
+                    INSERT INTO stock_movements (id,tenant_id,item_id,lot_id,movement_kind,quantity_delta,quantity_scale,
+                        reason_code,operator_user_id,actor_type,actor_id,correlation_id,occurred_at_utc,created_at_utc)
+                    VALUES ($1,$2,$3,$4,'PURCHASE_RECEIPT',2,0,'SYNTHETIC_OLDER_INTAKE',$5,'STAFF_USER',$5,$6,
+                        now()-interval '3 days',now()-interval '3 days')
+                """, uuid4(), tenant, item, lot, actor, uuid4())
+        finally:
+            await conn.close()
+
+    asyncio.run(seed_older_stock())
+    body = {"item_id":str(item),"lot_id":str(lot),"reason_code":"EXPIRED_INSPECTION"}
+    assert client.post(INVENTORY+"/quarantine",headers={**owner,"Idempotency-Key":str(uuid4())},json=body).status_code == 200
+    for disposition, code_expected in (("RELEASE",409),("DISCARD",200)):
+        result = client.post(INVENTORY+"/inspect",headers={**owner,"Idempotency-Key":str(uuid4())},
+                             json={**body,"disposition":disposition})
+        assert result.status_code == code_expected, result.text
+        if disposition == "RELEASE":
+            assert result.json()["error"] == "inventory_expiry_invalid"
+    movements = client.get(INVENTORY+f"/items/{item}/movements",headers=owner).json()["items"]
+    assert sum(int(row["quantity_delta"]) for row in movements) == 0

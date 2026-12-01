@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from clinic_ecosystem.infrastructure.persistence.finance_ops import (
     NO_RECORDED_APPOINTMENT_FINANCE_SQL,
 )
+from clinic_ecosystem.infrastructure.persistence.permissions import (
+    PermissionScope, SqlPermissionService, appointment_scope_predicate,
+)
 from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 
 
@@ -19,32 +22,50 @@ class SqlOverviewQueries:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def department_activity(
+        self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime,
+        appointment_scopes: list[PermissionScope], department_scopes: list[PermissionScope],
+    ) -> list[dict[str, Any]]:
+        params = {"tenant": tenant_id, "start": start_at_utc, "end": end_at_utc}
+        if not SqlPermissionService(self._session).is_unrestricted(department_scopes):
+            params["departments"] = [scope.department_id for scope in department_scopes
+                if scope.department_id and scope.service_id is None and scope.provider_resource_id is None]
+        department_sql = "d.id=ANY(:departments) AND" if "departments" in params else ""
+        appointment_sql = appointment_scope_predicate(appointment_scopes, params)
+        rows = (await self._session.execute(text(f"""
+            SELECT d.id, d.department_name, d.is_active, COUNT(a.id) AS scheduled,
+                   COUNT(*) FILTER (WHERE a.status='CHECKED_IN') AS waiting,
+                   COUNT(*) FILTER (WHERE a.status='COMPLETED') AS completed
+            FROM departments d
+            LEFT JOIN appointments a ON a.tenant_id=d.tenant_id AND a.department_id=d.id
+                AND a.scheduled_start_at_utc>=:start AND a.scheduled_start_at_utc<:end
+                AND ({appointment_sql})
+            WHERE {department_sql} d.tenant_id=:tenant
+            GROUP BY d.id,d.department_name,d.is_active ORDER BY d.department_name,d.id
+        """), params)).mappings().all()
+        return [dict(row) for row in rows]
+
     async def appointment_status_counts(
         self,
         *,
         tenant_id: UUID,
         start_at_utc: datetime,
         end_at_utc: datetime,
-        service_ids: set[UUID] | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> dict[str, int]:
         params: dict[str, Any] = {
             "t": tenant_id,
             "s": start_at_utc,
             "e": end_at_utc,
         }
-        service_clause = ""
-        if service_ids is not None:
-            if not service_ids:
-                return {}
-            service_clause = " AND service_id = ANY(:services)"
-            params["services"] = list(service_ids)
+        scope_predicate = appointment_scope_predicate(scopes, params)
         result = await self._session.execute(
             text(
                 f"""
-                SELECT status, count(*) AS n FROM appointments
+                SELECT status, count(*) AS n FROM appointments a
                 WHERE tenant_id = :t AND scheduled_start_at_utc >= :s
                   AND scheduled_start_at_utc < :e
-                  {service_clause}
+                  AND ({scope_predicate})
                 GROUP BY status
                 """
             ),
@@ -59,7 +80,7 @@ class SqlOverviewQueries:
         start_at_utc: datetime,
         end_at_utc: datetime,
         now_utc: datetime,
-        service_ids: set[UUID] | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> dict[str, int]:
         """Exact dashboard predicates (Task 34 R2).
 
@@ -71,26 +92,13 @@ class SqlOverviewQueries:
           (excludes holds / expired holds)
         - online_unreviewed_count: online CONFIRMED lacking online_booking_reviews (any date)
         """
-        service_clause = ""
         params: dict[str, Any] = {
             "t": tenant_id,
             "s": start_at_utc,
             "e": end_at_utc,
             "now": now_utc,
         }
-        empty = {
-            "today": 0,
-            "upcoming": 0,
-            "needs_status": 0,
-            "cancelled": 0,
-            "online_bookings_today": 0,
-            "online_unreviewed_count": 0,
-        }
-        if service_ids is not None:
-            if not service_ids:
-                return empty
-            service_clause = " AND service_id = ANY(:services)"
-            params["services"] = list(service_ids)
+        scope_predicate = appointment_scope_predicate(scopes, params)
         result = await self._session.execute(
             text(
                 f"""
@@ -104,17 +112,16 @@ class SqlOverviewQueries:
                        OR (status = 'CONFIRMED' AND scheduled_end_at_utc <= :now)
                   ) AS needs_status,
                   count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled
-                FROM appointments
+                FROM appointments a
                 WHERE tenant_id = :t
                   AND scheduled_start_at_utc >= :s
                   AND scheduled_start_at_utc < :e
-                  {service_clause}
+                  AND ({scope_predicate})
                 """
             ),
             params,
         )
         row = result.mappings().one()
-        online_service_clause = service_clause.replace("service_id", "a.service_id")
         online_today_n = await self.scalar_count(
             f"""
             SELECT count(*) FROM appointments a
@@ -123,7 +130,7 @@ class SqlOverviewQueries:
               AND a.status = 'CONFIRMED'
               AND a.created_at_utc >= :s
               AND a.created_at_utc < :e
-              {online_service_clause}
+              AND ({scope_predicate})
             """,
             params,
         )
@@ -144,7 +151,7 @@ class SqlOverviewQueries:
                     WHERE r.tenant_id = a.tenant_id
                       AND r.appointment_id = a.id
                   )
-                  {online_service_clause}
+                  AND ({scope_predicate})
                 """,
                 params,
             )
@@ -156,7 +163,7 @@ class SqlOverviewQueries:
                 WHERE a.tenant_id = :t
                   AND a.booking_channel IN ('ONLINE_WEB', 'ONLINE_BOT')
                   AND a.status = 'CONFIRMED'
-                  {online_service_clause}
+                  AND ({scope_predicate})
                 """,
                 params,
             )
@@ -180,7 +187,7 @@ class SqlOverviewQueries:
         q: str | None,
         limit: int,
         offset: int,
-        service_ids: set[UUID] | None = None,
+        scopes: list[PermissionScope] | None = None,
         online_review: str | None = None,
         booking_channel: str | None = None,
         gender: str | None = None,
@@ -224,12 +231,7 @@ class SqlOverviewQueries:
             "limit": limit,
             "offset": offset,
         }
-        service_clause = ""
-        if service_ids is not None:
-            if not service_ids:
-                return [], 0
-            service_clause = " AND a.service_id = ANY(:services)"
-            params["services"] = list(service_ids)
+        service_clause = " AND (" + appointment_scope_predicate(scopes, params) + ")"
         if service_id is not None:
             service_clause += " AND a.service_id = :service_id"
             params["service_id"] = service_id
@@ -575,7 +577,7 @@ class SqlOverviewQueries:
         tenant_id: UUID,
         start_at_utc: datetime,
         end_at_utc: datetime,
-        service_ids: set[UUID] | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> int:
         """Distinct patients with ≥1 appointment in range (≠ appointment total)."""
         params: dict[str, Any] = {
@@ -583,18 +585,13 @@ class SqlOverviewQueries:
             "s": start_at_utc,
             "e": end_at_utc,
         }
-        service_clause = ""
-        if service_ids is not None:
-            if not service_ids:
-                return 0
-            service_clause = " AND service_id = ANY(:services)"
-            params["services"] = list(service_ids)
+        scope_predicate = appointment_scope_predicate(scopes, params)
         return await self.scalar_count(
             f"""
-            SELECT count(DISTINCT beneficiary_patient_id) FROM appointments
+            SELECT count(DISTINCT beneficiary_patient_id) FROM appointments a
             WHERE tenant_id = :t AND scheduled_start_at_utc >= :s
               AND scheduled_start_at_utc < :e
-              {service_clause}
+              AND ({scope_predicate})
             """,
             params,
         )

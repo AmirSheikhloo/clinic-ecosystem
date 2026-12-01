@@ -26,13 +26,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_authenticated_principal,
     get_uow,
 )
-from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
-from clinic_ecosystem.presentation.http.scope_access import (
-    filter_rows_by_scope,
-    load_scopes,
-    require_object_scope,
-    scope_service_ids,
-)
+from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
 
 router = APIRouter(prefix="/api/v1/appointments", tags=["appointment-admin"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
@@ -205,11 +199,6 @@ async def calendar(
     empty_agg = build_calendar_aggregates([], period=period)
     if not scopes:
         return {"items": [], "truncated": False, "limit": limit, "aggregates": empty_agg}
-    allowed_services = scope_service_ids(scopes)
-    if allowed_services is not None and len(allowed_services) == 0:
-        return {"items": [], "truncated": False, "limit": limit, "aggregates": empty_agg}
-    if service_id is not None and allowed_services is not None and service_id not in allowed_services:
-        return {"items": [], "truncated": False, "limit": limit, "aggregates": empty_agg}
     if status_filter and status_filter not in CALENDAR_STATUSES:
         raise ValidationFailed("Unknown status filter", code="invalid_status")
     validate_management_channel_filters(booking_channel, capacity_pool)
@@ -222,14 +211,12 @@ async def calendar(
         booking_channel=booking_channel,
         capacity_pool=capacity_pool,
         limit=2000,
+        scopes=scopes,
     )
-    scoped = filter_rows_by_scope(scopes, [dict(r) for r in rows])
-    if allowed_services is not None:
-        scoped = [r for r in scoped if r.get("service_id") in allowed_services]
-    aggregates = build_calendar_aggregates(scoped, period=period)
-    truncated = len(scoped) > limit or len(rows) >= 2000
+    aggregates = build_calendar_aggregates(rows, period=period)
+    truncated = len(rows) > limit
     return {
-        "items": [_item(r) for r in scoped[:limit]],
+        "items": [_item(r) for r in rows[:limit]],
         "truncated": truncated,
         "limit": limit,
         "aggregates": aggregates,
@@ -279,40 +266,24 @@ async def management_list(
         booking_channel=booking_channel,
         capacity_pool=capacity_pool,
     )
-    # Unrestricted ALL scopes: authoritative SQL count + true OFFSET pagination.
-    if SqlPermissionService(session=None).is_unrestricted(scopes):  # type: ignore[arg-type]
-        total = await admin.count_calendar(
-            tenant_id=tenant_id,
-            start_at_utc=start,
-            end_at_utc=end,
-            service_id=service_id,
-            resource_id=resource_id,
-            status=status_filter,
-            patient_profile_id=patient_profile_id,
-            q=term,
-            booking_channel=booking_channel,
-            capacity_pool=capacity_pool,
-        )
-        rows = await admin.list_calendar(**list_kwargs, limit=limit, offset=offset)
-        page = [dict(r) for r in rows]
-        return {
-            "items": [_item(r) for r in page],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-            "truncated": (offset + len(page)) < total,
-        }
-    # Restricted FILTER scopes: fetch bounded window, filter, then slice.
-    fetch_limit = min(2000, max(limit + offset, limit) * 4)
-    rows = await admin.list_calendar(**list_kwargs, limit=fetch_limit, offset=0)
-    # SQL already applies channel/pool; keep helper as a defensive post-filter.
-    scoped = apply_management_channel_filters(
-        filter_rows_by_scope(scopes, [dict(r) for r in rows]),
+    total = await admin.count_calendar(
+        tenant_id=tenant_id,
+        start_at_utc=start,
+        end_at_utc=end,
+        service_id=service_id,
+        resource_id=resource_id,
+        status=status_filter,
+        patient_profile_id=patient_profile_id,
+        q=term,
+        booking_channel=booking_channel,
+        capacity_pool=capacity_pool,
+        scopes=scopes,
+    )
+    page = apply_management_channel_filters(
+        await admin.list_calendar(**list_kwargs, limit=limit, offset=offset, scopes=scopes),
         booking_channel=booking_channel,
         capacity_pool=capacity_pool,
     )
-    total = len(scoped)
-    page = scoped[offset : offset + limit]
     return {
         "items": [_item(r) for r in page],
         "total": total,
@@ -345,12 +316,12 @@ async def upcoming(
     rows = await SqlAppointmentAdmin(uow.session).list_upcoming(
         tenant_id=principal.claims.tenant_id,
         now=datetime.now(timezone.utc),
-        limit=min(500, limit * 4),
+        limit=limit,
+        scopes=scopes,
         day_start_at_utc=day_start,
         day_end_at_utc=day_end,
     )
-    scoped = filter_rows_by_scope(scopes, [dict(r) for r in rows])
-    return {"items": [_item(r) for r in scoped[:limit]], "limit": limit}
+    return {"items": [_item(r) for r in rows], "limit": limit}
 
 
 @router.get("/waiting-room")
@@ -370,19 +341,19 @@ async def waiting_room(
     start, end = _parse_range(start_at_utc, end_at_utc)
     admin = SqlAppointmentAdmin(uow.session)
     tenant_id = principal.claims.tenant_id
-    fetch_limit = min(2000, max(limit + offset, limit) * 4)
-    rows = await admin.list_calendar(
+    total = await admin.count_calendar(
+        tenant_id=tenant_id, start_at_utc=start, end_at_utc=end, status="CHECKED_IN", scopes=scopes,
+    )
+    page = await admin.list_calendar(
         tenant_id=tenant_id,
         start_at_utc=start,
         end_at_utc=end,
         status="CHECKED_IN",
         sort="time",
-        limit=fetch_limit,
-        offset=0,
+        limit=limit,
+        offset=offset,
+        scopes=scopes,
     )
-    scoped = filter_rows_by_scope(scopes, [dict(r) for r in rows])
-    total = len(scoped)
-    page = scoped[offset : offset + limit]
     return {
         "items": [_item(r) for r in page],
         "total": total,
@@ -401,11 +372,21 @@ async def appointment_details(
     scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_VIEW_DETAILS)
     admin = SqlAppointmentAdmin(uow.session)
     tenant_id = principal.claims.tenant_id
-    row = await admin.get_appointment(tenant_id=tenant_id, appointment_id=appointment_id)
+    row = await admin.get_appointment(tenant_id=tenant_id, appointment_id=appointment_id, scopes=scopes)
     if row is None:
         raise NotFound("Appointment not found", code="appointment_not_found")
-    require_object_scope(scopes, service_id=row.get("service_id"))
     allocations = await admin.get_allocations(tenant_id=tenant_id, appointment_id=appointment_id)
+    action_permissions = {
+        perm.APPOINTMENTS_CANCEL, perm.APPOINTMENTS_RESCHEDULE, perm.APPOINTMENTS_CHECK_IN,
+        perm.APPOINTMENTS_COMPLETE, perm.APPOINTMENTS_MARK_NO_SHOW, perm.APPOINTMENTS_CORRECT_STATUS,
+    }
+    allowed_actions = {
+        permission for permission in granted & action_permissions
+        if await admin.has_appointment_scope(
+            tenant_id=tenant_id, appointment_id=appointment_id,
+            scopes=await load_scopes(principal, uow, permission),
+        )
+    }
     requirements = await SqlResourcesCatalogRepository(
         uow.session
     ).list_requirements_for_service(tenant_id=tenant_id, service_id=row["service_id"])
@@ -485,23 +466,31 @@ async def appointment_details(
         ],
         "missing_required_resources": missing_required,
         "can_cancel": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
-            and perm.APPOINTMENTS_CANCEL in granted,
+            and perm.APPOINTMENTS_CANCEL in allowed_actions,
         "can_reschedule": manual and status_now == "CONFIRMED"
-            and perm.APPOINTMENTS_RESCHEDULE in granted,
+            and perm.APPOINTMENTS_RESCHEDULE in allowed_actions,
         "can_check_in": manual and status_now == "CONFIRMED"
-            and perm.APPOINTMENTS_CHECK_IN in granted,
+            and perm.APPOINTMENTS_CHECK_IN in allowed_actions,
         "can_complete": manual and status_now == "CHECKED_IN"
-            and perm.APPOINTMENTS_COMPLETE in granted,
+            and perm.APPOINTMENTS_COMPLETE in allowed_actions,
         "can_mark_no_show": manual and status_now == "CONFIRMED"
-            and perm.APPOINTMENTS_MARK_NO_SHOW in granted,
+            and perm.APPOINTMENTS_MARK_NO_SHOW in allowed_actions,
         "can_correct_outcome": manual
             and correction_eligible(status_now)
-            and perm.APPOINTMENTS_CORRECT_STATUS in granted,
+            and perm.APPOINTMENTS_CORRECT_STATUS in allowed_actions,
         "can_correct_to_confirmed": manual
             and correction_eligible(status_now)
-            and perm.APPOINTMENTS_CORRECT_STATUS in granted
+            and perm.APPOINTMENTS_CORRECT_STATUS in allowed_actions
             and datetime.now(timezone.utc) < row["scheduled_start_at_utc"],
     }
+
+
+async def _require_appointment_permission(principal: Principal, uow: Uow, appointment_id: UUID, permission: str) -> None:
+    if not await SqlAppointmentAdmin(uow.session).has_appointment_scope(
+        tenant_id=principal.claims.tenant_id, appointment_id=appointment_id,
+        scopes=await load_scopes(principal, uow, permission),
+    ):
+        deny()
 
 
 async def _idempotent_lifecycle(
@@ -517,6 +506,7 @@ async def _idempotent_lifecycle(
     action,
 ) -> dict:
     require(await load_granted(principal, uow), permission)
+    await _require_appointment_permission(principal, uow, appointment_id, permission)
     expected = parse_if_match(if_match)
     key = validate_key(idempotency_key)
     actor = actor_of(principal)
@@ -546,6 +536,7 @@ async def cancel_appointment(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> dict:
     require(await load_granted(principal, uow), perm.APPOINTMENTS_CANCEL)
+    await _require_appointment_permission(principal, uow, appointment_id, perm.APPOINTMENTS_CANCEL)
     expected = parse_if_match(if_match)
     key = validate_key(idempotency_key)
     actor = actor_of(principal)
@@ -639,6 +630,7 @@ async def correct_appointment_status(
     """
     granted = await load_granted(principal, uow)
     require(granted, perm.APPOINTMENTS_CORRECT_STATUS)
+    await _require_appointment_permission(principal, uow, appointment_id, perm.APPOINTMENTS_CORRECT_STATUS)
     expected = parse_if_match(if_match)
     key = validate_key(idempotency_key)
     actor = actor_of(principal)
@@ -687,6 +679,7 @@ async def reschedule_appointment(
 ) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.APPOINTMENTS_RESCHEDULE)
+    await _require_appointment_permission(principal, uow, appointment_id, perm.APPOINTMENTS_RESCHEDULE)
     expected = parse_if_match(if_match)
     key = validate_key(idempotency_key)
     start = _aware_utc(body.start_at_utc, "start_at_utc")

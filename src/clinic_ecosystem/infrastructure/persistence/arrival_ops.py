@@ -157,6 +157,10 @@ class SqlArrivalOps:
         visit_row = visit.mappings().one_or_none()
         visit_id = visit_row["visit_id"] if visit_row else None
         if department_id is None:
+            department_id = await self._session.scalar(text("""
+                SELECT department_id FROM appointments WHERE tenant_id=:tenant_id AND id=:appointment_id
+            """), {"tenant_id": tenant_id, "appointment_id": appointment_id})
+        if department_id is None:
             dept = await self._session.execute(
                 text(
                     """

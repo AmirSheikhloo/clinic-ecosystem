@@ -182,3 +182,31 @@ def test_performance_keeps_departments_separate(ops):
         "start_at_utc":start.isoformat(),"end_at_utc":(datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()})
     assert report.status_code == 200, report.text
     assert {row["group_id"]:row["outstanding_irr"] for row in report.json()["items"]} == dict(zip(ids,("1200","3400")))
+
+    async def restrict_manager_to_first_department():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(seed.tenant_a_id))
+            grant = await conn.fetchval("""
+                SELECT id FROM role_permission_assignments WHERE tenant_id=$1 AND role_id=$2
+                    AND permission_code='BETA02_FINANCE_SUMMARY'
+            """, seed.tenant_a_id, ops.seed.role_manager_id)
+            await conn.execute("DELETE FROM role_permission_scopes WHERE tenant_id=$1 AND role_permission_assignment_id=$2",
+                               seed.tenant_a_id, grant)
+            await conn.execute("""
+                INSERT INTO role_permission_scopes (id,tenant_id,role_permission_assignment_id,scope_mode,
+                    department_id,created_by_user_id,created_at_utc)
+                VALUES ($1,$2,$3,'FILTER',$4,$5,now())
+            """, uuid4(), seed.tenant_a_id, grant, ids[0], ops.seed.owner_account_id)
+        finally:
+            await conn.close()
+
+    asyncio.run(restrict_manager_to_first_department())
+    manager = ops.manager()
+    period = {"start_at_utc":start.isoformat(),"end_at_utc":(datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()}
+    dashboard = client.get("/api/v1/dashboard/summary",headers=manager,params=period)
+    assert dashboard.status_code == 200, dashboard.text
+    finance = dashboard.json()["finance"]
+    assert finance["department_scoped"] is True and finance["posted_invoices"] == 1 and finance["outstanding_irr"] == "1200"
+    assert client.get(FINANCE+"/performance",headers=manager,params=period).status_code == 403

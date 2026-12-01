@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope, appointment_scope_predicate
 
 @dataclass(frozen=True, slots=True)
 class AppointmentListItem:
@@ -37,6 +38,7 @@ class SqlAppointmentQueryRepository:
         end_at_utc: datetime,
         limit: int = 200,
         status: str | None = None,
+        scopes: list[PermissionScope] | None = None,
     ) -> list[AppointmentListItem]:
         where = [
             "a.tenant_id = :tenant_id",
@@ -49,6 +51,7 @@ class SqlAppointmentQueryRepository:
             "end_at": end_at_utc,
             "limit": limit,
         }
+        where.append(appointment_scope_predicate(scopes, params))
         if status is not None:
             where.append("a.status = :status")
             params["status"] = status
@@ -106,6 +109,7 @@ class SqlAppointmentQueryRepository:
         start_at_utc: datetime,
         end_at_utc: datetime,
         limit: int = 200,
+        scopes: list[PermissionScope] | None = None,
     ) -> list[AppointmentListItem]:
         """CHECKED_IN appointments whose scheduled start falls in the Tehran day window."""
         return await self.list_in_range(
@@ -114,4 +118,5 @@ class SqlAppointmentQueryRepository:
             end_at_utc=end_at_utc,
             limit=limit,
             status="CHECKED_IN",
+            scopes=scopes,
         )
