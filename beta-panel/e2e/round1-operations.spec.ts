@@ -19,10 +19,14 @@ test("finance custom Jalali range and dashboard report read recorded facts", asy
   const report = await (await response).json();
   expect(Array.isArray(report.items)).toBe(true);
   await expect(page.getByRole("heading",{name:"گردش نقدی و پرداخت بر اساس زمان تراکنش"})).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button",{name:"خروجی عملکرد CSV"}).click();
+  expect((await download).suggestedFilename()).toBe("clinic-performance-irr.csv");
   await page.getByTestId("finance-performance").screenshot({path:test.info().outputPath("finance-performance.png")});
   await page.goto("/dashboard");
   await expect(page.getByTestId("dashboard-financial-today")).toBeVisible();
   await expect(page.getByRole("heading",{name:"بیماران جدید امروز"})).toBeVisible();
+  await expect(page.getByTestId("dashboard-finance-comparison")).toContainText("ناخالص بازهٔ هم‌طول قبلی");
   await page.getByTestId("dashboard-role-details").screenshot({path:test.info().outputPath("management-dashboard.png")});
 });
 

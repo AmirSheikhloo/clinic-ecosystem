@@ -11,6 +11,7 @@ import { useApiQuery } from "@/lib/use-api-query";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
 import { formatToman } from "@/lib/format/money";
+import { shiftTehranYmd } from "@/lib/tehran";
 import { FinancePerformance } from "@/features/finance/FinancePerformance";
 import { financePeriodBounds } from "@/features/finance/finance-period";
 import type { Summary } from "./types";
@@ -76,7 +77,8 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
     {management && summary?.finance ? <div className="space-y-3">
       <SelectMenu label="بازه عملکرد" value={String(days)} onChange={v=>setDays(Number(v) as 1|7|30)}
         options={[{value:"1",label:"امروز"},{value:"7",label:"7 روز اخیر"},{value:"30",label:"30 روز اخیر"}]} />
-      <FinancePerformance range={financePeriodBounds(today,days)} compact refresh={refresh} />
+      <FinancePerformance range={financePeriodBounds(today,days)}
+        comparisonRange={financePeriodBounds(shiftTehranYmd(today,-days),days)} compact refresh={refresh} />
     </div> : null}
   </div>;
 }

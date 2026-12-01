@@ -71,14 +71,19 @@ function printReport(sections: {title:string; headings:string[]; rows:string[][]
   return true;
 }
 
-export function FinancePerformance({range, refresh=0, compact=false}: {
-  range: {start:string;end:string} | null; refresh?:number; compact?:boolean;
+type Period = {start:string;end:string};
+
+export function FinancePerformance({range, comparisonRange=null, refresh=0, compact=false}: {
+  range: Period | null; comparisonRange?: Period | null; refresh?:number; compact?:boolean;
 }) {
   const [printError,setPrintError] = useState(false);
   const [dimension, setDimension] = useState("department");
   const report = useApiQuery<Report>(range ? "/api/v1/finance/performance"+buildQuery({
     start_at_utc: range.start,end_at_utc:range.end,dimension,
   }) : null,"بارگذاری گزارش عملکرد ناموفق بود",refresh);
+  const comparison = useApiQuery<Report>(comparisonRange ? "/api/v1/finance/performance"+buildQuery({
+    start_at_utc: comparisonRange.start,end_at_utc:comparisonRange.end,dimension,
+  }) : null,"بارگذاری بازهٔ قبل ناموفق بود",refresh);
   const data = report.data;
   if (!range) return null;
   const billed = data?.items.map(r => [r.label || "بدون انتساب", ...amounts(r)]) ?? [];
@@ -96,6 +101,13 @@ export function FinancePerformance({range, refresh=0, compact=false}: {
     {report.loading || report.refreshing ? <p role="status" className="ds-hint">در حال دریافت عملکرد…</p> : null}
     {data && !report.error && !report.loading && !report.refreshing ? <>
       {compact ? <div className="grid gap-3">
+        {comparison.error ? <Alert>{comparison.error.message}</Alert> : null}
+        {comparison.loading || comparison.refreshing ? <p role="status" className="ds-hint">در حال دریافت بازهٔ قبل…</p> : null}
+        {comparison.data && !comparison.error && !comparison.loading && !comparison.refreshing ?
+          <dl className="grid grid-cols-2 gap-3 border-b border-[var(--ds-border)] pb-3 text-sm" data-testid="dashboard-finance-comparison">
+            <div><dt>ناخالص بازهٔ انتخابی</dt><dd className="mt-1 font-bold tabular-nums">{number.format(reportGross(data))}</dd></div>
+            <div><dt>ناخالص بازهٔ هم‌طول قبلی</dt><dd className="mt-1 font-bold tabular-nums">{number.format(reportGross(comparison.data))}</dd></div>
+          </dl> : null}
         {data.items.slice(0,5).map((r,i) => <div key={i}>
           <div className="flex justify-between gap-2 text-sm"><span>{r.label || "بدون انتساب"}</span><b>{number.format(BigInt(r.gross_irr))}</b></div>
           <progress className="w-full accent-[var(--ds-accent)]" aria-label={r.label || "بدون انتساب"} max={max} value={Number(r.gross_irr)} />
@@ -128,6 +140,10 @@ export function FinancePerformance({range, refresh=0, compact=false}: {
       </>}
     </> : null}
   </section>;
+}
+
+function reportGross(report: Report): bigint {
+  return report.items.reduce((total,row) => total + BigInt(row.gross_irr),BigInt(0));
 }
 
 function ReportTable({headings, rows, numericFrom}: {headings:string[];rows:string[][];numericFrom:number}) {
