@@ -12,6 +12,8 @@ export type BookingIntent = {
   acknowledgeOverlap: boolean;
   acknowledgedConflictIds: string[];
   immediateCheckIn?: boolean;
+  waitlistEntryId?: string;
+  acknowledgePreferredWindow?: boolean;
 };
 
 export type GroupLineIntent = {
@@ -40,6 +42,8 @@ export function bookingFingerprint(intent: BookingIntent): string {
     intent.acknowledgeOverlap ? "1" : "0",
     [...intent.acknowledgedConflictIds].sort().join(","),
     intent.immediateCheckIn ? "1" : "0",
+    intent.waitlistEntryId ?? "",
+    intent.acknowledgePreferredWindow ? "1" : "0",
   ].join("|");
   return hashFingerprint(`desk-${normalized}`);
 }

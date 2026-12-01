@@ -42,6 +42,7 @@ export const P = {
   financeDiscount: "BETA02_FINANCE_DISCOUNT",
   financeSummary: "BETA02_FINANCE_SUMMARY",
   waitlistView: "BETA02_WAITLIST_VIEW",
+  waitlistConvert: "BETA02_WAITLIST_CONVERT",
   waitlistManage: "BETA02_WAITLIST_MANAGE",
   inventoryView: "BETA02_INVENTORY_VIEW",
   inventoryAdjust: "BETA02_INVENTORY_ADJUST",

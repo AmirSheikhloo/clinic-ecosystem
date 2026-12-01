@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -84,7 +85,10 @@ class ScheduleAppointmentHandler:
         self._permissions = permissions
         self._patient_display = patient_display
 
-    async def handle(self, command: ScheduleAppointmentCommand) -> ScheduleAppointmentResult:
+    async def handle(
+        self, command: ScheduleAppointmentCommand, *,
+        after_book: Callable[[ScheduleAppointmentResult], Awaitable[None]] | None = None,
+    ) -> ScheduleAppointmentResult:
         owner_token = new_uuid7()
         async with self._uow_factory() as uow:
             await uow.bind_tenant(command.tenant_id)
@@ -114,6 +118,8 @@ class ScheduleAppointmentHandler:
 
             try:
                 result = await self._execute_business(uow, command)
+                if after_book is not None:
+                    await after_book(result)
             except Exception:
                 # Unsuccessful MANUAL confirmation / any business failure rolls back
                 # the entire UoW including the idempotency claim.

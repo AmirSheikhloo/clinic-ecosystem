@@ -393,6 +393,13 @@ export function DeskView() {
 
           {stage >= 2 && desk.selectedPatient ? (
             <section className="ds-card space-y-4 p-5" aria-label="کاتالوگ و نوبت" data-testid="desk-stage-booking">
+              {desk.waitlistEntryId ? <div className="space-y-2" data-testid="desk-waitlist-conversion">
+                <p className="text-sm font-medium">تبدیل درخواست لیست انتظار به نوبت</p>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox"
+                  checked={desk.acknowledgePreferredWindow} onChange={event => desk.setAcknowledgePreferredWindow(event.target.checked)}
+                  disabled={desk.submitting} /> زمان خارج از بازه پیشنهادی بیمار را تأیید می‌کنم</label>
+              </div> : null}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="ds-section-title">2. خدمت، منابع و زمان مستقل</h2>
                 <Button variant="ghost" size="sm" onClick={() => setStage(1)} data-testid="desk-edit-patient">

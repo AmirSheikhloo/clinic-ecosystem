@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from hashlib import sha256
 from datetime import date, datetime, time, timezone
 from typing import Annotated, Any
 from uuid import UUID
@@ -9,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from clinic_ecosystem.application.scheduling.exceptions import (
@@ -19,6 +22,11 @@ from clinic_ecosystem.application.scheduling.exceptions import (
     ServiceRequirementsNotMet,
     UnauthorizedScheduling,
 )
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.domain.scheduling.exceptions import (
     CapacityConflictException,
     InvalidAppointmentSchedule,
@@ -68,6 +76,8 @@ class ScheduleAppointmentRequest(BaseModel):
     booking_channel: str = "MANUAL_STAFF"
     capacity_pool: str = "MANUAL"
     immediate_check_in: bool = False
+    waitlist_entry_id: UUID | None = None
+    acknowledge_preferred_window: bool = False
 
 
 class ScheduleAppointmentResponse(BaseModel):
@@ -456,12 +466,66 @@ async def schedule_appointment(
         correlation_id=new_uuid7(),
     )
 
+    entry_sql = """
+        SELECT patient_id,service_id,department_id,preferred_resource_id,
+               preferred_start_utc,preferred_end_utc,status
+        FROM appointment_waitlist_entries WHERE tenant_id=:tenant AND id=:entry
+    """
+
+    async def scoped_waitlist(session_uow, *, lock=False):
+        params = {"tenant": principal.claims.tenant_id, "entry": body.waitlist_entry_id}
+        row = (await session_uow.session.execute(
+            text(entry_sql + (" FOR UPDATE" if lock else "")), params)).mappings().one_or_none()
+        if row is None:
+            raise NotFound("Waitlist entry not found", code="waitlist_conflict")
+        require_object_scope(await load_scopes(principal, session_uow, perm.WAITLIST_CONVERT),
+            department_id=row["department_id"], service_id=row["service_id"],
+            provider_resource_id=row["preferred_resource_id"])
+        return row
+
+    entry_id = body.waitlist_entry_id
+    if entry_id is not None:
+        await require_permission(perm.WAITLIST_CONVERT, principal=principal, uow=uow)
+        if not await SqlWaitlistOps(uow.session).schema_ready():
+            raise Conflict("Waitlist schema unavailable", code="ops_schema_unavailable")
+        await scoped_waitlist(uow)
+        command = replace(command, operation_scope="waitlist.convert",
+            request_fingerprint=sha256(
+                f"{command.request_fingerprint}:{entry_id}:{body.acknowledge_preferred_window}".encode()
+            ).hexdigest())
+
+    async def convert(result):
+        # The scheduling handler owns the transaction. Acquire the waitlist
+        # row after scheduling locks, before the one commit and replay record.
+        tenant = principal.claims.tenant_id
+        params = {"tenant": tenant, "entry": entry_id}
+        row = await scoped_waitlist(SqlAlchemyUnitOfWork(session, owns_session=False), lock=True)
+        if (row["status"] not in {"OPEN", "CONTACTED"} or row["patient_id"] != body.beneficiary_patient_id
+                or row["service_id"] != body.service_id):
+            raise Conflict("Waitlist entry changed or mismatched", code="waitlist_conflict")
+        if row["preferred_resource_id"] and row["preferred_resource_id"] not in body.resource_ids:
+            raise Conflict("Preferred practitioner must be included", code="waitlist_preferred_resource")
+        if not body.acknowledge_preferred_window and (
+            (row["preferred_start_utc"] is not None and start < row["preferred_start_utc"]) or
+            (row["preferred_end_utc"] is not None and end > row["preferred_end_utc"])
+        ):
+            raise Conflict("Confirm booking outside preferred window", code="waitlist_preferred_window")
+        await session.execute(text("""
+            UPDATE appointment_waitlist_entries SET status='CONVERTED', converted_appointment_id=:appointment,
+                updated_at_utc=now(), updated_by_user_id=:user, aggregate_version=aggregate_version+1
+            WHERE tenant_id=:tenant AND id=:entry
+        """), {**params, "appointment": result.appointment_id, "user": principal.account.id})
+        await SqlAuditStore(session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="waitlist.converted", target_type="waitlist_entry",
+            target_id=entry_id, details={"appointment_id": str(result.appointment_id),
+                "preferred_window_override": body.acknowledge_preferred_window})
+
     # Separate transactional unit owned by the scheduling handler (existing design).
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     session = factory()
     try:
         handler = build_handler_for_session(session)
-        result = await handler.handle(command)
+        result = await handler.handle(command, after_book=convert if entry_id is not None else None)
     except Exception as exc:  # noqa: BLE001
         _raise_schedule_http(exc)
         raise  # pragma: no cover

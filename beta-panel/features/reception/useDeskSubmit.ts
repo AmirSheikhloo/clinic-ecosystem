@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   formatApiError,
   formatTehran,
@@ -72,6 +72,11 @@ export function useDeskSubmit({
     }));
   }
   const router = useRouter();
+  const entryParam = useSearchParams().get("waitlist");
+  const waitlistEntryId = entryParam && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entryParam) ? entryParam : undefined;
+  const [acceptedWindowFor, setAcceptedWindowFor] = useState<string>();
+  const acknowledgePreferredWindow = !!waitlistEntryId && acceptedWindowFor === waitlistEntryId;
+  const setAcknowledgePreferredWindow = (checked: boolean) => setAcceptedWindowFor(checked ? waitlistEntryId : undefined);
   const { setError, setMessage } = feedback;
   const {
     selectedResourceIds,
@@ -161,6 +166,8 @@ export function useDeskSubmit({
       acknowledgeOverlap: false,
       acknowledgedConflictIds: [],
       immediateCheckIn,
+      waitlistEntryId,
+      acknowledgePreferredWindow,
       ...overrides,
     };
   }
@@ -420,6 +427,7 @@ export function useDeskSubmit({
    * On 409, conflicts are shown for the specific client_line_id; drafts are preserved.
    */
   async function submitGroup() {
+    if (waitlistEntryId) { setError("برای تبدیل درخواست، یک نوبت از فرم ثبت نوبت ذخیره کنید."); return; }
     if (submitting || !selectedPatient || draftLines.length === 0) return;
     setError(null);
     setMessage(null);
@@ -485,6 +493,9 @@ export function useDeskSubmit({
   }
 
   return {
+    waitlistEntryId,
+    acknowledgePreferredWindow,
+    setAcknowledgePreferredWindow,
     eligibleResources,
     selectionCheck,
     neededCount,

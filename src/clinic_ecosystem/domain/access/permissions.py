@@ -60,6 +60,7 @@ FINANCE_DISCOUNT = "BETA02_FINANCE_DISCOUNT"
 FINANCE_ADJUSTMENT = "BETA02_FINANCE_ADJUSTMENT"
 FINANCE_SUMMARY = "BETA02_FINANCE_SUMMARY"
 WAITLIST_VIEW = "BETA02_WAITLIST_VIEW"
+WAITLIST_CONVERT = "BETA02_WAITLIST_CONVERT"
 WAITLIST_MANAGE = "BETA02_WAITLIST_MANAGE"
 INVENTORY_VIEW = "BETA02_INVENTORY_VIEW"
 INVENTORY_ADJUST = "BETA02_INVENTORY_ADJUST"
@@ -135,6 +136,7 @@ _DEFS: tuple[PermissionDefinition, ...] = (
     PermissionDefinition(FINANCE_ADJUSTMENT, "finance", "تعدیل مالی", "Post-payment immutable adjustments"),
     PermissionDefinition(FINANCE_SUMMARY, "finance", "خلاصه مالی", "Authorized financial dashboard summaries"),
     PermissionDefinition(WAITLIST_VIEW, "waitlist", "مشاهده لیست انتظار", "View physical wait and future waitlist"),
+    PermissionDefinition(WAITLIST_CONVERT, "waitlist", "تبدیل درخواست به نوبت", "Book from an open waitlist entry"),
     PermissionDefinition(WAITLIST_MANAGE, "waitlist", "مدیریت لیست انتظار", "Create/update waitlist entries"),
     PermissionDefinition(INVENTORY_VIEW, "inventory", "مشاهده انبار", "View inventory lots and movements"),
     PermissionDefinition(INVENTORY_ADJUST, "inventory", "تعدیل انبار", "Consume/return/write-off/quarantine"),

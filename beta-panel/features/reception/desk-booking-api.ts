@@ -40,6 +40,8 @@ export async function postManualAppointment(
       acknowledge_overlap: intent.acknowledgeOverlap,
       acknowledged_conflict_ids: intent.acknowledgedConflictIds,
       immediate_check_in: !!intent.immediateCheckIn,
+      waitlist_entry_id: intent.waitlistEntryId,
+      acknowledge_preferred_window: intent.acknowledgePreferredWindow,
     }),
   });
   const data = (await response.json().catch(() => ({}))) as BookingResponseBody;

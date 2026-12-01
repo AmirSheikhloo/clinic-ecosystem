@@ -109,6 +109,9 @@ export function useReceptionDesk() {
     catalog.sessionStatus === "error" ? "نشست معتبر نیست" : catalog.catalogError;
 
   return {
+    waitlistEntryId: submit.waitlistEntryId,
+    acknowledgePreferredWindow: submit.acknowledgePreferredWindow,
+    setAcknowledgePreferredWindow: submit.setAcknowledgePreferredWindow,
     ready,
     bootError,
     query: patients.query,
@@ -160,6 +163,7 @@ export function useReceptionDesk() {
     liveDraftLine: drafts.liveDraftLine(lineArgs),
     addDraftLine,
     canAddDraftLine:
+      !submit.waitlistEntryId &&
       !!patients.selectedPatient &&
       catalog.requirementsReady &&
       submit.selectionCheck.ok &&
@@ -169,7 +173,7 @@ export function useReceptionDesk() {
     clearDraftLines: drafts.clearDraftLines,
     afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
-    canSubmitGroup: drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
+    canSubmitGroup: !submit.waitlistEntryId && drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
     submitGroup: submit.submitGroup,
     startNext,
     searchPatients: patients.searchPatients,

@@ -559,9 +559,9 @@ export function WaitlistView() {
                     ) : null}
                     {can(P.appointmentsSchedule) && can(P.patientsSearch) && !listBusy ? (
                       <Link
-                        href={`/desk?patient=${item.patient_id}&service=${item.service_id}`}
+                        href={`/desk?patient=${item.patient_id}&service=${item.service_id}${can(P.waitlistConvert) && item.can_manage && ["OPEN","CONTACTED"].includes(item.status) ? "&waitlist=" + item.id : ""}`}
                         className="ds-btn ds-btn-sm ds-btn-primary"
-                        title="انتقال به پذیرش؛ درخواست خودکار بسته نمی‌شود"
+                        title="انتخاب زمان و ثبت نوبت در پذیرش"
                         data-testid="waitlist-book-desk"
                       >
                         <Icon name="calendar" size="sm" /> نوبت در میز پذیرش
