@@ -1,5 +1,5 @@
 /**
- * Task 35 — scenario 18 authorized path: waitlist → desk deep-link (convert API still blocked).
+ * Task 35 — scenario 18 authorized path: waitlist → booking desk.
  */
 import { expect, test } from "@playwright/test";
 import { loginAsReceptionist, navLink, requireCreds } from "./helpers";

@@ -1,4 +1,11 @@
 # Task 35 — Waitlist workspace R2
+
+## Round 1 follow-up
+
+The authorized reception desk can now convert an open entry through canonical single-appointment booking. Booking, the terminal conversion, and its audit event commit in one transaction. The conversion permission and its object scope are checked separately from booking. Patient, service, and any preferred practitioner are checked at conversion time. Booking outside the preferred window requires acknowledgement. PostgreSQL 15 coverage verifies rollback and retry after rejection, same-key replay, and rejection of a second appointment for the converted entry. Group conversion and automatic expiry remain outside the delivered workflow. The R2 checkpoint below describes the earlier state.
+
+## R2 checkpoint
+
 Status: SOURCE IMPLEMENTATION / REGRESSION TESTS ADDED / exact-tip validation pending.
 Baseline: 432d410aa1a6e0d9b8b2dfa5a067efd06e7666f6 (M0 and M1 workflows successful; 344 Python passes, 1 skip; 156 frontend passes; 122 browser passes). Synthetic disposable development only; no official migration, merge, deploy, production approval or new architecture package.
 

@@ -22,7 +22,7 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 15 | Full refund + over-refund prevention | VERIFIED | Cap + reverse-before-refund unit tests; repay gate e2e + UI |
 | 16 | Multi appointment lines one invoice | VERIFIED | Desk `invoice-lines` + multi-line receipt unit tests; `task35-multi-service` |
 | 17 | Two invoices same patient isolation | VERIFIED | `task35-finance-patient-isolation` patient banner clear; patient_id invoice filters |
-| 18 | Waitlist convert without duplicate | PARTIAL | `task35-waitlist-desk-deeplink` authorized desk path; **B-WAIT-CONVERT** no convert API |
+| 18 | Waitlist convert without duplicate | VERIFIED | Authorized desk path and PostgreSQL 15 `test_waitlist_conversion_replays_and_rolls_back_rejections` cover canonical single-appointment conversion, out-of-window acknowledgement, rollback, replay, and a second-key duplicate rejection. |
 | 19 | Staff/catalog mutation + reload | VERIFIED | Staff/catalog admin + session reload; ops-admin e2e |
 | 20 | Unauthorized mutation via API | VERIFIED | ops-authorization e2e; require() server-side |
 | 21 | Switch patient without prior PHI flash | VERIFIED | PatientProfile soft-nav guard + dossier remount; finance/list patient offset reset; desk stage reset on patient switch |
@@ -34,6 +34,6 @@ Statuses: `SUPPORTED` (contract + UI path exists) · `PARTIAL` · `BLOCKED` · `
 | 27 | Combined filters + pagination totals | VERIFIED | Channel/pool SQL+URL; unrestricted count_calendar/count_invoices; Task35 waiting-room URL e2e |
 | 28 | Tehran midnight / Jalali boundaries | VERIFIED | jalali-grid + tehran unit tests; ux-refinement Jalali date control e2e |
 | 29 | Mobile reception usability | VERIFIED | overflow e2e; desk mobile logout/review; waiting-room mobile screenshot |
-| 30 | Exceptional correction + history facts | PARTIAL | `task35-correction-panel` UI surface; **B-D09-10** PO decision — contract not expanded |
+| 30 | Exceptional correction + history facts | PARTIAL | `task35-correction-panel` covers the existing path. **B-D09-10** still requires PO ratification for exceptional return to `CONFIRMED` after recorded lifecycle facts. |
 
 Update VERIFIED rows when Playwright/manual evidence is captured for the final tip.
