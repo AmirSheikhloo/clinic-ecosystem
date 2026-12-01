@@ -234,6 +234,7 @@ async def apply_ops_schema(
         "SELECT to_regclass('public.invoice_documents') IS NOT NULL"
     )
     if exists:
+        await _exec_script(conn, (EXTRACTED / "ops_note_action_lock.sql").read_text(encoding="utf-8"))
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
@@ -259,6 +260,7 @@ async def apply_ops_schema(
                 await _prepare_rls_tables(conn)
             await _exec_script(conn, path.read_text(encoding="utf-8"))
             applied.append(name)
+    await _exec_script(conn, (EXTRACTED / "ops_note_action_lock.sql").read_text(encoding="utf-8"))
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)
