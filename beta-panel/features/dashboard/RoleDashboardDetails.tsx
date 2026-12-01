@@ -18,6 +18,9 @@ import type { Summary } from "./types";
 
 type Bounds = {start:string;end:string};
 type Shift = {id:string;shift_label:string;department_name:string|null;closed_at_utc:string|null;variance_irr:string|null};
+type OwnAppointment = {id:string;scheduled_start_at_utc:string;status:string;service_name:string;
+  patient_name:string|null;patient_id:string|null;can_view_details:boolean;can_view_history:boolean};
+type PatientHistory = {items:{appointment_id:string;status:string;service_name:string;scheduled_start_at_utc:string}[]};
 const APPT_LABEL:Record<string,string> = {CONFIRMED:"در انتظار",CHECKED_IN:"پذیرش‌شده",COMPLETED:"انجام‌شده",CANCELLED:"لغوشده",NO_SHOW:"عدم حضور"};
 
 export function RoleDashboardDetails({summary, management, bounds, today, refresh}: {
@@ -25,9 +28,13 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
 }) {
   const {can} = useSession();
   const [days,setDays] = useState<1|7|30>(1);
-  const own = useApiQuery<{assigned:boolean;items:{id:string;scheduled_start_at_utc:string;status:string;service_name:string}[]}>(
+  const [patientHistory, setPatientHistory] = useState<string|null>(null);
+  const own = useApiQuery<{assigned:boolean;can_view_full_profile?:boolean;items:OwnAppointment[]}>(
     can(P.appointmentsList) ? "/api/v1/dashboard/my-schedule" + buildQuery({start_at_utc:bounds.start,end_at_utc:bounds.end}) : null,
     "بارگذاری برنامه درمانگر ناموفق بود",refresh);
+  const historyPatient = own.data?.items.find(row=>row.patient_id===patientHistory && row.can_view_history);
+  const history = useApiQuery<PatientHistory>(historyPatient ? `/api/v1/patients/${historyPatient.patient_id}/appointments?limit=5` : null,
+    "بارگذاری سوابق مراجعه ناموفق بود",refresh);
   const shifts = useApiQuery<{items:Shift[]}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
   const inventory = useApiQuery<{items:{id:string;item_name:string;low_stock:boolean}[]}>(
     management && (can(P.inventoryView)||can(P.inventoryAdjust)) ? "/api/v1/ops/inventory/items" : null,
@@ -36,14 +43,29 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
   const active = shifts.data?.items.filter(s=>!s.closed_at_utc) ?? [];
   const variance = shifts.data?.items.filter(s=>s.closed_at_utc && s.variance_irr !== null && Number(s.variance_irr)!==0).slice(0,3) ?? [];
   return <div className="space-y-4" data-testid="dashboard-role-details">
-    {own.data?.assigned ? <section className="ds-card p-4 space-y-3">
+    {own.data?.assigned ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-practitioner-schedule">
       <h2 className="ds-section-title">برنامه کاری من</h2>
       {own.data.items.length ? <ul className="divide-y divide-[var(--ds-border)]">
-        {own.data.items.map(row=><li key={row.id} className="py-2 flex flex-wrap gap-3 justify-between">
-          <span>{formatTehranTime(row.scheduled_start_at_utc)} · {row.service_name}</span>
-          <span>{APPT_LABEL[row.status] ?? row.status}</span>
+        {own.data.items.map(row=><li key={row.id} className="py-2 flex flex-wrap items-center gap-3 justify-between">
+          <div><p className="font-medium">{row.patient_name || row.service_name}</p>
+            <p className="ds-hint">{formatTehranTime(row.scheduled_start_at_utc)} · {row.service_name} · {APPT_LABEL[row.status] ?? row.status}</p></div>
+          <div className="flex flex-wrap gap-2">
+            {row.can_view_details ? <Link className="ds-btn ds-btn-sm ds-btn-navigation" href={`/appointments?date=${today}&open=${row.id}`}>جزئیات نوبت</Link> : null}
+            {row.can_view_history && row.patient_id ? <button className="ds-btn ds-btn-sm ds-btn-ghost" type="button"
+              aria-expanded={patientHistory===row.patient_id} onClick={()=>setPatientHistory(patientHistory===row.patient_id ? null : row.patient_id)}>سوابق مراجعه</button> : null}
+            {own.data?.can_view_full_profile && row.patient_id ? <Link className="ds-btn ds-btn-sm ds-btn-ghost" href={`/patients/${row.patient_id}`}>پرونده بیمار</Link> : null}
+          </div>
         </li>)}
       </ul> : <p className="ds-hint">برای امروز نوبتی به شما اختصاص ندارد.</p>}
+      {historyPatient ? <div className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="dashboard-practitioner-history">
+        <h3 className="font-medium">سوابق مراجعهٔ {historyPatient.patient_name}</h3>
+        {history.loading ? <p role="status" className="ds-hint">در حال دریافت سوابق…</p> : null}
+        {history.error ? <Alert>{history.error.message}</Alert> : null}
+        {history.data?.items.length === 0 ? <p className="ds-hint">سابقه‌ای در محدودهٔ دسترسی شما ثبت نشده است.</p> : null}
+        {(history.data?.items ?? []).map(row=><p className="text-sm" key={row.appointment_id}>
+          {row.service_name} · {APPT_LABEL[row.status] ?? row.status}
+        </p>)}
+      </div> : null}
     </section> : null}
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {management && summary?.new_patients != null ? <section className="ds-card p-4">
@@ -56,7 +78,9 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
       </section> : null}
       {summary?.finance ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-financial-today">
         <h2 className="ds-section-title">گردش مالی امروز</h2>
+        {summary.finance.department_scoped ? <p className="ds-hint">در بخش‌های مجاز شما</p> : null}
         <p>دریافت {formatToman(summary.finance.receipt_total_irr)} تومان</p><p>استرداد {formatToman(summary.finance.refund_total_irr)} تومان</p>
+        {summary.finance.outstanding_irr != null ? <p data-testid="dashboard-outstanding">مانده مطالبات {BigInt(summary.finance.outstanding_irr).toLocaleString("en-US")} ریال</p> : null}
         <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
       </section> : null}
       {shifts.data || shifts.error ? <section className="ds-card p-4 space-y-2">
@@ -74,7 +98,16 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
           {low.slice(0,3).map(i=><p className="ds-hint" key={i.id}>{i.item_name}</p>)}</>}
       </section> : null}
     </div>
-    {management && summary?.finance ? <div className="space-y-3">
+    {summary?.departments?.length ? <section className="ds-card space-y-2 p-4" data-testid="dashboard-department-activity">
+      <h2 className="ds-section-title">وضعیت امروز بخش‌ها</h2>
+      <ul className="divide-y divide-[var(--ds-border)]">
+        {summary.departments.map(department=><li key={department.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+          <span className="font-medium">{department.department_name}{department.is_active ? "" : " · غیرفعال"}</span>
+          <span className="tabular-nums">{formatCount(department.scheduled)} نوبت · {formatCount(department.waiting)} پذیرش‌شده · {formatCount(department.completed)} انجام‌شده</span>
+        </li>)}
+      </ul>
+    </section> : null}
+    {management && summary?.finance && !summary.finance.department_scoped ? <div className="space-y-3">
       <SelectMenu label="بازه عملکرد" value={String(days)} onChange={v=>setDays(Number(v) as 1|7|30)}
         options={[{value:"1",label:"امروز"},{value:"7",label:"7 روز اخیر"},{value:"30",label:"30 روز اخیر"}]} />
       <FinancePerformance range={financePeriodBounds(today,days)}

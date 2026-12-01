@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +11,7 @@ import { apiJson } from "@/lib/api";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
 import { useSession } from "@/components/session/SessionProvider";
 import { P } from "@/lib/permissions";
+import { useApiQuery } from "@/lib/use-api-query";
 import { BookingConfirmation } from "./BookingConfirmation";
 import { BookingForm, type BillableItem } from "./BookingForm";
 import { OverlapDialog } from "./OverlapDialog";
@@ -86,6 +88,11 @@ function StageRail({
 export function DeskView() {
   const desk = useReceptionDesk();
   const { can, status } = useSession();
+  const departments = useApiQuery<{items: {id:string;department_name:string;is_active:boolean}[]}>(
+    status === "ready" && (can(P.departmentsView) || can(P.departmentsManage)) ? "/api/v1/ops/departments" : null,
+    "بارگذاری بخش‌ها ناموفق بود",
+  );
+  const activeDepartments = departments.data?.items.filter(dept => dept.is_active) ?? [];
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
@@ -406,6 +413,12 @@ export function DeskView() {
                   تغییر بیمار
                 </Button>
               </div>
+              {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
+                label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
+                disabled={desk.submitting || !!desk.pendingConflicts || desk.draftLines.length > 0}
+                options={[{value:"",label:"بدون بخش"},...activeDepartments.map(dept=>({value:dept.id,label:dept.department_name}))]}
+              /> : null}
+              {departments.error ? <Alert>{departments.error.message}</Alert> : null}
               <BookingForm
                 selectedPatient={desk.selectedPatient}
                 services={desk.services}

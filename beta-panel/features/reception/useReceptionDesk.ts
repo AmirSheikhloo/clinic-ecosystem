@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDeskBookingState } from "./useDeskBookingState";
 import { useDeskCatalog } from "./useDeskCatalog";
 import { useDeskDraftLines } from "./useDeskDraftLines";
@@ -16,11 +16,13 @@ export function useReceptionDesk() {
   const catalog = useDeskCatalog(booking.resetForServiceChange);
   const patients = useDeskPatients(feedback, booking.invalidate);
   const drafts = useDeskDraftLines(patients.selectedPatient?.patient_profile_id ?? null);
+  const [departmentId, setDepartmentId] = useState("");
   const submit = useDeskSubmit({
     feedback,
     state: booking,
     catalog,
     selectedPatient: patients.selectedPatient,
+    departmentId,
     draftLines: drafts.draftLines,
     clearDraftLines: drafts.clearDraftLines,
     replaceDraftLines: drafts.replaceDraftLines,
@@ -109,6 +111,8 @@ export function useReceptionDesk() {
     catalog.sessionStatus === "error" ? "نشست معتبر نیست" : catalog.catalogError;
 
   return {
+    departmentId,
+    setDepartmentId,
     waitlistEntryId: submit.waitlistEntryId,
     acknowledgePreferredWindow: submit.acknowledgePreferredWindow,
     setAcknowledgePreferredWindow: submit.setAcknowledgePreferredWindow,
@@ -164,6 +168,7 @@ export function useReceptionDesk() {
     addDraftLine,
     canAddDraftLine:
       !submit.waitlistEntryId &&
+      !departmentId &&
       !!patients.selectedPatient &&
       catalog.requirementsReady &&
       submit.selectionCheck.ok &&
@@ -173,7 +178,7 @@ export function useReceptionDesk() {
     clearDraftLines: drafts.clearDraftLines,
     afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
-    canSubmitGroup: !submit.waitlistEntryId && drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
+    canSubmitGroup: !submit.waitlistEntryId && !departmentId && drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
     submitGroup: submit.submitGroup,
     startNext,
     searchPatients: patients.searchPatients,

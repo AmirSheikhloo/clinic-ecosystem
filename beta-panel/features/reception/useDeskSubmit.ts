@@ -27,6 +27,7 @@ type Inputs = {
   state: DeskBookingState;
   catalog: DeskCatalog;
   selectedPatient: Patient | null;
+  departmentId: string;
   draftLines?: DraftServiceLine[];
   clearDraftLines?: () => void;
   replaceDraftLines?: (lines: DraftServiceLine[]) => void;
@@ -41,6 +42,7 @@ export function useDeskSubmit({
   state,
   catalog,
   selectedPatient,
+  departmentId,
   draftLines = [],
   clearDraftLines,
   replaceDraftLines,
@@ -160,6 +162,7 @@ export function useDeskSubmit({
     return {
       patientId: selectedPatient.patient_profile_id,
       serviceId,
+      departmentId: waitlistEntryId ? undefined : departmentId || undefined,
       resourceIds: selectedResourceIds,
       startLocal: localStart,
       durationMinutes,
@@ -175,7 +178,7 @@ export function useDeskSubmit({
   function buildGroupIntent(
     ackByLine: Record<string, OverlapConflict[]> | null = null,
   ): GroupBookingIntent | null {
-    if (!selectedPatient || draftLines.length === 0) return null;
+    if (!selectedPatient || draftLines.length === 0 || departmentId) return null;
     return {
       patientId: selectedPatient.patient_profile_id,
       immediateCheckIn,

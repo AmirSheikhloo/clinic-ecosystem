@@ -6,6 +6,7 @@
 export type BookingIntent = {
   patientId: string;
   serviceId: string;
+  departmentId?: string;
   resourceIds: string[];
   startLocal: string;
   durationMinutes: number;
@@ -36,6 +37,7 @@ export function bookingFingerprint(intent: BookingIntent): string {
   const normalized = [
     intent.patientId,
     intent.serviceId,
+    intent.departmentId ?? "",
     [...intent.resourceIds].sort().join(","),
     intent.startLocal,
     String(intent.durationMinutes),

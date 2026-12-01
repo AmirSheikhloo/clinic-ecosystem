@@ -35,10 +35,13 @@ export type FinanceSummary = {
   refund_count: number;
   refund_total_irr: number;
   net_collected_irr: number;
+  outstanding_irr?: string;
+  department_scoped?: boolean;
 };
 
 export type Summary = {
   new_patients?: number | null;
+  departments?: {id:string;department_name:string;is_active:boolean;scheduled:number;waiting:number;completed:number}[] | null;
   appointments: PeriodSummary | null;
   tomorrow_appointments?: PeriodSummary | null;
   waiting_room?: { checked_in_count: number } | null;

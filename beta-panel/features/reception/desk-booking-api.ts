@@ -32,6 +32,7 @@ export async function postManualAppointment(
     body: JSON.stringify({
       beneficiary_patient_id: intent.patientId,
       service_id: intent.serviceId,
+      department_id: intent.departmentId || undefined,
       resource_ids: intent.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),

@@ -5,10 +5,13 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { CourseTemplatesView } from "@/features/courses/CourseTemplatesView";
 import { InventoryWorkspace } from "./InventoryWorkspace";
+import { DepartmentLinks } from "./DepartmentLinks";
+import { PractitionerMapping } from "./PractitionerMapping";
 import { apiJson } from "@/lib/api";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
@@ -18,6 +21,7 @@ import { FormEvent, useMemo, useState } from "react";
 
 type DeptList = { items: { id: string; department_code: string; department_name: string; aggregate_version: number; is_active: boolean }[] };
 type EligList = {
+  can_map_practitioners?: boolean;
   items: {
     id: string;
     service_name: string;
@@ -62,7 +66,7 @@ export function OpsConfigView() {
     refresh,
   );
   const services = useApiQuery<ServiceList>(
-    status === "ready" && (can(P.onlineClosureManage) || can(P.eligibilityManage))
+    status === "ready" && (can(P.onlineClosureManage) || can(P.eligibilityManage) || can(P.departmentsManage))
       ? "/api/v1/catalog/services"
       : null,
     "بارگذاری خدمات ناموفق بود",
@@ -91,6 +95,10 @@ export function OpsConfigView() {
   const [deptName, setDeptName] = useState("");
   const [deptBusy, setDeptBusy] = useState(false);
   const [deptMsg, setDeptMsg] = useState<string | null>(null);
+  const [deptLinks, setDeptLinks] = useState<string|null>(null);
+  const [deptStatus, setDeptStatus] = useState<DeptList["items"][number]|null>(null);
+  const [deptReason, setDeptReason] = useState("");
+  const [deptStatusError, setDeptStatusError] = useState<string|null>(null);
   const [closureServiceId, setClosureServiceId] = useState("");
   const [closureDate, setClosureDate] = useState(() => tehranTodayYmd());
   const [closureStart, setClosureStart] = useState("09:00");
@@ -155,6 +163,23 @@ export function OpsConfigView() {
     setDeptMsg(deptEdit ? "نام بخش به‌روز شد" : "بخش ایجاد شد");
     setDeptEdit(null);
     setRefresh((v) => v + 1);
+  }
+
+  async function changeDepartmentStatus(event: FormEvent) {
+    event.preventDefault();
+    if (!deptStatus || !deptReason.trim() || deptBusy) return;
+    setDeptBusy(true);
+    setDeptStatusError(null);
+    try {
+      const result = await apiJson(`/api/v1/ops/departments/${deptStatus.id}`, {
+        method:"PATCH", body:{is_active:!deptStatus.is_active,reason:deptReason.trim(),expected_version:deptStatus.aggregate_version},
+        fallbackMessage:"تغییر وضعیت بخش ناموفق بود",
+      });
+      if (!result.ok) { setDeptStatusError(result.message); return; }
+      setDeptStatus(null);
+      setDeptMsg("وضعیت بخش تغییر کرد");
+      setRefresh(value=>value+1);
+    } finally { setDeptBusy(false); }
   }
 
   async function upsertEligibility(event: FormEvent) {
@@ -283,14 +308,39 @@ export function OpsConfigView() {
           ) : null}
           <ul className="space-y-2">
             {(depts.data?.items ?? []).map((d) => (
-              <li key={d.id} className="ds-card px-4 py-3 text-sm">
-                <span className="font-medium">{d.department_name}</span>
-                <span className="ms-2 text-[var(--ds-text-muted)] tabular-nums">{d.department_code}</span>
-                {can(P.departmentsManage) ? <Button size="sm" variant="ghost" disabled={deptBusy}
-                  onClick={()=>{setDeptEdit(d);setDeptCode(d.department_code);setDeptName(d.department_name);setDeptMsg(null);}}>ویرایش نام</Button> : null}
+              <li key={d.id} className="ds-card space-y-3 px-4 py-3 text-sm" data-testid="ops-department-row">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><span className="font-medium">{d.department_name}</span>
+                    <span className="ms-2 ds-hint tabular-nums">{d.department_code} · {d.is_active ? "فعال" : "غیرفعال"}</span></div>
+                  {can(P.departmentsManage) ? <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="ghost" disabled={deptBusy}
+                      onClick={()=>{setDeptEdit(d);setDeptCode(d.department_code);setDeptName(d.department_name);setDeptMsg(null);}}>ویرایش نام</Button>
+                    <Button size="sm" variant="subtle" aria-expanded={deptLinks===d.id}
+                      onClick={()=>setDeptLinks(deptLinks===d.id ? null : d.id)}>خدمات و درمانگران</Button>
+                    <Button size="sm" variant={d.is_active ? "danger" : "subtle"} disabled={deptBusy}
+                      onClick={()=>{setDeptStatus(d);setDeptReason("");setDeptStatusError(null);}}>{d.is_active ? "غیرفعال کردن" : "فعال کردن"}</Button>
+                  </div> : null}
+                </div>
+                {can(P.departmentsManage) && deptLinks===d.id ? <DepartmentLinks key={d.id} id={d.id} name={d.department_name}
+                  services={serviceOptions} practitioners={mappingOptions}/> : null}
               </li>
             ))}
           </ul>
+          {deptStatus ? <Dialog open title={deptStatus.is_active ? "غیرفعال کردن بخش" : "فعال کردن بخش"}
+            onClose={()=>{if(!deptBusy) setDeptStatus(null);}} testId="department-status-dialog">
+            <form className="space-y-3" onSubmit={event=>void changeDepartmentStatus(event)}>
+              <p>{deptStatus.department_name}</p>
+              {deptStatus.is_active ? <p className="ds-hint">ثبت نوبت جدید برای این بخش متوقف می‌شود و سوابق بخش حفظ می‌شوند.</p> : null}
+              <label className="block">دلیل تغییر وضعیت
+                <input className="ds-input mt-1" value={deptReason} onChange={event=>setDeptReason(event.target.value)} maxLength={200} required />
+              </label>
+              {deptStatusError ? <Alert>{deptStatusError}</Alert> : null}
+              <div className="flex gap-2">
+                <Button type="submit" variant={deptStatus.is_active ? "danger" : "primary"} disabled={!deptReason.trim() || deptBusy}>ثبت تغییر</Button>
+                <Button type="button" variant="ghost" disabled={deptBusy} onClick={()=>setDeptStatus(null)}>انصراف</Button>
+              </div>
+            </form>
+          </Dialog> : null}
         </section>
       ) : null}
 
@@ -298,6 +348,7 @@ export function OpsConfigView() {
         <section data-testid="ops-eligibility" className="space-y-3">
           <h2 className="ds-section-title mb-3">صلاحیت کارکنان به خدمت</h2>
           <p className="ds-hint mb-2">{formatCount(elig.data?.items.length ?? 0)} پیوند ثبت‌شده</p>
+          {elig.data?.can_map_practitioners ? <PractitionerMapping onMapped={()=>setRefresh(value=>value+1)}/> : null}
           {mappingOptions.length === 0 ? (
             <p className="ds-hint" data-testid="ops-elig-empty-hint">
               هنوز نگاشت درمانگر در سامانه نیست؛ پس از ایجاد پروفایل درمانگر می‌توان صلاحیت خدمت را ثبت کرد.
