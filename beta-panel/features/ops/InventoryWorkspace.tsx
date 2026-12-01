@@ -11,6 +11,7 @@ import { SelectMenu } from "@/components/forms/SelectMenu";
 import { apiJson } from "@/lib/api";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { inventoryLotStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -85,7 +86,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
     {message?<Alert tone="ok" testId="inventory-action-success">{message}</Alert>:null}
     {error&&!selected?<Alert testId="inventory-action-error">{error}</Alert>:null}
     {items.data&&!items.error?<div className="ds-card grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" data-testid="inventory-summary">
-      {[["اقلام",items.data.items.length],["اقلام بدون موجودی قابل استفاده",items.data.items.filter(i=>i.is_active&&i.quantity_on_hand_scaled==="0").length],["بسته‌های منقضی",lots.data?.items.filter(l=>effectiveStatus(l)==="EXPIRED").length],["بسته‌های قرنطینه",lots.data?.items.filter(l=>effectiveStatus(l)==="QUARANTINE").length]].map(([label,count])=><div key={String(label)}><p className="ds-hint">{label}</p><p className="text-xl font-semibold tabular-nums">{typeof count==="number"?formatCount(count):"—"}</p></div>)}
+      {[["اقلام",items.data.items.length],["اقلام بدون موجودی قابل استفاده",items.data.items.filter(i=>i.is_active&&i.quantity_on_hand_scaled==="0").length],["بسته‌های منقضی",lots.error ? undefined : lots.data?.items.filter(l=>effectiveStatus(l)==="EXPIRED").length],["بسته‌های قرنطینه",lots.error ? undefined : lots.data?.items.filter(l=>effectiveStatus(l)==="QUARANTINE").length]].map(([label,count])=><div key={String(label)}><p className="ds-hint">{label}</p><p className="text-xl font-semibold tabular-nums">{typeof count==="number"?formatCount(count):"—"}</p></div>)}
     </div>:null}
     <div className="ds-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
       <label className="text-sm">جستجوی کالا یا بسته<input className="ds-input mt-1" value={search} onChange={e=>{setSearch(e.target.value);setOffset(0);}} placeholder="نام یا کد" data-testid="inventory-search"/></label>
@@ -107,7 +108,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
     {lots.data&&!lots.error&&rows.length>0?<Pagination total={rows.length} limit={PAGE_SIZE} offset={safeOffset} onOffsetChange={setOffset}/>:null}
     <Dialog open={selected!==null} title={selected?LABEL[selected.action]:"عملیات انبار"} onClose={()=>{if(!busy)setSelected(null);}} testId="inventory-operation-dialog" footer={<><Button variant="cancel" disabled={busy} onClick={()=>setSelected(null)}>انصراف</Button><Button variant={selected?.action==="return"?"primary":"danger-solid"} loading={busy} disabled={!eligible||!validQuantity||!reason.trim()||!dataReady} onClick={()=>void submit()} data-testid="inventory-operation-confirm">ثبت عملیات</Button></>}>
       <div className="space-y-3"><p className="font-medium">{selectedLot?.item_name} · {selectedLot?.lot_code}</p>
-        {selected?.action==="quarantine"?<p className="ds-hint">تمام موجودی این بسته از موجودی قابل استفاده خارج می‌شود. تعداد فیزیکی آن حذف نمی‌شود.</p>:<label className="block text-sm">مقدار ({selectedLot?.unit_code})<input className="ds-input mt-1" dir="ltr" inputMode="decimal" value={quantity} disabled={busy} onChange={e=>setQuantity(e.target.value)} data-testid="inventory-operation-quantity"/><span className="ds-hint">حداکثر: {selectedLot?formatStockQuantity(max,selectedLot.quantity_scale):"—"}</span></label>}
+        {selected?.action==="quarantine"?<p className="ds-hint">تمام موجودی این بسته از موجودی قابل استفاده خارج می‌شود. تعداد فیزیکی آن حذف نمی‌شود.</p>:<label className="block text-sm">مقدار ({selectedLot?.unit_code})<input className="ds-input mt-1" dir="ltr" inputMode="decimal" value={quantity} disabled={busy} onChange={e=>setQuantity(normalizeInputDigits(e.target.value).replace(/٫/g,"."))} data-testid="inventory-operation-quantity"/><span className="ds-hint">حداکثر: {selectedLot?formatStockQuantity(max,selectedLot.quantity_scale):"—"}</span></label>}
         <label className="block text-sm">دلیل عملیات (الزامی)<input className="ds-input mt-1" value={reason} maxLength={64} disabled={busy} onChange={e=>setReason(e.target.value)} data-testid="inventory-operation-reason"/></label>
         {!validQuantity?<p className="ds-hint">مقدار مثبت، با دقت مجاز کالا و حداکثر برابر مقدار قابل عملیات وارد کنید.</p>:null}
         {!eligible?<Alert>وضعیت بسته تغییر کرده است؛ اطلاعات را دوباره بررسی کنید.</Alert>:null}

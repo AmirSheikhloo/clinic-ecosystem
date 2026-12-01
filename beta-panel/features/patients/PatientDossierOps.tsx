@@ -173,7 +173,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
           {!invoices.loading && !invoices.refreshing && !invoices.error && invoices.data && invoices.data.items.length === 0 ? (
             <EmptyState title="صورتحسابی نیست" description="برای این بیمار هنوز صورتحساب ثبت‌شده‌ای وجود ندارد." />
           ) : null}
-          <p className="ds-hint">حداکثر 20 صورتحساب ثبت‌شده اخیر؛ فهرست کامل در امور مالی.</p>
+          <p className="ds-hint">حداکثر 20 صورتحساب ثبت‌شده؛ فهرست کامل در امور مالی.</p>
           <ul className="space-y-2" data-testid="patient-invoice-list">
             {(invoices.data?.items ?? []).map((inv) => {
               const open = expandedInvoice === inv.id;
@@ -337,7 +337,7 @@ export function PatientDossierOps({ patientId }: { patientId: string }) {
           </div>
         ) : null}
       </div>
-      <ConfirmDialog open={retract !== null} title="جمع‌آوری یادداشت" confirmLabel="تأیید جمع‌آوری" tone="danger" busy={busy} onCancel={() => { if (!busy) {setRetract(null);setRetractReason("");} }} onConfirm={() => { if (retract && retractReason.trim()) void noteAction(retract.id,"RETRACT",retractReason); }} testId="dossier-note-retract">
+      <ConfirmDialog open={retract !== null} title="جمع‌آوری یادداشت" confirmLabel="تأیید جمع‌آوری" tone="danger" busy={busy} confirmDisabled={!retractReason.trim()} onCancel={() => { if (!busy) {setRetract(null);setRetractReason("");} }} onConfirm={() => { if (retract && retractReason.trim()) void noteAction(retract.id,"RETRACT",retractReason); }} testId="dossier-note-retract">
         <p>یادداشت از نمایش فعال برداشته می‌شود؛ سابقه آن حذف نمی‌شود.</p>
         <label className="block">دلیل جمع‌آوری (الزامی)<textarea className="ds-input mt-1" rows={2} maxLength={200} disabled={busy} value={retractReason} onChange={e => setRetractReason(e.target.value)} data-testid="dossier-note-retract-reason" /></label>
         {!retractReason.trim() ? <p className="ds-hint">دلیل را وارد کنید تا عملیات ثبت شود.</p> : null}

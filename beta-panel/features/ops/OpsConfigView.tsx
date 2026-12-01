@@ -245,8 +245,8 @@ export function OpsConfigView() {
           </Button>
         }
       />
-      {depts.error || elig.error || inv.error || services.error ? (
-        <Alert>{depts.error?.message || elig.error?.message || inv.error?.message || services.error?.message}</Alert>
+      {depts.error || elig.error || services.error ? (
+        <Alert>{depts.error?.message || elig.error?.message || services.error?.message}</Alert>
       ) : null}
 
       {can(P.departmentsView) || can(P.departmentsManage) ? (

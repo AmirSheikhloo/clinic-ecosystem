@@ -20,3 +20,8 @@ Baseline eabf872 (M0/M1 green; 347 Python passes, 160 frontend, 122 Chromium; on
 - Preserve canonical signed ledger and Rank 8 item -> lot locking. API validates active item, lot state, stock balance, original movement and unreturned cap; keyed operations use existing transactional idempotency. Tenant-wide inventory requires unrestricted inventory scope because no department/service/provider mapping exists. Legacy unkeyed callers remain compatible.
 - Correct previous invalid direct write-off return UI: deployed candidate trigger only permits RETURN against SALE/SERVICE_CONSUMPTION; expose most recent eligible original with unreturned balance, not a write-off. A paired corrective write-off return is explicitly blocked until ratified. No stock consumption, sale, or purchase receipt created from fictional clinical/financial facts.
 - Remaining: full receipt/configuration/consumption workflows require their specific permissions and entitlement contract, FEFO service completion integration, linked quarantine returns selection, release/transfer, official migration, real user acceptance. Exact-tip CI pending.
+
+## Validation expansion
+- Fixed residual import/reference in parent ops view and disabled destructive confirmation until a reason is entered.
+- Added real PG15 integration cases: restricted summary and invalid date range; immutable course policy and patient activity/tenant; append-only note history; scaled stock write-off with idempotent retry, expiry exclusion, invalid write-off return and quarantine preservation. Added browser tests for actual ledger write-off and note lifecycle.
+- No actual successful execution of the new final-tip tests is claimed until CI is complete.
