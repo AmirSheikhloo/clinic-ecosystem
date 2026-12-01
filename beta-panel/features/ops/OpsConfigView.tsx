@@ -8,28 +8,15 @@ import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { CourseTemplatesView } from "@/features/courses/CourseTemplatesView";
+import { InventoryWorkspace } from "./InventoryWorkspace";
 import { apiJson } from "@/lib/api";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
 import { formatCount } from "@/lib/format/numbers";
-import { inventoryLotStatusFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { FormEvent, useMemo, useState } from "react";
 
 type DeptList = { items: { id: string; department_code: string; department_name: string; is_active: boolean }[] };
-type InvList = { items: { id: string; item_code: string; item_name: string; quantity_on_hand: number }[] };
-type LotList = {
-  items: Array<{
-    id: string;
-    item_id: string;
-    item_code: string;
-    lot_code: string;
-    lot_status: string;
-    quantity_on_hand: number;
-    expires_on: string | null;
-    last_write_off_movement_id?: string | null;
-  }>;
-};
 type EligList = {
   items: {
     id: string;
@@ -74,16 +61,6 @@ export function OpsConfigView() {
     "بارگذاری صلاحیت‌ها ناموفق بود",
     refresh,
   );
-  const inv = useApiQuery<InvList>(
-    status === "ready" && canInventory ? "/api/v1/ops/inventory/items" : null,
-    "بارگذاری انبار ناموفق بود",
-    refresh,
-  );
-  const lots = useApiQuery<LotList>(
-    status === "ready" && canInventory ? "/api/v1/ops/inventory/lots" : null,
-    "بارگذاری لات‌ها ناموفق بود",
-    refresh,
-  );
   const services = useApiQuery<ServiceList>(
     status === "ready" && (can(P.onlineClosureManage) || can(P.eligibilityManage))
       ? "/api/v1/catalog/services"
@@ -109,10 +86,6 @@ export function OpsConfigView() {
       .filter((s) => s.is_active !== false)
       .map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
-  const [invError, setInvError] = useState<string | null>(null);
-  const [lotBusyId, setLotBusyId] = useState<string | null>(null);
-  /** Last successful write-off movement id per lot — enables an authorized return without inventing ids. */
-  const [lastWriteOffByLot, setLastWriteOffByLot] = useState<Record<string, string>>({});
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
   const [deptBusy, setDeptBusy] = useState(false);
@@ -506,131 +479,7 @@ export function OpsConfigView() {
       ) : null}
       <CourseTemplatesView />
 
-      {canInventory ? (
-        <section data-testid="ops-inventory" className="space-y-3">
-          <h2 className="ds-section-title mb-3">انبار و FEFO</h2>
-          {invError ? <Alert>{invError}</Alert> : null}
-          <ul className="space-y-2">
-            {(inv.data?.items ?? []).map((item) => (
-              <li key={item.id} className="ds-card flex justify-between px-4 py-3 text-sm">
-                <span>
-                  {item.item_name} <span className="text-[var(--ds-text-muted)]">({item.item_code})</span>
-                </span>
-                <span className="tabular-nums">{formatCount(item.quantity_on_hand)}</span>
-              </li>
-            ))}
-          </ul>
-          <ul className="space-y-2" data-testid="ops-lots">
-            {(lots.data?.items ?? []).slice(0, 40).map((lot) => (
-              <li key={lot.id} className="ds-card flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                <span>
-                  {lot.item_code} / {lot.lot_code} · {inventoryLotStatusFa(lot.lot_status)}
-                  {lot.expires_on ? ` · انقضا ${lot.expires_on}` : ""} · موجودی {formatCount(lot.quantity_on_hand)}
-                </span>
-                {can(P.inventoryAdjust) && lot.lot_status === "AVAILABLE" && lot.quantity_on_hand > 0 ? (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={lotBusyId === lot.id}
-                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
-                    onClick={async () => {
-                      if (lotBusyId) return;
-                      setLotBusyId(lot.id);
-                      setInvError(null);
-                      const result = await apiJson<{ id: string }>("/api/v1/ops/inventory/write-off", {
-                        method: "POST",
-                        body: {
-                          item_id: lot.item_id,
-                          lot_id: lot.id,
-                          quantity: 1,
-                          reason_code: "DEMO_WO",
-                        },
-                      });
-                      setLotBusyId(null);
-                      if (!result.ok) {
-                        setInvError(result.message);
-                        return;
-                      }
-                      setLastWriteOffByLot((prev) => ({ ...prev, [lot.id]: result.data.id }));
-                      setRefresh((v) => v + 1);
-                    }}
-                    data-testid="lot-write-off"
-                  >
-                    خروج از رده 1 واحد
-                  </Button>
-                ) : null}
-                {can(P.inventoryAdjust) &&
-                (lastWriteOffByLot[lot.id] || lot.last_write_off_movement_id) ? (
-                  <Button
-                    size="sm"
-                    variant="subtle"
-                    disabled={lotBusyId === lot.id}
-                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
-                    onClick={async () => {
-                      const original =
-                        lastWriteOffByLot[lot.id] || lot.last_write_off_movement_id || null;
-                      if (!original || lotBusyId) return;
-                      setLotBusyId(lot.id);
-                      setInvError(null);
-                      const result = await apiJson("/api/v1/ops/inventory/return", {
-                        method: "POST",
-                        body: {
-                          item_id: lot.item_id,
-                          lot_id: lot.id,
-                          original_movement_id: original,
-                          quantity: 1,
-                          disposition: "REUSABLE",
-                          reason_code: "DEMO_RETURN",
-                        },
-                      });
-                      setLotBusyId(null);
-                      if (!result.ok) {
-                        setInvError(result.message);
-                        return;
-                      }
-                      setLastWriteOffByLot((prev) => {
-                        const next = { ...prev };
-                        delete next[lot.id];
-                        return next;
-                      });
-                      setRefresh((v) => v + 1);
-                    }}
-                    data-testid="lot-return"
-                  >
-                    برگشت آخرین خروج
-                  </Button>
-                ) : null}
-                {can(P.inventoryAdjust) && lot.lot_status === "AVAILABLE" ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={lotBusyId === lot.id}
-                    title={lotBusyId === lot.id ? "در حال ثبت…" : undefined}
-                    onClick={async () => {
-                      if (lotBusyId) return;
-                      setLotBusyId(lot.id);
-                      setInvError(null);
-                      const result = await apiJson("/api/v1/ops/inventory/quarantine", {
-                        method: "POST",
-                        body: { item_id: lot.item_id, lot_id: lot.id, reason_code: "DEMO_Q" },
-                      });
-                      setLotBusyId(null);
-                      if (!result.ok) {
-                        setInvError(result.message);
-                        return;
-                      }
-                      setRefresh((v) => v + 1);
-                    }}
-                    data-testid="lot-quarantine"
-                  >
-                    قرنطینه
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {canInventory ? <InventoryWorkspace refresh={refresh} /> : null}
     </main>
   );
 }

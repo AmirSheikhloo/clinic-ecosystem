@@ -117,6 +117,8 @@ export function inventoryLotStatusFa(code: string | null | undefined): string {
   const map: Record<string, string> = {
     AVAILABLE: "موجود",
     QUARANTINED: "قرنطینه",
+    QUARANTINE: "قرنطینه",
+    RECALLED: "فراخوان‌شده",
     WRITTEN_OFF: "اسقاط",
     EXPIRED: "منقضی",
     RESERVED: "رزرو",
