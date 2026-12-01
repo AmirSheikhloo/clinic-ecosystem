@@ -4,6 +4,8 @@
  * Patient dossier hook for pay-per-session treatment courses (Task 34 R2 §9).
  * Prepaid entitlement remains disabled; UI never offers package redemption.
  */
+import Link from "next/link";
+import { CourseSessionsDialog } from "./CourseSessionsDialog";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { useSession } from "@/components/session/SessionProvider";
@@ -51,7 +53,7 @@ const STATUS_FA: Record<string, string> = {
   TERMINATED: "خاتمه‌یافته",
 };
 
-export function PatientCoursesPanel({ patientId }: { patientId: string }) {
+export function PatientCoursesPanel({ patientId, patientActive }: { patientId: string; patientActive: boolean }) {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
   const [serviceId, setServiceId] = useState("");
   const [policy, setPolicy] = useState<CoursePolicy>({ planned_sessions: 4, interval_kind: "JALALI_CALENDAR_MONTH", interval_value: 1, reminder_lead_days: 2 });
   const [versionId, setVersionId] = useState("");
+  const [sessionCourse, setSessionCourse] = useState<CourseRow | null>(null);
   const [terminate, setTerminate] = useState<CourseRow | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const intent = useIdempotencyKey();
@@ -259,6 +262,13 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   پیشنهاد مراجعه بعدی: {formatJalaliFromTehranYmd(c.next_suggested_date_tehran)}
                 </p>
               ) : null}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="subtle" disabled={blocked} onClick={() => setSessionCourse(c)}
+                  data-testid="course-sessions-open">جلسات دوره</Button>
+                {c.status === "ACTIVE" && c.next_suggested_date_tehran && patientActive && can(P.appointmentsSchedule) ?
+                  <Link href={`/desk?patient=${encodeURIComponent(patientId)}&service=${encodeURIComponent(c.service_id)}`}
+                    className="ds-btn ds-btn-ghost" data-testid="course-book-next">رزرو مراجعه بعدی</Link> : null}
+              </div>
               {can(P.coursesManage) && c.can_manage &&
               (c.status === "ACTIVE" || c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED") ? (
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -300,6 +310,9 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           ))}
         </ul>
       ) : null}
+      {sessionCourse ? <CourseSessionsDialog key={sessionCourse.id} courseId={sessionCourse.id}
+        serviceName={sessionCourse.service_name || "خدمت دوره"} onClose={() => setSessionCourse(null)}
+        onRecorded={() => setRefresh(value => value + 1)} /> : null}
       <ConfirmDialog open={!!terminate} title="خاتمه دوره درمان" tone="danger" confirmLabel="خاتمه دوره" busy={!!busyId} onCancel={() => { if (!busyId) setTerminate(null); }} onConfirm={() => { if (terminate) void pauseOrResume(terminate, "TERMINATED"); }} testId="course-terminate-confirm">
         این دوره خاتمه می‌یابد و یادآوری‌های باز آن متوقف می‌شوند. سوابق جلسات باقی می‌مانند.
       </ConfirmDialog>

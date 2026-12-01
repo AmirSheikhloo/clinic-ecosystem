@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from clinic_ecosystem.application.shared.errors import Conflict, ValidationFailed
+from clinic_ecosystem.application.shared.errors import Conflict, IdempotencyKeyReuse, ValidationFailed
 from clinic_ecosystem.domain.treatment_courses.rolling import (
     compute_rolling_reminder_plan,
     defer_for_quiet_hours,
@@ -99,23 +99,21 @@ class TreatmentCourseService:
         tehran = require_tehran_zoneinfo()
         completion_tehran = now.astimezone(tehran).date()
 
+        course = await self._store.get_course_for_update(tenant_id, course_id)
         existing = await self._store.find_session_by_idempotency(
             tenant_id=tenant_id, course_id=course_id, idempotency_key=idempotency_key
         )
         if existing is not None:
-            course = await self._store.get_course_for_update(tenant_id, course_id)
+            if existing["service_record_id"] != service_record_id or (
+                appointment_id is not None and existing["appointment_id"] != appointment_id
+            ):
+                raise IdempotencyKeyReuse("Idempotency key already used for a different session")
             return SessionCompletionResult(
-                course_id=course_id,
-                session_id=existing["id"],
-                session_no=int(existing["session_no"]),
-                suggested_date_tehran=course["next_suggested_date_tehran"],
-                reminder_date_tehran=existing.get("reminder_date_tehran")
-                or course["next_suggested_date_tehran"],
-                schedule_version=int(course["current_schedule_version"]),
-                replayed=True,
+                course_id=course_id, session_id=existing["id"], session_no=int(existing["session_no"]),
+                suggested_date_tehran=existing["suggested_date_tehran"], reminder_date_tehran=existing["reminder_date_tehran"],
+                schedule_version=int(existing["schedule_version"]), replayed=True,
             )
 
-        course = await self._store.get_course_for_update(tenant_id, course_id)
         if expected_version is not None and int(course["aggregate_version"]) != expected_version:
             raise Conflict("course version conflict", code="course_version_conflict")
         if course["status"] not in {"ACTIVE", "REASSESSMENT_REQUIRED"}:
@@ -131,6 +129,9 @@ class TreatmentCourseService:
             patient_id=course["patient_id"],
             service_id=course["service_id"],
         )
+        if appointment_id is not None and appointment_id != evidence["appointment_id"]:
+            raise ValidationFailed("Appointment does not match the performed service", code="course_appointment_mismatch")
+        await self._store.ensure_performed_record_unused(tenant_id=tenant_id, service_record_id=service_record_id)
         # Completion date follows actual evidence time (Tehran), not payment/booking.
         evidence_utc: datetime = evidence["occurred_at_utc"]
         if evidence_utc.tzinfo is None:
@@ -158,7 +159,7 @@ class TreatmentCourseService:
             patient_id=course["patient_id"],
             service_id=course["service_id"],
             session_no=session_no,
-            appointment_id=appointment_id,
+            appointment_id=evidence["appointment_id"],
             service_record_id=service_record_id,
             completion_tehran_date=completion_tehran,
             completion_at_utc=evidence_utc,
@@ -199,7 +200,11 @@ class TreatmentCourseService:
         )
         schedule_id = new_uuid7()
         logical_key = f"course:{course_id}:v{schedule_version}:remind:{plan.reminder_tehran.isoformat()}"
-        schedule_status = "SUPPRESSED" if suppressed else "SCHEDULED"
+        suppress_reason = None
+        if new_status != "ACTIVE":
+            suppress_reason = "COURSE_COMPLETE" if new_status == "COMPLETED" else "REASSESSMENT_REQUIRED"
+        elif suppressed:
+            suppress_reason = "QUALIFYING_FUTURE_APPOINTMENT"
         await self._store.insert_recall_schedule(
             tenant_id=tenant_id,
             schedule_id=schedule_id,
@@ -212,8 +217,8 @@ class TreatmentCourseService:
             suggested_date_tehran=plan.suggested_tehran,
             reminder_date_tehran=plan.reminder_tehran,
             scheduled_at_utc=tehran_date_to_utc_noon(plan.reminder_tehran),
-            status=schedule_status,
-            suppress_reason="QUALIFYING_FUTURE_APPOINTMENT" if suppressed else None,
+            status="SUPPRESSED" if suppress_reason else "SCHEDULED",
+            suppress_reason=suppress_reason,
             policy_snapshot_id=policy_id,
             logical_key=logical_key,
             now_utc=now,

@@ -163,7 +163,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                 <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />
               )}
             </div>
-            <PatientCoursesPanel key={patientId} patientId={patientId} />
+            <PatientCoursesPanel key={patientId} patientId={patientId} patientActive={patient.is_active} />
             <PatientDossierOps key={patientId} patientId={patientId} />
           </>
         )}

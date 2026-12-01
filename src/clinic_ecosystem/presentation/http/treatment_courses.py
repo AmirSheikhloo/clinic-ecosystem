@@ -1,4 +1,4 @@
-"""HTTP stubs for treatment courses / rolling recall (Task 34 R2 §9)."""
+"""Treatment course operations and rolling recall HTTP routes."""
 
 from __future__ import annotations
 
@@ -228,6 +228,44 @@ async def enroll_course(body: EnrollIn, principal: Principal, uow: Uow,
         principal_id=principal.claims.principal_id, scope="courses.enroll",
         key=validate_key(idempotency_key), request_payload=body.model_dump(mode="json"), action=action)
     return result
+
+
+@router.get("/{course_id}/sessions")
+async def course_sessions(course_id: UUID, principal: Principal, uow: Uow) -> dict:
+    granted = await load_granted(principal, uow)
+    require_any(granted, perm.COURSES_VIEW, perm.COURSES_MANAGE)
+    await _require_courses_schema(uow)
+    tenant = principal.claims.tenant_id
+    course = await SqlTreatmentCourseStore(uow.session).get_course(tenant, course_id)
+    require_object_scope(await _course_scopes(principal, uow, granted), service_id=course["service_id"])
+    params = {"tenant": tenant, "course": course_id, "patient": course["patient_id"], "service": course["service_id"]}
+    sessions = (await uow.session.execute(text("""
+        SELECT id, session_no, completion_at_utc, appointment_id, status
+        FROM treatment_course_sessions WHERE tenant_id=:tenant AND course_id=:course
+        ORDER BY session_no DESC, created_at_utc DESC, id DESC
+        LIMIT 100
+    """), params)).mappings().all()
+    can_record = (
+        perm.COURSES_MANAGE in granted and course["status"] in {"ACTIVE", "REASSESSMENT_REQUIRED"}
+        and SqlPermissionService(uow.session).allows(
+            await load_scopes(principal, uow, perm.COURSES_MANAGE), service_id=course["service_id"],
+        )
+    )
+    candidates = []
+    if can_record:
+        candidates = (await uow.session.execute(text("""
+            SELECT sr.id, sr.appointment_id, sr.occurred_at_utc
+            FROM service_records sr
+            WHERE sr.tenant_id=:tenant AND sr.patient_id=:patient AND sr.service_id=:service
+              AND sr.record_kind='PERFORMED'
+              AND NOT EXISTS (
+                SELECT 1 FROM treatment_course_sessions s WHERE s.tenant_id=sr.tenant_id
+                  AND s.service_record_id=sr.id AND s.status='COMPLETED'
+              )
+            ORDER BY sr.occurred_at_utc DESC, sr.id DESC LIMIT 100
+        """), params)).mappings().all()
+    return {"items": [dict(row) for row in sessions], "candidates": [dict(row) for row in candidates],
+            "can_record": can_record, "aggregate_version": course["aggregate_version"]}
 
 
 @router.post("/{course_id}/sessions/complete")

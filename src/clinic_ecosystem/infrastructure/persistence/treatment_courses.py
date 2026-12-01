@@ -136,8 +136,11 @@ class SqlTreatmentCourseStore:
         row = await self._session.execute(
             text(
                 """
-                SELECT * FROM treatment_course_sessions
-                WHERE tenant_id = :t AND course_id = :c AND idempotency_key = :k
+                SELECT s.*, r.suggested_date_tehran, r.reminder_date_tehran, r.schedule_version
+                FROM treatment_course_sessions s
+                JOIN treatment_recall_schedules r ON r.tenant_id=s.tenant_id AND r.source_session_id=s.id
+                WHERE s.tenant_id=:t AND s.course_id=:c AND s.idempotency_key=:k
+                ORDER BY r.schedule_version LIMIT 1
                 """
             ),
             {"t": tenant_id, "c": course_id, "k": idempotency_key},
@@ -156,7 +159,7 @@ class SqlTreatmentCourseStore:
         row = await self._session.execute(
             text(
                 """
-                SELECT id, patient_id, service_id, record_kind, occurred_at_utc
+                SELECT id, patient_id, service_id, appointment_id, record_kind, occurred_at_utc
                 FROM service_records
                 WHERE tenant_id = :t AND id = :id
                 """
@@ -174,6 +177,17 @@ class SqlTreatmentCourseStore:
                 code="course_completion_requires_performed",
             )
         return dict(data)
+
+    async def ensure_performed_record_unused(self, *, tenant_id: UUID, service_record_id: UUID) -> None:
+        await self._session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {
+            "key": f"course.session:{tenant_id}:{service_record_id}",
+        })
+        result = await self._session.execute(text("""
+            SELECT id FROM treatment_course_sessions
+            WHERE tenant_id=:tenant AND service_record_id=:record AND status='COMPLETED'
+        """), {"tenant": tenant_id, "record": service_record_id})
+        if result.scalar_one_or_none() is not None:
+            raise Conflict("This service was already recorded as a course session", code="course_service_already_recorded")
 
     async def insert_completed_session(
         self,
