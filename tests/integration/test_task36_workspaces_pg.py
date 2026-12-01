@@ -159,10 +159,10 @@ def test_scaled_inventory_idempotency_expiry_and_quarantine(ops):
     assert replay.status_code==200,replay.text
     assert replay.json()["id"]==write.json()["id"] and replay.json()["replayed"] is True
     assert item_state()["quantity_on_hand_scaled"]=="375"
-    wrong=ops.client.post(base+"/return",headers=owner,json={**body,"original_movement_id":write.json()["id"],"disposition":"REUSABLE"})
+    wrong=ops.client.post(base+"/return",headers={**owner,"Idempotency-Key":str(uuid4())},json={**body,"original_movement_id":write.json()["id"],"disposition":"REUSABLE"})
     assert wrong.status_code==409,wrong.text
     assert wrong.json()["error"]=="inventory_origin_not_returnable"
-    too_much=ops.client.post(base+"/write-off",headers=owner,json={**body,"quantity":376})
+    too_much=ops.client.post(base+"/write-off",headers={**owner,"Idempotency-Key":str(uuid4())},json={**body,"quantity":376})
     assert too_much.status_code==409,too_much.text
     assert item_state()["quantity_on_hand_scaled"]=="375"
     qbody={"item_id":str(item),"lot_id":str(lot),"reason_code":"synthetic inspection"}
@@ -175,5 +175,5 @@ def test_scaled_inventory_idempotency_expiry_and_quarantine(ops):
     assert item_state()["quantity_on_hand_scaled"]=="0"
     assert lot_state()[str(lot)]["quantity_on_hand_scaled"]=="375"
     assert lot_state()[str(lot)]["lot_status"]=="QUARANTINE"
-    assert ops.client.post(base+"/write-off",headers=owner,json=body).status_code==409
+    assert ops.client.post(base+"/write-off",headers={**owner,"Idempotency-Key":str(uuid4())},json=body).status_code==409
     assert ops.client.get(base+"/items",headers=ops.unauthorized()).status_code==403

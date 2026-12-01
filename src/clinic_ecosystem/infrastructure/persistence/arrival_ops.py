@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.inventory_consumption import consume_service_stock
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 
@@ -125,6 +127,10 @@ class SqlArrivalOps:
         """
         if not await self.schema_ready():
             return None
+        await self._session.execute(
+            text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"),
+            {"tenant": tenant_id, "appointment": appointment_id},
+        )
         existing = await self._session.execute(
             text(
                 """
@@ -190,4 +196,11 @@ class SqlArrivalOps:
                 "user_id": operator_user_id,
             },
         )
+        # The current stock schema is available in the disposable operations stack.
+        # A deployed module requires the authoritative entitlement check first.
+        if os.environ.get("CLINIC_OPS_SCHEMA_MODE") == "disposable":
+            await consume_service_stock(
+                self._session, tenant_id=tenant_id, service_id=service_id, appointment_id=appointment_id,
+                service_record_id=record_id, operator_user_id=operator_user_id, now=now,
+            )
         return record_id

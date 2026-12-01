@@ -10,6 +10,13 @@ export function parseStockQuantity(raw: string, scale: number): number | null {
   return scaled > BigInt(0) && scaled <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(scaled) : null;
 }
 
+export function parseStockThreshold(raw: string, scale: number): number | null {
+  if (!Number.isInteger(scale) || scale < 0 || scale > 6) return null;
+  const normalized = normalizeInputDigits(raw).trim().replace(/٫/g, ".");
+  if (/^0+(?:\.0+)?$/.test(normalized) && (normalized.split(".")[1]?.length ?? 0) <= scale) return 0;
+  return parseStockQuantity(raw, scale);
+}
+
 export function formatStockQuantity(raw: string, scale: number): string {
   if (!/^\d+$/.test(raw) || !Number.isInteger(scale) || scale < 0 || scale > 6) return "—";
   const digits = raw.padStart(scale+1,"0");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatStockQuantity, parseStockQuantity } from "./inventory-quantity";
+import { formatStockQuantity, parseStockQuantity, parseStockThreshold } from "./inventory-quantity";
 test("stock quantities retain canonical integer scale", () => {
   assert.equal(parseStockQuantity("1.25",2),125);
   assert.equal(parseStockQuantity("۱٫۲۵",2),125);
@@ -14,4 +14,12 @@ test("stock quantities reject precision loss, nonpositive and unsafe values", ()
   assert.equal(parseStockQuantity("1.0",0),null);
   assert.equal(parseStockQuantity("1",7),null);
   assert.equal(formatStockQuantity("invalid",2),"—");
+});
+
+test("low-stock threshold supports zero at the same scale as stock", () => {
+  assert.equal(parseStockThreshold("۰٫۰۰", 2), 0);
+  assert.equal(parseStockThreshold("0.001", 2), null);
+  assert.equal(parseStockThreshold("0.0", 0), null);
+  assert.equal(parseStockThreshold("0", 7), null);
+  assert.equal(parseStockThreshold("۲٫۵", 2), 250);
 });

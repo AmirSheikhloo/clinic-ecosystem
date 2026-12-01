@@ -220,6 +220,11 @@ def ops_schema_authorized(*, explicit: bool = False) -> bool:
     return mode in {"disposable", "1", "true", "yes"}
 
 
+async def _apply_workspace_extensions(conn: asyncpg.Connection) -> None:
+    for name in ("ops_note_action_lock.sql", "ops_inventory_reorder_point.sql", "ops_stock_return_pair.sql"):
+        await _exec_script(conn, (EXTRACTED / name).read_text(encoding="utf-8"))
+
+
 async def apply_ops_schema(
     conn: asyncpg.Connection, *, explicit: bool = False
 ) -> dict:
@@ -234,7 +239,7 @@ async def apply_ops_schema(
         "SELECT to_regclass('public.invoice_documents') IS NOT NULL"
     )
     if exists:
-        await _exec_script(conn, (EXTRACTED / "ops_note_action_lock.sql").read_text(encoding="utf-8"))
+        await _apply_workspace_extensions(conn)
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
@@ -260,7 +265,7 @@ async def apply_ops_schema(
                 await _prepare_rls_tables(conn)
             await _exec_script(conn, path.read_text(encoding="utf-8"))
             applied.append(name)
-    await _exec_script(conn, (EXTRACTED / "ops_note_action_lock.sql").read_text(encoding="utf-8"))
+    await _apply_workspace_extensions(conn)
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)

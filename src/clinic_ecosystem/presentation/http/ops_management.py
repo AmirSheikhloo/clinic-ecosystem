@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Annotated, Any
+from datetime import date, datetime, timezone
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from clinic_ecosystem.application.shared.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
-from clinic_ecosystem.presentation.http.scope_access import load_scopes
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
@@ -265,6 +265,7 @@ async def list_inventory(principal: Principal, uow: Uow) -> dict:
         text(
             """
             SELECT i.id, i.item_code, i.item_name, i.unit_code, i.quantity_scale, i.is_active,
+                   i.is_lot_tracked, i.requires_expiry, i.low_stock_threshold_scaled,
                    COALESCE((
                      SELECT SUM(m.quantity_delta)
                      FROM stock_movements m
@@ -291,6 +292,10 @@ async def list_inventory(principal: Principal, uow: Uow) -> dict:
                 "is_active": r["is_active"],
                 "quantity_on_hand": int(r["on_hand"]),
                 "quantity_on_hand_scaled": str(int(r["on_hand"])),
+                "is_lot_tracked": r["is_lot_tracked"],
+                "requires_expiry": r["requires_expiry"],
+                "low_stock_threshold_scaled": str(r["low_stock_threshold_scaled"]) if r["low_stock_threshold_scaled"] is not None else None,
+                "low_stock": r["is_active"] and r["on_hand"] <= (r["low_stock_threshold_scaled"] or 0),
             }
             for r in result.mappings().all()
         ]
@@ -335,10 +340,256 @@ async def create_online_closure(principal: Principal, uow: Uow, body: OnlineClos
     return {"id": str(closure_id)}
 
 
+StockQuantity = Annotated[int, Field(ge=1, le=9_007_199_254_740_991, strict=True)]
+StockThreshold = Annotated[int, Field(ge=0, le=9_007_199_254_740_991, strict=True)]
+InventoryIdempotencyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
+
+
+class InventoryThresholdIn(BaseModel):
+    low_stock_threshold_scaled: StockThreshold | None = None
+
+
+class InventoryItemIn(InventoryThresholdIn):
+    item_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    item_name: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    unit_code: str = Field(min_length=1, max_length=16, pattern=r"^[A-Z][A-Z0-9_]*$")
+    quantity_scale: int = Field(ge=0, le=6, strict=True)
+    is_lot_tracked: bool
+    requires_expiry: bool
+
+
+class InventoryReceiptIn(BaseModel):
+    item_id: UUID
+    lot_code: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"\S")
+    expires_on: date | None = None
+    quantity: StockQuantity
+    reason_code: str = Field(min_length=1, max_length=64, pattern=r"\S")
+
+
+async def _inventory_command(principal: Principal, uow: Uow, key, *, scope: str, payload, action):
+    await _inventory_access(principal, uow, write=True)
+    if not await _ops_table(uow, "stock_movements"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    try:
+        result, replayed = await run_idempotent(
+            uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
+            scope=scope, key=validate_key(key), request_payload=payload, action=action,
+        )
+        return {**result, "replayed": replayed}
+    except IntegrityError as exc:
+        await uow.rollback()
+        raise Conflict("Inventory ledger rejected the operation", code="inventory_operation_rejected") from exc
+
+
+@router.post("/inventory/items")
+async def create_inventory_item(
+    principal: Principal, uow: Uow, body: InventoryItemIn, idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    async def action() -> dict:
+        if body.requires_expiry and not body.is_lot_tracked:
+            raise ValidationFailed("Expiry requires lot tracking", code="inventory_expiry_requires_lot")
+        now, item_id = datetime.now(timezone.utc), new_uuid7()
+        item = await uow.session.execute(text("""
+            INSERT INTO inventory_items (
+                id, tenant_id, item_code, item_name, unit_code, quantity_scale, is_lot_tracked,
+                requires_expiry, low_stock_threshold_scaled, is_active, aggregate_version,
+                created_at_utc, updated_at_utc
+            ) VALUES (:id,:tenant,:item_code,:item_name,:unit_code,:quantity_scale,:is_lot_tracked,
+                      :requires_expiry,:low_stock_threshold_scaled,TRUE,1,:now,:now)
+            ON CONFLICT (tenant_id, item_code) DO NOTHING RETURNING id
+        """), {**body.model_dump(), "id": item_id, "tenant": principal.claims.tenant_id,
+               "item_code": body.item_code.upper(), "item_name": body.item_name.strip(), "now": now})
+        if item.scalar_one_or_none() is None:
+            raise Conflict("Inventory item code already exists", code="inventory_item_code_exists")
+        await _audit_inventory(principal, uow, "inventory.item_created", item_id, {})
+        return {"id": str(item_id)}
+
+    return await _inventory_command(principal, uow, idempotency_key, scope="inventory.item_create",
+                                    payload=body.model_dump(mode="json"), action=action)
+
+
+@router.post("/inventory/items/{item_id}/threshold")
+async def set_inventory_threshold(
+    item_id: UUID, principal: Principal, uow: Uow, body: InventoryThresholdIn,
+    idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    async def action() -> dict:
+        result = await uow.session.execute(text("""
+            UPDATE inventory_items SET low_stock_threshold_scaled=:threshold,
+                aggregate_version=aggregate_version+1, updated_at_utc=:now
+            WHERE tenant_id=:tenant AND id=:id AND is_active RETURNING id
+        """), {"tenant": principal.claims.tenant_id, "id": item_id, "now": datetime.now(timezone.utc),
+               "threshold": body.low_stock_threshold_scaled})
+        if result.scalar_one_or_none() is None:
+            raise NotFound("Active inventory item not found", code="inventory_item_not_found")
+        await _audit_inventory(principal, uow, "inventory.threshold_set", item_id, body.model_dump())
+        return {"id": str(item_id)}
+
+    return await _inventory_command(principal, uow, idempotency_key, scope="inventory.threshold",
+                                    payload={"item_id": str(item_id), **body.model_dump()}, action=action)
+
+
+@router.post("/inventory/receipts")
+async def receive_inventory(
+    principal: Principal, uow: Uow, body: InventoryReceiptIn, idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    async def action() -> dict:
+        params = {"tenant": principal.claims.tenant_id, "item": body.item_id}
+        item = (await uow.session.execute(text("""
+            SELECT quantity_scale, is_lot_tracked, requires_expiry, is_active,
+                   (transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date AS today
+            FROM inventory_items WHERE tenant_id=:tenant AND id=:item FOR UPDATE
+        """), params)).mappings().one_or_none()
+        if item is None:
+            raise NotFound("Inventory item not found", code="inventory_item_not_found")
+        if not item["is_active"]:
+            raise Conflict("Inventory item is inactive", code="inventory_item_inactive")
+        tracked = item["is_lot_tracked"]
+        if tracked and not body.lot_code:
+            raise ValidationFailed("Lot code required", code="inventory_lot_code_required")
+        if (item["requires_expiry"] and body.expires_on is None) or (not tracked and body.expires_on is not None):
+            raise ValidationFailed("Expiry does not match the item settings", code="inventory_expiry_invalid")
+        if body.expires_on is not None and body.expires_on < item["today"]:
+            raise ValidationFailed("Cannot receive expired stock into available inventory", code="inventory_expiry_invalid")
+
+        code = body.lot_code.strip() if tracked else "DEFAULT"
+        lot = (await uow.session.execute(text("""
+            SELECT id, expires_on, lot_status FROM inventory_lots
+            WHERE tenant_id=:tenant AND item_id=:item AND source_lot_id IS NULL
+              AND (NOT is_lot_tracked OR lot_code=:code) FOR UPDATE
+        """), {**params, "code": code})).mappings().one_or_none()
+        now = datetime.now(timezone.utc)
+        if lot is not None:
+            if lot["lot_status"] != "AVAILABLE" or lot["expires_on"] != body.expires_on:
+                raise Conflict("Receipt does not match the available lot", code="inventory_receipt_lot_mismatch")
+            lot_id = lot["id"]
+        else:
+            lot_id = new_uuid7()
+            await uow.session.execute(text("""
+                INSERT INTO inventory_lots (
+                    id,tenant_id,item_id,lot_code,is_lot_tracked,requires_expiry,expires_on,
+                    lot_status,received_at_utc,created_at_utc,updated_at_utc,aggregate_version
+                ) VALUES (:lot,:tenant,:item,:code,:tracked,:requires_expiry,:expires,'AVAILABLE',:now,:now,:now,1)
+            """), {**params, "lot": lot_id, "code": code, "tracked": tracked, "now": now,
+                   "requires_expiry": item["requires_expiry"], "expires": body.expires_on})
+        movement_id = new_uuid7()
+        await uow.session.execute(text("""
+            INSERT INTO stock_movements (
+                id,tenant_id,item_id,lot_id,movement_kind,quantity_delta,quantity_scale,reason_code,
+                operator_user_id,actor_type,actor_id,correlation_id,occurred_at_utc,created_at_utc
+            ) VALUES (:id,:tenant,:item,:lot,'PURCHASE_RECEIPT',:quantity,:scale,:reason,
+                      :user,'STAFF_USER',:user,:correlation,:now,:now)
+        """), {**params, "id": movement_id, "lot": lot_id, "quantity": body.quantity,
+               "scale": item["quantity_scale"], "reason": body.reason_code.strip(),
+               "user": principal.account.id, "correlation": new_uuid7(), "now": now})
+        await _audit_inventory(principal, uow, "inventory.purchase_received", body.item_id,
+                               {"movement_id": str(movement_id), "lot_id": str(lot_id), "quantity": body.quantity})
+        return {"id": str(movement_id), "lot_id": str(lot_id)}
+
+    return await _inventory_command(principal, uow, idempotency_key, scope="inventory.receive",
+                                    payload=body.model_dump(mode="json"), action=action)
+
+
+async def _audit_inventory(principal: Principal, uow: Uow, operation: str, item_id: UUID, details: dict) -> None:
+    await SqlAuditStore(uow.session).append(
+        tenant_id=principal.claims.tenant_id, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation=operation, target_type="inventory_item", target_id=item_id, details=details,
+    )
+
+
+class ServiceStockLineIn(BaseModel):
+    item_id: UUID
+    quantity: StockQuantity
+
+
+class ServiceStockIn(BaseModel):
+    items: list[ServiceStockLineIn] = Field(max_length=40)
+    expected_bom_version: str | None = Field(default=None, max_length=64)
+
+
+async def _require_service_stock_access(principal: Principal, uow: Uow, service_id: UUID) -> None:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.CATALOG_SERVICES_MANAGE)
+    require_object_scope(await load_scopes(principal, uow, perm.CATALOG_SERVICES_MANAGE), service_id=service_id)
+    if not await _ops_table(uow, "service_item_suggestions"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    service = await uow.session.execute(text("""
+        SELECT id FROM services WHERE tenant_id=:tenant AND id=:service AND is_active
+    """), {"tenant": principal.claims.tenant_id, "service": service_id})
+    if service.scalar_one_or_none() is None:
+        raise NotFound("Active service not found", code="service_not_found")
+
+
+@router.get("/inventory/services/{service_id}/bom")
+async def get_service_stock(principal: Principal, uow: Uow, service_id: UUID) -> dict:
+    await _inventory_access(principal, uow, write=True)
+    await _require_service_stock_access(principal, uow, service_id)
+    rows = (await uow.session.execute(text("""
+        SELECT inventory_item_id AS item_id, default_quantity_scaled::text AS quantity, bom_version
+        FROM service_item_suggestions
+        WHERE tenant_id=:tenant AND service_id=:service AND is_active AND inventory_item_id IS NOT NULL
+        ORDER BY inventory_item_id
+    """), {"tenant": principal.claims.tenant_id, "service": service_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/inventory/services/{service_id}/bom")
+async def replace_service_stock(
+    principal: Principal, uow: Uow, service_id: UUID, body: ServiceStockIn,
+    idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    await _require_service_stock_access(principal, uow, service_id)
+
+    async def action() -> dict:
+        requested = {line.item_id: line.quantity for line in body.items}
+        if len(requested) != len(body.items):
+            raise ValidationFailed("An item may be assigned only once", code="inventory_bom_duplicate_item")
+        params = {"tenant": principal.claims.tenant_id, "service": service_id}
+        await uow.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {
+            "key": f"inventory.bom:{params['tenant']}:{service_id}",
+        })
+        active_versions = (await uow.session.execute(text("""
+            SELECT DISTINCT bom_version FROM service_item_suggestions
+            WHERE tenant_id=:tenant AND service_id=:service AND is_active AND inventory_item_id IS NOT NULL
+        """), params)).scalars().all()
+        expected = [] if body.expected_bom_version is None else [body.expected_bom_version]
+        if active_versions != expected:
+            raise Conflict("Service stock recipe changed; reload before saving", code="inventory_bom_stale")
+        items = (await uow.session.execute(text("""
+            SELECT id, quantity_scale FROM inventory_items
+            WHERE tenant_id=:tenant AND id=ANY(CAST(:items AS uuid[])) AND is_active
+            ORDER BY id FOR UPDATE
+        """), {**params, "items": list(requested)})).mappings().all()
+        if len(items) != len(requested):
+            raise NotFound("Active inventory item not found", code="inventory_item_not_found")
+        await uow.session.execute(text("""
+            UPDATE service_item_suggestions SET is_active=FALSE
+            WHERE tenant_id=:tenant AND service_id=:service AND is_active AND inventory_item_id IS NOT NULL
+        """), params)
+        version, now = str(new_uuid7()), datetime.now(timezone.utc)
+        for item in items:
+            await uow.session.execute(text("""
+                INSERT INTO service_item_suggestions (
+                    id,tenant_id,service_id,inventory_item_id,default_quantity_scaled,quantity_scale,
+                    bom_version,is_active,created_at_utc
+                ) VALUES (:id,:tenant,:service,:item,:quantity,:scale,:version,TRUE,:now)
+            """), {**params, "id": new_uuid7(), "item": item["id"], "quantity": requested[item["id"]],
+                   "scale": item["quantity_scale"], "version": version, "now": now})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+            operation="inventory.service_bom_replaced", target_type="service", target_id=service_id,
+            details={"bom_version": version, "item_count": len(items)},
+        )
+        return {"bom_version": version, "item_count": len(items)}
+
+    return await _inventory_command(principal, uow, idempotency_key, scope="inventory.service_bom",
+                                    payload={"service_id": str(service_id), **body.model_dump(mode="json")}, action=action)
+
+
 class InventoryWriteOffIn(BaseModel):
     item_id: UUID
     lot_id: UUID
-    quantity: int = Field(ge=1, le=9007199254740991, strict=True)
+    quantity: StockQuantity
     reason_code: str = Field(min_length=1, max_length=64)
 
 
@@ -375,24 +626,10 @@ async def _inventory_locked_lot(principal: Principal, uow: Uow, *, item_id: UUID
 
 
 async def _inventory_mutation(principal: Principal, uow: Uow, body, key, *, scope: str, action):
-    await _inventory_access(principal, uow, write=True)
-    if not await _ops_table(uow, "stock_movements"):
-        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     if not body.reason_code.strip():
         raise ValidationFailed("Inventory reason required", code="inventory_reason_required")
-    try:
-        if key is None:
-            result = await action()
-            await uow.commit()
-            return result
-        result, replayed = await run_idempotent(
-            uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
-            scope=scope, key=validate_key(key), request_payload=body.model_dump(mode="json"), action=action,
-        )
-        return {**result, "replayed": replayed}
-    except IntegrityError as exc:
-        await uow.rollback()
-        raise Conflict("Inventory ledger rejected the operation", code="inventory_operation_rejected") from exc
+    return await _inventory_command(principal, uow, key, scope=scope,
+                                    payload=body.model_dump(mode="json"), action=action)
 
 
 @router.post("/inventory/write-off")
@@ -437,11 +674,29 @@ async def inventory_return(principal: Principal, uow: Uow, body: InventoryReturn
             raise NotFound("Original stock movement not found", code="inventory_origin_not_found")
         if original["movement_kind"] not in {"SALE", "SERVICE_CONSUMPTION"}:
             raise Conflict("Original movement is not returnable", code="inventory_origin_not_returnable")
-        if body.disposition == "WRITE_OFF":
-            raise Conflict("Paired return write-off is not implemented", code="inventory_disposition_unavailable")
         if body.disposition == "REUSABLE":
             if original["lot_id"] != body.lot_id or lot["lot_status"] != "AVAILABLE" or lot["expired"]:
                 raise Conflict("Return requires the original usable lot", code="inventory_lot_unavailable")
+        elif body.disposition == "WRITE_OFF":
+            if original["lot_id"] != body.lot_id:
+                raise Conflict("Write-off requires the original lot", code="inventory_lot_unavailable")
+        elif body.lot_id == original["lot_id"]:
+            quarantine = (await uow.session.execute(text("""
+                SELECT id FROM inventory_lots
+                WHERE tenant_id=:tenant AND item_id=:item AND source_lot_id=:lot AND lot_status='QUARANTINE'
+                ORDER BY received_at_utc, id LIMIT 1 FOR UPDATE
+            """), params)).scalar_one_or_none()
+            if quarantine is None:
+                quarantine = new_uuid7()
+                await uow.session.execute(text("""
+                    INSERT INTO inventory_lots (
+                        id,tenant_id,item_id,lot_code,is_lot_tracked,requires_expiry,expires_on,
+                        lot_status,source_lot_id,received_at_utc,created_at_utc,updated_at_utc,aggregate_version
+                    ) SELECT :id,tenant_id,item_id,:code,is_lot_tracked,requires_expiry,expires_on,
+                             'QUARANTINE',id,:now,:now,:now,1
+                    FROM inventory_lots WHERE tenant_id=:tenant AND item_id=:item AND id=:lot
+                """), {**params, "id": quarantine, "code": f"Q-{quarantine}", "now": datetime.now(timezone.utc)})
+            params["lot"] = quarantine
         elif lot["lot_status"] != "QUARANTINE" or lot["source_lot_id"] != original["lot_id"]:
             raise Conflict("Return requires a linked quarantine lot", code="inventory_lot_unavailable")
         returned = (await uow.session.execute(text("""
@@ -451,7 +706,7 @@ async def inventory_return(principal: Principal, uow: Uow, body: InventoryReturn
         """), {**params, "original": body.original_movement_id})).scalar_one()
         if body.quantity > -original["quantity_delta"] - returned:
             raise Conflict("Return exceeds unreturned quantity", code="inventory_return_exceeds_origin")
-        now, movement_id = datetime.now(timezone.utc), new_uuid7()
+        now, movement_id, correlation = datetime.now(timezone.utc), new_uuid7(), new_uuid7()
         await uow.session.execute(text("""
             INSERT INTO stock_movements (
               id, tenant_id, item_id, lot_id, movement_kind, quantity_delta, quantity_scale,
@@ -461,7 +716,20 @@ async def inventory_return(principal: Principal, uow: Uow, body: InventoryReturn
                       :user,'STAFF_USER',:user,:corr,:now,:now)
         """), {**params, "id": movement_id, "qty": body.quantity, "scale": item["quantity_scale"],
                  "orig": body.original_movement_id, "disp": body.disposition,
-                 "reason": body.reason_code.strip(), "user": principal.account.id, "corr": new_uuid7(), "now": now})
+                 "reason": body.reason_code.strip(), "user": principal.account.id, "corr": correlation, "now": now})
+        if body.disposition == "WRITE_OFF":
+            await uow.session.execute(text("""
+                INSERT INTO stock_movements (
+                    id,tenant_id,item_id,lot_id,movement_kind,quantity_delta,quantity_scale,
+                    original_movement_id,reason_code,operator_user_id,actor_type,actor_id,
+                    correlation_id,occurred_at_utc,created_at_utc
+                ) VALUES (:id,:tenant,:item,:lot,'WRITE_OFF',:quantity,:scale,:original,:reason,
+                          :user,'STAFF_USER',:user,:correlation,:now,:now)
+            """), {**params, "id": new_uuid7(), "quantity": -body.quantity, "scale": item["quantity_scale"],
+                   "original": movement_id, "reason": body.reason_code.strip(), "user": principal.account.id,
+                   "correlation": correlation, "now": now})
+        await _audit_inventory(principal, uow, "inventory.stock_returned", body.item_id,
+                               {"movement_id": str(movement_id), "disposition": body.disposition})
         return {"id": str(movement_id), "movement_kind": "RETURN"}
     return await _inventory_mutation(principal, uow, body, idempotency_key, scope="inventory.return", action=action)
 
@@ -494,6 +762,10 @@ async def list_lots(
     principal: Principal,
     uow: Uow,
     item_id: Annotated[UUID | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    status: Literal["AVAILABLE", "QUARANTINE", "EXPIRED", "RECALLED"] | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
     await _inventory_access(principal, uow)
     if not await _ops_table(uow, "inventory_lots"):
@@ -503,7 +775,28 @@ async def list_lots(
     if item_id:
         clauses.append("l.item_id = :item_id")
         params["item_id"] = item_id
+    effective_status = """CASE WHEN l.lot_status='AVAILABLE'
+        AND l.expires_on < (transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date
+        THEN 'EXPIRED' ELSE l.lot_status END"""
+    if status:
+        clauses.append(f"({effective_status})=:status")
+        params["status"] = status
+    if q and q.strip():
+        clauses.append("""(
+            strpos(lower(i.item_name), lower(:query)) > 0
+            OR strpos(lower(i.item_code), lower(:query)) > 0
+            OR strpos(lower(l.lot_code), lower(:query)) > 0
+        )""")
+        params["query"] = q.strip()
     where = " AND ".join(clauses)
+    joins = """FROM inventory_lots l JOIN inventory_items i
+        ON i.tenant_id=l.tenant_id AND i.id=l.item_id"""
+    total = await uow.session.execute(text(f"SELECT COUNT(*) {joins} WHERE {where}"), params)
+    totals = (await uow.session.execute(text(f"""
+        SELECT ({effective_status}) AS status, COUNT(*) AS count
+        FROM inventory_lots l WHERE l.tenant_id=:tenant_id GROUP BY 1
+    """), {"tenant_id": principal.claims.tenant_id})).mappings().all()
+    params.update({"limit": limit, "offset": offset})
     result = await uow.session.execute(
         text(
             f"""
@@ -515,8 +808,7 @@ async def list_lots(
                      WHERE m.tenant_id = l.tenant_id AND m.lot_id = l.id
                    ), 0) AS on_hand,
                    origin.id AS return_origin_id, origin.remaining AS returnable_quantity
-            FROM inventory_lots l
-            JOIN inventory_items i ON i.tenant_id = l.tenant_id AND i.id = l.item_id
+            {joins}
             LEFT JOIN LATERAL (
                 SELECT m.id, -m.quantity_delta - COALESCE((
                     SELECT SUM(r.quantity_delta) FROM stock_movements r
@@ -532,15 +824,17 @@ async def list_lots(
                       AND r.original_movement_id=m.id AND r.movement_kind='RETURN'
                   ),0)
                 ORDER BY m.occurred_at_utc DESC, m.id DESC LIMIT 1
-            ) origin ON l.lot_status='AVAILABLE' AND i.is_active
-                AND (l.expires_on IS NULL OR l.expires_on >= (transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date)
+            ) origin ON i.is_active
             WHERE {where}
             ORDER BY l.expires_on NULLS LAST, l.received_at_utc, l.id
+            LIMIT :limit OFFSET :offset
             """
         ),
         params,
     )
     return {
+        "total": total.scalar_one(),
+        "totals_by_status": {row["status"]: row["count"] for row in totals},
         "items": [
             {
                 "id": str(r["id"]),

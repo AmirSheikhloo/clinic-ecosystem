@@ -1,0 +1,123 @@
+"""Real PG15 intake, threshold, FEFO service completion and return evidence."""
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+
+from tests.integration.beta02_support import make_ops_stack
+from tests.integration.test_beta02_appointment_lifecycle import _create, _post, _version
+
+pytestmark = pytest.mark.integration
+INVENTORY = "/api/v1/ops/inventory"
+
+
+@pytest.fixture(scope="module")
+def ops(plane_topology):
+    yield from make_ops_stack(plane_topology, disposable_ops=True)
+
+
+def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
+    monkeypatch.setenv("CLINIC_OPS_SCHEMA_MODE", "disposable")
+    owner, receptionist = ops.owner(), ops.receptionist()
+    client = ops.client
+    code = "P5-" + uuid4().hex[:8].upper()
+    today = datetime.now(timezone.utc).date()
+
+    def post(path, body, key=None):
+        return client.post(INVENTORY + path, headers={**owner, "Idempotency-Key": key or str(uuid4())}, json=body)
+
+    def state():
+        response = client.get(INVENTORY + "/items", headers=owner)
+        assert response.status_code == 200, response.text
+        return next(row for row in response.json()["items"] if row["item_code"] == code)
+
+    created = post("/items", {
+        "item_code": code, "item_name": "Synthetic decimal stock", "unit_code": "ML", "quantity_scale": 2,
+        "is_lot_tracked": True, "requires_expiry": True, "low_stock_threshold_scaled": 200,
+    })
+    assert created.status_code == 200, created.text
+    item_id = created.json()["id"]
+    assert state()["low_stock"] is True
+
+    def receive(lot_code, quantity, days, key=None):
+        return post("/receipts", {
+            "item_id": item_id, "lot_code": lot_code, "quantity": quantity,
+            "expires_on": (today + timedelta(days=days)).isoformat(), "reason_code": "SYNTHETIC_INTAKE",
+        }, key)
+
+    assert receive("expired", 125, -2).json()["error"] == "inventory_expiry_invalid"
+    later = receive("later", 250, 10)
+    assert later.status_code == 200, later.text
+    early_key = str(uuid4())
+    early = receive("early", 125, 3, early_key)
+    assert early.status_code == 200, early.text
+    replay = receive("early", 125, 3, early_key)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {**early.json(), "replayed": True}
+    assert state()["quantity_on_hand_scaled"] == "375" and state()["low_stock"] is False
+    assert receive("early", 125, 4).json()["error"] == "inventory_receipt_lot_mismatch"
+    lots = client.get(INVENTORY + "/lots", headers=owner, params={"q": code.lower(), "limit": 1})
+    assert lots.status_code == 200, lots.text
+    assert lots.json()["total"] == 2 and lots.json()["items"][0]["id"] == early.json()["lot_id"]
+    assert client.get(INVENTORY + "/lots", headers=owner, params={"q": code, "limit": 1, "offset": 1}).json()["items"][0]["id"] == later.json()["lot_id"]
+
+    service = ops.seed.base.service_a_id
+    recipe_path = f"/services/{service}/bom"
+    recipe_body = {"items": [{"item_id": item_id, "quantity": 250}]}
+    recipe = post(recipe_path, recipe_body)
+    assert recipe.status_code == 200, recipe.text
+    assert post(recipe_path, recipe_body).json()["error"] == "inventory_bom_stale"
+    version = recipe.json()["bom_version"]
+
+    def checked_in(start):
+        appointment = _create(ops, receptionist, start=start, end=start + timedelta(minutes=30))
+        check_in = _post(ops, receptionist, appointment, "check-in", _version(ops, receptionist, appointment))
+        assert check_in.status_code == 200, check_in.text
+        return appointment
+
+    start = datetime.now(timezone.utc) - timedelta(hours=2)
+    appointment = checked_in(start)
+    before_completion = _version(ops, receptionist, appointment)
+    complete = _post(ops, receptionist, appointment, "complete", before_completion)
+    assert complete.status_code == 200, complete.text
+
+    movements = ops.admin_query("""
+        SELECT id,lot_id,quantity_delta,bom_version,service_record_id FROM stock_movements
+        WHERE appointment_id=$1 AND movement_kind='SERVICE_CONSUMPTION'
+        ORDER BY id
+    """, UUID(appointment))
+    assert [(str(row["lot_id"]), row["quantity_delta"]) for row in movements] == [
+        (early.json()["lot_id"], -125), (later.json()["lot_id"], -125),
+    ]
+    assert {row["bom_version"] for row in movements} == {version}
+    assert len({row["service_record_id"] for row in movements}) == 1
+    assert _post(ops, receptionist, appointment, "complete", before_completion).status_code in {409, 412}
+    assert state()["quantity_on_hand_scaled"] == "125" and state()["low_stock"] is True
+
+    for movement, disposition in zip(movements, ("WRITE_OFF", "QUARANTINE"), strict=True):
+        returned = post("/return", {
+            "item_id": item_id, "lot_id": str(movement["lot_id"]), "quantity": 25,
+            "original_movement_id": str(movement["id"]), "disposition": disposition,
+            "reason_code": "SYNTHETIC_RETURN",
+        })
+        assert returned.status_code == 200, returned.text
+        assert state()["quantity_on_hand_scaled"] == "125"
+    discarded = ops.admin_query("""
+        SELECT m.quantity_delta FROM stock_movements m
+        JOIN stock_movements r ON r.tenant_id=m.tenant_id AND r.id=m.original_movement_id
+        WHERE m.item_id=$1 AND m.movement_kind='WRITE_OFF' AND r.return_disposition='WRITE_OFF'
+    """, UUID(item_id))
+    assert [row["quantity_delta"] for row in discarded] == [-25]
+    quarantine = client.get(INVENTORY + "/lots", headers=owner,
+                            params={"item_id": item_id, "status": "QUARANTINE"}).json()["items"]
+    assert len(quarantine) == 1 and quarantine[0]["quantity_on_hand_scaled"] == "25"
+
+    insufficient = checked_in(start + timedelta(hours=1))
+    failed = _post(ops, receptionist, insufficient, "complete", _version(ops, receptionist, insufficient))
+    assert failed.status_code == 409, failed.text
+    assert failed.json()["error"] == "inventory_insufficient_stock"
+    persisted = client.get(f"/api/v1/appointments/{insufficient}", headers=receptionist)
+    assert persisted.json()["status"] == "CHECKED_IN"
+    assert not ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1", UUID(insufficient))
+    assert state()["quantity_on_hand_scaled"] == "125"
