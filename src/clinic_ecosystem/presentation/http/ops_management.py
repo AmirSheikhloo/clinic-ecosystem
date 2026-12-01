@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from clinic_ecosystem.application.shared.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
-from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
+from clinic_ecosystem.presentation.http.scope_access import filter_rows_by_scope, load_scopes, require_object_scope
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
@@ -77,6 +77,11 @@ async def list_departments(principal: Principal, uow: Uow) -> dict:
         ),
         {"tenant_id": principal.claims.tenant_id},
     )
+    scopes = []
+    for permission in (perm.DEPARTMENTS_VIEW,perm.DEPARTMENTS_MANAGE):
+        if permission in granted:
+            scopes.extend(await load_scopes(principal,uow,permission))
+    rows = filter_rows_by_scope(scopes, [dict(row) for row in result.mappings().all()], department_key="id")
     return {
         "items": [
             {
@@ -86,7 +91,7 @@ async def list_departments(principal: Principal, uow: Uow) -> dict:
                 "is_active": r["is_active"],
                 "aggregate_version": r["aggregate_version"],
             }
-            for r in result.mappings().all()
+            for r in rows
         ]
     }
 
@@ -95,6 +100,7 @@ async def list_departments(principal: Principal, uow: Uow) -> dict:
 async def create_department(principal: Principal, uow: Uow, body: DepartmentIn) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.DEPARTMENTS_MANAGE)
+    require_object_scope(await load_scopes(principal,uow,perm.DEPARTMENTS_MANAGE))
     if not await _ops_table(uow, "departments"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     now = datetime.now(timezone.utc)
@@ -127,6 +133,34 @@ async def create_department(principal: Principal, uow: Uow, body: DepartmentIn) 
     )
     await uow.commit()
     return {"id": str(dept_id), "department_code": body.department_code}
+
+
+class DepartmentUpdateIn(BaseModel):
+    department_name: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+
+
+@router.patch("/departments/{department_id}")
+async def update_department(principal: Principal, uow: Uow, department_id: UUID, body: DepartmentUpdateIn) -> dict:
+    require(await load_granted(principal,uow),perm.DEPARTMENTS_MANAGE)
+    require_object_scope(await load_scopes(principal,uow,perm.DEPARTMENTS_MANAGE),department_id=department_id)
+    if not await _ops_table(uow,"departments"):
+        raise Conflict("Ops schema unavailable",code="ops_schema_unavailable")
+    name = body.department_name.strip()
+    if not name:
+        raise ValidationFailed("Department name is required",code="invalid_department_name")
+    version = await uow.session.scalar(text("""
+        UPDATE departments SET department_name=:name, aggregate_version=aggregate_version+1, updated_at_utc=now()
+        WHERE tenant_id=:tenant AND id=:id AND aggregate_version=:version
+        RETURNING aggregate_version
+    """), {"tenant":principal.claims.tenant_id,"id":department_id,"name":name,"version":body.expected_version})
+    if version is None:
+        raise Conflict("Department missing or changed",code="version_conflict")
+    await SqlAuditStore(uow.session).append(tenant_id=principal.claims.tenant_id,
+        actor_type="USER_ACCOUNT",actor_id=principal.account.id,operation="ops.department_renamed",
+        target_type="department",target_id=department_id,details={"department_name":name})
+    await uow.commit()
+    return {"id":str(department_id),"aggregate_version":version}
 
 
 @router.get("/eligibility")
@@ -265,7 +299,7 @@ async def list_inventory(principal: Principal, uow: Uow) -> dict:
         text(
             """
             SELECT i.id, i.item_code, i.item_name, i.unit_code, i.quantity_scale, i.is_active,
-                   i.is_lot_tracked, i.requires_expiry, i.low_stock_threshold_scaled,
+                   i.is_lot_tracked, i.requires_expiry, i.low_stock_threshold_scaled, i.aggregate_version,
                    COALESCE((
                      SELECT SUM(m.quantity_delta)
                      FROM stock_movements m
@@ -292,6 +326,7 @@ async def list_inventory(principal: Principal, uow: Uow) -> dict:
                 "is_active": r["is_active"],
                 "quantity_on_hand": int(r["on_hand"]),
                 "quantity_on_hand_scaled": str(int(r["on_hand"])),
+                "aggregate_version": r["aggregate_version"],
                 "is_lot_tracked": r["is_lot_tracked"],
                 "requires_expiry": r["requires_expiry"],
                 "low_stock_threshold_scaled": str(r["low_stock_threshold_scaled"]) if r["low_stock_threshold_scaled"] is not None else None,
@@ -406,6 +441,57 @@ async def create_inventory_item(
 
     return await _inventory_command(principal, uow, idempotency_key, scope="inventory.item_create",
                                     payload=body.model_dump(mode="json"), action=action)
+
+
+class InventoryItemUpdateIn(BaseModel):
+    item_name: str = Field(min_length=1, max_length=200)
+    is_active: bool
+    expected_version: int = Field(ge=1)
+    reason_code: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/inventory/items/{item_id}/update")
+async def update_inventory_item(
+    principal: Principal, uow: Uow, item_id: UUID, body: InventoryItemUpdateIn,
+    idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    async def action() -> dict:
+        params = {"tenant": principal.claims.tenant_id, "item": item_id}
+        row = (await uow.session.execute(text("""
+            SELECT item_name, is_active, aggregate_version FROM inventory_items
+            WHERE tenant_id=:tenant AND id=:item FOR UPDATE
+        """), params)).mappings().one_or_none()
+        if row is None:
+            raise NotFound("Inventory item not found", code="inventory_item_not_found")
+        if row["aggregate_version"] != body.expected_version:
+            raise Conflict("Inventory item changed", code="version_conflict")
+        name, reason = body.item_name.strip(), body.reason_code.strip()
+        if not name or not reason:
+            raise ValidationFailed("Name and reason are required", code="inventory_reason_required")
+        if row["is_active"] and not body.is_active:
+            remaining = await uow.session.scalar(text("""
+                SELECT EXISTS (SELECT 1 FROM stock_movements
+                WHERE tenant_id=:tenant AND item_id=:item GROUP BY lot_id HAVING SUM(quantity_delta) <> 0)
+                OR EXISTS (SELECT 1 FROM service_item_suggestions
+                WHERE tenant_id=:tenant AND inventory_item_id=:item AND is_active)
+            """), params)
+            if remaining:
+                raise Conflict("Resolve remaining stock and active service recipes first",
+                               code="inventory_item_in_use")
+        if name == row["item_name"] and body.is_active == row["is_active"]:
+            return {"id": str(item_id), "aggregate_version": row["aggregate_version"]}
+        version = await uow.session.scalar(text("""
+            UPDATE inventory_items SET item_name=:name, is_active=:active,
+                aggregate_version=aggregate_version+1, updated_at_utc=now()
+            WHERE tenant_id=:tenant AND id=:item RETURNING aggregate_version
+        """), {**params, "name": name, "active": body.is_active})
+        await _audit_inventory(principal, uow, "inventory.item_updated", item_id, {
+            "previous_name": row["item_name"], "name": name,
+            "previous_active": row["is_active"], "active": body.is_active, "reason": reason,
+        })
+        return {"id": str(item_id), "aggregate_version": version}
+    return await _inventory_command(principal, uow, idempotency_key, scope="inventory.item_update",
+        payload={"item_id": str(item_id), **body.model_dump(mode="json")}, action=action)
 
 
 @router.post("/inventory/items/{item_id}/threshold")
@@ -755,6 +841,87 @@ async def inventory_quarantine(principal: Principal, uow: Uow, body: InventoryQu
         """), {**params, "now": now})
         return {"id": str(event_id), "lot_status": "QUARANTINE"}
     return await _inventory_mutation(principal, uow, body, idempotency_key, scope="inventory.quarantine", action=action)
+
+
+class InventoryInspectionIn(InventoryQuarantineIn):
+    disposition: Literal["RELEASE", "DISCARD"]
+
+
+@router.post("/inventory/inspect")
+async def inspect_inventory_lot(
+    principal: Principal, uow: Uow, body: InventoryInspectionIn,
+    idempotency_key: InventoryIdempotencyHeader = None,
+) -> dict:
+    async def action():
+        item, lot, params = await _inventory_locked_lot(
+            principal, uow, item_id=body.item_id, lot_id=body.lot_id)
+        if lot["lot_status"] != "QUARANTINE":
+            raise Conflict("Lot is not quarantined", code="inventory_lot_unavailable")
+        balance = await uow.session.scalar(text("""
+            SELECT COALESCE(SUM(quantity_delta),0) FROM stock_movements
+            WHERE tenant_id=:tenant AND item_id=:item AND lot_id=:lot
+        """), params)
+        if not balance:
+            raise Conflict("No stock remains for inspection", code="inventory_insufficient_stock")
+        if body.disposition == "RELEASE" and lot["expired"]:
+            raise Conflict("Expired stock cannot be released", code="inventory_expiry_invalid")
+        action_id = new_uuid7()
+        values = {**params, "user": principal.account.id, "reason": body.reason_code.strip(),
+                  "corr": action_id, "scale": item["quantity_scale"]}
+        if body.disposition == "RELEASE" and lot["source_lot_id"] is None:
+            await uow.session.execute(text("""
+                INSERT INTO inventory_lot_state_events (
+                  id, tenant_id, item_id, lot_id, old_status, new_status, reason_code,
+                  operator_user_id, occurred_at_utc, created_at_utc
+                ) VALUES (:corr,:tenant,:item,:lot,'QUARANTINE','AVAILABLE',:reason,:user,now(),now())
+            """), values)
+            await uow.session.execute(text("""
+                UPDATE inventory_lots SET lot_status='AVAILABLE', aggregate_version=aggregate_version+1,
+                    updated_at_utc=now() WHERE tenant_id=:tenant AND id=:lot
+            """), params)
+        else:
+            movements = [(body.lot_id, "WRITE_OFF", -int(balance), None)]
+            if body.disposition == "RELEASE":
+                parent = lot["source_lot_id"]
+                _, source, _ = await _inventory_locked_lot(
+                    principal, uow, item_id=body.item_id, lot_id=parent)
+                if source["lot_status"] != "AVAILABLE" or source["expired"]:
+                    raise Conflict("Original lot is unavailable", code="inventory_lot_unavailable")
+                movements = [(body.lot_id, "TRANSFER_OUT", -int(balance), action_id),
+                             (parent, "TRANSFER_IN", int(balance), action_id)]
+            await uow.session.execute(text("""
+                INSERT INTO stock_movements (
+                  id,tenant_id,item_id,lot_id,movement_kind,quantity_delta,quantity_scale,
+                  reason_code,operator_user_id,actor_type,actor_id,correlation_id,
+                  transfer_operation_id,occurred_at_utc,created_at_utc
+                ) VALUES (:id,:tenant,:item,:lot,:kind,:qty,:scale,:reason,
+                  :user,'STAFF_USER',:user,:corr,:transfer,now(),now())
+            """), [{**values, "id": new_uuid7(), "lot": lid, "kind": kind, "qty": qty,
+                    "transfer": transfer} for lid,kind,qty,transfer in movements])
+        await _audit_inventory(principal, uow, "inventory.lot_inspected", body.item_id,
+            {"lot_id": str(body.lot_id), "disposition": body.disposition,
+             "quantity_scaled": str(balance), "reason": values["reason"]})
+        return {"id": str(action_id), "disposition": body.disposition}
+    return await _inventory_mutation(principal, uow, body, idempotency_key,
+        scope="inventory.inspect", action=action)
+
+
+@router.get("/inventory/items/{item_id}/movements")
+async def inventory_movements(
+    principal: Principal, uow: Uow, item_id: UUID,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    await _inventory_access(principal, uow)
+    if not await _ops_table(uow, "stock_movements"):
+        raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
+    rows = (await uow.session.execute(text("""
+        SELECT m.id, l.lot_code, m.movement_kind, m.quantity_delta::text AS quantity_delta,
+               m.quantity_scale, m.reason_code, m.occurred_at_utc
+        FROM stock_movements m JOIN inventory_lots l ON l.tenant_id=m.tenant_id AND l.id=m.lot_id
+        WHERE m.tenant_id=:tenant AND m.item_id=:item
+        ORDER BY m.occurred_at_utc DESC, m.id DESC LIMIT 26 OFFSET :offset
+    """), {"tenant": principal.claims.tenant_id, "item": item_id, "offset": offset})).mappings().all()
+    return {"items": [dict(row) for row in rows[:25]], "has_more": len(rows) > 25}
 
 
 @router.get("/inventory/lots")

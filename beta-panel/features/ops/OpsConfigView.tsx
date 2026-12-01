@@ -16,7 +16,7 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { FormEvent, useMemo, useState } from "react";
 
-type DeptList = { items: { id: string; department_code: string; department_name: string; is_active: boolean }[] };
+type DeptList = { items: { id: string; department_code: string; department_name: string; aggregate_version: number; is_active: boolean }[] };
 type EligList = {
   items: {
     id: string;
@@ -87,6 +87,7 @@ export function OpsConfigView() {
       .map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
   const [deptCode, setDeptCode] = useState("");
+  const [deptEdit, setDeptEdit] = useState<DeptList["items"][number]|null>(null);
   const [deptName, setDeptName] = useState("");
   const [deptBusy, setDeptBusy] = useState(false);
   const [deptMsg, setDeptMsg] = useState<string | null>(null);
@@ -138,9 +139,10 @@ export function OpsConfigView() {
     }
     setDeptBusy(true);
     setDeptMsg(null);
-    const result = await apiJson("/api/v1/ops/departments", {
-      method: "POST",
-      body: { department_code: deptCode.trim(), department_name: deptName.trim() },
+    const result = await apiJson(deptEdit ? "/api/v1/ops/departments/" + deptEdit.id : "/api/v1/ops/departments", {
+      method: deptEdit ? "PATCH" : "POST",
+      body: deptEdit ? {department_name:deptName.trim(),expected_version:deptEdit.aggregate_version}
+        : { department_code: deptCode.trim(), department_name: deptName.trim() },
       fallbackMessage: "ایجاد بخش ناموفق بود",
     });
     setDeptBusy(false);
@@ -150,7 +152,8 @@ export function OpsConfigView() {
     }
     setDeptCode("");
     setDeptName("");
-    setDeptMsg("بخش ایجاد شد");
+    setDeptMsg(deptEdit ? "نام بخش به‌روز شد" : "بخش ایجاد شد");
+    setDeptEdit(null);
     setRefresh((v) => v + 1);
   }
 
@@ -256,7 +259,7 @@ export function OpsConfigView() {
             <form className="ds-card mb-3 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => void createDepartment(e)} data-testid="ops-dept-create">
               <label className="text-sm">
                 کد بخش
-                <input className="ds-input mt-1" value={deptCode} onChange={(e) => setDeptCode(e.target.value)} data-testid="ops-dept-code" />
+                <input className="ds-input mt-1" value={deptCode} disabled={!!deptEdit} onChange={(e) => setDeptCode(e.target.value)} data-testid="ops-dept-code" />
               </label>
               <label className="text-sm">
                 نام بخش
@@ -270,8 +273,10 @@ export function OpsConfigView() {
                   title={!deptCode.trim() || !deptName.trim() ? "کد و نام بخش الزامی است" : undefined}
                   data-testid="ops-dept-submit"
                 >
-                  افزودن بخش
+                  {deptEdit ? "ذخیره نام بخش" : "افزودن بخش"}
                 </Button>
+                {deptEdit ? <Button type="button" variant="ghost" disabled={deptBusy}
+                  onClick={()=>{setDeptEdit(null);setDeptCode("");setDeptName("");}}>انصراف</Button> : null}
               </div>
               {deptMsg ? <p className="sm:col-span-3 text-sm" data-testid="ops-dept-msg">{deptMsg}</p> : null}
             </form>
@@ -281,6 +286,8 @@ export function OpsConfigView() {
               <li key={d.id} className="ds-card px-4 py-3 text-sm">
                 <span className="font-medium">{d.department_name}</span>
                 <span className="ms-2 text-[var(--ds-text-muted)] tabular-nums">{d.department_code}</span>
+                {can(P.departmentsManage) ? <Button size="sm" variant="ghost" disabled={deptBusy}
+                  onClick={()=>{setDeptEdit(d);setDeptCode(d.department_code);setDeptName(d.department_name);setDeptMsg(null);}}>ویرایش نام</Button> : null}
               </li>
             ))}
           </ul>

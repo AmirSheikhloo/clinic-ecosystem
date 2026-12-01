@@ -121,3 +121,36 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     assert persisted.json()["status"] == "CHECKED_IN"
     assert not ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1", UUID(insufficient))
     assert state()["quantity_on_hand_scaled"] == "125"
+
+
+def test_inspection_and_versioned_catalog_changes(ops):
+    owner = ops.owner()
+    client = ops.client
+
+    def post(path, body):
+        result = client.post(INVENTORY + path, headers={**owner, "Idempotency-Key": str(uuid4())}, json=body)
+        return result
+
+    item = post("/items", {"item_code": "INSP-" + uuid4().hex[:8], "item_name": "Inspection stock",
+        "unit_code": "EA", "quantity_scale": 0, "is_lot_tracked": True, "requires_expiry": False})
+    assert item.status_code == 200, item.text
+    item_id = item.json()["id"]
+    received = post("/receipts", {"item_id": item_id, "lot_code": "inspect", "quantity": 3, "reason_code": "INTAKE"})
+    assert received.status_code == 200, received.text
+    lot = {"item_id": item_id, "lot_id": received.json()["lot_id"], "reason_code": "INSPECTION"}
+    update = {"item_name": "Renamed inspection stock", "is_active": False, "reason_code": "RETIRED", "expected_version": 1}
+    route = f"/items/{item_id}/update"
+    assert post(route, update).json()["error"] == "inventory_item_in_use"
+    assert post("/quarantine", lot).status_code == 200
+    released = post("/inspect", {**lot, "disposition": "RELEASE"})
+    assert released.status_code == 200, released.text
+    assert post("/quarantine", lot).status_code == 200
+    disposed = post("/inspect", {**lot, "disposition": "DISCARD"})
+    assert disposed.status_code == 200, disposed.text
+    disabled = post(route, update)
+    assert disabled.status_code == 200, disabled.text
+    assert post(route, {**update, "is_active": True}).json()["error"] == "version_conflict"
+    assert post(route, {**update, "is_active": True, "expected_version": 2}).status_code == 200
+    movements = client.get(INVENTORY + f"/items/{item_id}/movements", headers=owner)
+    assert movements.status_code == 200
+    assert [r["quantity_delta"] for r in movements.json()["items"]] == ["-3", "3"]

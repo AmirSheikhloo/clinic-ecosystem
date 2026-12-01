@@ -15,6 +15,7 @@ import { formatStockQuantity, parseStockQuantity, parseStockThreshold } from "./
 export type InventoryItem = {
   id: string;
   item_code: string;
+  aggregate_version: number;
   item_name: string;
   quantity_on_hand_scaled: string;
   low_stock_threshold_scaled: string | null;
@@ -42,15 +43,16 @@ export function stockUnit(code: string): string {
   return UNITS.find(unit => unit.value === code)?.label ?? code;
 }
 
-type Mode = "item" | "receipt" | "threshold";
-const TITLE: Record<Mode, string> = { item: "تعریف کالا", receipt: "ورود کالا", threshold: "حد هشدار کالا" };
-const SUCCESS: Record<Mode, string> = { item: "کالا تعریف شد.", receipt: "ورود کالا ثبت شد.", threshold: "حد هشدار ذخیره شد." };
+type Mode = "item" | "receipt" | "threshold" | "edit";
+const TITLE: Record<Mode, string> = { item: "تعریف کالا", receipt: "ورود کالا", threshold: "حد هشدار کالا", edit: "ویرایش کالا" };
+const SUCCESS: Record<Mode, string> = { item: "کالا تعریف شد.", receipt: "ورود کالا ثبت شد.", threshold: "حد هشدار ذخیره شد.", edit: "تغییر کالا ثبت شد." };
 
 type Props = { items: InventoryItem[]; disabled: boolean; onSaved: (message: string) => void };
 
 export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [itemId, setItemId] = useState("");
+  const [enabled, setEnabled] = useState(true);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [unit, setUnit] = useState("EA");
@@ -66,12 +68,13 @@ export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
   const intent = useIdempotencyKey();
 
   const active = items.filter(item => item.is_active);
-  const selected = active.find(item => item.id === itemId);
+  const choices = mode === "edit" ? items : active;
+  const selected = choices.find(item => item.id === itemId);
   const amount = selected ? parseStockQuantity(quantity, selected.quantity_scale) : null;
   const threshold = parseStockThreshold(quantity, selected?.quantity_scale ?? 0);
   const valid = mode === "item"
     ? /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(code.trim()) && !!name.trim()
-    : !!selected && (mode === "threshold" ? quantity.trim() === "" || threshold !== null
+    : !!selected && (mode === "edit" ? !!name.trim() && !!reason.trim() : mode === "threshold" ? quantity.trim() === "" || threshold !== null
       : amount !== null && !!reason.trim() && (!selected.is_lot_tracked || !!lot.trim())
           && (!selected.requires_expiry || !!expiry));
 
@@ -92,7 +95,9 @@ export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
 
   function selectItem(id: string) {
     setItemId(id);
-    const item = active.find(candidate => candidate.id === id);
+    const item = choices.find(candidate => candidate.id === id);
+    setName(item?.item_name ?? "");
+    setEnabled(item?.is_active ?? true);
     const current = item?.low_stock_threshold_scaled;
     setQuantity(mode === "threshold" && item && current !== undefined && current !== null
       ? formatStockQuantity(current, item.quantity_scale).replace(/,/g, "") : "");
@@ -102,12 +107,13 @@ export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
 
   async function submit() {
     if (!mode || !valid || pending.current || disabled) return;
-    const endpoint = mode === "receipt" ? "receipts" : mode === "threshold" ? `items/${itemId}/threshold` : "items";
+    const endpoint = mode === "receipt" ? "receipts" : mode === "threshold" ? `items/${itemId}/threshold` : mode === "edit" ? `items/${itemId}/update` : "items";
     const body = mode === "item"
       ? { item_name: name.trim(), item_code: code.trim().toUpperCase(), unit_code: unit, quantity_scale: scale,
           is_lot_tracked: tracking !== "none", requires_expiry: tracking === "expiry" }
       : mode === "receipt"
         ? { item_id: itemId, lot_code: lot.trim() || null, expires_on: expiry || null, quantity: amount, reason_code: reason.trim() }
+        : mode === "edit" ? { item_name: name.trim(), is_active: enabled, expected_version: selected?.aggregate_version, reason_code: reason.trim() }
         : { low_stock_threshold_scaled: threshold };
     pending.current = true;
     setBusy(true);
@@ -136,6 +142,7 @@ export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
     <div className="flex flex-wrap gap-2">
       <Button size="sm" icon="plus" onClick={() => open("receipt")} disabled={disabled || active.length === 0} data-testid="inventory-receive-open">ورود کالا</Button>
       <Button size="sm" variant="subtle" onClick={() => open("item")} disabled={disabled} data-testid="inventory-create-open">تعریف کالا</Button>
+      <Button size="sm" variant="subtle" onClick={() => open("edit")} disabled={disabled || items.length === 0} data-testid="inventory-edit-open">ویرایش کالا</Button>
       <Button size="sm" variant="ghost" onClick={() => open("threshold")} disabled={disabled || active.length === 0} data-testid="inventory-threshold-open">حد هشدار</Button>
     </div>
     <Dialog open={mode !== null} onClose={() => { if (!busy) setMode(null); }} title={mode ? TITLE[mode] : "انبار"}
@@ -153,9 +160,15 @@ export function InventoryCatalogActions({ items, disabled, onSaved }: Props) {
           <SelectMenu label="ردیابی بسته" options={TRACKING} value={tracking} onChange={setTracking}
             disabled={busy} testId="inventory-catalog-tracking" className="sm:col-span-2" />
         </> : <>
-          <SelectMenu label="کالا" options={active.map(item => ({ value: item.id, label: item.item_name + " · " + item.item_code }))}
+          <SelectMenu label="کالا" options={choices.map(item => ({ value: item.id, label: item.item_name + " · " + item.item_code }))}
             value={itemId} onChange={selectItem} searchable disabled={busy} testId="inventory-catalog-item" className="sm:col-span-2" />
-          {selected ? <label className="text-sm">{mode === "threshold" ? "حد هشدار" : "مقدار ورودی"} ({stockUnit(selected.unit_code)})
+          {mode === "edit" && selected ? <>
+            <label className="text-sm">نام کالا<input className="ds-input mt-1" value={name} onChange={event => setName(event.target.value)} maxLength={200} disabled={busy} data-testid="inventory-edit-name" /></label>
+            <SelectMenu label="وضعیت کالا" options={[{value:"active",label:"فعال"},{value:"inactive",label:"غیرفعال"}]} value={enabled ? "active" : "inactive"} onChange={value => setEnabled(value === "active")} disabled={busy} />
+            <label className="text-sm sm:col-span-2">دلیل تغییر<input className="ds-input mt-1" value={reason} onChange={event => setReason(event.target.value)} maxLength={64} disabled={busy} /></label>
+            {enabled ? null : <p className="ds-hint sm:col-span-2">برای غیرفعال‌سازی، ابتدا موجودی بسته‌ها و دستور مصرف فعال کالا را تعیین تکلیف کنید.</p>}
+          </> : null}
+          {selected && mode !== "edit" ? <label className="text-sm">{mode === "threshold" ? "حد هشدار" : "مقدار ورودی"} ({stockUnit(selected.unit_code)})
             <input className="ds-input mt-1" dir="ltr" inputMode="decimal" value={quantity}
               onChange={event => setQuantity(normalizeInputDigits(event.target.value).replace(/٫/g, "."))}
               disabled={busy} data-testid="inventory-catalog-quantity" />

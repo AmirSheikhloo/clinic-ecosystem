@@ -20,11 +20,12 @@ import { clampOffset } from "@/lib/pagination";
 import { formatStockQuantity, parseStockQuantity } from "./inventory-quantity";
 
 import { InventoryCatalogActions, stockUnit, type InventoryItem } from "./InventoryCatalogActions";
+import { InventoryMovements } from "./InventoryMovements";
 import { ServiceStockRecipes } from "./ServiceStockRecipes";
 
 type Lot = { id:string; item_id:string; item_code:string; item_name:string; lot_code:string; lot_status:string; quantity_on_hand_scaled:string; quantity_scale:number; unit_code:string; expires_on:string|null; expired_by_date:boolean; is_active:boolean; return_origin_id:string|null; returnable_quantity_scaled:string };
-type Action = "write-off" | "return" | "quarantine";
-const LABEL: Record<Action,string> = {"write-off":"خروج از رده","return":"برگشت مصرف یا فروش","quarantine":"قرنطینه"};
+type Action = "write-off" | "return" | "quarantine" | "inspect";
+const LABEL: Record<Action,string> = {"write-off":"خروج از رده","return":"برگشت مصرف یا فروش","quarantine":"قرنطینه","inspect":"بازرسی بسته"};
 const STATUS_OPTIONS = [{value:"ALL",label:"همه وضعیت‌ها"},{value:"AVAILABLE",label:"قابل استفاده"},{value:"QUARANTINE",label:"قرنطینه"},{value:"EXPIRED",label:"منقضی"},{value:"RECALLED",label:"فراخوان‌شده"}];
 const PAGE_SIZE = 25;
 function effectiveStatus(lot: Lot) { return lot.lot_status === "AVAILABLE" && lot.expired_by_date ? "EXPIRED" : lot.lot_status; }
@@ -34,6 +35,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   const allowed = can(P.inventoryView)||can(P.inventoryAdjust);
   const [refresh,setRefresh] = useState(0);
   const items = useApiQuery<{items:InventoryItem[]}>(allowed && status==="ready"?"/api/v1/ops/inventory/items":null,"بارگذاری اقلام ناموفق بود",externalRefresh+refresh);
+  const [movementItem, setMovementItem] = useState<InventoryItem|null>(null);
   const [search, setSearch] = useState("");
   const [itemFilter, setItemFilter] = useState("");
   const [lotFilter, setLotFilter] = useState("ALL");
@@ -44,6 +46,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
       q: query, item_id: itemFilter, status: lotFilter === "ALL" ? undefined : lotFilter, limit: PAGE_SIZE, offset,
     }) : null, "بارگذاری بسته‌ها ناموفق بود", externalRefresh + refresh,
   );
+  const [inspection, setInspection] = useState("DISCARD");
   const [disposition, setDisposition] = useState("REUSABLE");
   const [selected,setSelected] = useState<{lot:Lot;action:Action}|null>(null);
   const [quantity,setQuantity] = useState("1");
@@ -55,6 +58,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   const intent=useIdempotencyKey();
   const dataReady=!!lots.data && !!items.data && !lots.error && !items.error && !lots.loading && !items.loading && !lots.refreshing && !items.refreshing;
   const rows = lots.data?.items ?? [];
+  const reportItem = items.data?.items.find(i=>i.id===itemFilter);
   const total = lots.data?.total ?? 0;
   const safeOffset = clampOffset(total, PAGE_SIZE, offset);
   if (dataReady && offset !== safeOffset) setOffset(safeOffset);
@@ -64,17 +68,19 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   const amount=selectedLot ? parseStockQuantity(quantity,selectedLot.quantity_scale):null;
   const max=selectedLot ? (selected?.action==="return"?selectedLot.returnable_quantity_scaled:selectedLot.quantity_on_hand_scaled):"0";
   const maxValid=/^\d+$/.test(max);
-  const validQuantity=selected?.action==="quarantine" || (!!amount && maxValid && BigInt(amount)<=BigInt(max));
+  const validQuantity=(selected?.action==="quarantine" || selected?.action==="inspect") || (!!amount && maxValid && BigInt(amount)<=BigInt(max));
   const eligible = !!selectedLot && selectedLot.is_active && (selected?.action === "return"
     ? !!selectedLot.return_origin_id && selectedLot.return_origin_id === selected.lot.return_origin_id
       && (disposition !== "REUSABLE" || effectiveStatus(selectedLot) === "AVAILABLE")
-    : selectedLot.lot_status === "AVAILABLE");
+    : selected?.action === "inspect" ? selectedLot.lot_status === "QUARANTINE"
+      && (inspection !== "RELEASE" || !selectedLot.expired_by_date) : selectedLot.lot_status === "AVAILABLE");
   if(!allowed) return null;
 
   function open(lot:Lot,action:Action) {
     if(!dataReady || !can(P.inventoryAdjust) || busy) return;
     const available=action==="return"?lot.returnable_quantity_scaled:lot.quantity_on_hand_scaled;
     setSelected({lot,action});
+    setInspection("DISCARD");
     setDisposition(effectiveStatus(lot) === "AVAILABLE" ? "REUSABLE" : "QUARANTINE");
     const one=BigInt(10**lot.quantity_scale);
     setQuantity(/^\d+$/.test(available) && BigInt(available)<one?formatStockQuantity(available,lot.quantity_scale).replace(/,/g,""):"1");
@@ -82,7 +88,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   }
   async function submit() {
     if(!selected || !selectedLot || !eligible || !validQuantity || !reason.trim() || !dataReady || lock.current || !can(P.inventoryAdjust)) return;
-    const body={item_id:selectedLot.item_id,lot_id:selectedLot.id,reason_code:reason.trim(),...(selected.action==="quarantine"?{}:{quantity:amount}),...(selected.action==="return"?{original_movement_id:selectedLot.return_origin_id,disposition}:{})};
+    const body={item_id:selectedLot.item_id,lot_id:selectedLot.id,reason_code:reason.trim(),...((selected.action==="quarantine" || selected.action==="inspect")?{}:{quantity:amount}),...(selected.action==="return"?{original_movement_id:selectedLot.return_origin_id,disposition}:{}),...(selected.action==="inspect"?{disposition:inspection}:{})};
     lock.current=true;setBusy(true);setError(null);
     let key:string;
     try{key=intent.keyFor({action:selected.action,body});}catch{lock.current=false;setBusy(false);setError("شناسه یکتای عملیات ساخته نشد.");return;}
@@ -127,6 +133,8 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
       <SelectMenu label="وضعیت بسته" value={lotFilter} options={STATUS_OPTIONS} onChange={v=>{setLotFilter(v);setOffset(0);}} testId="inventory-status-filter"/>
       <Button variant="cancel" icon="close" onClick={()=>{setSearch("");setItemFilter("");setLotFilter("ALL");setOffset(0);}}>پاک کردن</Button>
     </div>
+    {reportItem ? <Button variant="subtle" size="sm" onClick={()=>setMovementItem(reportItem)}>گردش کالای انتخابی</Button> : null}
+    {movementItem ? <InventoryMovements key={movementItem.id} item={movementItem} onClose={()=>setMovementItem(null)}/> : null}
     {lots.data&&!lots.error?<p className="ds-hint tabular-nums" data-testid="inventory-total">تعداد بسته‌ها: {formatCount(total)}</p>:null}
     {dataReady&&rows.length===0?<EmptyState title="بسته‌ای یافت نشد" description="فیلتر یا عبارت جستجو را تغییر دهید."/>:null}
     <ul className="space-y-2" data-testid="ops-lots">{!lots.error?rows.map(lot=><li className="ds-card grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" key={lot.id} data-testid="inventory-lot">
@@ -135,13 +143,16 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
       {lot.return_origin_id?<p className="ds-hint">قابل برگشت از آخرین مصرف یا فروش: {formatStockQuantity(lot.returnable_quantity_scaled,lot.quantity_scale)} {stockUnit(lot.unit_code)}</p>:null}</div>
       {can(P.inventoryAdjust)&&lot.is_active ?<div className="flex flex-wrap gap-2">
         {lot.lot_status==="AVAILABLE" && /^\d+$/.test(lot.quantity_on_hand_scaled)&&BigInt(lot.quantity_on_hand_scaled)>BigInt(0)?<Button size="sm" variant="danger" disabled={!dataReady||busy} onClick={()=>open(lot,"write-off")} data-testid="lot-write-off">خروج از رده</Button>:null}
+        {lot.lot_status==="QUARANTINE" && BigInt(lot.quantity_on_hand_scaled)>BigInt(0) ? <Button size="sm" variant="warning" disabled={!dataReady||busy} onClick={()=>open(lot,"inspect")} data-testid="lot-inspect">بازرسی</Button> : null}
         {lot.return_origin_id?<Button size="sm" variant="subtle" disabled={!dataReady||busy} onClick={()=>open(lot,"return")} data-testid="lot-return">برگشت مصرف / فروش</Button>:null}
         {lot.lot_status==="AVAILABLE" ? <Button size="sm" variant="warning" disabled={!dataReady||busy} onClick={()=>open(lot,"quarantine")} data-testid="lot-quarantine">قرنطینه</Button> : null}
       </div>:null}</li>):null}</ul>
     {lots.data&&!lots.error&&total>0?<Pagination total={total} limit={PAGE_SIZE} offset={safeOffset} onOffsetChange={setOffset}/>:null}
-    <Dialog open={selected!==null} title={selected?LABEL[selected.action]:"عملیات انبار"} onClose={()=>{if(!busy)setSelected(null);}} testId="inventory-operation-dialog" footer={<><Button variant="cancel" disabled={busy} onClick={()=>setSelected(null)}>انصراف</Button><Button variant={selected?.action==="return"?"primary":"danger-solid"} loading={busy} disabled={!eligible||!validQuantity||!reason.trim()||!dataReady} onClick={()=>void submit()} data-testid="inventory-operation-confirm">ثبت عملیات</Button></>}>
+    <Dialog open={selected!==null} title={selected?LABEL[selected.action]:"عملیات انبار"} onClose={()=>{if(!busy)setSelected(null);}} testId="inventory-operation-dialog" footer={<><Button variant="cancel" disabled={busy} onClick={()=>setSelected(null)}>انصراف</Button><Button variant={selected?.action==="return" || (selected?.action==="inspect" && inspection==="RELEASE")?"primary":"danger-solid"} loading={busy} disabled={!eligible||!validQuantity||!reason.trim()||!dataReady} onClick={()=>void submit()} data-testid="inventory-operation-confirm">ثبت عملیات</Button></>}>
       <div className="space-y-3"><p className="font-medium">{selectedLot?.item_name} · {selectedLot?.lot_code}</p>
-        {selected?.action==="quarantine"?<p className="ds-hint">تمام موجودی این بسته از موجودی قابل استفاده خارج می‌شود. تعداد فیزیکی آن حذف نمی‌شود.</p>:<label className="block text-sm">مقدار ({selectedLot?.unit_code})<input className="ds-input mt-1" dir="ltr" inputMode="decimal" value={quantity} disabled={busy} onChange={e=>setQuantity(normalizeInputDigits(e.target.value).replace(/٫/g,"."))} data-testid="inventory-operation-quantity"/><span className="ds-hint">حداکثر: {selectedLot?formatStockQuantity(max,selectedLot.quantity_scale):"—"}</span></label>}
+        {selected?.action==="inspect" ? <SelectMenu label="نتیجه بازرسی تمام موجودی بسته" value={inspection} onChange={setInspection} disabled={busy}
+          options={[{value:"DISCARD",label:"خروج از رده"}, ...(selectedLot?.expired_by_date ? [] : [{value:"RELEASE",label:"قابل استفاده و رفع قرنطینه"}])]} testId="inventory-inspection" />
+        : selected?.action==="quarantine"?<p className="ds-hint">تمام موجودی این بسته از موجودی قابل استفاده خارج می‌شود. تعداد فیزیکی آن حذف نمی‌شود.</p>:<label className="block text-sm">مقدار ({selectedLot?.unit_code})<input className="ds-input mt-1" dir="ltr" inputMode="decimal" value={quantity} disabled={busy} onChange={e=>setQuantity(normalizeInputDigits(e.target.value).replace(/٫/g,"."))} data-testid="inventory-operation-quantity"/><span className="ds-hint">حداکثر: {selectedLot?formatStockQuantity(max,selectedLot.quantity_scale):"—"}</span></label>}
         {selected?.action === "return" ? <SelectMenu label="سرنوشت کالای برگشتی" value={disposition}
           onChange={setDisposition} disabled={busy} options={[
             ...(selectedLot && effectiveStatus(selectedLot) === "AVAILABLE" ? [{ value: "REUSABLE", label: "قابل استفاده" }] : []),
