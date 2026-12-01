@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -1955,11 +1955,15 @@ async def finance_summary(
     require(granted, perm.FINANCE_SUMMARY)
     finance = SqlFinanceOps(uow.session)
     await _require_ops(finance)
-    if end_at_utc <= start_at_utc or (end_at_utc - start_at_utc).days > 31:
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or end_at_utc <= start_at_utc or end_at_utc - start_at_utc > timedelta(days=31)):
         raise ValidationFailed("Invalid summary range", code="invalid_time_range")
     scopes = await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
+    # The current aggregate has no safe partial-scope projection. Do not expose tenant totals.
+    if not SqlPermissionService(uow.session).is_unrestricted(scopes):
+        raise Forbidden("Tenant-wide finance summary requires unrestricted scope", code="permission_denied")
     return await finance.financial_summary(
-        include_method_breakdown=SqlPermissionService(session=None).is_unrestricted(scopes),  # type: ignore[arg-type]
+        include_method_breakdown=True,
         tenant_id=principal.claims.tenant_id,
         start_at_utc=start_at_utc.astimezone(timezone.utc),
         end_at_utc=end_at_utc.astimezone(timezone.utc),

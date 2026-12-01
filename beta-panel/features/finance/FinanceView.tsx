@@ -2,18 +2,22 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useSession } from "@/components/session/SessionProvider";
 import { SelectField } from "@/components/forms/SelectField";
+import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
-import { tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
+import { tehranTodayYmd } from "@/lib/client";
+import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
+import { clampOffset } from "@/lib/pagination";
+import { financePeriodBounds } from "./finance-period";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
 import { formatToman } from "@/lib/format/money";
@@ -132,11 +136,13 @@ export function FinanceView() {
   const [settlementOpen,setSettlementOpen] = useState<"DISCOUNT"|"REFUND"|null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const mutationLock = useRef(false);
+  const [periodDays, setPeriodDays] = useState<1 | 7 | 30>(1);
+  const [periodEnd, setPeriodEnd] = useState(() => tehranTodayYmd());
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const allowed = can(P.financeInvoiceView);
-  const today = tehranTodayYmd();
-  const bounds = tehranDayBoundsUtc(today);
+  const bounds = financePeriodBounds(periodEnd, periodDays);
 
   // Reset patient-scoped selection before any request for the changed patient.
   const [seenPatientFilter, setSeenPatientFilter] = useState(patientIdFilter);
@@ -150,7 +156,7 @@ export function FinanceView() {
   }
   const receiptIntent = useIdempotencyKey();
   const summary = useApiQuery<FinanceSummary>(
-    status === "ready" && can(P.financeSummary)
+    status === "ready" && can(P.financeSummary) && !patientIdFilter && bounds
       ? `/api/v1/finance/summary${buildQuery({ start_at_utc: bounds.start, end_at_utc: bounds.end })}`
       : null,
     "بارگذاری خلاصه مالی ناموفق بود",
@@ -174,6 +180,10 @@ export function FinanceView() {
     refresh,
   );
 
+  if (invoices.data && !invoices.loading && !invoices.refreshing && !invoices.error && !busy) {
+    const nextOffset = clampOffset(invoices.data.total ?? invoices.data.items.length, 40, offset);
+    if (nextOffset !== offset) { setOffset(nextOffset); setSelectedId(null); }
+  }
   const activeLines = useMemo(() => (detail.data?.lines ?? []).filter((line) => line.line_status === "ACTIVE"), [detail.data]);
   const detailReady = !!detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) && !detail.loading && !detail.refreshing && !detail.error;
   const settlementLine = activeLines.find(line=>line.id===adjLineId) ?? activeLines[0];
@@ -200,12 +210,13 @@ export function FinanceView() {
   }
 
   async function postInvoice() {
-    if (busy || !detailReady || !detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
+    if (busy || mutationLock.current || !detailReady || !detail.data || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
     const version = detail.data.aggregate_version;
     if (version == null) {
       setActionError("نسخه صورتحساب در دسترس نیست؛ صفحه را تازه کنید");
       return;
     }
+    mutationLock.current = true;
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
@@ -214,6 +225,7 @@ export function FinanceView() {
       body: { expected_version: version },
       fallbackMessage: "ثبت نهایی صورتحساب ناموفق بود",
     });
+    mutationLock.current = false;
     setBusy(false);
     if (!result.ok) {
       setActionError(result.message);
@@ -224,7 +236,7 @@ export function FinanceView() {
   }
 
   async function recordReceipt(method: "CASH" | "POS" | "MANUAL_CARD_TRANSFER") {
-    if (busy || !detailReady || !detail.data || !can(P.financeReceiptRecord)) return;
+    if (busy || mutationLock.current || !detailReady || !detail.data || !can(P.financeReceiptRecord)) return;
     if (detail.data.status !== "POSTED") {
       setActionError("دریافت فقط برای صورتحساب ثبت‌شده مجاز است");
       return;
@@ -248,10 +260,13 @@ export function FinanceView() {
       setActionError("تخصیص مبلغ به ردیف‌های خدمت ممکن نیست؛ جزئیات را تازه کنید");
       return;
     }
+    mutationLock.current = true;
     setBusy(true);
     setActionMsg(null);
     setActionError(null);
-    const receiptKey = receiptIntent.keyFor({ invoice: detail.data.id, amount, method, allocations });
+    let receiptKey: string;
+    try { receiptKey = receiptIntent.keyFor({ invoice: detail.data.id, amount, method, allocations }); }
+    catch { mutationLock.current = false; setBusy(false); setActionError("شناسه یکتای دریافت ساخته نشد؛ هیچ دریافتی ارسال نشده است."); return; }
     const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
       body: {
@@ -264,6 +279,7 @@ export function FinanceView() {
       idempotencyKey: receiptKey,
       fallbackMessage: "ثبت دریافت ناموفق بود",
     });
+    mutationLock.current = false;
     setBusy(false);
     if (!result.ok) {
       setActionError(result.message);
@@ -281,9 +297,9 @@ export function FinanceView() {
     <main className="space-y-6" data-testid="finance-page">
       <PageHeader
         title="امور مالی"
-        description="صورتحساب، تخفیف پس از پرداخت، استرداد و مانده. پرداخت زنده و بیمه فعال نیست."
+        description="صورتحساب‌ها، دریافت‌ها، تخفیف و استرداد. ثبت پرداخت در محیط آزمایشی است و به درگاه زنده متصل نیست."
         actions={
-          <Button variant="ghost" icon="refresh" onClick={() => setRefresh((v) => v + 1)} data-testid="finance-refresh">
+          <Button variant="ghost" icon="refresh" disabled={busy || invoices.refreshing || detail.refreshing || summary.refreshing} onClick={() => setRefresh((v) => v + 1)} data-testid="finance-refresh">
             به‌روزرسانی
           </Button>
         }
@@ -305,15 +321,31 @@ export function FinanceView() {
         </Alert>
       ) : null}
 
+      {can(P.financeSummary) && !patientIdFilter ? (
+        <section className="ds-card grid gap-3 p-4 md:grid-cols-[1fr_auto]" data-testid="finance-period">
+          <div className="space-y-2">
+            <h2 className="ds-section-title">گزارش دریافت و استرداد</h2>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="مدت گزارش مالی">
+              {([1, 7, 30] as const).map(days => <Button key={days} size="sm" variant={periodDays === days ? "primary" : "subtle"}
+                aria-pressed={periodDays === days} data-testid={`finance-period-${days}`} disabled={busy} onClick={() => setPeriodDays(days)}>{days === 1 ? "یک روز" : days + " روز"}</Button>)}
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => {setPeriodEnd(tehranTodayYmd()); setPeriodDays(1);}}>امروز</Button>
+            </div>
+            {bounds ? <p className="ds-hint tabular-nums" data-testid="finance-period-label">{formatJalaliFromTehranYmd(bounds.firstDay)} تا {formatJalaliFromTehranYmd(periodEnd)} · فقط خلاصه مالی؛ فهرست صورتحساب مستقل است.</p> : <p className="ds-hint">تاریخ پایان معتبر را انتخاب کنید.</p>}
+          </div>
+          <JalaliDateField label="تا تاریخ" value={periodEnd} onChange={setPeriodEnd} max={tehranTodayYmd()} disabled={busy} testId="finance-period-end" />
+          {summary.loading || summary.refreshing ? <p className="ds-hint md:col-span-2" role="status">در حال دریافت گزارش…</p> : null}
+        </section>
+      ) : null}
       {can(P.financeSummary) && summary.data && !patientIdFilter ? (
-        <section className="ds-metric-grid" aria-label="خلاصه مالی امروز" data-testid="finance-summary">
+        <section className="ds-metric-grid" aria-label="خلاصه مالی بازه انتخاب‌شده" data-testid="finance-summary">
           <div className="ds-card p-4">
-            <p className="text-xs text-[var(--ds-text-muted)]">صورتحساب ثبت‌شده</p>
+            <p className="text-xs text-[var(--ds-text-muted)]">صورتحساب ثبت‌شده (ایجاد در بازه)</p>
             <p className="text-xl font-semibold tabular-nums">{formatCount(summary.data.posted_invoices)}</p>
           </div>
           <div className="ds-card p-4">
             <p className="text-xs text-[var(--ds-text-muted)]">رسیدها</p>
             <p className="text-xl font-semibold tabular-nums">{formatCount(summary.data.receipt_count)}</p>
+            <p className="ds-hint tabular-nums">{formatToman(summary.data.receipt_total_irr)} تومان</p>
           </div>
           <div className="ds-card p-4">
             <p className="text-xs text-[var(--ds-text-muted)]">خالص دریافتی (تومان)</p>
@@ -324,6 +356,7 @@ export function FinanceView() {
           <div className="ds-card p-4">
             <p className="text-xs text-[var(--ds-text-muted)]">استردادها</p>
             <p className="text-xl font-semibold tabular-nums">{formatCount(summary.data.refund_count)}</p>
+            <p className="ds-hint tabular-nums">{formatToman(summary.data.refund_total_irr)} تومان</p>
           </div>
         </section>
       ) : null}
@@ -355,9 +388,11 @@ export function FinanceView() {
               <option value="VOIDED">باطل‌شده</option>
             </SelectField>
             <p className="text-sm text-[var(--ds-text-muted)] tabular-nums" data-testid="finance-invoice-total">
-              مجموع: {formatCount(invoices.data?.total ?? invoices.data?.items.length ?? 0)}
+              مجموع: {invoices.data && !invoices.error ? formatCount(invoices.data.total ?? invoices.data.items.length) : "—"}
             </p>
           </div>
+          {invoices.loading || invoices.refreshing ? <p role="status" className="ds-hint">در حال دریافت صورتحساب‌ها…</p> : null}
+          {invoices.error ? <Button variant="ghost" onClick={invoices.reload}>تلاش دوباره</Button> : null}
           {!invoices.loading && !invoices.error && invoices.data && invoices.data.items.length === 0 ? (
             <EmptyState
               title="صورتحسابی نیست"
@@ -388,7 +423,7 @@ export function FinanceView() {
                     </StatusBadge>
                     <Button
                       variant="ghost"
-                      disabled={busy}
+                      disabled={busy || invoices.refreshing || invoices.loading}
                       onClick={() => {
                         setSelectedId(inv.id);
                         setAdjLineId(""); setSettlementOpen(null);
@@ -399,9 +434,9 @@ export function FinanceView() {
                     >
                       جزئیات
                     </Button>
-                    <Link href={`/patients/${inv.patient_id}`} className="text-sm text-[var(--ds-accent)]">
+                    {can(P.patientsViewProfile) ? <Link href={`/patients/${inv.patient_id}`} className="ds-btn ds-btn-sm ds-btn-navigation">
                       پرونده بیمار
-                    </Link>
+                    </Link> : null}
                   </div>
                 </li>
               ))}
@@ -498,7 +533,7 @@ export function FinanceView() {
             <div className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <label className="text-sm">
                 مبلغ دریافت (تومان، حداکثر {formatToman(detail.data.outstanding)})
-                <MoneyInput className="mt-1" valueIrr={payAmount || ""} maxIrr={detail.data.outstanding} onValueIrrChange={value=>setPayAmount(value || 0)} data-testid="finance-pay-amount" />
+                <MoneyInput className="mt-1" disabled={busy} valueIrr={payAmount || ""} maxIrr={detail.data.outstanding} onValueIrrChange={value=>setPayAmount(value || 0)} data-testid="finance-pay-amount" />
               </label>
               <div className="flex flex-wrap gap-2">
                 <Button
