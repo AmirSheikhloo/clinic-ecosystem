@@ -72,6 +72,7 @@ const ERROR_FA: Record<string, string> = {
   service_code_taken: "این کد خدمت قبلاً استفاده شده است",
   service_inactive: "خدمت انتخاب‌شده غیرفعال است",
   service_not_found: "خدمت یافت نشد",
+  department_not_found: "بخش فعال یافت نشد",
   session_expired: "نشست شما پایان یافته است؛ دوباره وارد شوید",
   staff_kind_invalid: "نوع کارمند نامعتبر است",
   staff_not_found: "کارمند یافت نشد",

@@ -118,6 +118,49 @@ class SqlWaitlistOps:
         )
         return int(result.mappings().one()["c"])
 
+    async def status_counts(
+        self, *, tenant_id: UUID, q: str | None,
+        scopes: list[PermissionScope],
+    ) -> dict[str, int]:
+        """Counts across the authorized search, independently of status/page."""
+        clauses, params = self._entry_filters(
+            tenant_id=tenant_id, status=None, q=q, scopes=scopes,
+        )
+        result = await self._session.execute(
+            text(
+                f"SELECT w.status, COUNT(*) AS c {_ENTRY_JOINS}"
+                f" WHERE {' AND '.join(clauses)} GROUP BY w.status"
+            ),
+            params,
+        )
+        counts = {key: 0 for key in ("OPEN", "CONTACTED", "CONVERTED", "CANCELLED", "EXPIRED")}
+        counts.update({r["status"]: int(r["c"]) for r in result.mappings().all()})
+        return counts
+
+    async def active_creation_targets(
+        self, *, tenant_id: UUID, patient_id: UUID, service_id: UUID,
+        department_id: UUID | None,
+    ) -> tuple[bool, bool, bool]:
+        """Only tenant-visible, active entities are selectable for new requests."""
+        result = await self._session.execute(
+            text("""
+                SELECT EXISTS (SELECT 1 FROM patient_profiles
+                    WHERE tenant_id=:tenant_id AND id=:patient_id AND is_active) AS patient_ok,
+                       EXISTS (SELECT 1 FROM services
+                    WHERE tenant_id=:tenant_id AND id=:service_id AND is_active) AS service_ok
+            """),
+            {"tenant_id": tenant_id, "patient_id": patient_id, "service_id": service_id},
+        )
+        row = result.mappings().one()
+        department_ok = True
+        if department_id is not None:
+            department_ok = bool((await self._session.execute(
+                text("SELECT EXISTS (SELECT 1 FROM departments WHERE tenant_id=:tenant_id"
+                     " AND id=:department_id AND is_active)"),
+                {"tenant_id": tenant_id, "department_id": department_id},
+            )).scalar_one())
+        return bool(row["patient_ok"]), bool(row["service_ok"]), department_ok
+
     async def list_entries(
         self,
         *,
@@ -135,7 +178,7 @@ class SqlWaitlistOps:
             text(
                 f"""
                 SELECT w.id, w.patient_id, w.service_id, w.department_id, w.priority,
-                       w.status, w.contact_state, w.preferred_start_utc, w.preferred_end_utc,
+                       w.status, w.contact_state, w.preferred_resource_id, w.preferred_start_utc, w.preferred_end_utc,
                        w.notes, w.aggregate_version, w.created_at_utc, w.updated_at_utc,
                        s.service_name, pp.first_name, pp.last_name
                 {_ENTRY_JOINS}

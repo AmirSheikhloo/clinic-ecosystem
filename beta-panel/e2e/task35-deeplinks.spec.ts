@@ -111,7 +111,7 @@ test("Task 35: waitlist status=CONTACTED soft-nav selects filter", async ({ page
   const denied = page.getByText(/دسترسی|مجوز/i).first();
   await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
   if (await pageRoot.isVisible().catch(() => false)) {
-    await expect(page.getByTestId("waitlist-status-filter")).toHaveValue("CONTACTED");
+    await expect(page.getByTestId("waitlist-summary-CONTACTED")).toHaveAttribute("aria-pressed", "true");
   }
 });
 

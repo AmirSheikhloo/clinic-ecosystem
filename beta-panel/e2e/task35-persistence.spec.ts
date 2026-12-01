@@ -32,10 +32,10 @@ test("Task 35: waitlist status filter survives reload", async ({ page }) => {
   await expect(pageRoot.or(denied)).toBeVisible({ timeout: 30_000 });
   if (!(await pageRoot.isVisible().catch(() => false))) return;
 
-  await expect(page.getByTestId("waitlist-status-filter")).toHaveValue("CONTACTED");
+  await expect(page.getByTestId("waitlist-summary-CONTACTED")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(page.getByTestId("waitlist-page")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("waitlist-status-filter")).toHaveValue("CONTACTED");
+  await expect(page.getByTestId("waitlist-summary-CONTACTED")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("Task 35: patients directory q survives reload", async ({ page }) => {

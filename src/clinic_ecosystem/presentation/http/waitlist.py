@@ -6,12 +6,14 @@ from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.common import load_granted, require
@@ -62,11 +64,29 @@ async def list_waitlist(
     if not await ops.schema_ready():
         raise Conflict("Ops waitlist schema unavailable", code="ops_schema_unavailable")
     tenant_id = principal.claims.tenant_id
-    scopes = []
-    for code in (perm.WAITLIST_VIEW, perm.WAITLIST_MANAGE):
-        if code in granted:
-            scopes.extend(await load_scopes(principal, uow, code))
-    total = await ops.count_entries(tenant_id=tenant_id, status=status, q=q, scopes=scopes)
+    view_scopes = (
+        await load_scopes(principal, uow, perm.WAITLIST_VIEW)
+        if perm.WAITLIST_VIEW in granted else []
+    )
+    manage_scopes = (
+        await load_scopes(principal, uow, perm.WAITLIST_MANAGE)
+        if perm.WAITLIST_MANAGE in granted else []
+    )
+    # Match the SQL mutation predicate even if a malformed empty FILTER appears.
+    manage_scopes = [
+        scope for scope in manage_scopes
+        if scope.scope_mode == "ALL" or (
+            scope.scope_mode == "FILTER" and any(
+                value is not None for value in (
+                    scope.department_id, scope.service_id, scope.provider_resource_id,
+                )
+            )
+        )
+    ]
+    scopes = [*view_scopes, *manage_scopes]
+    counts = await ops.status_counts(tenant_id=tenant_id, q=q, scopes=scopes)
+    total = counts.get(status, 0) if status else sum(counts.values())
+    permission_service = SqlPermissionService(uow.session)
     rows = await ops.list_entries(
         tenant_id=tenant_id,
         status=status,
@@ -95,10 +115,19 @@ async def list_waitlist(
                 else None,
                 "notes": r["notes"],
                 "aggregate_version": r["aggregate_version"],
+                "created_at_utc": r["created_at_utc"].isoformat(),
+                "updated_at_utc": r["updated_at_utc"].isoformat(),
+                "can_manage": r["status"] in {"OPEN", "CONTACTED"} and permission_service.allows(
+                    manage_scopes,
+                    department_id=r["department_id"],
+                    service_id=r["service_id"],
+                    provider_resource_id=r["preferred_resource_id"],
+                ),
             }
             for r in rows
         ],
         "total": total,
+        "status_counts": counts,
         "limit": limit,
         "offset": offset,
         "truncated": (offset + len(rows)) < total,
@@ -106,7 +135,10 @@ async def list_waitlist(
 
 
 @router.post("/entries")
-async def create_waitlist(principal: Principal, uow: Uow, body: WaitlistCreateIn) -> dict:
+async def create_waitlist(
+    principal: Principal, uow: Uow, body: WaitlistCreateIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.WAITLIST_MANAGE)
     ops = SqlWaitlistOps(uow.session)
@@ -120,30 +152,58 @@ async def create_waitlist(principal: Principal, uow: Uow, body: WaitlistCreateIn
     if start is not None and end is not None:
         if start.utcoffset() is None or end.utcoffset() is None or end <= start:
             raise ValidationFailed("Invalid preferred window", code="invalid_time_range")
-    now = datetime.now(timezone.utc)
-    entry_id = await ops.create_entry(
+    async def action() -> dict:
+        patient_ok, service_ok, department_ok = await ops.active_creation_targets(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=body.patient_id,
+            service_id=body.service_id,
+            department_id=body.department_id,
+        )
+        if not patient_ok:
+            raise NotFound("Active patient not found", code="patient_not_found")
+        if not service_ok:
+            raise NotFound("Active service not found", code="service_not_found")
+        if not department_ok:
+            raise NotFound("Active department not found", code="department_not_found")
+        now = datetime.now(timezone.utc)
+        entry_id = await ops.create_entry(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=body.patient_id,
+            service_id=body.service_id,
+            department_id=body.department_id,
+            priority=body.priority,
+            preferred_start_utc=body.preferred_start_utc,
+            preferred_end_utc=body.preferred_end_utc,
+            notes=body.notes,
+            user_id=principal.account.id,
+            now=now,
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="waitlist.created",
+            target_type="waitlist_entry",
+            target_id=entry_id,
+            details={"service_id": str(body.service_id), "patient_id": str(body.patient_id)},
+        )
+        return {"id": str(entry_id), "status": "OPEN", "aggregate_version": 1}
+
+    # Keep existing disposable clients compatible; the new panel always sends a key.
+    if idempotency_key is None:
+        result = await action()
+        await uow.commit()
+        return result
+    result, replayed = await run_idempotent(
+        uow,
         tenant_id=principal.claims.tenant_id,
-        patient_id=body.patient_id,
-        service_id=body.service_id,
-        department_id=body.department_id,
-        priority=body.priority,
-        preferred_start_utc=body.preferred_start_utc,
-        preferred_end_utc=body.preferred_end_utc,
-        notes=body.notes,
-        user_id=principal.account.id,
-        now=now,
+        principal_id=principal.claims.principal_id,
+        scope="waitlist.create",
+        key=validate_key(idempotency_key),
+        request_payload=body.model_dump(mode="json"),
+        action=action,
     )
-    await SqlAuditStore(uow.session).append(
-        tenant_id=principal.claims.tenant_id,
-        actor_type="USER_ACCOUNT",
-        actor_id=principal.account.id,
-        operation="waitlist.created",
-        target_type="waitlist_entry",
-        target_id=entry_id,
-        details={"service_id": str(body.service_id), "patient_id": str(body.patient_id)},
-    )
-    await uow.commit()
-    return {"id": str(entry_id), "status": "OPEN", "aggregate_version": 1}
+    return {**result, "replayed": replayed}
 
 
 @router.patch("/entries/{entry_id}")

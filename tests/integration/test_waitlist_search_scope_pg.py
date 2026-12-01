@@ -61,12 +61,14 @@ async def test_waitlist_real_search_count_page_scope_and_terminal(plane_topology
             denied = [PermissionScope("waitlist", "FILTER", None, new_uuid7(), None)]
             both = [PermissionScope("waitlist", "FILTER", new_uuid7(), service, None)]
             assert await ops.count_entries(tenant_id=tenant, status="OPEN", q=marker, scopes=allowed) == 5
+            assert await ops.status_counts(tenant_id=tenant, q=marker, scopes=allowed) == {"OPEN":5,"CONTACTED":0,"CONVERTED":0,"CANCELLED":0,"EXPIRED":0}
             last = await ops.list_entries(tenant_id=tenant, status="OPEN", q=marker, scopes=allowed, limit=2, offset=4)
             assert [row["id"] for row in last] == [ids[4]]
             literal = await ops.list_entries(tenant_id=tenant, status="OPEN", q=marker + "%_", scopes=allowed, limit=10, offset=0)
             assert [row["id"] for row in literal] == [ids[4]]
             for scopes in ([], denied, both):
                 assert await ops.count_entries(tenant_id=tenant, q=marker, scopes=scopes) == 0
+                assert sum((await ops.status_counts(tenant_id=tenant, q=marker, scopes=scopes)).values()) == 0
                 assert await ops.list_entries(tenant_id=tenant, status=None, q=marker, scopes=scopes, limit=10, offset=0) == []
             assert await ops.count_entries(tenant_id=other, q=marker, scopes=allowed) == 0
             assert await ops.update_status(tenant_id=tenant, entry_id=ids[4], status="EXPIRED", contact_state=None,
@@ -77,6 +79,7 @@ async def test_waitlist_real_search_count_page_scope_and_terminal(plane_topology
                                            user_id=user, expected_version=2, now=now, scopes=allowed) is None
             assert await ops.count_entries(tenant_id=tenant, status="OPEN", q=marker, scopes=allowed) == 4
             assert await ops.count_entries(tenant_id=tenant, status="EXPIRED", q=marker, scopes=allowed) == 1
+            assert await ops.status_counts(tenant_id=tenant, q=marker, scopes=allowed) == {"OPEN":4,"CONTACTED":0,"CONVERTED":0,"CANCELLED":0,"EXPIRED":1}
             await session.rollback()
     finally:
         await engine.dispose()

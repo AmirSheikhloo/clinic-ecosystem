@@ -77,6 +77,8 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
   const result = await bff(page, "GET", `/api/v1/waitlist/entries?q=${encodeURIComponent(marker)}&limit=1`);
   expect(result.status).toBe(200);
   expect(result.body?.total).toBe(1);
+  expect(result.body?.status_counts).toMatchObject({OPEN: 1, CONTACTED: 0, EXPIRED: 0, CANCELLED: 0, CONVERTED: 0});
+  await expect(page.getByTestId("waitlist-summary-OPEN")).toContainText("1");
   const created = (result.body?.items as Array<{ id: string; patient_id: string; service_id: string; aggregate_version: number }>)[0];
   expect(created?.id).toBeTruthy();
 
@@ -91,15 +93,19 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
   // Persisted OPEN -> CONTACTED -> OPEN -> EXPIRED; terminal cannot be reopened.
   await hit.getByTestId("waitlist-contact").click();
   await expect(page.getByTestId("waitlist-action-msg")).toContainText("تماس");
-  await page.getByTestId("waitlist-status-filter").selectOption("CONTACTED");
+  await page.getByTestId("waitlist-summary-CONTACTED").click();
   await expect(hit).toBeVisible();
   await hit.getByTestId("waitlist-reopen").click();
   await expect(page.getByTestId("waitlist-action-msg")).toContainText("باز");
-  await page.getByTestId("waitlist-status-filter").selectOption("OPEN");
+  await page.getByTestId("waitlist-summary-OPEN").click();
   await expect(hit).toBeVisible();
   await hit.getByTestId("waitlist-expire").click();
+  await page.getByTestId("waitlist-confirm-terminal-cancel").click();
+  await expect(hit).toBeVisible();
+  await hit.getByTestId("waitlist-expire").click();
+  await page.getByTestId("waitlist-confirm-terminal-confirm").click();
   await expect(page.getByTestId("waitlist-action-msg")).toContainText("منقضی");
-  await page.getByTestId("waitlist-status-filter").selectOption("EXPIRED");
+  await page.getByTestId("waitlist-summary-EXPIRED").click();
   await expect(hit).toBeVisible();
   await expect(hit.getByTestId("waitlist-reopen")).toHaveCount(0);
   await expect(hit.getByTestId("waitlist-cancel")).toHaveCount(0);
