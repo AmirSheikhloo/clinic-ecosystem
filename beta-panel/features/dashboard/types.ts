@@ -39,6 +39,21 @@ export type FinanceSummary = {
   department_scoped?: boolean;
 };
 
+export type OwnSchedule = {
+  assigned: boolean;
+  can_view_full_profile?: boolean;
+  items: {
+    id: string;
+    scheduled_start_at_utc: string;
+    status: string;
+    service_name: string;
+    patient_name: string | null;
+    patient_id: string | null;
+    can_view_details: boolean;
+    can_view_history: boolean;
+  }[];
+};
+
 export type Summary = {
   new_patients?: number | null;
   departments?: {id:string;department_name:string;is_active:boolean;scheduled:number;waiting:number;completed:number}[] | null;

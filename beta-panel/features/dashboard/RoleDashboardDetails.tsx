@@ -5,7 +5,6 @@ import { useState } from "react";
 import { useSession } from "@/components/session/SessionProvider";
 import { Alert } from "@/components/feedback/Alert";
 import { SelectMenu } from "@/components/forms/SelectMenu";
-import { buildQuery } from "@/lib/api";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { formatTehranTime } from "@/lib/format/jalali";
@@ -14,25 +13,19 @@ import { formatToman } from "@/lib/format/money";
 import { shiftTehranYmd } from "@/lib/tehran";
 import { FinancePerformance } from "@/features/finance/FinancePerformance";
 import { financePeriodBounds } from "@/features/finance/finance-period";
-import type { Summary } from "./types";
+import type { OwnSchedule, Summary } from "./types";
 
-type Bounds = {start:string;end:string};
 type Shift = {id:string;shift_label:string;department_name:string|null;closed_at_utc:string|null;variance_irr:string|null};
-type OwnAppointment = {id:string;scheduled_start_at_utc:string;status:string;service_name:string;
-  patient_name:string|null;patient_id:string|null;can_view_details:boolean;can_view_history:boolean};
 type PatientHistory = {items:{appointment_id:string;status:string;service_name:string;scheduled_start_at_utc:string}[]};
 const APPT_LABEL:Record<string,string> = {CONFIRMED:"در انتظار",CHECKED_IN:"پذیرش‌شده",COMPLETED:"انجام‌شده",CANCELLED:"لغوشده",NO_SHOW:"عدم حضور"};
 
-export function RoleDashboardDetails({summary, management, bounds, today, refresh}: {
-  summary:Summary|null;management:boolean;bounds:Bounds;today:string;refresh:number;
+export function RoleDashboardDetails({summary, management, schedule, today, refresh}: {
+  summary:Summary|null;management:boolean;schedule:OwnSchedule|null;today:string;refresh:number;
 }) {
   const {can} = useSession();
   const [days,setDays] = useState<1|7|30>(1);
   const [patientHistory, setPatientHistory] = useState<string|null>(null);
-  const own = useApiQuery<{assigned:boolean;can_view_full_profile?:boolean;items:OwnAppointment[]}>(
-    can(P.appointmentsList) ? "/api/v1/dashboard/my-schedule" + buildQuery({start_at_utc:bounds.start,end_at_utc:bounds.end}) : null,
-    "بارگذاری برنامه درمانگر ناموفق بود",refresh);
-  const historyPatient = own.data?.items.find(row=>row.patient_id===patientHistory && row.can_view_history);
+  const historyPatient = schedule?.items.find(row=>row.patient_id===patientHistory && row.can_view_history);
   const history = useApiQuery<PatientHistory>(historyPatient ? `/api/v1/patients/${historyPatient.patient_id}/appointments?limit=5` : null,
     "بارگذاری سوابق مراجعه ناموفق بود",refresh);
   const shifts = useApiQuery<{items:Shift[]}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
@@ -43,17 +36,17 @@ export function RoleDashboardDetails({summary, management, bounds, today, refres
   const active = shifts.data?.items.filter(s=>!s.closed_at_utc) ?? [];
   const variance = shifts.data?.items.filter(s=>s.closed_at_utc && s.variance_irr !== null && Number(s.variance_irr)!==0).slice(0,3) ?? [];
   return <div className="space-y-4" data-testid="dashboard-role-details">
-    {own.data?.assigned ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-practitioner-schedule">
+    {schedule?.assigned ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-practitioner-schedule">
       <h2 className="ds-section-title">برنامه کاری من</h2>
-      {own.data.items.length ? <ul className="divide-y divide-[var(--ds-border)]">
-        {own.data.items.map(row=><li key={row.id} className="py-2 flex flex-wrap items-center gap-3 justify-between">
+      {schedule.items.length ? <ul className="divide-y divide-[var(--ds-border)]">
+        {schedule.items.map(row=><li key={row.id} className="py-2 flex flex-wrap items-center gap-3 justify-between">
           <div><p className="font-medium">{row.patient_name || row.service_name}</p>
             <p className="ds-hint">{formatTehranTime(row.scheduled_start_at_utc)} · {row.service_name} · {APPT_LABEL[row.status] ?? row.status}</p></div>
           <div className="flex flex-wrap gap-2">
             {row.can_view_details ? <Link className="ds-btn ds-btn-sm ds-btn-navigation" href={`/appointments?date=${today}&open=${row.id}`}>جزئیات نوبت</Link> : null}
             {row.can_view_history && row.patient_id ? <button className="ds-btn ds-btn-sm ds-btn-ghost" type="button"
               aria-expanded={patientHistory===row.patient_id} onClick={()=>setPatientHistory(patientHistory===row.patient_id ? null : row.patient_id)}>سوابق مراجعه</button> : null}
-            {own.data?.can_view_full_profile && row.patient_id ? <Link className="ds-btn ds-btn-sm ds-btn-ghost" href={`/patients/${row.patient_id}`}>پرونده بیمار</Link> : null}
+            {schedule.can_view_full_profile && row.patient_id ? <Link className="ds-btn ds-btn-sm ds-btn-ghost" href={`/patients/${row.patient_id}`}>پرونده بیمار</Link> : null}
           </div>
         </li>)}
       </ul> : <p className="ds-hint">برای امروز نوبتی به شما اختصاص ندارد.</p>}

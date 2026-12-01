@@ -32,7 +32,7 @@ import { quickActionsFor } from "./quick-actions";
 import { resolvePatientIdsForDashboard } from "./secure-patient-search";
 import { TodaySchedule } from "./TodaySchedule";
 import { useOnlineBookingToasts } from "./useOnlineBookingToasts";
-import { DAY_PAGE_DEFAULT, DAY_PAGE_SIZES, type Summary } from "./types";
+import { DAY_PAGE_DEFAULT, DAY_PAGE_SIZES, type OwnSchedule, type Summary } from "./types";
 
 const POLL_MS = 30_000;
 
@@ -146,13 +146,24 @@ export function DashboardView() {
     "بارگذاری آمار داشبورد ناموفق بود",
     refresh,
   );
+  const schedule = useApiQuery<OwnSchedule>(
+    ready && can(P.appointmentsList) ? `/api/v1/dashboard/my-schedule${buildQuery(range)}` : null,
+    "بارگذاری برنامه درمانگر ناموفق بود",
+    refresh,
+  );
+  const management = audience.composition === "management";
+  const canBook = can(P.appointmentsSchedule);
+  const practitionerDashboard = !management && !canBook && schedule.data?.assigned === true;
+  const financeDashboard = !management && !canBook && !can(P.appointmentsList) &&
+    (can(P.financeSummary) || can(P.cashierShiftManage));
+  const standalone = practitionerDashboard || financeDashboard;
   const services = useApiQuery<CatalogServices>(
     ready && can(P.catalogServicesRead) ? "/api/v1/catalog/services" : null,
     "بارگذاری خدمات ناموفق بود",
     refresh,
   );
   const day = useApiQuery<ManagementResponse & { metric?: string; total: number }>(
-    ready && can(P.appointmentsList) && searchReady && !resolvedSearch.empty
+    ready && can(P.appointmentsList) && !practitionerDashboard && searchReady && !resolvedSearch.empty
       ? `/api/v1/dashboard/day${buildQuery({
           ...range,
           metric: activeFilter,
@@ -210,7 +221,7 @@ export function DashboardView() {
   const latestFilterSnapshot = useRef(filterSnapshot);
   useEffect(()=>{latestFilterSnapshot.current=filterSnapshot;},[filterSnapshot]);
 
-  if (status === "loading") return <PageSkeleton />;
+  if (status === "loading" || (!management && !canBook && schedule.loading)) return <PageSkeleton />;
   const loading = summary.loading;
   const data = summary.data;
   const cards = buildMetricCards(audience, can, today, tomorrow, data).map((card) => ({
@@ -231,7 +242,9 @@ export function DashboardView() {
           : undefined,
   }));
   const actions = quickActionsFor(audience).filter((item) => item.allowed(can));
-  const nothingToShow = !loading && cards.length === 0 && actions.length === 0 && !can(P.appointmentsList);
+  const nothingToShow = !standalone && !loading && cards.length === 0 && actions.length === 0 && !can(P.appointmentsList);
+  const dashboardTitle = management ? "داشبورد مدیریت" : practitionerDashboard ? "داشبورد درمانگر"
+    : financeDashboard ? "داشبورد مالی" : "میز کار پذیرش";
   const serviceOptions = (services.data?.items ?? []).map((s) => ({ value: s.id, label: s.service_name }));
 
   function writeDashHash(filter: string, review: "all" | "unreviewed" | "reviewed" = "all") {
@@ -265,12 +278,20 @@ export function DashboardView() {
   }
 
   return (
-    <main className="space-y-4" data-testid="dashboard-page" data-dashboard={audience.composition}>
-      <PageHeader title={audience.composition === "management" ? "داشبورد مدیریت" : "میز کار پذیرش"} />
+    <main className="space-y-4" data-testid="dashboard-page" data-dashboard={practitionerDashboard ? "practitioner" : financeDashboard ? "finance" : audience.composition}>
+      <PageHeader title={dashboardTitle} />
 
       {summary.error ? <Alert testId="dashboard-error">{summary.error.message}</Alert> : null}
+      {!management && !canBook && schedule.error ? <Alert>{schedule.error.message}</Alert> : null}
+      {financeDashboard && loading ? <p className="ds-hint" role="status">در حال دریافت آمار مالی…</p> : null}
+      {financeDashboard && !loading && data && !data.finance && !can(P.cashierShiftManage) ? (
+        <EmptyState icon="info" title="خلاصه مالی برای محدودهٔ دسترسی شما در دسترس نیست" />
+      ) : null}
 
-      <DashboardMetrics
+      {standalone ? <RoleDashboardDetails summary={data} management={false} schedule={schedule.data}
+        today={today} refresh={refresh} /> : null}
+
+      {!standalone ? <DashboardMetrics
         cards={cards}
         loading={loading}
         activeKey={activeFilter}
@@ -288,9 +309,9 @@ export function DashboardView() {
           else setOnlineReview(nextReview);
           writeDashHash(next, nextReview);
         }}
-      />
+      /> : null}
 
-      {actions.length ? (
+      {!standalone && actions.length ? (
         <section aria-label="دسترسی سریع" className="ds-quick-grid ds-quick-grid-3" data-testid="dashboard-quick-actions">
           {actions.map((item) => (
             <Link key={`${item.href}-${item.label}`} href={item.href} className="ds-card ds-quick-action ds-quick-action-row">
@@ -309,7 +330,7 @@ export function DashboardView() {
 
 
 
-      {can(P.appointmentsList) ? (
+      {can(P.appointmentsList) && !practitionerDashboard ? (
         <TodaySchedule
           today={today}
           query={
@@ -378,8 +399,8 @@ export function DashboardView() {
           }}
         />
       ) : null}
-      <RoleDashboardDetails summary={data} management={audience.composition === "management"}
-        bounds={bounds} today={today} refresh={refresh} />
+      {!standalone ? <RoleDashboardDetails summary={data} management={management} schedule={schedule.data}
+        today={today} refresh={refresh} /> : null}
     </main>
   );
 }
