@@ -59,7 +59,40 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
 
   const marker = `E2E-WL-${Date.now()}`;
   await page.getByTestId("waitlist-notes").fill(marker);
+
+  // Invalid typed optional dates must not silently become "no preference".
+  await page.getByTestId("waitlist-preferred-date").fill("1405/13/01");
   await page.getByTestId("waitlist-create-submit").click();
+  await expect(page.getByTestId("waitlist-action-error")).toContainText("تاریخ");
+  await expect(page.getByTestId("waitlist-create-form")).toBeVisible();
+  await page.getByTestId("waitlist-preferred-date").fill("");
+
+  // The actual server commits, but the client loses the first success response.
+  // Retry must send the same key and receive the same committed entry.
+  const createRoute = "**/api/v1/waitlist/entries";
+  let originalKey = "";
+  let originalId = "";
+  await page.route(createRoute, async route => {
+    if (route.request().method() !== "POST") { await route.continue(); return; }
+    originalKey = route.request().headers()["idempotency-key"] ?? "";
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    originalId = (await response.json()).id;
+    await route.fulfill({ status: 503, json: { error: "internal_error" } });
+  });
+  await page.getByTestId("waitlist-create-submit").click();
+  await expect(page.getByTestId("waitlist-action-error")).toBeVisible();
+  await expect(page.getByTestId("waitlist-create-form")).toBeVisible();
+  expect(originalId).toBeTruthy();
+  expect(originalKey).toBeTruthy();
+  await page.unroute(createRoute);
+  const retryResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+    new URL(response.url()).pathname === "/api/v1/waitlist/entries");
+  await page.getByTestId("waitlist-create-submit").click();
+  const replay = await retryResponse;
+  expect(replay.ok()).toBe(true);
+  expect(replay.request().headers()["idempotency-key"]).toBe(originalKey);
+  expect(await replay.json()).toMatchObject({ id: originalId, replayed: true });
 
   await expect(page.getByTestId("waitlist-action-msg").or(page.getByTestId("waitlist-action-error"))).toBeVisible({
     timeout: 30_000,
@@ -93,7 +126,8 @@ test("Task 35: waitlist create then reload keeps OPEN entry", async ({ page }) =
   // Persisted OPEN -> CONTACTED -> OPEN -> EXPIRED; terminal cannot be reopened.
   await hit.getByTestId("waitlist-contact").click();
   await expect(page.getByTestId("waitlist-action-msg")).toContainText("تماس");
-  await page.getByTestId("waitlist-summary-CONTACTED").click();
+  await page.getByTestId("waitlist-status-filter").getByRole("button").click();
+  await page.getByTestId("waitlist-status-filter-panel").getByRole("option", {name: "تماس گرفته‌شده"}).click();
   await expect(hit).toBeVisible();
   await hit.getByTestId("waitlist-reopen").click();
   await expect(page.getByTestId("waitlist-action-msg")).toContainText("باز");

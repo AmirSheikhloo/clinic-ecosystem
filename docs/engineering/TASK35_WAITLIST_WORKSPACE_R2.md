@@ -11,3 +11,9 @@ Baseline: 432d410aa1a6e0d9b8b2dfa5a067efd06e7666f6 (M0 and M1 workflows successf
 
 ## Remaining
 B-WAIT-CONVERT remains blocked: canonical booking + same-UoW waitlist transition, scoped WAITLIST_CONVERT, out-of-window acknowledgement, lock order, rollback, idempotency and outbox evidence. Outbox/erasure obligations and other program blockers are unchanged. Scope grant combinations and visual Windows preview still need explicit acceptance. Status totals and list rows are separate statements under the existing transaction isolation; no claim of a transaction-wide snapshot under concurrent writes. No permission grants or schema changes.
+
+## Follow-up validation additions
+- Guard invalid typed optional Jalali date drafts before submission (the shared date field emits an empty model value for invalid text).
+- Browser regression intentionally loses the response after a real successful create, then asserts same key, same entry ID, replay flag and a single persisted result.
+- PG15 mixed-grant regression distinguishes view-ALL from manage-by-service for both row capability and actual mutation.
+- No changes to the previously documented scope or conversion blocker; exact-tip CI remains pending.

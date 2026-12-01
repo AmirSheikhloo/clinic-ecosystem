@@ -164,7 +164,7 @@ export function WaitlistView() {
   const filteredItems = query.data?.items ?? [];
   const patientSearchPending = patientQuery.trim() !== debouncedPatientQ;
   const listBusy = query.loading || query.refreshing || searchPending;
-  const counts = query.data?.status_counts;
+  const counts = searchPending ? undefined : query.data?.status_counts;
   if (query.data && !listBusy && !query.error) {
     const nextOffset = clampOffset(query.data.total ?? filteredItems.length, pageSize, offset);
     if (nextOffset !== offset) setOffset(nextOffset);
@@ -206,9 +206,17 @@ export function WaitlistView() {
     setRefresh((v) => v + 1);
   }
 
-  async function createEntry(event: FormEvent) {
+  async function createEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreate || mutationLock.current) return;
+    // The shared optional date control emits an empty value for invalid typed drafts.
+    // Distinguish invalid text from an intentionally omitted preferred window.
+    const invalidDate = event.currentTarget.querySelector<HTMLInputElement>('[data-testid="waitlist-preferred-date"][aria-invalid="true"]');
+    if (invalidDate) {
+      setActionError("تاریخ ترجیحی معتبر نیست؛ آن را اصلاح یا پاک کنید.");
+      invalidDate.focus();
+      return;
+    }
     if (!selectedPatient || !serviceId || patientSearchPending || patientsQuery.error || servicesQuery.error) {
       setActionError("بیمار و خدمت معتبر را انتخاب کنید.");
       return;
@@ -234,10 +242,19 @@ export function WaitlistView() {
       preferred_start_utc: window.start,
       preferred_end_utc: window.end,
     };
+    let key: string;
+    try {
+      key = createIntent.current.keyFor(payload);
+    } catch {
+      mutationLock.current = false;
+      setCreating(false);
+      setActionError("شناسه یکتای درخواست ساخته نشد؛ صفحه را در محیط امن باز کنید.");
+      return;
+    }
     const result = await apiJson("/api/v1/waitlist/entries", {
       method: "POST",
       body: payload,
-      idempotencyKey: createIntent.current.keyFor(payload),
+      idempotencyKey: key,
       fallbackMessage: "ثبت در لیست انتظار ناموفق بود",
     });
     mutationLock.current = false;
