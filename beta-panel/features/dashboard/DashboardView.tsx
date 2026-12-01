@@ -23,6 +23,7 @@ import {
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { sanitizeTimeRangeForFilter } from "@/components/forms/TimeRangeField";
 import { buildDashboardHash, parseDashboardHash } from "./dash-hash";
+import { RoleDashboardDetails } from "./RoleDashboardDetails";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { resolveDashboardAudience } from "./dashboard-role";
 import { countAdvFilters, EMPTY_ADV_FILTERS, type DashboardAdvFilters } from "./filter-types";
@@ -306,6 +307,8 @@ export function DashboardView() {
         </section>
       ) : null}
 
+
+
       {can(P.appointmentsList) ? (
         <TodaySchedule
           today={today}
@@ -375,6 +378,8 @@ export function DashboardView() {
           }}
         />
       ) : null}
+      <RoleDashboardDetails summary={data} management={audience.composition === "management"}
+        bounds={bounds} today={today} refresh={refresh} />
     </main>
   );
 }

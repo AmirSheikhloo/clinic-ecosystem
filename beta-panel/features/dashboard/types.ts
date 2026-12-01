@@ -38,6 +38,7 @@ export type FinanceSummary = {
 };
 
 export type Summary = {
+  new_patients?: number | null;
   appointments: PeriodSummary | null;
   tomorrow_appointments?: PeriodSummary | null;
   waiting_room?: { checked_in_count: number } | null;
