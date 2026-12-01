@@ -16,7 +16,6 @@ from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.identity.national_id import (
     is_valid_national_id_checksum,
     normalize_ascii_digits,
-    normalize_national_id,
 )
 from clinic_ecosystem.infrastructure.crypto.pii_box import (
     CryptoUnavailable,
@@ -81,16 +80,15 @@ def _normalize_name_query(value: str) -> str:
 
 
 def _looks_like_complete_national_id(raw: str) -> str | None:
-    try:
-        digits = normalize_national_id(raw)
-    except ValueError:
-        return None
-    if len(digits) == 10 and is_valid_national_id_checksum(digits):
+    digits = normalize_ascii_digits(raw).strip()
+    if len(digits) == 10 and digits.isascii() and digits.isdecimal() and is_valid_national_id_checksum(digits):
         return digits
     return None
 
 
 def _looks_like_complete_mobile(raw: str) -> str | None:
+    if any(ch not in "0123456789 +-()." for ch in normalize_ascii_digits(raw).strip()):
+        return None
     try:
         return normalize_phone_e164(raw)
     except ValueError:
@@ -405,7 +403,6 @@ async def dashboard_day(
     granted = await load_granted(principal, uow)
     if perm.APPOINTMENTS_LIST not in granted:
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
-    from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
     from clinic_ecosystem.presentation.http.scope_access import load_scopes
 
     start, end = _aware(start_at_utc, "start_at_utc"), _aware(end_at_utc, "end_at_utc")
@@ -455,11 +452,12 @@ async def dashboard_day(
             patient_ids = [x for x in incoming if x in allowed]
     # Absence cannot be inferred from a scope-filtered or unavailable ledger.
     finance_ops = SqlFinanceOps(uow.session)
-    allow_no_payment_projection = False
-    if perm.FINANCE_INVOICE_VIEW in granted:
-        finance_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
-        if SqlPermissionService(uow.session).is_unrestricted(finance_scopes):
-            allow_no_payment_projection = await finance_ops.no_payment_evidence_ready()
+    can_view_finance = perm.FINANCE_INVOICE_VIEW in granted and SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    )
+    if financial_status and not can_view_finance:
+        return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
+    allow_no_payment_projection = can_view_finance and await finance_ops.no_payment_evidence_ready()
     rows, total = await queries.list_operational_day(
         tenant_id=tenant_id,
         start_at_utc=start,
@@ -489,8 +487,8 @@ async def dashboard_day(
         tenant_id=tenant_id, patient_ids=patient_ids
     )
     finance_by_appt: dict[UUID, dict] = {}
-    # Fail-closed: finance enrichment only with invoice-view permission + ops schema.
-    if perm.FINANCE_INVOICE_VIEW in granted and rows:
+    # This aggregate is tenant-wide and has no invoice-scope filter.
+    if can_view_finance and rows:
         if await finance_ops.schema_ready():
             finance_by_appt = await finance_ops.balances_for_appointments(
                 tenant_id=tenant_id,

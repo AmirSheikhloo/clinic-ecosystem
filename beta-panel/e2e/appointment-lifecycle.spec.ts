@@ -21,7 +21,9 @@ test.describe.configure({ mode: "serial" });
 test("manager: list workspace check-in and complete; dashboard upcoming stays live", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   const first = "LifePat";
-  const last = `Lc${RUN}`;
+  // The numeric substring is a valid checksum when padded and must remain part of the name.
+  const suffix = RUN.replace(/\d/g, digit => "abcdefghij"[Number(digit)]);
+  const last = `Lc997927${suffix}`;
   const slot = tehranSlot(2, 22);
 
   await page.goto("/desk");
