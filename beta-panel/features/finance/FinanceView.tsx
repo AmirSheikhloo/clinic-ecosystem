@@ -1,5 +1,7 @@
 "use client";
 
+import { CashierShifts } from "./CashierShifts";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -200,7 +202,7 @@ export function FinanceView() {
   }
 
   if (status === "loading") return <PageSkeleton />;
-  if (!allowed && !can(P.financeSummary)) {
+  if (!allowed && !can(P.financeSummary) && !can(P.cashierShiftManage)) {
     return (
       <main data-testid="finance-page">
         <PageHeader title="امور مالی" description="مشاهدهٔ این بخش نیازمند مجوز مالی است." />
@@ -320,6 +322,8 @@ export function FinanceView() {
           {actionMsg}
         </Alert>
       ) : null}
+
+      {can(P.cashierShiftManage) && !patientIdFilter ? <CashierShifts /> : null}
 
       {can(P.financeSummary) && !patientIdFilter ? (
         <section className="ds-card grid gap-3 p-4 md:grid-cols-[1fr_auto]" data-testid="finance-period">

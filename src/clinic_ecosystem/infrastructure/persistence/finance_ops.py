@@ -601,19 +601,23 @@ class SqlFinanceOps:
         row = result.mappings().one_or_none()
         return row["id"] if row else None
 
-    async def open_shift(self, *, tenant_id: UUID) -> UUID | None:
+    async def current_shift(
+        self, *, tenant_id: UUID, department_id: UUID | None, required: bool = False,
+    ) -> UUID | None:
         result = await self._session.execute(
-            text(
-                """
+            text("""
                 SELECT id FROM cashier_shifts
-                WHERE tenant_id = :tenant_id AND closed_at_utc IS NULL
-                ORDER BY opened_at_utc DESC LIMIT 1
-                """
-            ),
-            {"tenant_id": tenant_id},
+                WHERE tenant_id=:tenant_id AND closed_at_utc IS NULL
+                  AND department_id IS NOT DISTINCT FROM :department_id
+                ORDER BY opened_at_utc DESC, id DESC
+                LIMIT 1 FOR UPDATE
+            """),
+            {"tenant_id": tenant_id, "department_id": department_id},
         )
-        row = result.mappings().one_or_none()
-        return row["id"] if row else None
+        shift = result.scalar_one_or_none()
+        if required and shift is None:
+            raise Conflict("Open cashier shift required", code="cashier_shift_required")
+        return shift
 
     async def create_draft_invoice(
         self,
@@ -758,6 +762,8 @@ class SqlFinanceOps:
         if payment_method not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
             raise Conflict("Unsupported staff payment method", code="payment_method_unsupported")
         manual_card = payment_method == "MANUAL_CARD_TRANSFER"
+        if not manual_card and shift_id is None:
+            raise Conflict("Open cashier shift required", code="cashier_shift_required")
         if manual_card:
             ready = await self._session.execute(text("SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL AS ok"))
             if not ready.scalar_one():
@@ -775,13 +781,16 @@ class SqlFinanceOps:
                     SELECT id FROM clinic_payment_instruments
                     WHERE tenant_id = :tenant_id AND instrument_kind = 'POS_TERMINAL'
                       AND is_active = TRUE
-                    ORDER BY created_at_utc LIMIT 1
+                      AND (department_id IS NULL OR department_id = :department_id)
+                    ORDER BY department_id IS NULL, created_at_utc, id LIMIT 1
                     """
                 ),
-                {"tenant_id": tenant_id},
+                {"tenant_id": tenant_id, "department_id": department_id},
             )
             inst = row.mappings().one_or_none()
-            instrument_id = inst["id"] if inst else None
+            if inst is None:
+                raise Conflict("Active POS instrument required", code="missing_pos_instrument")
+            instrument_id = inst["id"]
         await self._session.execute(
             text(
                 """
@@ -952,6 +961,11 @@ class SqlFinanceOps:
                 "روش پرداخت اصلی برای عودت سریع پشتیبانی نمی‌شود؛ از جزئیات مالی استفاده کنید",
                 code="refund_method_unsupported",
             )
+        invoice = await self.get_invoice(tenant_id=tenant_id, invoice_id=invoice_id)
+        if invoice is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        dept = invoice["department_id"]
+        shift = await self.current_shift(tenant_id=tenant_id, department_id=dept, required=method != "MANUAL_CARD_TRANSFER")
         # Ledger guards require a REVERSE of the APPLY before the refund row may land.
         reverse_id = new_uuid7()
         await self._session.execute(
@@ -983,8 +997,6 @@ class SqlFinanceOps:
         )
         refund_id = new_uuid7()
         number = f"RF{str(refund_id).replace('-', '')[:30]}"
-        shift = await self.open_shift(tenant_id=tenant_id)
-        dept = await self.default_department(tenant_id=tenant_id)
         evidence = f"pos-refund-evidence-{refund_id}" if method == "POS" else None
         instrument_id = row["instrument_id"] if method == "POS" else None
         await self._session.execute(

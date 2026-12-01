@@ -1,0 +1,84 @@
+"""PG15 evidence for shift reconciliation through the HTTP and ledger paths."""
+
+from uuid import uuid4
+
+import pytest
+
+from tests.integration.beta02_support import make_ops_stack
+
+pytestmark = pytest.mark.integration
+FINANCE = "/api/v1/finance"
+
+
+@pytest.fixture(scope="module")
+def ops(plane_topology):
+    yield from make_ops_stack(plane_topology, disposable_ops=True)
+
+
+def test_open_receipt_refund_close_and_retry(ops):
+    owner = ops.owner()
+    client = ops.client
+    shifts = FINANCE + "/shifts"
+
+    def post(path, body, key=None):
+        return client.post(path, headers={**owner, "Idempotency-Key": key or str(uuid4())}, json=body)
+
+    assert client.get(shifts, headers=ops.unauthorized()).status_code == 403
+    initial = client.get(shifts, headers=owner)
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["can_open_unassigned"]
+    opened = {"label": "Synthetic reconciliation", "opening_cash_irr": 1000}
+    key = str(uuid4())
+    shift = post(shifts, opened, key)
+    assert shift.status_code == 200, shift.text
+    shift_id = shift.json()["id"]
+    replay = post(shifts, opened, key)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {"id": shift_id, "replayed": True}
+    assert post(shifts, opened).json()["error"] == "cashier_shift_already_open"
+
+    seed = ops.seed.base
+    draft = post(FINANCE + "/invoices/draft", {
+        "patient_id": str(seed.patient_a_id),
+        "lines": [{
+            "line_kind": "SERVICE", "description": "Synthetic shift service", "code": "SHIFT",
+            "unit_price_irr": 2000, "service_id": str(seed.service_a_id),
+            "charge_without_service_reason": "Isolated cashier test",
+        }],
+    })
+    assert draft.status_code == 200, draft.text
+    invoice_id = draft.json()["id"]
+    invoice = FINANCE + "/invoices/" + invoice_id
+    posted = post(invoice + "/post", {"expected_version": 1})
+    assert posted.status_code == 200, posted.text
+    detail = client.get(invoice, headers=owner)
+    assert detail.status_code == 200, detail.text
+    line_id = detail.json()["lines"][0]["id"]
+    receipt_body = {
+        "invoice_id": invoice_id, "payment_method": "CASH", "amount_irr": 1000,
+        "allocations": [{"invoice_line_id": line_id, "amount_irr": 1000}],
+    }
+    receipt = post(FINANCE + "/receipts", receipt_body)
+    assert receipt.status_code == 200, receipt.text
+    detail = client.get(invoice, headers=owner).json()
+    allocation = detail["allocations"][0]
+    refund = post(FINANCE + "/refunds", {
+        "invoice_id": invoice_id, "invoice_line_id": line_id,
+        "original_receipt_id": allocation["receipt_id"], "original_allocation_id": allocation["id"],
+        "amount_irr": 300, "refund_method": "CASH", "reason_code": "SYNTHETIC",
+    })
+    assert refund.status_code == 200, refund.text
+
+    close_path = f"{shifts}/{shift_id}/close"
+    key = str(uuid4())
+    close = post(close_path, {"counted_cash_irr": 1600}, key)
+    assert close.status_code == 200, close.text
+    assert close.json() == {
+        "id": shift_id, "expected_cash_irr": "1700", "counted_cash_irr": "1600",
+        "variance_irr": "-100", "replayed": False,
+    }
+    assert post(close_path, {"counted_cash_irr": 1600}, key).json()["replayed"] is True
+    assert post(close_path, {"counted_cash_irr": 1500}).json()["error"] == "cashier_shift_already_closed"
+    assert post(FINANCE + "/receipts", receipt_body).json()["error"] == "cashier_shift_required"
+    final = client.get(shifts, headers=owner).json()["items"][0]
+    assert final["id"] == shift_id and final["closed_at_utc"] and final["variance_irr"] == "-100"

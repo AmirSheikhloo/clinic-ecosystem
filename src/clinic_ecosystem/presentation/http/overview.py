@@ -646,7 +646,9 @@ async def finance_quick(
                 for x in line_outs
                 if int(x["outstanding"]) > 0
             ]
-            shift = await finance.open_shift(tenant_id=tenant_id)
+            shift = await finance.current_shift(
+                tenant_id=tenant_id, department_id=inv["department_id"],
+            )
             await finance.record_cash_or_pos_receipt(
                 tenant_id=tenant_id,
                 patient_id=body.patient_id,

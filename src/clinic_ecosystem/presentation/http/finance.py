@@ -887,15 +887,17 @@ async def record_receipt(
             raise NotFound("Invoice not found", code="invoice_not_found")
         if inv["status"] != "POSTED":
             raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
-        if body.payment_method == "MANUAL_CARD_TRANSFER":
-            scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
-            lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
-            by_id = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
-            for allocation in body.allocations:
-                line = by_id.get(allocation.invoice_line_id)
-                if line is None:
-                    raise ValidationFailed("Invalid invoice line", code="allocation_mismatch")
-                require_object_scope(scopes, department_id=inv.get("department_id"), service_id=line.get("service_id"))
+        scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+        lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
+        active = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
+        for allocation in body.allocations:
+            if allocation.invoice_line_id not in active:
+                raise ValidationFailed("Invalid invoice line", code="allocation_mismatch")
+        for line in active.values():
+            require_object_scope(
+                scopes, department_id=line.get("department_id") or inv["department_id"],
+                service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"),
+            )
         alloc_sum = sum(a.amount_irr for a in body.allocations)
         if alloc_sum != body.amount_irr:
             raise ValidationFailed(
@@ -909,7 +911,9 @@ async def record_receipt(
                 "Receipt exceeds outstanding balance", code="receipt_exceeds_outstanding"
             )
         now = datetime.now(timezone.utc)
-        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+        shift = await finance.current_shift(
+            tenant_id=principal.claims.tenant_id, department_id=inv["department_id"],
+        )
         receipt_id = await finance.record_cash_or_pos_receipt(
             tenant_id=principal.claims.tenant_id,
             patient_id=inv["beneficiary_patient_id"],
@@ -984,8 +988,6 @@ async def record_refund(
         now = datetime.now(timezone.utc)
         refund_id = new_uuid7()
         number = f"RF{str(refund_id).replace('-', '')[:30]}"
-        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
-        dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
         tenant_id = principal.claims.tenant_id
         receipt = await uow.session.execute(
             text(
@@ -1046,6 +1048,9 @@ async def record_refund(
             raise NotFound("Invoice line not found")
         require_object_scope(await load_scopes(principal, uow, perm.FINANCE_REFUND), department_id=line.get("department_id") or invoice.get("department_id"), service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
         dept = invoice["department_id"]
+        shift = await finance.current_shift(
+            tenant_id=tenant_id, department_id=dept, required=body.refund_method != "MANUAL_CARD_TRANSFER",
+        )
         remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
         if body.amount_irr > remaining:
             raise ValidationFailed(
@@ -1199,6 +1204,12 @@ async def correct_receipt_method(
         finance = SqlFinanceOps(uow.session)
         if not await finance.receipt_correction_ready():
             raise Conflict("Correction schema unavailable", code="ops_schema_unavailable")
+        # Serialize cash reclassification with shift closing before taking the receipt lock.
+        await uow.session.execute(text("""
+            SELECT s.id FROM cashier_shifts s JOIN payment_receipts pr
+              ON pr.tenant_id=s.tenant_id AND pr.shift_id=s.id
+            WHERE pr.tenant_id=:t AND pr.id=:r FOR UPDATE OF s
+        """), {"t": tenant, "r": receipt_id})
         # Serialize correction revisions with the existing receipt lock.
         lock = await uow.session.execute(text("""
             SELECT receipt_id FROM ledger_receipt_guards
@@ -1518,7 +1529,8 @@ async def settle_invoice_line(
         result = await SqlLineSettlement(uow.session).execute(
             tenant_id=tenant, invoice_id=body.invoice_id,line_id=body.invoice_line_id,
             user_id=principal.account.id,now=datetime.now(timezone.utc),
-            shift_id=await finance.open_shift(tenant_id=tenant),operation=body.operation,
+            shift_id=await finance.current_shift(tenant_id=tenant, department_id=invoice["department_id"]),
+            operation=body.operation,
             amount=body.amount_irr,method=body.refund_method,reason_code=body.reason_code,
             reason_text=body.reason_text.strip() or body.reason_code,expected=body.expected.model_dump(),
             confirm_money_out=body.confirm_money_out,
@@ -1573,7 +1585,9 @@ async def create_adjustment(
             )
         now = datetime.now(timezone.utc)
         adj_id = new_uuid7()
-        shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+        shift = await finance.current_shift(
+            tenant_id=principal.claims.tenant_id, department_id=inv["department_id"],
+        )
         try:
             await uow.session.execute(
                 text(
@@ -1801,7 +1815,9 @@ async def desk_checkout(
                     remaining -= slice_amt
                 if applied_irr > 0 and not allocations:
                     raise ValidationFailed("Could not allocate payment", code="alloc_failed")
-                shift = await finance.open_shift(tenant_id=principal.claims.tenant_id)
+                shift = await finance.current_shift(
+                    tenant_id=principal.claims.tenant_id, department_id=dept,
+                )
                 # Receipt records the full amount received; allocations cover applied only.
                 # Unapplied remainder is patient credit (allocations < receipt amount).
                 receipt_id = await finance.record_cash_or_pos_receipt(
