@@ -557,7 +557,7 @@ export function WaitlistView() {
                         لغو درخواست
                       </Button>
                     ) : null}
-                    {can(P.appointmentsSchedule) && can(P.patientsSearch) && !listBusy ? (
+                    {can(P.appointmentsSchedule) && can(P.patientsSearch) && !listBusy && ["OPEN","CONTACTED"].includes(item.status) ? (
                       <Link
                         href={`/desk?patient=${item.patient_id}&service=${item.service_id}${can(P.waitlistConvert) && item.can_manage && ["OPEN","CONTACTED"].includes(item.status) ? "&waitlist=" + item.id : ""}`}
                         className="ds-btn ds-btn-sm ds-btn-primary"

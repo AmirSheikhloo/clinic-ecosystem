@@ -133,3 +133,31 @@ def test_finance_performance_matches_posted_ledger(ops):
         assert sum(int(row["gross_irr"]) for row in report.json()["items"]) >= 4700
         assert sum(int(row["discount_irr"]) for row in report.json()["items"]) >= 200
     assert ops.client.get(FINANCE + "/performance", headers=ops.unauthorized(), params=params).status_code == 403
+
+
+def test_performance_keeps_departments_separate(ops):
+    from datetime import timedelta
+
+    owner = ops.owner()
+    client = ops.client
+    start = datetime.now(timezone.utc)
+    seed = ops.seed.base
+    ids = []
+    for amount in (1200, 3400):
+        department = client.post("/api/v1/ops/departments", headers=owner,
+            json={"department_name": f"Report department {amount}", "department_code": f"RPT-{uuid4().hex[:8]}"})
+        assert department.status_code == 200, department.text
+        dept = department.json()["id"]
+        ids.append(dept)
+        draft = client.post(FINANCE + "/invoices/draft", headers={**owner,"Idempotency-Key":str(uuid4())},json={
+            "patient_id":str(seed.patient_a_id),"department_id":dept,
+            "lines":[{"line_kind":"SERVICE","description":"Department report","code":"VD",
+                "unit_price_irr":amount,"service_id":str(seed.service_a_id),
+                "charge_without_service_reason":"Synthetic financial evidence"}]})
+        assert draft.status_code == 200, draft.text
+        result = client.post(f"{FINANCE}/invoices/{draft.json()['id']}/post",headers=owner,json={"expected_version":1})
+        assert result.status_code == 200, result.text
+    report = client.get(FINANCE+"/performance",headers=owner,params={
+        "start_at_utc":start.isoformat(),"end_at_utc":(datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()})
+    assert report.status_code == 200, report.text
+    assert {row["group_id"]:row["outstanding_irr"] for row in report.json()["items"]} == dict(zip(ids,("1200","3400")))

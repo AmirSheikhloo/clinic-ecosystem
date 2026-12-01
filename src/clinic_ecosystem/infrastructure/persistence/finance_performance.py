@@ -20,7 +20,7 @@ async def finance_performance(session, finance, *, tenant, start, end, dimension
         WITH lines AS (
             SELECT l.id, l.invoice_id, {key} AS group_id, NULLIF({label}, '') AS label,
                    l.gross_service_amount, l.discount_amount, l.patient_payable_amount,
-                   l.basic_insurance_expected_share + l.supplementary_insurance_expected_share AS expected
+                   l.basic_insurance_expected_share::numeric + l.supplementary_insurance_expected_share AS expected
             FROM invoice_lines l
             JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
             {join}

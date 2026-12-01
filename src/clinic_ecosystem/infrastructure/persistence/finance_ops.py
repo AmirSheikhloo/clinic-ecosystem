@@ -664,14 +664,20 @@ class SqlFinanceOps:
                     """
                     INSERT INTO invoice_lines (
                       id, tenant_id, invoice_id, beneficiary_patient_id, line_no, line_status,
-                      department_id, service_id, billable_item_id, appointment_id, line_kind,
+                      department_id, service_id, billable_item_id, appointment_id, practitioner_mapping_id, line_kind,
                       description_snapshot, code_snapshot, quantity_scaled, quantity_scale,
                       unit_code_snapshot, unit_price_irr, gross_service_amount, discount_amount,
                       patient_payable_amount, pricing_rule_version, payer_policy_version,
                       revenue_policy_version, charge_without_service_reason, created_at_utc
                     ) VALUES (
                       :id, :tenant_id, :invoice_id, :patient_id, :line_no, 'ACTIVE',
-                      :department_id, :service_id, :billable_item_id, :appointment_id, :line_kind,
+                      :department_id, :service_id, :billable_item_id, :appointment_id,
+                      (SELECT CASE WHEN count(*)=1 THEN min(m.id::text)::uuid END
+                       FROM appointment_resource_allocations ra
+                       JOIN staff_practitioner_resources m
+                         ON m.tenant_id=ra.tenant_id AND m.bookable_resource_id=ra.resource_id
+                       WHERE ra.tenant_id=:tenant_id AND ra.appointment_id=:appointment_id),
+                      :line_kind,
                       :description, :code, :qty, :scale, :unit, :unit_price, :gross, :discount,
                       :payable, 'price-v1', 'payer-v1', 'rev-v1', :charge_reason, :now
                     )
