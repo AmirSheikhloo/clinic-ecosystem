@@ -80,6 +80,33 @@ async def list_shifts(principal: Principal, uow: Uow) -> dict:
     }
 
 
+@router.get("/{shift_id}/pos")
+async def shift_pos_totals(shift_id: UUID, principal: Principal, uow: Uow) -> dict:
+    scopes = await _shift_scopes(principal, uow)
+    params = {"tenant": principal.claims.tenant_id, "shift": shift_id}
+    shift = (await uow.session.execute(text("""
+        SELECT department_id FROM cashier_shifts WHERE tenant_id=:tenant AND id=:shift
+    """), params)).mappings().one_or_none()
+    if shift is None:
+        raise NotFound("Shift not found", code="cashier_shift_not_found")
+    require_object_scope(scopes, department_id=shift["department_id"])
+    totals = (await uow.session.execute(text("""
+        WITH amounts AS (
+            SELECT instrument_id, amount_irr, FALSE AS refund FROM payment_receipts
+            WHERE tenant_id=:tenant AND shift_id=:shift AND payment_method='POS'
+            UNION ALL
+            SELECT instrument_id, amount_irr, TRUE AS refund FROM clinic_payment_refunds
+            WHERE tenant_id=:tenant AND shift_id=:shift AND refund_method='POS'
+        )
+        SELECT c.id, c.instrument_label AS label,
+               COALESCE(SUM(a.amount_irr) FILTER (WHERE NOT a.refund),0)::text AS received_irr,
+               COALESCE(SUM(a.amount_irr) FILTER (WHERE a.refund),0)::text AS refunded_irr
+        FROM amounts a JOIN clinic_payment_instruments c ON c.tenant_id=:tenant AND c.id=a.instrument_id
+        GROUP BY c.id, c.instrument_label ORDER BY c.instrument_label, c.id
+    """), params)).mappings().all()
+    return {"items": [dict(row) for row in totals]}
+
+
 @router.post("")
 async def open_shift(
     principal: Principal, uow: Uow, body: OpenShiftIn, idempotency_key: IdempotencyHeader = None,

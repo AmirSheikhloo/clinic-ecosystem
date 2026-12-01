@@ -45,6 +45,7 @@ function shiftCash(value: string | null): string {
 
 export function CashierShifts() {
   const [showClosed, setShowClosed] = useState(false);
+  const [posShift, setPosShift] = useState<Shift | null>(null);
   const [dialog, setDialog] = useState<"open" | Shift | null>(null);
   const [department, setDepartment] = useState("");
   const [label, setLabel] = useState("");
@@ -55,6 +56,9 @@ export function CashierShifts() {
   const pending = useRef(false);
   const intent = useIdempotencyKey();
   const shifts = useApiQuery<ShiftList>(URL, "بارگذاری شیفت‌های صندوق ناموفق بود");
+  const pos = useApiQuery<{ items: { id: string; label: string; received_irr: string; refunded_irr: string }[] }>(
+    posShift ? URL + "/" + posShift.id + "/pos" : null, "بارگذاری گردش کارت‌خوان ناموفق بود",
+  );
   const ready = !!shifts.data && !shifts.loading && !shifts.refreshing && !shifts.error;
   const options = [
     ...(shifts.data?.departments ?? []).map(({ id, name }) => ({ value: id, label: name })),
@@ -141,11 +145,27 @@ export function CashierShifts() {
                 </> : null}
               </dl>
             </div>
-            {!shift.closed_at_utc ? <Button size="sm" variant="warning" disabled={!ready} onClick={() => openForm(shift)}
-              data-testid="cashier-shift-close">بستن شیفت</Button> : null}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setPosShift(shift)} data-testid="cashier-shift-pos">گردش کارت‌خوان</Button>
+              {!shift.closed_at_utc ? <Button size="sm" variant="warning" disabled={!ready} onClick={() => openForm(shift)}
+                data-testid="cashier-shift-close">بستن شیفت</Button> : null}
+            </div>
           </li>
         ))}
       </ul>
+      <Dialog open={posShift !== null} onClose={() => setPosShift(null)} title="گردش کارت‌خوان شیفت"
+        description={posShift?.shift_label} testId="cashier-pos-dialog"
+        footer={<Button variant="cancel" onClick={() => setPosShift(null)}>بستن</Button>}>
+        {pos.loading ? <p className="ds-hint" role="status">در حال دریافت اطلاعات کارت‌خوان…</p> : null}
+        {pos.error ? <Alert>{pos.error.message} <Button size="sm" variant="ghost" onClick={pos.reload}>تلاش دوباره</Button></Alert> : null}
+        {pos.data?.items.length === 0 ? <EmptyState title="گردش کارت‌خوانی در این شیفت ثبت نشده است" /> : null}
+        {pos.data?.items.length ? <ul className="divide-y divide-[var(--ds-border)]">
+          {pos.data.items.map(terminal => <li key={terminal.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+            <strong>{terminal.label}</strong>
+            <span className="tabular-nums">دریافت {shiftCash(terminal.received_irr)} · استرداد {shiftCash(terminal.refunded_irr)}</span>
+          </li>)}
+        </ul> : null}
+      </Dialog>
       <Dialog open={dialog !== null} onClose={() => { if (!busy) setDialog(null); }}
         title={dialog === "open" ? "باز کردن شیفت صندوق" : "بستن شیفت صندوق"}
         testId="cashier-shift-dialog" footer={<>

@@ -1,6 +1,10 @@
 """PG15 evidence for shift reconciliation through the HTTP and ledger paths."""
 
+from datetime import datetime, timezone
 from uuid import uuid4
+
+import asyncio
+import asyncpg
 
 import pytest
 
@@ -69,6 +73,25 @@ def test_open_receipt_refund_close_and_retry(ops):
     })
     assert refund.status_code == 200, refund.text
 
+    async def seed_terminal():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("""
+                INSERT INTO clinic_payment_instruments
+                    (id,tenant_id,instrument_kind,instrument_label,external_reference,is_active,created_at_utc)
+                VALUES ($1,$2,'POS_TERMINAL','Synthetic POS','synthetic-shift-test',TRUE,$3)
+            """, uuid4(), seed.tenant_a_id, datetime.now(timezone.utc))
+        finally:
+            await conn.close()
+
+    asyncio.run(seed_terminal())
+    pos_receipt = post(FINANCE + "/receipts", {
+        **receipt_body, "payment_method": "POS", "amount_irr": 200,
+        "allocations": [{"invoice_line_id": line_id, "amount_irr": 200}],
+    })
+    assert pos_receipt.status_code == 200, pos_receipt.text
+
     close_path = f"{shifts}/{shift_id}/close"
     key = str(uuid4())
     close = post(close_path, {"counted_cash_irr": 1600}, key)
@@ -82,3 +105,8 @@ def test_open_receipt_refund_close_and_retry(ops):
     assert post(FINANCE + "/receipts", receipt_body).json()["error"] == "cashier_shift_required"
     final = client.get(shifts, headers=owner).json()["items"][0]
     assert final["id"] == shift_id and final["closed_at_utc"] and final["variance_irr"] == "-100"
+    pos = client.get(f"{shifts}/{shift_id}/pos", headers=owner)
+    assert pos.status_code == 200, pos.text
+    assert len(pos.json()["items"]) == 1
+    assert pos.json()["items"][0]["received_irr"] == "200"
+    assert pos.json()["items"][0]["refunded_irr"] == "0"
