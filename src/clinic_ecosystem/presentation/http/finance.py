@@ -751,6 +751,15 @@ async def list_print_jobs(
     }
 
 
+async def _require_invoice_mutation_scope(principal, uow, finance, permission, invoice):
+    scopes = await load_scopes(principal, uow, permission)
+    lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=invoice["id"])
+    active = [line for line in lines if line["line_status"] == "ACTIVE"]
+    for line in active or [{}]:
+        require_object_scope(scopes, department_id=line.get("department_id") or invoice["department_id"],
+                             service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+
+
 @router.post("/invoices/draft")
 async def create_draft(
     principal: Principal,
@@ -789,6 +798,13 @@ async def create_draft(
         dept = body.department_id or await finance.default_department(
             tenant_id=principal.claims.tenant_id
         )
+        draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
+        discount_scopes = await load_scopes(principal, uow, perm.FINANCE_DISCOUNT) if any(
+            line.discount_amount for line in body.lines) else []
+        for line in body.lines:
+            require_object_scope(draft_scopes, department_id=dept, service_id=line.service_id)
+            if line.discount_amount:
+                require_object_scope(discount_scopes, department_id=dept, service_id=line.service_id)
         invoice_id = await finance.create_draft_invoice(
             tenant_id=principal.claims.tenant_id,
             patient_id=body.patient_id,
@@ -840,6 +856,7 @@ async def post_invoice(
     )
     if row is None:
         raise NotFound("Invoice not found", code="invoice_not_found")
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_INVOICE_POST, row)
     if row["status"] != "DRAFT":
         raise Conflict("Only DRAFT invoices can be posted", code="invalid_invoice_status")
     if row["aggregate_version"] != body.expected_version:
@@ -1336,6 +1353,7 @@ async def apply_discount(
         )
         if inv is None:
             raise NotFound("Invoice not found", code="invoice_not_found")
+        await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_DISCOUNT,inv)
         if inv["status"] != "DRAFT":
             raise Conflict("Discounts only apply to DRAFT invoices", code="invoice_not_draft")
         if body.discount_scope == "LINE" and body.invoice_line_id is None:
@@ -1570,6 +1588,7 @@ async def create_adjustment(
         )
         if inv is None:
             raise NotFound("Invoice not found", code="invoice_not_found")
+        await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, inv)
         if inv["status"] != "POSTED":
             raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
         if body.patient_delta_irr == 0:
@@ -1691,7 +1710,9 @@ async def desk_checkout(
         now = datetime.now(timezone.utc)
         dept = await finance.default_department(tenant_id=principal.claims.tenant_id)
         scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
-        manual_scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD) if body.payment_method == "MANUAL_CARD_TRANSFER" else None
+        receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
+        post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
+        discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
         draft_lines = []
         for ln in body.lines:
             svc = await catalog.get_by_id(
@@ -1704,8 +1725,9 @@ async def desk_checkout(
                 department_id=dept,
                 service_id=ln.service_id,
             )
-            if manual_scopes is not None:
-                require_object_scope(manual_scopes, department_id=dept, service_id=ln.service_id)
+            for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
+                if required_scopes is not None:
+                    require_object_scope(required_scopes, department_id=dept, service_id=ln.service_id)
             server_price = int(svc.default_price_irr)
             if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
                 raise ValidationFailed(
@@ -1882,6 +1904,10 @@ async def desk_checkout(
 async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.FINANCE_INVOICE_VIEW)
+    if not SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal,uow,perm.FINANCE_INVOICE_VIEW)
+    ):
+        raise Forbidden("Patient-wide balance requires unrestricted scope", code="permission_denied")
     finance = SqlFinanceOps(uow.session)
     await _require_ops(finance)
     from sqlalchemy import text
@@ -1958,6 +1984,28 @@ async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> d
         "allocated_irr": paid,
         "patient_credit_irr": patient_credit,
     }
+
+
+@router.get("/performance")
+async def performance_report(
+    principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime,
+    dimension: Literal["service", "department", "practitioner"] = "department",
+) -> dict:
+    from clinic_ecosystem.infrastructure.persistence.finance_performance import finance_performance
+
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_SUMMARY)
+    if not SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
+    ):
+        raise Forbidden("Performance report requires unrestricted scope", code="permission_denied")
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or not timedelta(0) < end_at_utc - start_at_utc <= timedelta(days=31)):
+        raise ValidationFailed("Invalid report range", code="invalid_time_range")
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    return await finance_performance(uow.session, finance, tenant=principal.claims.tenant_id,
+        start=start_at_utc, end=end_at_utc, dimension=dimension)
 
 
 @router.get("/summary")

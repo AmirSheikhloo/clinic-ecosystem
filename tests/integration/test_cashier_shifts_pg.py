@@ -110,3 +110,26 @@ def test_open_receipt_refund_close_and_retry(ops):
     assert len(pos.json()["items"]) == 1
     assert pos.json()["items"][0]["received_irr"] == "200"
     assert pos.json()["items"][0]["refunded_irr"] == "0"
+
+
+def test_finance_performance_matches_posted_ledger(ops):
+    from datetime import timedelta
+
+    owner = ops.owner()
+    seed = ops.seed.base
+    start = datetime.now(timezone.utc) - timedelta(minutes=1)
+    draft = ops.client.post(FINANCE + "/invoices/draft", headers={**owner, "Idempotency-Key": str(uuid4())}, json={
+        "patient_id": str(seed.patient_a_id), "lines": [{"line_kind": "SERVICE", "description": "Performance evidence",
+            "code": "PERF", "unit_price_irr": 4700, "discount_amount": 200, "service_id": str(seed.service_a_id),
+            "charge_without_service_reason": "Synthetic evidence"}]})
+    assert draft.status_code == 200, draft.text
+    posted = ops.client.post(FINANCE + "/invoices/" + draft.json()["id"] + "/post",
+                             headers=owner, json={"expected_version": 1})
+    assert posted.status_code == 200, posted.text
+    params = {"start_at_utc": start.isoformat(), "end_at_utc": (datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()}
+    for dimension in ("department", "service", "practitioner"):
+        report = ops.client.get(FINANCE + "/performance", headers=owner, params={**params, "dimension": dimension})
+        assert report.status_code == 200, report.text
+        assert sum(int(row["gross_irr"]) for row in report.json()["items"]) >= 4700
+        assert sum(int(row["discount_irr"]) for row in report.json()["items"]) >= 200
+    assert ops.client.get(FINANCE + "/performance", headers=ops.unauthorized(), params=params).status_code == 403

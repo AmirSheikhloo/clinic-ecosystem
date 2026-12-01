@@ -19,7 +19,8 @@ import { apiJson, buildQuery } from "@/lib/api";
 import { tehranTodayYmd } from "@/lib/client";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { clampOffset } from "@/lib/pagination";
-import { financePeriodBounds } from "./finance-period";
+import { FinancePerformance } from "./FinancePerformance";
+import { customFinancePeriodBounds, financePeriodBounds } from "./finance-period";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
 import { formatToman } from "@/lib/format/money";
@@ -139,12 +140,13 @@ export function FinanceView() {
   const [payAmount, setPayAmount] = useState(0);
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
-  const [periodDays, setPeriodDays] = useState<1 | 7 | 30>(1);
+  const [periodDays, setPeriodDays] = useState<1 | 7 | 30 | "custom">(1);
+  const [periodStart, setPeriodStart] = useState(() => tehranTodayYmd());
   const [periodEnd, setPeriodEnd] = useState(() => tehranTodayYmd());
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const allowed = can(P.financeInvoiceView);
-  const bounds = financePeriodBounds(periodEnd, periodDays);
+  const bounds = periodDays === "custom" ? customFinancePeriodBounds(periodStart,periodEnd) : financePeriodBounds(periodEnd, periodDays);
 
   // Reset patient-scoped selection before any request for the changed patient.
   const [seenPatientFilter, setSeenPatientFilter] = useState(patientIdFilter);
@@ -333,10 +335,13 @@ export function FinanceView() {
               {([1, 7, 30] as const).map(days => <Button key={days} size="sm" variant={periodDays === days ? "primary" : "subtle"}
                 aria-pressed={periodDays === days} data-testid={`finance-period-${days}`} disabled={busy} onClick={() => setPeriodDays(days)}>{days === 1 ? "یک روز" : days + " روز"}</Button>)}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => {setPeriodEnd(tehranTodayYmd()); setPeriodDays(1);}}>امروز</Button>
+              <Button size="sm" variant={periodDays === "custom" ? "primary" : "subtle"} aria-pressed={periodDays === "custom"} onClick={() => setPeriodDays("custom")} data-testid="finance-period-custom">بازه دلخواه</Button>
             </div>
             {bounds ? <p className="ds-hint tabular-nums" data-testid="finance-period-label">{formatJalaliFromTehranYmd(bounds.firstDay)} تا {formatJalaliFromTehranYmd(periodEnd)} · فقط خلاصه مالی؛ فهرست صورتحساب مستقل است.</p> : <p className="ds-hint">تاریخ پایان معتبر را انتخاب کنید.</p>}
           </div>
-          <JalaliDateField label="تا تاریخ" value={periodEnd} onChange={setPeriodEnd} max={tehranTodayYmd()} disabled={busy} testId="finance-period-end" />
+          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-1">
+          {periodDays === "custom" ? <JalaliDateField label="از تاریخ" value={periodStart} onChange={setPeriodStart} max={periodEnd} disabled={busy} testId="finance-period-start" /> : null}
+          <JalaliDateField label="تا تاریخ" value={periodEnd} onChange={setPeriodEnd} max={tehranTodayYmd()} disabled={busy} testId="finance-period-end" /></div>
           {summary.loading || summary.refreshing ? <p className="ds-hint md:col-span-2" role="status">در حال دریافت گزارش…</p> : null}
         </section>
       ) : null}
@@ -366,6 +371,7 @@ export function FinanceView() {
       ) : null}
 
       {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatToman(method.amount_irr)} تومان</span></div>)}</section> : null}
+      {can(P.financeSummary) && !patientIdFilter ? <FinancePerformance range={bounds} refresh={refresh}/> : null}
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
           <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">

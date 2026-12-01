@@ -574,13 +574,16 @@ class SqlFinanceOps:
         result = await self._session.execute(
             text(
                 """
-                SELECT id, line_no, line_status, line_kind, description_snapshot, code_snapshot,
-                       service_id, billable_item_id, appointment_id, unit_price_irr,
-                       gross_service_amount, discount_amount, patient_payable_amount,
-                       quantity_scaled, quantity_scale
-                FROM invoice_lines
-                WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
-                ORDER BY line_no
+                SELECT l.id, l.line_no, l.line_status, l.line_kind, l.description_snapshot, l.code_snapshot,
+                       l.service_id, l.billable_item_id, l.appointment_id, l.unit_price_irr,
+                       l.gross_service_amount, l.discount_amount, l.patient_payable_amount,
+                       l.quantity_scaled, l.quantity_scale, l.department_id,
+                       m.bookable_resource_id AS provider_resource_id
+                FROM invoice_lines l
+                LEFT JOIN staff_practitioner_resources m
+                  ON m.tenant_id=l.tenant_id AND m.id=l.practitioner_mapping_id
+                WHERE l.tenant_id = :tenant_id AND l.invoice_id = :invoice_id
+                ORDER BY l.line_no
                 """
             ),
             {"tenant_id": tenant_id, "invoice_id": invoice_id},
