@@ -117,11 +117,28 @@ def test_finance_performance_matches_posted_ledger(ops):
 
     owner = ops.owner()
     seed = ops.seed.base
-    start = datetime.now(timezone.utc) - timedelta(minutes=1)
+    item_id = uuid4()
+    start = datetime.now(timezone.utc)
+    async def seed_billable_item():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(seed.tenant_a_id))
+            await conn.execute("""
+                INSERT INTO billable_items (id,tenant_id,item_code,item_name,unit_code,quantity_scale,
+                    default_price_irr,aggregate_version,created_at_utc,updated_at_utc)
+                VALUES ($1,$2,'REPORT-ITEM','Synthetic billable item','EA',0,300,1,$3,$3)
+            """, item_id, seed.tenant_a_id, start)
+        finally:
+            await conn.close()
+
+    asyncio.run(seed_billable_item())
     draft = ops.client.post(FINANCE + "/invoices/draft", headers={**owner, "Idempotency-Key": str(uuid4())}, json={
         "patient_id": str(seed.patient_a_id), "lines": [{"line_kind": "SERVICE", "description": "Performance evidence",
             "code": "PERF", "unit_price_irr": 4700, "discount_amount": 200, "service_id": str(seed.service_a_id),
-            "charge_without_service_reason": "Synthetic evidence"}]})
+            "charge_without_service_reason": "Synthetic evidence"},
+            {"line_kind": "ITEM", "description": "Standalone charge", "code": "REPORT-ITEM",
+             "unit_price_irr": 300, "billable_item_id": str(item_id)}]})
     assert draft.status_code == 200, draft.text
     posted = ops.client.post(FINANCE + "/invoices/" + draft.json()["id"] + "/post",
                              headers=owner, json={"expected_version": 1})
@@ -130,8 +147,12 @@ def test_finance_performance_matches_posted_ledger(ops):
     for dimension in ("department", "service", "practitioner"):
         report = ops.client.get(FINANCE + "/performance", headers=owner, params={**params, "dimension": dimension})
         assert report.status_code == 200, report.text
-        assert sum(int(row["gross_irr"]) for row in report.json()["items"]) >= 4700
-        assert sum(int(row["discount_irr"]) for row in report.json()["items"]) >= 200
+        rows = report.json()["items"]
+        assert sum(int(row["gross_irr"]) for row in rows) == 5000
+        assert sum(int(row["discount_irr"]) for row in rows) == 200
+        assert sum(int(row["outstanding_irr"]) for row in rows) == 4800
+        if dimension == "service":
+            assert next(row for row in rows if row["group_id"] is None)["gross_irr"] == "300"
     assert ops.client.get(FINANCE + "/performance", headers=ops.unauthorized(), params=params).status_code == 403
 
 

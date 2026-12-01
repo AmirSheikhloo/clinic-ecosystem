@@ -3,7 +3,7 @@
 from sqlalchemy import text
 
 DIMENSIONS = {
-    "service": ("l.service_id", "s.service_name", "JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id"),
+    "service": ("l.service_id", "s.service_name", "LEFT JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id"),
     "department": ("COALESCE(l.department_id,i.department_id)", "d.department_name",
                    "LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)"),
     "practitioner": ("l.practitioner_mapping_id", "concat_ws(' ', p.first_name, p.last_name)",

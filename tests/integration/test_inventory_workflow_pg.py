@@ -122,6 +122,18 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     assert not ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1", UUID(insufficient))
     assert state()["quantity_on_hand_scaled"] == "125"
 
+    released = post("/inspect", {"item_id": item_id, "lot_id": quarantine[0]["id"],
+                                 "reason_code": "SYNTHETIC_INSPECTION", "disposition": "RELEASE"})
+    assert released.status_code == 200, released.text
+    assert state()["quantity_on_hand_scaled"] == "150"
+    transfer = ops.admin_query("""
+        SELECT movement_kind, quantity_delta, lot_id FROM stock_movements
+        WHERE transfer_operation_id=$1 ORDER BY quantity_delta
+    """, UUID(released.json()["id"]))
+    assert [(row["movement_kind"], row["quantity_delta"], str(row["lot_id"])) for row in transfer] == [
+        ("TRANSFER_OUT", -25, quarantine[0]["id"]), ("TRANSFER_IN", 25, later.json()["lot_id"]),
+    ]
+
 
 def test_inspection_and_versioned_catalog_changes(ops):
     owner = ops.owner()
