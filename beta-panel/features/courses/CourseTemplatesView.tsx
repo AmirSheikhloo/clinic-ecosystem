@@ -86,7 +86,7 @@ export function CourseTemplatesView() {
       <div><strong>{t.template_name}</strong><p className="ds-hint">{t.template_code} · نسخه {t.version_no} · {t.is_active ? "فعال" : "غیرفعال"}</p>
       <p>{t.planned_sessions ?? "—"} جلسه · فاصله {t.interval_value ?? "—"} {t.interval_kind === "FIXED_DAYS" ? "روز" : "ماه شمسی"} · یادآوری {t.reminder_lead_days ?? "—"} روز قبل</p>
       <p className="ds-hint">{t.billing_mode === "PAY_PER_SESSION" ? "پرداخت هر جلسه" : "قالب غیرقابل استفاده برای ثبت دوره"}</p></div>
-      {manage && t.is_active && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" ? <Button variant="subtle" disabled={blocked || editing !== null} onClick={() => open(t)} data-testid="course-template-publish">نسخه جدید</Button> : null}
+      {manage && t.can_manage && t.is_active && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" ? <Button variant="subtle" disabled={blocked || editing !== null} onClick={() => open(t)} data-testid="course-template-publish">نسخه جدید</Button> : null}
     </li>)}</ul> : null}
   </section>;
 }

@@ -140,7 +140,9 @@ async def list_patient_courses(
         tenant_id=principal.claims.tenant_id, patient_id=patient_id
     )
     scopes = await _course_scopes(principal, uow, granted)
-    rows = [r for r in rows if SqlPermissionService(session=None).allows(scopes, service_id=r["service_id"])]
+    permission_service = SqlPermissionService(uow.session)
+    manage_scopes = await load_scopes(principal, uow, perm.COURSES_MANAGE) if perm.COURSES_MANAGE in granted else []
+    rows = [r for r in rows if permission_service.allows(scopes, service_id=r["service_id"])]
     return {
         "items": [
             {
@@ -166,6 +168,7 @@ async def list_patient_courses(
                 "interval_value": r["interval_value"],
                 "reminder_lead_days": r["reminder_lead_days"],
                 "aggregate_version": r["aggregate_version"],
+                "can_manage": r["status"] not in {"COMPLETED", "TERMINATED"} and permission_service.allows(manage_scopes, service_id=r["service_id"]),
                 "pay_per_session": True,
                 "prepaid_enabled": False,
             }
@@ -200,7 +203,16 @@ async def enroll_course(body: EnrollIn, principal: Principal, uow: Uow,
             """), {"t": tenant_id, "v": body.template_version_id, "s": body.service_id})).mappings().one_or_none()
         if version is None or version["billing_mode"] != "PAY_PER_SESSION" or version["scheduling_mode"] != "ROLLING":
             raise ValidationFailed("Template version unavailable", code="course_template_unavailable")
+        expected = (version["planned_sessions"], version["interval_kind"], version["interval_value"], version["reminder_lead_days"])
+        supplied = (body.planned_sessions, body.interval_kind, body.interval_value, body.reminder_lead_days)
+        if supplied != expected:
+            raise ValidationFailed("Course policy differs from immutable template version", code="course_template_policy_mismatch")
     async def action():
+        active = (await uow.session.execute(text("""
+            SELECT EXISTS (SELECT 1 FROM patient_profiles WHERE tenant_id=:tenant AND id=:patient AND is_active)
+        """), {"tenant": tenant_id, "patient": body.patient_id})).scalar_one()
+        if not active:
+            raise NotFound("Active patient not found", code="patient_not_found")
         row = await TreatmentCourseService(uow.session).enroll_pay_per_session(
             tenant_id=tenant_id, patient_id=body.patient_id, service_id=body.service_id,
             template_version_id=body.template_version_id, planned_sessions=body.planned_sessions,
@@ -308,6 +320,7 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
     )
     scopes = await _course_scopes(principal, uow, granted)
     items = []
+    manage_scopes = await load_scopes(principal, uow, perm.COURSES_MANAGE) if perm.COURSES_MANAGE in granted else []
     for r in result.mappings().all():
         if not SqlPermissionService(session=None).allows(scopes, service_id=r["service_id"]):
             continue
@@ -319,6 +332,7 @@ async def list_templates(principal: Principal, uow: Uow) -> dict[str, Any]:
                 "template_code": r["template_code"],
                 "template_name": r["template_name"],
                 "version_no": r["current_version_no"],
+                "can_manage": SqlPermissionService(uow.session).allows(manage_scopes, service_id=r["service_id"]),
                 "is_active": r["is_active"],
                 "planned_sessions": r["planned_sessions"],
                 "interval_kind": r["interval_kind"],

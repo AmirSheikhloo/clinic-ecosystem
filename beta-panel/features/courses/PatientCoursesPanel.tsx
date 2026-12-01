@@ -12,7 +12,8 @@ import { apiJson } from "@/lib/api";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { SelectField } from "@/components/forms/SelectField";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -34,6 +35,7 @@ type CourseRow = {
   reminder_lead_days: number;
   aggregate_version: number;
   prepaid_enabled: boolean;
+  can_manage: boolean;
 };
 
 type CourseList = {
@@ -53,6 +55,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
   const { can, status } = useSession();
   const [refresh, setRefresh] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const mutationLock = useRef(false);
+  const [courseFilter, setCourseFilter] = useState("ALL");
   const [error, setError] = useState<string | null>(null);
   const [showEnroll, setShowEnroll] = useState(false);
   const [serviceId, setServiceId] = useState("");
@@ -63,13 +67,14 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
   const intent = useIdempotencyKey();
   const [enrolling, setEnrolling] = useState(false);
   const allowed = can(P.coursesView) || can(P.coursesManage);
+  const canEnroll = can(P.coursesManage) && can(P.catalogServicesRead);
   const query = useApiQuery<CourseList>(
     status === "ready" && allowed ? `/api/v1/courses/patients/${patientId}` : null,
     "بارگذاری دوره‌های درمان ناموفق بود",
     refresh,
   );
   const services = useApiQuery<{ items?: Array<{ id: string; service_name: string; is_active?: boolean }> } | Array<{ id: string; service_name: string; is_active?: boolean }>>(
-    status === "ready" && can(P.coursesManage) && showEnroll ? "/api/v1/catalog/services" : null,
+    status === "ready" && canEnroll && showEnroll ? "/api/v1/catalog/services" : null,
     "بارگذاری خدمات ناموفق بود",
   );
   const serviceOptions = useMemo(() => {
@@ -78,8 +83,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
     return items.filter((s) => s.is_active !== false).map((s) => ({ value: s.id, label: s.service_name }));
   }, [services.data]);
 
-  const templates = useApiQuery<TemplateList>(status === "ready" && can(P.coursesManage) && showEnroll ? "/api/v1/courses/templates" : null, "بارگذاری قالب دوره ناموفق بود");
-  const eligible = (templates.data?.items ?? []).filter((t) => t.is_active && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" && t.planned_sessions !== null && t.interval_value !== null && t.reminder_lead_days !== null && (t.interval_kind === "JALALI_CALENDAR_MONTH" || t.interval_kind === "FIXED_DAYS") && t.service_id === serviceId);
+  const templates = useApiQuery<TemplateList>(status === "ready" && canEnroll && showEnroll ? "/api/v1/courses/templates" : null, "بارگذاری قالب دوره ناموفق بود");
+  const eligible = (templates.data?.items ?? []).filter((t) => t.is_active && t.can_manage && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" && t.planned_sessions !== null && t.interval_value !== null && t.reminder_lead_days !== null && (t.interval_kind === "JALALI_CALENDAR_MONTH" || t.interval_kind === "FIXED_DAYS") && t.service_id === serviceId);
   const blocked = !!busyId || enrolling || query.loading || query.refreshing || !!query.error;
   if (!allowed) return null;
 
@@ -87,7 +92,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
     course: CourseRow,
     next: "PAUSED" | "ACTIVE" | "TERMINATED" | "REASSESSMENT_REQUIRED",
   ) {
-    if (!can(P.coursesManage) || blocked) return;
+    if (!can(P.coursesManage) || !course.can_manage || blocked || mutationLock.current) return;
+    mutationLock.current = true;
     setBusyId(course.id);
     setError(null);
     setMessage(null);
@@ -97,6 +103,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
       body: { status: next },
       fallbackMessage: "تغییر وضعیت دوره ناموفق بود",
     });
+    mutationLock.current = false;
     setBusyId(null);
     if (!result.ok) {
       setError(result.message);
@@ -111,7 +118,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
 
   async function enroll(event: FormEvent) {
     event.preventDefault();
-    if (!can(P.coursesManage) || blocked || services.loading || services.error) return;
+    if (!canEnroll || blocked || mutationLock.current || services.loading || services.refreshing || services.error) return;
     if (!serviceId) {
       setError("انتخاب خدمت الزامی است");
       return;
@@ -120,16 +127,20 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
       setError("اطلاعات دوره یا نسخه قالب معتبر نیست");
       return;
     }
+    mutationLock.current = true;
     setEnrolling(true);
     setError(null);
     setMessage(null);
     const body = { patient_id: patientId, service_id: serviceId, ...policy, template_version_id: versionId || null, prepaid_entitlement_enabled: false };
+    let key: string;
+    try { key = intent.keyFor(body); } catch { mutationLock.current = false; setEnrolling(false); setError("شناسه یکتای درخواست ساخته نشد."); return; }
     const result = await apiJson("/api/v1/courses/enroll", {
       method: "POST",
-      idempotencyKey: intent.keyFor(body),
+      idempotencyKey: key,
       body,
       fallbackMessage: "ثبت دوره ناموفق بود",
     });
+    mutationLock.current = false;
     setEnrolling(false);
     if (!result.ok) {
       setError(result.message);
@@ -139,6 +150,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
     setShowEnroll(false);
     setServiceId("");
     setVersionId("");
+    setPolicy({ planned_sessions: 4, interval_kind: "JALALI_CALENDAR_MONTH", interval_value: 1, reminder_lead_days: 2 });
+    setCourseFilter("ALL");
     setMessage("دوره ثبت شد");
     setRefresh((v) => v + 1);
   }
@@ -148,7 +161,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="ds-section-title">دوره‌های درمان (پرداخت هر جلسه)</h2>
         <div className="flex flex-wrap gap-2">
-          {can(P.coursesManage) ? (
+          {canEnroll ? (
             <Button
               variant={showEnroll ? "subtle" : "primary"}
               size="sm"
@@ -159,7 +172,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
               {showEnroll ? "بستن فرم" : "ثبت دوره"}
             </Button>
           ) : null}
-          <Button variant="ghost" icon="refresh" onClick={() => setRefresh((v) => v + 1)}>
+          <Button variant="ghost" icon="refresh" disabled={blocked} onClick={() => setRefresh((v) => v + 1)}>
             به‌روزرسانی
           </Button>
         </div>
@@ -172,17 +185,20 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
       {message ? <Alert tone="ok" testId="courses-action-msg">{message}</Alert> : null}
       {query.error ? <><Alert>{query.error.message}</Alert><Button variant="ghost" onClick={query.reload}>تلاش دوباره</Button></> : null}
       {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت دوره‌ها…</p> : null}
-      {showEnroll && can(P.coursesManage) ? (
+      {can(P.coursesManage) && !canEnroll ? <p className="ds-hint">برای ثبت دوره، مجوز مشاهده خدمات لازم است.</p> : null}
+      {showEnroll && canEnroll ? (
         <form className="ds-card space-y-3 p-4" onSubmit={(e) => void enroll(e)} data-testid="courses-enroll-form">
           <SearchableCombobox
             label="خدمت دوره"
             options={serviceOptions}
+            disabled={enrolling || services.loading || services.refreshing || !!services.error}
             value={serviceId}
             onChange={(id) => { setServiceId(id); setVersionId(""); }}
             testId="courses-enroll-service"
           />
+          {services.error ? <><Alert>{services.error.message}</Alert><Button variant="ghost" onClick={services.reload}>تلاش دوباره</Button></> : null}
           {templates.error ? <Alert>{templates.error.message}؛ ثبت دستی همچنان ممکن است.</Alert> : null}
-          <SelectField label="قالب دوره (اختیاری)" value={versionId} disabled={enrolling || templates.loading || !serviceId} data-testid="courses-enroll-template"
+          <SelectField label="قالب دوره (اختیاری)" value={versionId} disabled={enrolling || templates.loading || templates.refreshing || !!templates.error || !serviceId} data-testid="courses-enroll-template"
             onChange={(e) => {
               const id = e.target.value;
               setVersionId(id);
@@ -194,11 +210,12 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
             <option value="">ثبت دستی</option>
             {eligible.map((t) => <option key={t.id} value={t.template_version_id!}>{t.template_name} — نسخه {t.version_no}</option>)}
           </SelectField>
-          <CoursePolicyFields value={policy} onChange={setPolicy} disabled={enrolling} prefix="courses-enroll" />
+          <CoursePolicyFields value={policy} onChange={setPolicy} disabled={enrolling || !!versionId} prefix="courses-enroll" />
+          {versionId ? <p className="ds-hint">تنظیمات این نسخه ثابت است؛ برای تنظیم دلخواه، ثبت دستی را انتخاب کنید.</p> : null}
           <Button
             type="submit"
             loading={enrolling}
-            disabled={blocked || !serviceId || services.loading || !!services.error || !validCoursePolicy(policy)}
+            disabled={blocked || !serviceId || services.loading || services.refreshing || !!services.error || !validCoursePolicy(policy) || (!!versionId && !eligible.some(t => t.template_version_id === versionId))}
             title={!serviceId ? "انتخاب خدمت دوره الزامی است" : undefined}
             data-testid="courses-enroll-submit"
           >
@@ -206,6 +223,8 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
           </Button>
         </form>
       ) : null}
+      {query.data && !query.error && query.data.items.length > 0 ? <div className="flex flex-wrap gap-2" role="group" aria-label="فیلتر دوره درمان">{["ALL", "ACTIVE", "PAUSED", "REASSESSMENT_REQUIRED", "COMPLETED", "TERMINATED"].map(value => <Button key={value} size="sm" variant={courseFilter === value ? "primary" : "subtle"} aria-pressed={courseFilter === value} onClick={() => setCourseFilter(value)} data-testid={`course-filter-${value}`}>{value === "ALL" ? "همه" : STATUS_FA[value]} · {query.data!.items.filter(c => value === "ALL" || c.status === value).length}</Button>)}</div> : null}
+      {query.data && !query.error && courseFilter !== "ALL" && !query.data.items.some(c => c.status === courseFilter) ? <EmptyState title="دوره‌ای در این وضعیت نیست" /> : null}
       {!query.loading && !query.error && query.data && query.data.items.length === 0 && !showEnroll ? (
         <EmptyState
           title="دوره‌ای ثبت نشده"
@@ -213,16 +232,16 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
         />
       ) : !query.error && (query.data?.items.length ?? 0) > 0 ? (
         <ul className="space-y-2">
-          {(query.data?.items ?? []).map((c) => (
+          {(query.data?.items ?? []).filter(c => courseFilter === "ALL" || c.status === courseFilter).map((c) => (
             <li key={c.id} className="ds-card px-4 py-3 text-sm" data-testid="patient-course-row">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium">
                   {c.service_name?.trim() || "خدمت دوره"}
                   <span className="ms-2 tabular-nums text-[var(--ds-text-muted)]">
-                    {c.completed_session_count}/{c.planned_sessions} جلسه · {STATUS_FA[c.status] ?? "نامشخص"}
+                    {c.completed_session_count}/{c.planned_sessions} جلسه
                   </span>
                 </span>
-                <span className="text-[var(--ds-text-muted)]">پرداخت هر جلسه</span>
+                <StatusBadge tone={c.status === "ACTIVE" || c.status === "COMPLETED" ? "ok" : c.status === "TERMINATED" ? "danger" : "warn"}>{STATUS_FA[c.status] ?? "نامشخص"}</StatusBadge>
               </div>
               <progress className="mt-2 w-full" max={c.planned_sessions} value={c.completed_session_count} aria-label="پیشرفت دوره" />
               <p className="mt-1 text-[var(--ds-text-muted)]">
@@ -240,7 +259,7 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                   پیشنهاد مراجعه بعدی: {formatJalaliFromTehranYmd(c.next_suggested_date_tehran)}
                 </p>
               ) : null}
-              {can(P.coursesManage) &&
+              {can(P.coursesManage) && c.can_manage &&
               (c.status === "ACTIVE" || c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED") ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {c.status === "ACTIVE" ? (
@@ -272,16 +291,9 @@ export function PatientCoursesPanel({ patientId }: { patientId: string }) {
                       >
                         نیاز به بازنگری
                       </Button>
-                      <Button
-                        variant="danger"
-                        disabled={blocked}
-                        onClick={() => setTerminate(c)}
-                        data-testid="course-terminate"
-                      >
-                        خاتمه
-                      </Button>
                     </>
                   ) : null}
+                  <Button variant="danger" disabled={blocked} onClick={() => setTerminate(c)} data-testid="course-terminate">خاتمه</Button>
                 </div>
               ) : null}
             </li>

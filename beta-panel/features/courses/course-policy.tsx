@@ -17,6 +17,7 @@ export type TemplateRow = {
   template_name: string;
   version_no: number;
   is_active: boolean;
+  can_manage?: boolean;
   planned_sessions: number | null;
   interval_kind: string | null;
   interval_value: number | null;

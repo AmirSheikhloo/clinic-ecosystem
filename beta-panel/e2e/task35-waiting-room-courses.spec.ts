@@ -78,6 +78,9 @@ test("Task 35: versioned course templates, enrollment and terminal lifecycle per
   await expect(page.getByTestId("patient-profile-page")).toBeVisible();
   const patientId = page.url().match(/\/patients\/([^/?#]+)/)![1];
   const enroll = {patient_id:patientId,service_id:v1.service_id,template_version_id:v1.template_version_id,planned_sessions:6,interval_kind:"FIXED_DAYS",interval_value:7,reminder_lead_days:2,prepaid_entitlement_enabled:false};
+  const mismatch = await bff(page,"POST","/api/v1/courses/enroll",{body:{...enroll,planned_sessions:7},headers:{"Idempotency-Key":marker+"-mismatch"}});
+  expect(mismatch.status).toBe(400);
+  expect(mismatch.body?.error).toBe("course_template_policy_mismatch");
   const key = marker + "-enroll";
   const first = await bff(page,"POST","/api/v1/courses/enroll",{body:enroll,headers:{"Idempotency-Key":key}});
   expect(first.status).toBe(200);
@@ -110,4 +113,7 @@ test("Task 35: versioned course templates, enrollment and terminal lifecycle per
   await page.goto(`/patients/${patientId}`);
   await expect(page.getByTestId("patient-courses-panel")).toBeVisible();
   await expect(page.getByTestId("patient-course-row").filter({hasText:"خاتمه‌یافته"}).first()).toBeVisible();
+  await page.getByTestId("course-filter-TERMINATED").click();
+  await expect(page.getByTestId("patient-course-row").first()).toContainText("خاتمه‌یافته");
+  await expect(page.getByTestId("patient-course-row").first().getByTestId("course-resume")).toHaveCount(0);
 });

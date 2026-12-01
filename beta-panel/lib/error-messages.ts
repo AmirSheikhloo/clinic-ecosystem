@@ -49,6 +49,8 @@ const ERROR_FA: Record<string, string> = {
   owner_protected: "حساب مالک کلینیک قابل تغییر نیست",
   password_policy: "رمز عبور الزامات امنیتی را برآورده نمی‌کند",
   patient_not_found: "بیمار یافت نشد",
+  course_template_policy_mismatch: "تنظیمات دوره با نسخه انتخاب‌شده قالب یکسان نیست",
+  empty_note_action_reason: "دلیل تغییر یادداشت الزامی است",
   patient_validation_error: "اطلاعات بیمار نامعتبر است",
   permission_denied: "برای این کار دسترسی لازم را ندارید",
   permission_unknown: "مجوز نامعتبر است",

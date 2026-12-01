@@ -190,6 +190,8 @@ async def note_action(
     note_row = exists.mappings().one_or_none()
     if note_row is None:
         raise NotFound("Note not found", code="note_not_found")
+    if not body.reason.strip():
+        raise ValidationFailed("Note action reason required", code="empty_note_action_reason")
     require_object_scope(
         scopes,
         department_id=note_row["department_id"],
