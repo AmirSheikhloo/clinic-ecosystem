@@ -137,6 +137,7 @@ const ERROR_FA: Record<string, string> = {
   share_financial_review_required: "محاسبهٔ سهم این خدمت به بررسی مالی مجاز نیاز دارد.",
   appointment_note_required: "متن یادداشت یا دلیل پس‌گرفتن را وارد کنید.",
   appointment_note_retracted: "این یادداشت قبلاً پس گرفته شده است.",
+  invoice_note_source_invalid: "یک عملیات معتبر از همین صورتحساب انتخاب کنید.",
   missing_line: "تخفیف ردیفی نیازمند انتخاب ردیف صورتحساب است",
   line_not_allowed: "تخفیف کل صورتحساب نباید به ردیف خاصی وابسته باشد",
   discount_bps_invalid: "درصد تخفیف بیش از ۱۰۰٪ است",

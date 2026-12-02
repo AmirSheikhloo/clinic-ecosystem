@@ -81,4 +81,15 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const download = await downloadWait;
   expect(download.suggestedFilename()).toBe("practitioner-shares-irr.csv");
   expect(await readFile(await download.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  await page.goto(`/finance?patient=${patient?.patient_profile_id}`);
+  await page.getByTestId("finance-open-invoice").click();
+  await page.getByTestId("invoice-notes-toggle").click();
+  await page.getByTestId("invoice-note-source").getByRole("button").click();
+  await page.getByRole("option",{name:/^تعدیل سهم درمانگر/}).click();
+  const financialNote = "توضیح مصنوعی برای تعدیل سهم پس از استرداد";
+  await page.getByTestId("invoice-note-body").fill(financialNote);
+  await page.getByRole("checkbox",{name:"نمایش در گزارش مجاز مالی"}).check();
+  await page.getByTestId("invoice-note-save").click();
+  await expect(page.getByTestId("invoice-note-list")).toContainText(financialNote);
+  await page.screenshot({path:test.info().outputPath("round3-invoice-note-share-adjustment.png")});
 });

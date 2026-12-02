@@ -29,6 +29,7 @@ from clinic_ecosystem.presentation.http import catalog as catalog_routes
 from clinic_ecosystem.presentation.http import catalog_admin as catalog_admin_routes
 from clinic_ecosystem.presentation.http import cashier_shifts as cashier_shift_routes
 from clinic_ecosystem.presentation.http import finance as finance_routes
+from clinic_ecosystem.presentation.http import finance_invoice_notes as invoice_note_routes
 from clinic_ecosystem.presentation.http import practitioner_shares as practitioner_share_routes
 from clinic_ecosystem.presentation.http import historical as historical_routes
 from clinic_ecosystem.presentation.http import ops_management as ops_management_routes
@@ -147,6 +148,7 @@ def create_app(
     app.include_router(appointment_admin_routes.router)
     app.include_router(appointment_note_routes.router)
     app.include_router(finance_routes.router)
+    app.include_router(invoice_note_routes.router)
     app.include_router(practitioner_share_routes.router)
     app.include_router(cashier_shift_routes.router)
     app.include_router(waitlist_routes.router)

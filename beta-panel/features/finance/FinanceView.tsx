@@ -1,5 +1,7 @@
 "use client";
 
+import { InvoiceNotes } from "./InvoiceNotes";
+
 import { CashierShifts } from "./CashierShifts";
 
 import Link from "next/link";
@@ -529,6 +531,7 @@ export function FinanceView() {
           </section>
 
 
+          <InvoiceNotes key={detail.data.id} invoiceId={detail.data.id} />
           {detail.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی جزئیات…</p> : null}
           {detailReady && can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
             <div className="border-t border-[var(--ds-border)] pt-3">
