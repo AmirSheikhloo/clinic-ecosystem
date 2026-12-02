@@ -150,6 +150,40 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
     changed = group(owner, key, ids[::-1], 15)
     assert changed.status_code == 409, changed.text
     assert count_appointments() == before + 2
+    charge_key = str(uuid4())
+    charge_body = {"patient_id": str(seed.patient_a_id), "payment_method": "CASH", "payment_amount_irr": 300_000,
+                   "lines": [{"appointment_id": str(appointment), "service_id": str(seed.service_a_id)} for appointment in actual]}
+    finance = "/api/v1/finance"
+
+    def checkout(headers, idempotency_key, body=charge_body):
+        return client.post(finance + "/desk-checkout",
+                           headers={**headers, "Idempotency-Key": idempotency_key}, json=body)
+
+    assert checkout(ops.unauthorized(), charge_key).status_code == 403
+    rejected = checkout(owner, charge_key)
+    assert rejected.status_code == 409 and rejected.json()["error"] == "cashier_shift_required", rejected.text
+    shift = client.post(finance + "/shifts", headers={**owner, "Idempotency-Key": str(uuid4())},
+                        json={"label": "Synthetic shared checkout", "opening_cash_irr": 0})
+    assert shift.status_code == 200, shift.text
+    charged = checkout(owner, charge_key)
+    assert charged.status_code == 200, charged.text
+    invoice = UUID(charged.json()["id"])
+    assert charged.json()["applied_irr"] == 300_000 and charged.json()["unapplied_credit_irr"] == 0
+    receipt = ops.admin_query("SELECT shift_id,department_id FROM payment_receipts WHERE id=$1", UUID(charged.json()["receipt_id"]))
+    assert receipt[0]["shift_id"] == UUID(shift.json()["id"]) and receipt[0]["department_id"] is None
+    ledger = ops.admin_query("""
+        SELECT l.department_id, r.amount_irr, i.reception_group_id FROM invoice_lines l
+        JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
+        JOIN receipt_allocations r ON r.tenant_id=l.tenant_id AND r.invoice_line_id=l.id
+        WHERE l.invoice_id=$1 ORDER BY l.line_no
+    """, invoice)
+    assert [(row["department_id"], row["amount_irr"]) for row in ledger] == [(value, 150_000) for value in ids]
+    assert {row["reception_group_id"] for row in ledger} == {saved[0]["group_id"]}
+    assert checkout(owner, charge_key).json() == {**charged.json(), "replayed": True}
+    repeat = checkout(owner, str(uuid4()))
+    assert repeat.status_code == 409 and repeat.json()["error"] == "group_checkout_already_invoiced"
+    individual = checkout(owner, str(uuid4()), {**charge_body, "lines": charge_body["lines"][:1]})
+    assert individual.status_code == 409 and individual.json()["error"] == "group_checkout_already_invoiced"
 
 
 

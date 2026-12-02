@@ -760,7 +760,7 @@ async def _require_invoice_mutation_scope(principal, uow, finance, permission, i
                              service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
 
 
-async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_department=None):
+async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_department=None, *, allow_shared=False):
     contexts = await finance.booked_charge_context(
         tenant_id=tenant_id, patient_id=patient_id,
         appointment_ids=[line.appointment_id for line in lines if line.appointment_id],
@@ -774,15 +774,18 @@ async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_
     if requested_department is not None:
         departments.add(requested_department)
     if len(departments) > 1:
-        raise Conflict("Checkout lines must belong to one cashier department", code="invoice_department_mismatch")
+        if not allow_shared or len(contexts) != len(lines) or any(row["department_id"] is None for row in contexts.values()):
+            raise Conflict("Select all booked lines of one reception group", code="invoice_department_mismatch")
+        return None, contexts, True
     department_id = next(iter(departments), None) or await finance.default_department(tenant_id=tenant_id)
-    return department_id, contexts
+    return department_id, contexts, False
 
 
 def _require_charge_line_scope(scopes, department_id, line, contexts):
-    practitioners = contexts.get(line.appointment_id, {}).get("practitioners", [])
+    context = contexts.get(line.appointment_id, {})
+    practitioners = context.get("practitioners", [])
     for practitioner in practitioners or [None]:
-        require_object_scope(scopes, department_id=department_id, service_id=line.service_id,
+        require_object_scope(scopes, department_id=context.get("department_id") or department_id, service_id=line.service_id,
                              provider_resource_id=practitioner)
 
 
@@ -821,7 +824,7 @@ async def create_draft(
                 raise Forbidden("Discount not authorized", code="permission_denied")
 
         now = datetime.now(timezone.utc)
-        dept, contexts = await _booked_charge_scope(
+        dept, contexts, _ = await _booked_charge_scope(
             finance, principal.claims.tenant_id, body.patient_id, body.lines, body.department_id,
         )
         draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
@@ -831,6 +834,8 @@ async def create_draft(
             _require_charge_line_scope(draft_scopes, dept, line, contexts)
             if line.discount_amount:
                 _require_charge_line_scope(discount_scopes, dept, line, contexts)
+        if await finance.has_shared_checkout(tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts)):
+            raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
         invoice_id = await finance.create_draft_invoice(
             tenant_id=principal.claims.tenant_id,
             patient_id=body.patient_id,
@@ -1734,11 +1739,20 @@ async def desk_checkout(
         await _require_ops(finance)
         catalog = SqlServicesCatalogRepository(uow.session)
         now = datetime.now(timezone.utc)
-        dept, contexts = await _booked_charge_scope(finance, principal.claims.tenant_id, body.patient_id, body.lines)
+        tenant = principal.claims.tenant_id
+        dept, contexts, shared = await _booked_charge_scope(finance, tenant, body.patient_id, body.lines, allow_shared=True)
         scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
         receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
         post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
         discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
+        group = None
+        if shared:
+            for operation_scopes in (scopes, receipt_scopes, post_scopes, discount_scopes):
+                if operation_scopes is not None:
+                    require_object_scope(operation_scopes)
+            group = await finance.require_shared_checkout_group(
+                tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
+            )
         draft_lines = []
         for ln in body.lines:
             svc = await catalog.get_by_id(
@@ -1796,14 +1810,17 @@ async def desk_checkout(
                     "discount_amount": discount,
                     "service_id": ln.service_id,
                     "appointment_id": ln.appointment_id,
+                    "department_id": contexts[ln.appointment_id]["department_id"] if group else dept,
                     "charge_without_service_reason": reason,
                 }
             )
+        if not shared and await finance.has_shared_checkout(tenant_id=tenant, appointment_ids=list(contexts)):
+            raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
         invoice_id = await finance.create_draft_invoice(
             tenant_id=principal.claims.tenant_id,
             patient_id=body.patient_id,
             department_id=dept,
-            reception_group_id=None,
+            reception_group_id=group,
             lines=draft_lines,
             now=now,
         )
@@ -1861,6 +1878,7 @@ async def desk_checkout(
                     raise ValidationFailed("Could not allocate payment", code="alloc_failed")
                 shift = await finance.current_shift(
                     tenant_id=principal.claims.tenant_id, department_id=dept,
+                    required=group is not None and body.payment_method in {"CASH", "POS"},
                 )
                 # Receipt records the full amount received; allocations cover applied only.
                 # Unapplied remainder is patient credit (allocations < receipt amount).
@@ -1888,6 +1906,7 @@ async def desk_checkout(
                 "posted": body.post,
                 "payment_method": body.payment_method,
                 "line_count": len(body.lines),
+                "reception_group_id": str(group) if group else None,
                 "received_irr": received_irr,
                 "applied_irr": applied_irr,
                 "unapplied_credit_irr": unapplied_credit_irr,

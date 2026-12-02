@@ -90,6 +90,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   const canPay = canPost && can(P.financeReceiptRecord);
   const canDiscount = can(P.financeDiscount);
   const unsavedDraft = Boolean(draft);
+  const acrossDepartments = new Set(checkoutLines.map(line => line.departmentId).filter(Boolean)).size > 1;
+  const missingGroupBooking = acrossDepartments && checkoutLines.some(line => !line.appointmentId);
 
   const fixedCuts =
     canDiscount && discountFixed > 0
@@ -108,7 +110,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   );
 
   async function checkout(mode: "post_only" | "pay") {
-    if (!patient || checkoutLines.length === 0 || busy || unsavedDraft) return;
+    if (!patient || checkoutLines.length === 0 || busy || unsavedDraft || missingGroupBooking) return;
     if (mode === "pay" && !canPay) return;
     if (mode === "post_only" && !canPost) return;
     if (discountFixed > 0 && discountBps > 0) {
@@ -197,6 +199,10 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
           {patient ? `${patient.first_name} ${patient.last_name}` : "—"}
         </span>
       </p>
+      {acrossDepartments ? <p className="ds-hint" data-testid="cashier-shared-department-hint">
+        {missingGroupBooking ? "برای تسویهٔ مشترک، ابتدا گروه پذیرش را ثبت کنید."
+          : "پرداخت نقدی یا کارت‌خوان این گروه به شیفت فعال صندوق مرکزی نیاز دارد."}
+      </p> : null}
       {checkoutLines.length === 0 && !draft ? (
         <p className="ds-hint">هنوز خدمتی به پیش‌فاکتور اضافه نشده است.</p>
       ) : (
@@ -328,6 +334,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
               ? "در حال ارسال درخواست…"
               : !patient
                 ? "ابتدا بیمار را انتخاب کنید"
+                : missingGroupBooking
+                  ? "ثبت گروه پذیرش پیش از تسویه الزامی است"
                 : unsavedDraft
                   ? "ابتدا خدمت جاری را با «افزودن به صورتحساب» ثبت کنید"
                   : checkoutLines.length === 0

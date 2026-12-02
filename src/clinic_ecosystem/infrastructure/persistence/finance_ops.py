@@ -689,7 +689,7 @@ class SqlFinanceOps:
                     "invoice_id": invoice_id,
                     "patient_id": patient_id,
                     "line_no": idx,
-                    "department_id": department_id,
+                    "department_id": line.get("department_id", department_id),
                     "service_id": line.get("service_id"),
                     "billable_item_id": line.get("billable_item_id"),
                     "appointment_id": line.get("appointment_id"),
@@ -1099,9 +1099,52 @@ class SqlFinanceOps:
             ) AS practitioners
             FROM appointments a
             WHERE a.tenant_id=:tenant_id AND a.beneficiary_patient_id=:patient_id AND a.id=ANY(:appointment_ids)
+            ORDER BY a.id FOR UPDATE OF a
         """), {"tenant_id": tenant_id, "patient_id": patient_id,
                 "appointment_ids": appointment_ids})).mappings().all()
         return {row["id"]: dict(row) for row in rows}
+
+    async def has_shared_checkout(self, *, tenant_id: UUID, appointment_ids: list[UUID]) -> bool:
+        if not appointment_ids:
+            return False
+        return bool(await self._session.scalar(text("""
+            SELECT EXISTS (
+              SELECT 1 FROM reception_group_appointments a JOIN invoice_documents d
+                ON d.tenant_id=a.tenant_id AND d.reception_group_id=a.group_id
+              WHERE a.tenant_id=:tenant AND a.appointment_id=ANY(:appointments)
+                AND d.department_id IS NULL AND d.status IN ('DRAFT','POSTED')
+            )
+        """), {"tenant": tenant_id, "appointments": appointment_ids}))
+
+    async def require_shared_checkout_group(
+        self, *, tenant_id: UUID, patient_id: UUID, appointment_ids: list[UUID],
+    ) -> UUID:
+        # booked_charge_context already locks every appointment in stable ID order.
+        # Reception group membership is append-only for the runtime role.
+        params = {"tenant": tenant_id, "patient": patient_id, "appointments": appointment_ids}
+        group_id = await self._session.scalar(text("""
+            SELECT g.id FROM reception_groups g
+            WHERE g.tenant_id=:tenant AND g.patient_id=:patient
+              AND EXISTS (SELECT 1 FROM reception_group_appointments a
+                WHERE a.tenant_id=g.tenant_id AND a.group_id=g.id AND a.appointment_id=ANY(:appointments))
+              AND NOT EXISTS (SELECT 1 FROM reception_group_appointments a
+                WHERE a.tenant_id=g.tenant_id AND a.group_id=g.id AND NOT (a.appointment_id=ANY(:appointments)))
+              AND (SELECT COUNT(*) FROM reception_group_appointments a
+                WHERE a.tenant_id=g.tenant_id AND a.group_id=g.id)=cardinality(CAST(:appointments AS uuid[]))
+        """), params)
+        if group_id is None:
+            raise Conflict("Select all lines from one reception group", code="invoice_department_mismatch")
+        existing = await self._session.scalar(text("""
+            SELECT d.id FROM invoice_documents d
+            WHERE d.tenant_id=:tenant AND d.status IN ('DRAFT','POSTED') AND (
+              d.reception_group_id=:group OR EXISTS (
+                SELECT 1 FROM invoice_lines l WHERE l.tenant_id=d.tenant_id AND l.invoice_id=d.id
+                 AND l.line_status='ACTIVE' AND l.appointment_id=ANY(:appointments))
+            ) LIMIT 1
+        """), {**params, "group": group_id})
+        if existing is not None:
+            raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
+        return group_id
 
     async def financial_summary(
         self, *, tenant_id: UUID, start_at_utc: datetime, end_at_utc: datetime,
