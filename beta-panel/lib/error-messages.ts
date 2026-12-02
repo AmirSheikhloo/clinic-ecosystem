@@ -134,6 +134,7 @@ const ERROR_FA: Record<string, string> = {
   missing_service_link: "پیوند خدمت برای ردیف صورتحساب ناقص است",
   missing_item: "برای ردیف کالا باید قلم قابل‌صورتحساب مشخص شود",
   discount_exceeds_gross: "تخفیف از مبلغ ناخالص بیشتر است",
+  share_financial_review_required: "محاسبهٔ سهم این خدمت به بررسی مالی مجاز نیاز دارد.",
   missing_line: "تخفیف ردیفی نیازمند انتخاب ردیف صورتحساب است",
   line_not_allowed: "تخفیف کل صورتحساب نباید به ردیف خاصی وابسته باشد",
   discount_bps_invalid: "درصد تخفیف بیش از ۱۰۰٪ است",

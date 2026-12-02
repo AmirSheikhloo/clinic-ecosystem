@@ -56,6 +56,7 @@ class SqlAppointmentAdmin:
                    to_regclass('public.treatment_course_sessions') IS NOT NULL AS course,
                    to_regclass('public.stock_movements') IS NOT NULL AS stock,
                    to_regclass('public.revenue_share_allocations') IS NOT NULL AS share,
+                   to_regclass('public.revenue_share_realization_events') IS NOT NULL AS realized_share,
                    to_regclass('public.encounter_clinical_notes') IS NOT NULL AS clinical
         """))).mappings().one()
         tests = {
@@ -72,6 +73,9 @@ class SqlAppointmentAdmin:
                 AND invoice_line_id IN (SELECT id FROM lines WHERE status IN ('POSTED','VOIDED'))""",
             "clinical": "SELECT 1 FROM encounter_clinical_notes WHERE tenant_id=:tenant AND appointment_id=:appt",
         }
+        if ready["realized_share"]:
+            tests["share"] += """ UNION ALL SELECT 1 FROM revenue_share_realization_events
+                WHERE tenant_id=:tenant AND delta_irr<>0 AND invoice_line_id IN (SELECT id FROM lines)"""
         enabled = {**ready, "posted_charge": ready["invoice"], "share": ready["share"] and ready["invoice"]}
         columns = ", ".join(
             f"EXISTS ({query}) AS {name}" if enabled[name] else f"false AS {name}"

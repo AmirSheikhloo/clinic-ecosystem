@@ -156,7 +156,29 @@ async def recorded_shares(
               "staff": staff_id, "service": service_id, "department": department_id,
               "own": own, "person": principal.account.person_id if own else None,
               "limit": limit + 1, "offset": offset}
-    rows = (await uow.session.execute(text("""
+    has_realization = await uow.session.scalar(
+        text("SELECT to_regclass('public.revenue_share_realization_events') IS NOT NULL")
+    )
+    realized_union = """
+        UNION ALL
+        SELECT t.staff_profile_id, concat_ws(' ',p.first_name,p.last_name), l.service_id,
+          s.service_name, COALESCE(l.department_id,i.department_id), d.department_name,
+          greatest(e.delta_irr,0), least(e.delta_irr,0)
+        FROM revenue_share_realization_events e
+        JOIN revenue_share_performed_terms t ON t.tenant_id=e.tenant_id AND t.id=e.terms_id
+        JOIN staff_profiles sp ON sp.tenant_id=t.tenant_id AND sp.id=t.staff_profile_id
+        JOIN tenant_persons p ON p.tenant_id=sp.tenant_id AND p.id=sp.person_id
+        JOIN invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
+        JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
+        JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
+        LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)
+        WHERE e.tenant_id=:tenant AND e.occurred_at_utc>=:start AND e.occurred_at_utc<:end
+          AND e.delta_irr<>0 AND (NOT :own OR sp.person_id=CAST(:person AS uuid))
+          AND (CAST(:staff AS uuid) IS NULL OR t.staff_profile_id=:staff)
+          AND (CAST(:service AS uuid) IS NULL OR l.service_id=:service)
+          AND (CAST(:department AS uuid) IS NULL OR COALESCE(l.department_id,i.department_id)=:department)
+    """ if has_realization else ""
+    rows = (await uow.session.execute(text(f"""
         WITH entries AS (
             SELECT a.id, a.staff_profile_id, concat_ws(' ',p.first_name,p.last_name) AS staff_name,
               l.service_id, s.service_name, COALESCE(l.department_id,i.department_id) AS department_id,
@@ -178,14 +200,19 @@ async def recorded_shares(
             SELECT a.original_share_id, SUM(a.delta_irr) AS delta
             FROM revenue_share_adjustments a JOIN entries e ON e.id=a.original_share_id
             WHERE a.tenant_id=:tenant AND a.occurred_at_utc<:end GROUP BY a.original_share_id
+        ), facts AS (
+            SELECT e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name,
+              e.amount_irr AS gross, COALESCE(c.delta,0) AS adjustment
+            FROM entries e LEFT JOIN changes c ON c.original_share_id=e.id
+            {realized_union}
         )
-        SELECT e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name,
-          SUM(e.amount_irr)::text AS gross_share_irr, COALESCE(SUM(c.delta),0)::text AS adjustment_irr,
-          SUM(e.amount_irr+COALESCE(c.delta,0))::text AS net_share_irr,
-          (SUM(SUM(e.amount_irr+COALESCE(c.delta,0))) OVER ())::text AS range_net_irr
-        FROM entries e LEFT JOIN changes c ON c.original_share_id=e.id
-        GROUP BY e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name
-        ORDER BY e.staff_name,e.staff_profile_id,e.service_name,e.service_id,e.department_name,e.department_id
+        SELECT staff_profile_id,staff_name,service_id,service_name,department_id,department_name,
+          SUM(gross)::text AS gross_share_irr,SUM(adjustment)::text AS adjustment_irr,
+          SUM(gross+adjustment)::text AS net_share_irr,
+          (SUM(SUM(gross+adjustment)) OVER ())::text AS range_net_irr
+        FROM facts
+        GROUP BY staff_profile_id,staff_name,service_id,service_name,department_id,department_name
+        ORDER BY staff_name,staff_profile_id,service_name,service_id,department_name,department_id
         LIMIT :limit OFFSET :offset
     """), params)).mappings().all()
     amount = rows[0]["range_net_irr"] if rows else "0" if offset == 0 else None

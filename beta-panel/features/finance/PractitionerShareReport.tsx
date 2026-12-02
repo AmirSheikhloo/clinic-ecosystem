@@ -60,7 +60,7 @@ export function PractitionerShareReport() {
     row.gross_share_irr,row.adjustment_irr,row.net_share_irr]);
 
   return <main className="space-y-4" data-testid="practitioner-share-report">
-    <PageHeader title={manager ? "گزارش سهم درمانگران" : "سهم ثبت‌شدهٔ من"} description="مبالغ به ریال، بر اساس تاریخ ثبت سهم. تعدیلات تا پایان بازه اعمال شده‌اند." />
+    <PageHeader title={manager ? "گزارش سهم درمانگران" : "سهم ثبت‌شدهٔ من"} description="مبالغ به ریال بر اساس تاریخ تحقق و تعدیل سهم. تعدیلات سهم‌های قدیمی تا پایان بازه اعمال می‌شوند." />
     <section className="ds-card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
       <SelectMenu label="بازه گزارش" value={days} options={PERIODS} onChange={value=>{setDays(value as typeof days);setOffset(0);}} testId="share-report-period" />
       {manager && (staffOptions.length>0 || staff) ? <SelectMenu label="درمانگر" searchable value={staff}
