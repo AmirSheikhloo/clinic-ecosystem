@@ -21,6 +21,7 @@ from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 router = APIRouter(prefix="/api/v1/finance/practitioner-shares", tags=["practitioner-shares"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
 Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
+MAX_EXPORT_ROWS = 10_000
 
 
 class RuleIn(BaseModel):
@@ -144,6 +145,7 @@ async def recorded_shares(
     staff_id: UUID | None = None, service_id: UUID | None = None, department_id: UUID | None = None,
     own: bool = False, limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    export_all: bool = False,
 ) -> dict:
     permission = perm.PRACTITIONER_SHARE_VIEW_OWN if own else perm.PRACTITIONER_SHARE_REPORT
     # Own access is narrower than its grant: the beneficiary is bound to the actor's person.
@@ -152,6 +154,7 @@ async def recorded_shares(
     if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
             or not timedelta(0) < end_at_utc - start_at_utc <= timedelta(days=31)):
         raise ValidationFailed("Invalid share report range", code="invalid_time_range")
+    limit, offset = _report_page(limit,offset,export_all)
     params = {"tenant": principal.claims.tenant_id, "start": start_at_utc, "end": end_at_utc,
               "staff": staff_id, "service": service_id, "department": department_id,
               "own": own, "person": principal.account.person_id if own else None,
@@ -216,6 +219,7 @@ async def recorded_shares(
         LIMIT :limit OFFSET :offset
     """), params)).mappings().all()
     amount = rows[0]["range_net_irr"] if rows else "0" if offset == 0 else None
+    _require_complete_export(len(rows),export_all)
     return {"items": [{key:value for key,value in row.items() if key != "range_net_irr"} for row in rows[:limit]],
             "has_more": len(rows) > limit, "range_net_irr": amount}
 
@@ -226,6 +230,7 @@ async def share_realizations(
     staff_id: UUID | None = None, service_id: UUID | None = None, department_id: UUID | None = None,
     own: bool = False, limit: Annotated[int, Query(ge=1,le=100)] = 25,
     offset: Annotated[int, Query(ge=0,le=10000)] = 0,
+    export_all: bool = False,
 ) -> dict:
     permission = perm.PRACTITIONER_SHARE_VIEW_OWN if own else perm.PRACTITIONER_SHARE_REPORT
     require_object_scope(await load_scopes(principal,uow,permission))
@@ -233,6 +238,7 @@ async def share_realizations(
     if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
             or not timedelta(0)<end_at_utc-start_at_utc<=timedelta(days=31)):
         raise ValidationFailed("Invalid share report range",code="invalid_time_range")
+    limit, offset = _report_page(limit,offset,export_all)
     params = {"tenant":principal.claims.tenant_id,"person":principal.account.person_id,"own":own,
               "start":start_at_utc,"end":end_at_utc,"staff":staff_id,"service":service_id,
               "department":department_id,"limit":limit+1,"offset":offset}
@@ -279,4 +285,14 @@ async def share_realizations(
         ) others ON true
         ORDER BY e.occurred_at_utc DESC,e.position DESC
     """),params)).mappings().all()
+    _require_complete_export(len(rows),export_all)
     return {"items":[dict(row) for row in rows[:limit]],"has_more":len(rows)>limit}
+
+
+def _report_page(limit: int, offset: int, export_all: bool) -> tuple[int,int]:
+    return (MAX_EXPORT_ROWS,0) if export_all else (limit,offset)
+
+
+def _require_complete_export(rows: int, export_all: bool) -> None:
+    if export_all and rows>MAX_EXPORT_ROWS:
+        raise ValidationFailed("Narrow the range or filters for a complete export",code="share_export_range_too_large")

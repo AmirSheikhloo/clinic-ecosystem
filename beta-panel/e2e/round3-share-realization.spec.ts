@@ -81,6 +81,11 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const download = await downloadWait;
   expect(download.suggestedFilename()).toBe("practitioner-shares-irr.csv");
   expect(await readFile(await download.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  const rangeWait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"CSV کل بازه",exact:true}).click();
+  const rangeFile = await rangeWait;
+  expect(rangeFile.suggestedFilename()).toBe("practitioner-shares-range-irr.csv");
+  expect(await readFile(await rangeFile.path(),"utf8")).toContain('"3000000","-750000","2250000"');
   await page.getByTestId("share-realizations-toggle").click();
   const reversal = page.getByTestId("share-realization-event").filter({hasText:"برگشت تخصیص"});
   await expect(reversal).toContainText("2,250,000");

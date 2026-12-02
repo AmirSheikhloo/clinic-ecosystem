@@ -175,6 +175,10 @@ def test_recorded_share_reports_only_posted_facts_and_personal_scope(ops):
     first_page = client.get(SHARES+"/recorded",headers=owner,params={**params,"limit":1}).json()
     assert first_page["has_more"] and len(first_page["items"]) == 1
     assert first_page["range_net_irr"] == "30000"
+    complete_export = client.get(SHARES+"/recorded",headers=owner,params={**params,"limit":1,"export_all":"true"})
+    assert complete_export.status_code == 200 and not complete_export.json()["has_more"]
+    assert complete_export.json()["range_net_irr"] == "30000"
+    assert len(complete_export.json()["items"]) == 2
     personal = ops.login(login,password)
     assert client.get(SHARES+"/recorded",headers=personal,params=params).status_code == 403
     own = client.get(SHARES+"/recorded",headers=personal,params={**params,"own":"true"})

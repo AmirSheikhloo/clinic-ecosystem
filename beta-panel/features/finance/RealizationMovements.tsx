@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
-import { buildQuery } from "@/lib/api";
+import { apiJson,buildQuery } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { shareInputValue,type ShareKind } from "@/features/staff/practitioner-share-values";
@@ -22,27 +22,43 @@ const kinds:Record<string,string> = {
 const number = new Intl.NumberFormat("en-US");
 const amount = (value:string) => number.format(BigInt(value));
 const LIMIT = 25;
+const PATH = "/api/v1/finance/practitioner-shares/realizations";
+const headings = ["درمانگر","خدمت","بخش","رویداد","شناسه منبع","زمان انجام","زمان رویداد","نسخه قاعده","اعتبار از",
+  "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک","مانده کلینیک"];
+const movementOutput = (row:Movement) => [
+  row.staff_name,row.service_name,row.department_name??"",kinds[row.source_kind]??"",row.source_id,
+  formatJalaliDateTime(row.performed_at_utc),formatJalaliDateTime(row.occurred_at_utc),String(row.rule_version),
+  formatJalaliDateTime(row.rule_valid_from_utc),row.tariff_irr,row.discount_irr,row.payable_irr,row.collected_irr,
+  row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.clinic_remainder_irr??"",
+];
 
 export function RealizationMovements({filters,period}: { filters:Record<string,string|boolean|undefined>; period:string }) {
   const [open,setOpen] = useState(false);
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
+  const [exporting,setExporting] = useState(false);
+  const [exportError,setExportError] = useState("");
   const report = useApiQuery<{items:Movement[];has_more:boolean}>(open
-    ? "/api/v1/finance/practitioner-shares/realizations"+buildQuery({...filters,limit:LIMIT,offset}) : null,
+    ? PATH+buildQuery({...filters,limit:LIMIT,offset}) : null,
     "بارگذاری رویدادهای سهم ناموفق بود");
   const items = !report.error && !report.loading && !report.refreshing ? report.data?.items ?? [] : [];
 
   function exportPage(print: boolean) {
-    const headings = ["درمانگر","خدمت","بخش","رویداد","شناسه منبع","زمان انجام","زمان رویداد","نسخه قاعده","اعتبار از",
-      "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک","مانده کلینیک"];
-    const rows = items.map(row=>[
-      row.staff_name,row.service_name,row.department_name??"",kinds[row.source_kind]??"",row.source_id,
-      formatJalaliDateTime(row.performed_at_utc),formatJalaliDateTime(row.occurred_at_utc),String(row.rule_version),
-      formatJalaliDateTime(row.rule_valid_from_utc),row.tariff_irr,row.discount_irr,row.payable_irr,row.collected_irr,
-      row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.clinic_remainder_irr??"",
-    ]);
+    const rows = items.map(movementOutput);
     if (print) setPrintError(!printReport([{title:"رویدادهای این صفحه",headings,rows}],period,"ریز محاسبه و ثبت سهم"));
     else download([headings,...rows],"practitioner-share-events-irr.csv");
+  }
+
+  async function exportRange() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const result = await apiJson<{items:Movement[]}>(PATH+buildQuery({...filters,export_all:true}),
+        {fallbackMessage:"دریافت خروجی کامل رویدادها ناموفق بود"});
+      if (!result.ok) {setExportError(result.message);return;}
+      download([headings,...result.data.items.map(movementOutput)],"practitioner-share-events-range-irr.csv");
+    } finally {setExporting(false);}
   }
 
   return <section className="ds-card space-y-3 p-4" data-testid="share-realization-events">
@@ -79,9 +95,12 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
       </ul> : null}
       {items.length ? <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="subtle" onClick={()=>exportPage(false)}>CSV رویدادهای صفحه</Button>
+        <Button size="sm" variant="subtle" loading={exporting} disabled={exporting}
+          onClick={()=>void exportRange()}>CSV رویدادهای کل بازه</Button>
         <Button size="sm" variant="subtle" onClick={()=>exportPage(true)}>چاپ رویدادهای صفحه</Button>
       </div> : null}
       {printError ? <Alert>مرورگر پنجرهٔ چاپ را مسدود کرد.</Alert> : null}
+      {exportError ? <Alert>{exportError}</Alert> : null}
       {offset || report.data?.has_more ? <div className="flex gap-2">
         <Button size="sm" variant="ghost" disabled={!offset||report.loading||report.refreshing} onClick={()=>setOffset(offset-LIMIT)}>صفحهٔ قبل</Button>
         <Button size="sm" variant="ghost" disabled={!report.data?.has_more||report.loading||report.refreshing} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>

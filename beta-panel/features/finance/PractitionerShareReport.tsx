@@ -10,7 +10,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
-import { buildQuery } from "@/lib/api";
+import { apiJson,buildQuery } from "@/lib/api";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
@@ -27,6 +27,8 @@ const HEADINGS = ["درمانگر", "خدمت", "بخش", "سهم ثبت‌شد�
 const PERIODS = [{value:"1",label:"روزانه"},{value:"7",label:"7 روز اخیر"},{value:"30",label:"30 روز اخیر"},{value:"custom",label:"بازهٔ سفارشی"}];
 const LIMIT = 25;
 const number = new Intl.NumberFormat("en-US");
+const outputRow = (row:ShareRow) => [row.staff_name,row.service_name ?? "—",row.department_name ?? "—",
+  row.gross_share_irr,row.adjustment_irr,row.net_share_irr];
 
 export function PractitionerShareReport() {
   const {can,status} = useSession();
@@ -42,6 +44,8 @@ export function PractitionerShareReport() {
   const [end,setEnd] = useState(today);
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
+  const [exporting,setExporting] = useState(false);
+  const [exportError,setExportError] = useState("");
   const bounds = days === "custom" ? customFinancePeriodBounds(start,end) : financePeriodBounds(end,Number(days) as 1|7|30);
   const filters = {
     start_at_utc:bounds?.start,end_at_utc:bounds?.end,staff_id:manager ? staff || undefined : undefined,
@@ -59,8 +63,19 @@ export function PractitionerShareReport() {
     .map(row => ({value:row.staff_profile_id,label:`${row.first_name} ${row.last_name}`}));
   if (staff && !staffOptions.some(option=>option.value===staff)) staffOptions.push({value:staff,label:"درمانگر انتخاب‌شده"});
   const rows = report.data?.items ?? [];
-  const output = rows.map(row=>[row.staff_name,row.service_name ?? "—",row.department_name ?? "—",
-    row.gross_share_irr,row.adjustment_irr,row.net_share_irr]);
+  const output = rows.map(outputRow);
+
+  async function exportRange() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const result = await apiJson<{items:ShareRow[]}>("/api/v1/finance/practitioner-shares/recorded"+
+        buildQuery({...filters,export_all:true}),{fallbackMessage:"دریافت خروجی کامل سهم ناموفق بود"});
+      if (!result.ok) {setExportError(result.message);return;}
+      download([HEADINGS,...result.data.items.map(outputRow)],"practitioner-shares-range-irr.csv");
+    } finally {setExporting(false);}
+  }
 
   return <main className="space-y-4" data-testid="practitioner-share-report">
     <PageHeader title={manager ? "گزارش سهم درمانگران" : "سهم ثبت‌شدهٔ من"} description="مبالغ به ریال بر اساس تاریخ تحقق و تعدیل سهم. تعدیلات سهم‌های قدیمی تا پایان بازه اعمال می‌شوند." />
@@ -91,12 +106,15 @@ export function PractitionerShareReport() {
         </table></div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="subtle" onClick={()=>download([HEADINGS,...output],"practitioner-shares-irr.csv")}>CSV صفحه</Button>
+          <Button size="sm" variant="subtle" loading={exporting} disabled={exporting}
+            onClick={()=>void exportRange()}>CSV کل بازه</Button>
           <Button size="sm" variant="subtle" onClick={()=>setPrintError(!printReport(
             [{title:"سهم‌های این صفحه",headings:HEADINGS,rows:output}],
             `${formatJalaliFromTehranYmd(bounds.firstDay)} تا ${formatJalaliFromTehranYmd(end)}`,"گزارش سهم درمانگران"))}>چاپ صفحه</Button>
         </div>
       </> : <p className="ds-hint">سهمی برای فیلترهای انتخابی ثبت نشده است.</p>}
       {printError ? <Alert>مرورگر پنجرهٔ چاپ را مسدود کرد.</Alert> : null}
+      {exportError ? <Alert>{exportError}</Alert> : null}
       {offset || report.data.has_more ? <div className="flex gap-2">
         <Button size="sm" variant="ghost" disabled={!offset} onClick={()=>setOffset(offset-LIMIT)}>صفحهٔ قبل</Button>
         <Button size="sm" variant="ghost" disabled={!report.data.has_more} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>

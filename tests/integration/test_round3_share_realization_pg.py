@@ -1,9 +1,11 @@
 """PostgreSQL 15 evidence for commission realization against actual clinic ledger operations."""
 
-from datetime import datetime, timedelta, timezone
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 
 from tests.integration.beta02_support import make_ops_stack
@@ -140,9 +142,10 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     assert report.json()["range_net_irr"] == str(contract * 3 // 4)
     movements = client.get(SHARES+"/realizations", headers=owner, params={
         "staff_id":staff_id,"start_at_utc":start.isoformat(),
-        "end_at_utc":(start+timedelta(minutes=10)).isoformat(),
+        "end_at_utc":(start+timedelta(minutes=10)).isoformat(),"limit":1,"export_all":"true",
     })
     assert movements.status_code==200,movements.text
+    assert len(movements.json()["items"]) == 3 and not movements.json()["has_more"]
     latest = movements.json()["items"][0]
     assert latest["source_kind"]=="REVERSE"
     assert latest["rule_version"]==rule_version and latest["discount_policy"]==policy
@@ -222,3 +225,73 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
         WHERE invoice_line_id=$1 ORDER BY position
     """, UUID(line))
     assert [tuple(row) for row in events]==[(0,0,0),(1,0,0),(2,1,1),(3,1,0)]
+
+
+@pytest.mark.parametrize("with_second", [True,False])
+def test_combined_ceiling_and_separate_clinic_funding(ops,clinic,with_second):
+    first_resource,first_staff=clinic
+    owner,client=ops.owner(),ops.client
+    seed=ops.seed.base
+
+    def post(path,body=None,*,version=None,code=200):
+        headers={**owner,"Idempotency-Key":str(uuid4())}
+        if version is not None:
+            headers["If-Match"]=str(version)
+        result=client.post(path,headers=headers,json=body)
+        assert result.status_code==code,result.text
+        return result.json()
+
+    def save_rule(staff_id,kind,value,policy):
+        path=f"{SHARES}/staff/{staff_id}/rules"
+        existing=client.get(path,headers=owner).json()["items"]
+        response=client.put(path,headers=owner,json={"rule_kind":kind,"rule_value":value,
+            "discount_policy":policy,"expected_version":existing[0]["version"] if existing else 0})
+        assert response.status_code==200,response.text
+
+    resources=[first_resource]
+    if with_second:
+        second_resource=uuid4()
+
+        async def seed_resource():
+            conn=await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+            try:
+                await conn.execute("SET ROLE db_migrator")
+                await conn.execute("""
+                    INSERT INTO bookable_resources(id,tenant_id,resource_type,resource_name,is_active,created_at_utc)
+                    VALUES ($1,$2,'PRACTITIONER','Synthetic share partner',true,now())
+                """,second_resource,seed.tenant_a_id)
+            finally:
+                await conn.close()
+
+        asyncio.run(seed_resource())
+        second=post("/api/v1/staff",{"first_name":"Synthetic","last_name":"Share partner","staff_kind":"DOCTOR"},code=201)
+        post("/api/v1/ops/practitioner-mappings",{"staff_profile_id":second["staff_profile_id"],
+             "resource_id":str(second_resource)})
+        save_rule(first_staff,"PERCENT_BPS",1000,"CLINIC_FUNDED")
+        save_rule(second["staff_profile_id"],"FIXED_IRR",20,"AFFECTS_SHARE")
+        resources.append(str(second_resource))
+    else:
+        save_rule(first_staff,"FIXED_IRR",90,"CLINIC_FUNDED")
+    slot=datetime.now(timezone.utc)+timedelta(days=7,hours=int(with_second))
+    appointment=post("/api/v1/appointments",{"beneficiary_patient_id":str(seed.patient_a_id),
+        "service_id":str(seed.service_no_req_id),"resource_ids":resources,"start_at_utc":slot.isoformat(),
+        "end_at_utc":(slot+timedelta(minutes=30)).isoformat()})["appointment_id"]
+    route=f"/api/v1/appointments/{appointment}"
+    checked=post(route+"/check-in",version=client.get(route,headers=owner).json()["aggregate_version"])
+    post(route+"/complete",version=checked["aggregate_version"])
+    invoice_id=post(FINANCE+"/invoices/draft",{"patient_id":str(seed.patient_a_id),"lines":[{
+        "line_kind":"SERVICE","description":"Synthetic clinic funding","code":"FUND",
+        "unit_price_irr":100,"discount_amount":20,"service_id":str(seed.service_no_req_id),
+        "appointment_id":appointment,
+    }]})["id"]
+    path=f"{FINANCE}/invoices/{invoice_id}"
+    post(path+"/post",{"expected_version":1})
+    line=client.get(path,headers=owner).json()["lines"][0]["id"]
+    post(FINANCE+"/receipts",{"invoice_id":invoice_id,"amount_irr":80,"payment_method":"CASH",
+        "allocations":[{"invoice_line_id":line,"amount_irr":80}]})
+    rows=ops.admin_query("""
+        SELECT contractual_irr,collected_irr,cumulative_irr,clinic_funded_irr
+        FROM revenue_share_realization_events WHERE invoice_line_id=$1 AND source_allocation_id IS NOT NULL
+        ORDER BY contractual_irr
+    """, UUID(line))
+    assert [tuple(row) for row in rows] == ([(10,80,10,0),(16,80,16,0)] if with_second else [(90,80,90,10)])
