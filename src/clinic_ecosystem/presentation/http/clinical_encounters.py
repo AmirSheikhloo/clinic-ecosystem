@@ -1,0 +1,194 @@
+"""Clinical encounter projection for a practitioner assigned through a resource."""
+
+from datetime import date
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from clinic_ecosystem.application.shared.errors import Conflict, ValidationFailed
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
+from clinic_ecosystem.application.treatment_courses.service import TreatmentCourseService
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.permissions import appointment_scope_predicate
+from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal, get_authenticated_principal, get_uow
+from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
+from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+
+router = APIRouter(prefix="/api/v1/appointments", tags=["clinical-encounters"])
+Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
+Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
+
+# The authenticated person must be linked to an active staff profile and an
+# active practitioner mapping for one of the recorded appointment allocations.
+_ASSIGNED = """EXISTS (
+    SELECT 1 FROM appointment_resource_allocations r
+    JOIN staff_practitioner_resources m ON m.tenant_id=r.tenant_id AND m.bookable_resource_id=r.resource_id AND m.is_active
+    JOIN staff_profiles p ON p.tenant_id=m.tenant_id AND p.id=m.staff_profile_id AND p.is_active
+    WHERE r.tenant_id=a.tenant_id AND r.appointment_id=a.id AND p.person_id=:person
+)"""
+
+
+class ClinicalNoteIn(BaseModel):
+    body: str | None = Field(default=None, max_length=2000)
+    follow_up_date: date | None = None
+
+
+class ClinicalSessionIn(BaseModel):
+    course_id: UUID
+    expected_version: int = Field(ge=1)
+
+
+async def _encounter_access(principal: Principal, uow: Uow, appointment_id: UUID, permission: str) -> dict:
+    scopes = await load_scopes(principal, uow, permission)
+    if not scopes:
+        deny()
+    if not await uow.session.scalar(text("SELECT to_regclass('public.encounter_clinical_notes') IS NOT NULL")):
+        raise Conflict("Clinical note schema unavailable", code="ops_schema_unavailable")
+    params = {"tenant": principal.claims.tenant_id, "person": principal.account.person_id,
+              "appointment": appointment_id, "author": principal.account.id}
+    scope = appointment_scope_predicate(scopes, params)
+    row = (await uow.session.execute(text(f"""
+        SELECT a.beneficiary_patient_id AS patient,a.status,a.service_id AS service FROM appointments a
+        WHERE a.tenant_id=:tenant AND a.id=:appointment AND ({scope}) AND ({_ASSIGNED})
+    """), params)).mappings().one_or_none()
+    if row is None:
+        deny()
+    return {**params, **dict(row), "scope": scope}
+
+
+async def available_clinical_encounter(principal: Principal, uow: Uow, appointment_id: UUID) -> bool:
+    try:
+        await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+    except (HTTPException, Conflict) as exc:
+        if (isinstance(exc, HTTPException) and exc.status_code == 403) or (
+            isinstance(exc, Conflict) and exc.code == "ops_schema_unavailable"
+        ):
+            return False
+        raise
+    return True
+
+
+def _own_appointments(context: dict) -> str:
+    return f"""SELECT a.id FROM appointments a WHERE a.tenant_id=:tenant AND a.beneficiary_patient_id=:patient
+                AND ({context['scope']}) AND ({_ASSIGNED})"""
+
+
+@router.get("/{appointment_id}/clinical-encounter")
+async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow) -> dict:
+    context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+    own = _own_appointments(context)
+    notes = (await uow.session.execute(text(f"""
+        SELECT n.id,n.appointment_id,n.body,n.follow_up_date,n.created_at_utc
+        FROM encounter_clinical_notes n JOIN ({own}) own ON own.id=n.appointment_id
+        WHERE n.tenant_id=:tenant AND n.author_account_id=:author
+        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 25
+    """), context)).mappings().all()
+    history = (await uow.session.execute(text(f"""
+        SELECT sr.appointment_id,s.service_name,sr.occurred_at_utc
+        FROM service_records sr JOIN ({own}) own ON own.id=sr.appointment_id
+        JOIN services s ON s.tenant_id=sr.tenant_id AND s.id=sr.service_id
+        WHERE sr.tenant_id=:tenant AND sr.record_kind='PERFORMED'
+        ORDER BY sr.occurred_at_utc DESC,sr.id DESC LIMIT 25
+    """), context)).mappings().all()
+    courses = (await uow.session.execute(text(f"""
+        SELECT c.id,s.service_name,COUNT(*) AS related_completed_sessions,c.aggregate_version,
+          (c.status IN ('ACTIVE','REASSESSMENT_REQUIRED') AND c.service_id=:service AND EXISTS (
+            SELECT 1 FROM service_records current_record
+            WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
+              AND current_record.record_kind='PERFORMED'
+              AND NOT EXISTS (SELECT 1 FROM treatment_course_sessions taken
+                WHERE taken.tenant_id=current_record.tenant_id AND taken.service_record_id=current_record.id
+                  AND taken.status='COMPLETED')
+          )) AS can_record
+        FROM treatment_course_sessions t
+        JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
+        JOIN ({own}) own ON own.id=sr.appointment_id
+        JOIN treatment_courses c ON c.tenant_id=t.tenant_id AND c.id=t.course_id
+        JOIN services s ON s.tenant_id=c.tenant_id AND s.id=c.service_id
+        WHERE t.tenant_id=:tenant AND t.status='COMPLETED'
+        GROUP BY c.id,s.service_name ORDER BY s.service_name,c.id LIMIT 25
+    """), context)).mappings().all()
+    return {"notes": [dict(row) for row in notes], "history": [dict(row) for row in history],
+            "courses": [dict(row) for row in courses]}
+
+
+@router.post("/{appointment_id}/clinical-encounter/notes")
+async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principal: Principal, uow: Uow,
+                            idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> dict:
+    await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+    context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
+    note = (body.body or "").strip() or None
+    if note is None and body.follow_up_date is None:
+        raise ValidationFailed("A note or a follow-up date is required", code="clinical_note_required")
+
+    async def record() -> dict:
+        await uow.session.execute(text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"), context)
+        checked = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
+        if checked["status"] not in {"CHECKED_IN", "COMPLETED"}:
+            raise Conflict("Clinical notes require an arrived or completed appointment", code="clinical_encounter_not_started")
+        note_id = new_uuid7()
+        await uow.session.execute(text("""
+            INSERT INTO encounter_clinical_notes (id,tenant_id,appointment_id,author_account_id,body,follow_up_date,created_at_utc)
+            VALUES (:id,:tenant,:appointment,:author,:body,:follow,now())
+        """), {**checked,"id":note_id,"body":note,"follow":body.follow_up_date})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=checked["tenant"], actor_type="USER_ACCOUNT", actor_id=checked["author"],
+            operation="appointment.clinical_note_added", target_type="appointment", target_id=appointment_id,
+            details={"id":str(note_id),"has_follow_up":body.follow_up_date is not None},
+        )
+        return {"id":str(note_id)}
+
+    result, replayed = await run_idempotent(uow, tenant_id=context["tenant"], principal_id=context["author"],
+        scope=f"appointment.clinical_note:{appointment_id}", key=validate_key(idempotency_key),
+        request_payload=body.model_dump(mode="json"), action=record)
+    return {**result,"replayed":replayed}
+
+
+@router.post("/{appointment_id}/clinical-encounter/session")
+async def record_clinical_session(appointment_id: UUID, body: ClinicalSessionIn, principal: Principal, uow: Uow,
+                                 idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> dict:
+    view = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+    await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
+    key = validate_key(idempotency_key)
+
+    async def record() -> dict:
+        await uow.session.execute(text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"), view)
+        context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
+        if context["status"] != "COMPLETED":
+            raise Conflict("Complete the encounter before recording the course session", code="clinical_encounter_not_started")
+        own = _own_appointments(context)
+        evidence = await uow.session.scalar(text(f"""
+            SELECT current_record.id FROM service_records current_record
+            WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
+              AND current_record.record_kind='PERFORMED'
+              AND EXISTS (
+                SELECT 1 FROM treatment_courses c JOIN treatment_course_sessions t
+                  ON t.tenant_id=c.tenant_id AND t.course_id=c.id AND t.status='COMPLETED'
+                JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
+                JOIN ({own}) own ON own.id=sr.appointment_id
+                WHERE c.tenant_id=:tenant AND c.id=:course AND c.patient_id=:patient AND c.service_id=:service
+              )
+        """), {**context, "course": body.course_id})
+        if evidence is None:
+            deny()
+        completed = await TreatmentCourseService(uow.session).record_session_completion(
+            tenant_id=context["tenant"], course_id=body.course_id, service_record_id=evidence,
+            appointment_id=appointment_id, idempotency_key=f"encounter:{appointment_id}:{key}",
+            expected_version=body.expected_version,
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=context["tenant"], actor_type="USER_ACCOUNT", actor_id=context["author"],
+            operation="appointment.clinical_session_added", target_type="appointment", target_id=appointment_id,
+            details={"session_id":str(completed.session_id),"course_id":str(completed.course_id)},
+        )
+        return {"id":str(completed.session_id),"next_suggested_date":completed.suggested_date_tehran.isoformat()}
+
+    result, replayed = await run_idempotent(uow, tenant_id=view["tenant"], principal_id=view["author"],
+        scope=f"appointment.clinical_session:{appointment_id}", key=key,
+        request_payload=body.model_dump(mode="json"), action=record)
+    return {**result,"replayed":replayed}

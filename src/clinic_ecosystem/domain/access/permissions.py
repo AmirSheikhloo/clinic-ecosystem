@@ -62,6 +62,8 @@ FINANCE_SUMMARY = "BETA02_FINANCE_SUMMARY"
 PRACTITIONER_SHARE_CONFIGURE = "BETA02_PRACTITIONER_SHARE_CONFIGURE"
 PRACTITIONER_SHARE_REPORT = "BETA02_PRACTITIONER_SHARE_REPORT"
 PRACTITIONER_SHARE_VIEW_OWN = "BETA02_PRACTITIONER_SHARE_VIEW_OWN"
+PRACTITIONER_CLINICAL_VIEW = "BETA02_PRACTITIONER_CLINICAL_VIEW"
+PRACTITIONER_CLINICAL_WRITE = "BETA02_PRACTITIONER_CLINICAL_WRITE"
 WAITLIST_VIEW = "BETA02_WAITLIST_VIEW"
 WAITLIST_CONVERT = "BETA02_WAITLIST_CONVERT"
 WAITLIST_MANAGE = "BETA02_WAITLIST_MANAGE"
@@ -142,6 +144,8 @@ _DEFS: tuple[PermissionDefinition, ...] = (
     PermissionDefinition(PRACTITIONER_SHARE_CONFIGURE, "finance", "تنظیم سهم درمانگران", "Configure versioned practitioner share rules"),
     PermissionDefinition(PRACTITIONER_SHARE_REPORT, "finance", "گزارش سهم درمانگران", "Report recorded practitioner shares"),
     PermissionDefinition(PRACTITIONER_SHARE_VIEW_OWN, "finance", "مشاهدهٔ سهم شخصی", "View recorded shares for the authenticated practitioner's profile"),
+    PermissionDefinition(PRACTITIONER_CLINICAL_VIEW, "courses", "مشاهدهٔ پروندهٔ مرتبط درمانگر", "View own assigned clinical encounters"),
+    PermissionDefinition(PRACTITIONER_CLINICAL_WRITE, "courses", "ثبت یادداشت و پیگیری درمانگر", "Append notes for assigned encounters"),
     PermissionDefinition(WAITLIST_VIEW, "waitlist", "مشاهده لیست انتظار", "View physical wait and future waitlist"),
     PermissionDefinition(WAITLIST_CONVERT, "waitlist", "تبدیل درخواست به نوبت", "Book from an open waitlist entry"),
     PermissionDefinition(WAITLIST_MANAGE, "waitlist", "مدیریت لیست انتظار", "Create/update waitlist entries"),

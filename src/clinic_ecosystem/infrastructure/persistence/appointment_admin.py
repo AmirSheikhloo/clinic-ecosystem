@@ -55,7 +55,8 @@ class SqlAppointmentAdmin:
                    to_regclass('public.invoice_lines') IS NOT NULL AS invoice,
                    to_regclass('public.treatment_course_sessions') IS NOT NULL AS course,
                    to_regclass('public.stock_movements') IS NOT NULL AS stock,
-                   to_regclass('public.revenue_share_allocations') IS NOT NULL AS share
+                   to_regclass('public.revenue_share_allocations') IS NOT NULL AS share,
+                   to_regclass('public.encounter_clinical_notes') IS NOT NULL AS clinical
         """))).mappings().one()
         tests = {
             "arrival": "SELECT 1 FROM appointment_arrival_facts WHERE tenant_id=:tenant AND appointment_id=:appt",
@@ -69,6 +70,7 @@ class SqlAppointmentAdmin:
                 AND (appointment_id=:appt OR service_record_id IN (SELECT id FROM records))""",
             "share": """SELECT 1 FROM revenue_share_allocations WHERE tenant_id=:tenant
                 AND invoice_line_id IN (SELECT id FROM lines WHERE status IN ('POSTED','VOIDED'))""",
+            "clinical": "SELECT 1 FROM encounter_clinical_notes WHERE tenant_id=:tenant AND appointment_id=:appt",
         }
         enabled = {**ready, "posted_charge": ready["invoice"], "share": ready["share"] and ready["invoice"]}
         columns = ", ".join(

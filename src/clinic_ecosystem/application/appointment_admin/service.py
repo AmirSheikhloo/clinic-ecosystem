@@ -242,7 +242,7 @@ class AppointmentLifecycleService:
         if target_status == "NO_SHOW" and now < appointment["scheduled_start_at_utc"]:
             return "no_show_before_start"
         if target_status != "COMPLETED" and (
-            facts["course"] or facts["stock"] or facts["share"]
+            facts["course"] or facts["stock"] or facts["share"] or facts["clinical"]
             or (facts["performed"] and facts["posted_charge"])
         ):
             return "correction_linked_facts_require_review"

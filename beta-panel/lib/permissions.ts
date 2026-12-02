@@ -52,6 +52,7 @@ export const P = {
   departmentsView: "BETA02_DEPARTMENTS_VIEW",
   departmentsManage: "BETA02_DEPARTMENTS_MANAGE",
   workingHoursManage: "BETA02_WORKING_HOURS_MANAGE",
+  practitionerClinicalWrite: "BETA02_PRACTITIONER_CLINICAL_WRITE",
   eligibilityManage: "BETA02_ELIGIBILITY_MANAGE",
   onlineClosureManage: "BETA02_ONLINE_CLOSURE_MANAGE",
   cashierShiftManage: "BETA02_CASHIER_SHIFT_MANAGE",

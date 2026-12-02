@@ -27,6 +27,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_uow,
 )
 from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
+from clinic_ecosystem.presentation.http.clinical_encounters import available_clinical_encounter
 
 router = APIRouter(prefix="/api/v1/appointments", tags=["appointment-admin"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
@@ -465,6 +466,8 @@ async def appointment_details(
             for r in requirements
         ],
         "missing_required_resources": missing_required,
+        "can_view_clinical_encounter": perm.PRACTITIONER_CLINICAL_VIEW in granted and
+            await available_clinical_encounter(principal,uow,appointment_id),
         "can_cancel": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
             and perm.APPOINTMENTS_CANCEL in allowed_actions,
         "can_reschedule": manual and status_now == "CONFIRMED"

@@ -227,7 +227,8 @@ def test_practitioner_schedule_and_history_require_every_allocated_practitioner(
             await conn.execute("SET ROLE db_migrator")
             await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(tenant))
             for permission in (perm.APPOINTMENTS_LIST, perm.APPOINTMENTS_VIEW_DETAILS,
-                               perm.PATIENTS_VIEW_PROFILE, perm.PATIENTS_VIEW_HISTORY):
+                               perm.PATIENTS_VIEW_PROFILE, perm.PATIENTS_VIEW_HISTORY,
+                               perm.PRACTITIONER_CLINICAL_VIEW, perm.PRACTITIONER_CLINICAL_WRITE):
                 await replace_scope(conn, tenant=tenant, role=ops.seed.role_manager_id,
                     permission=permission, actor=ops.seed.owner_account_id, service=service, provider=own)
         finally:
@@ -257,5 +258,63 @@ def test_practitioner_schedule_and_history_require_every_allocated_practitioner(
     assert history.json()["total"] == 1 and history.json()["items"][0]["appointment_id"] == booked[0]
     assert client.get(f"/api/v1/patients/{seed.patient_a_id}", headers=practitioner).status_code == 403
     assert client.get(f"/api/v1/appointments/{booked[-1]}", headers=practitioner).status_code == 404
+    own_encounter = f"/api/v1/appointments/{booked[0]}/clinical-encounter"
+    assert client.get(own_encounter, headers=owner).status_code == 403
+    assert client.get(f"/api/v1/appointments/{booked[1]}/clinical-encounter", headers=practitioner).status_code == 403
+    assert client.get(f"/api/v1/appointments/{booked[2]}/clinical-encounter", headers=practitioner).status_code == 403
+    assert client.get(f"/api/v1/appointments/{booked[0]}", headers=practitioner).json()["can_view_clinical_encounter"]
+    body = {"body":"Synthetic private clinical action", "follow_up_date":(day+timedelta(days=7)).date().isoformat()}
+    note_headers = {**practitioner, "Idempotency-Key":str(uuid4())}
+    assert client.post(own_encounter+"/notes", headers=note_headers, json=body).status_code == 409
+    for appointment_id in booked:
+        assert _post(ops, owner, appointment_id, "check-in", _version(ops, owner, appointment_id)).status_code == 200
+        assert _post(ops, owner, appointment_id, "complete", _version(ops, owner, appointment_id)).status_code == 200
+    saved = client.post(own_encounter+"/notes", headers=note_headers, json=body)
+    assert saved.status_code == 200, saved.text
+    replay = client.post(own_encounter+"/notes", headers=note_headers, json=body)
+    assert replay.json() == {**saved.json(), "replayed":True}
+    clinical = client.get(own_encounter, headers=practitioner)
+    assert clinical.status_code == 200, clinical.text
+    result = clinical.json()
+    assert [row["appointment_id"] for row in result["history"]] == booked[:1]
+    assert len(result["notes"]) == 1 and result["notes"][0]["body"] == body["body"]
+    assert result["notes"][0]["follow_up_date"] == body["follow_up_date"]
+    assert body["body"] not in client.get(f"/api/v1/patients/{seed.patient_a_id}/notes", headers=owner).text
+    course = client.post("/api/v1/courses/enroll", headers={**owner,"Idempotency-Key":str(uuid4())}, json={
+        "patient_id": str(seed.patient_a_id), "service_id": str(service), "planned_sessions": 4,
+        "interval_kind": "FIXED_DAYS", "interval_value": 7,
+    })
+    assert course.status_code == 200, course.text
+    course_id = course.json()["id"]
+    sessions = f"/api/v1/courses/{course_id}/sessions"
+    for appointment_id in booked[:2]:
+        existing = client.get(sessions, headers=owner).json()
+        evidence = next(row for row in existing["candidates"] if row["appointment_id"] == appointment_id)
+        recorded = client.post(sessions+"/complete", headers={**owner,"If-Match":str(existing["aggregate_version"])},
+            json={"service_record_id":evidence["id"],"idempotency_key":str(uuid4())})
+        assert recorded.status_code == 200, recorded.text
+    progress = client.get(own_encounter, headers=practitioner).json()["courses"]
+    assert len(progress) == 1 and progress[0]["related_completed_sessions"] == 1
+    start = day + timedelta(hours=12)
+    next_booking = client.post("/api/v1/appointments", headers={**owner,"Idempotency-Key":str(uuid4())}, json={
+        "beneficiary_patient_id":str(seed.patient_a_id), "service_id":str(service), "resource_ids":[str(own)],
+        "start_at_utc":start.isoformat(), "end_at_utc":(start+timedelta(minutes=30)).isoformat(),
+    })
+    assert next_booking.status_code == 200, next_booking.text
+    next_id = next_booking.json()["appointment_id"]
+    for action in ("check-in","complete"):
+        assert _post(ops,owner,next_id,action,_version(ops,owner,next_id)).status_code == 200
+    next_route = f"/api/v1/appointments/{next_id}/clinical-encounter"
+    candidate = client.get(next_route,headers=practitioner).json()["courses"][0]
+    assert candidate["can_record"] is True
+    session_key = {**practitioner,"Idempotency-Key":str(uuid4())}
+    request = {"course_id":course_id,"expected_version":candidate["aggregate_version"]}
+    assert client.post(next_route+"/session",headers=session_key,json={**request,"course_id":str(uuid4())}).status_code == 403
+    recorded = client.post(next_route+"/session",headers=session_key,json=request)
+    assert recorded.status_code == 200, recorded.text
+    replay = client.post(next_route+"/session",headers=session_key,json=request)
+    assert replay.json() == {**recorded.json(),"replayed":True}
+    updated = client.get(next_route,headers=practitioner).json()["courses"][0]
+    assert updated["related_completed_sessions"] == 2 and updated["can_record"] is False
 
 

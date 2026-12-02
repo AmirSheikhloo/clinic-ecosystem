@@ -373,7 +373,8 @@ async def practitioner_mapping_options(principal: Principal, uow: Uow) -> dict:
     staff = (await uow.session.execute(text("""
         SELECT s.id, concat_ws(' ', p.first_name,p.last_name) AS label FROM staff_profiles s
         JOIN tenant_persons p ON p.tenant_id=s.tenant_id AND p.id=s.person_id
-        WHERE s.tenant_id=:tenant AND s.is_active AND s.staff_kind='PRACTITIONER'
+        WHERE s.tenant_id=:tenant AND s.is_active
+          AND s.staff_kind IN ('DOCTOR','SPECIALIST','PRACTITIONER','MULTI_PRACTITIONER')
           AND NOT EXISTS (SELECT 1 FROM staff_practitioner_resources m WHERE m.tenant_id=s.tenant_id AND m.staff_profile_id=s.id)
         ORDER BY label,s.id
     """), params)).mappings().all()
@@ -398,7 +399,8 @@ async def connect_practitioner_resource(principal: Principal, uow: Uow, body: Pr
         SELECT :id,s.tenant_id,s.id,r.id,true,now(),now()
         FROM staff_profiles s JOIN bookable_resources r ON r.tenant_id=s.tenant_id
         WHERE s.tenant_id=:tenant AND s.id=:staff AND r.id=:resource AND s.is_active AND r.is_active
-          AND s.staff_kind='PRACTITIONER' AND r.resource_type='PRACTITIONER'
+          AND s.staff_kind IN ('DOCTOR','SPECIALIST','PRACTITIONER','MULTI_PRACTITIONER')
+          AND r.resource_type='PRACTITIONER'
         ON CONFLICT DO NOTHING RETURNING id
     """), {"id":new_uuid7(),"tenant":tenant,"staff":body.staff_profile_id,"resource":body.resource_id})
     if link_id is None:

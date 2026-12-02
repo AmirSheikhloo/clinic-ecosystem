@@ -15,6 +15,7 @@ import { formatCount } from "@/lib/format/numbers";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { RoleFormDialog } from "./RoleFormDialog";
+import { PermissionScopesDialog } from "./PermissionScopesDialog";
 import type { PermissionCatalog, RoleRow } from "./types";
 
 export function RolesTab() {
@@ -22,6 +23,7 @@ export function RolesTab() {
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [editing, setEditing] = useState<RoleRow | "new" | null>(null);
+  const [scopeRole, setScopeRole] = useState<RoleRow | null>(null);
   const [deleting, setDeleting] = useState<RoleRow | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const roles = useApiQuery<{ items: RoleRow[] }>("/api/v1/access/roles", "بارگذاری نقش‌ها ناموفق بود", refresh);
@@ -67,6 +69,7 @@ export function RolesTab() {
                   canManage ? (
                     <span className="inline-flex justify-end gap-1">
                       <Button variant="subtle" size="sm" onClick={() => setEditing(r)} data-testid="role-edit">مجوزها</Button>
+                      {!r.is_system_defined ? <Button variant="ghost" size="sm" onClick={() => setScopeRole(r)} data-testid="role-scopes">محدودهٔ دسترسی</Button> : null}
                       {!r.is_system_defined && r.member_count === 0 ? (
                         <Button variant="danger" size="sm" onClick={() => { setDeleteError(null); setDeleting(r); }} data-testid="role-delete">حذف</Button>
                       ) : null}
@@ -105,6 +108,8 @@ export function RolesTab() {
           {deleteError ? <Alert>{deleteError}</Alert> : null}
         </ConfirmDialog>
       ) : null}
+      {scopeRole && catalog.data ? <PermissionScopesDialog role={scopeRole} catalog={catalog.data.items}
+        onClose={() => setScopeRole(null)} onSaved={reloadSession} /> : null}
     </div>
   );
 }

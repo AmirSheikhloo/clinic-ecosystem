@@ -16,6 +16,7 @@ from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.access.permissions import PERMISSION_CATALOG
 from clinic_ecosystem.domain.access.rules import GOVERNANCE_ROLES
 from clinic_ecosystem.infrastructure.persistence.access_admin import SqlAccessAdmin
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
@@ -178,11 +179,18 @@ async def effective_permissions(account_id: UUID, principal: Principal, uow: Uow
     grouped: dict[str, list[str]] = {}
     for row in await admin.account_permissions(tenant_id=tenant_id, account_id=account_id):
         grouped.setdefault(row["permission_code"], []).append(row["role_code"])
+    permission_service = SqlPermissionService(uow.session)
+    items = []
+    for code, roles in sorted(grouped.items()):
+        effective = await permission_service.permission_scopes(
+            tenant_id=tenant_id, principal_id=account_id, permission_code=code,
+        )
+        scopes = [{"scope_mode":row.scope_mode,"department_id":row.department_id,"service_id":row.service_id,
+                   "provider_resource_id":row.provider_resource_id} for row in effective]
+        items.append({"permission_code":code,"via_roles":roles,"scopes":scopes})
     return {
         "account_id": str(account_id),
-        "items": [
-            {"permission_code": code, "via_roles": roles} for code, roles in sorted(grouped.items())
-        ],
+        "items": items,
     }
 
 

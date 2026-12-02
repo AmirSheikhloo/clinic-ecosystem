@@ -32,6 +32,8 @@ from clinic_ecosystem.presentation.http import practitioner_shares as practition
 from clinic_ecosystem.presentation.http import historical as historical_routes
 from clinic_ecosystem.presentation.http import ops_management as ops_management_routes
 from clinic_ecosystem.presentation.http import working_hours as working_hours_routes
+from clinic_ecosystem.presentation.http import clinical_encounters as clinical_encounter_routes
+from clinic_ecosystem.presentation.http import access_scopes as access_scopes_routes
 from clinic_ecosystem.presentation.http import notifications as notifications_routes
 from clinic_ecosystem.presentation.http import overview as overview_routes
 from clinic_ecosystem.presentation.http import patient_ops as patient_ops_routes
@@ -136,6 +138,7 @@ def create_app(
     app.include_router(patient_insurance_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(access_routes.router)
+    app.include_router(access_scopes_routes.router)
     app.include_router(audit_routes.router)
     app.include_router(overview_routes.router)
     app.include_router(notifications_routes.router)
@@ -147,6 +150,7 @@ def create_app(
     app.include_router(waitlist_routes.router)
     app.include_router(ops_management_routes.router)
     app.include_router(working_hours_routes.router)
+    app.include_router(clinical_encounter_routes.router)
     app.include_router(patient_ops_routes.router)
     app.include_router(historical_routes.router)
     app.include_router(treatment_courses_routes.router)
