@@ -81,6 +81,12 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const download = await downloadWait;
   expect(download.suggestedFilename()).toBe("practitioner-shares-irr.csv");
   expect(await readFile(await download.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  await page.getByTestId("share-realizations-toggle").click();
+  const reversal = page.getByTestId("share-realization-event").filter({hasText:"برگشت تخصیص"});
+  await expect(reversal).toContainText("2,250,000");
+  await reversal.getByText("مبنای محاسبه و منبع").click();
+  await expect(reversal).toContainText("قاعدهٔ نسخه 1");
+  await page.screenshot({path:test.info().outputPath("round3-commission-realization-events.png")});
   await page.goto(`/finance?patient=${patient?.patient_profile_id}`);
   await page.getByTestId("finance-open-invoice").click();
   await page.getByTestId("invoice-notes-toggle").click();

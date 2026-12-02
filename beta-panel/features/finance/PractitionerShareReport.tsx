@@ -18,6 +18,7 @@ import { tehranTodayYmd } from "@/lib/tehran";
 import { useApiQuery } from "@/lib/use-api-query";
 import { customFinancePeriodBounds, financePeriodBounds } from "./finance-period";
 import { download, printReport } from "./FinancePerformance";
+import { RealizationMovements } from "./RealizationMovements";
 
 type ShareRow = {staff_profile_id:string;staff_name:string;service_id:string|null;service_name:string|null;
   department_id:string|null;department_name:string|null;gross_share_irr:string;adjustment_irr:string;net_share_irr:string};
@@ -42,13 +43,15 @@ export function PractitionerShareReport() {
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
   const bounds = days === "custom" ? customFinancePeriodBounds(start,end) : financePeriodBounds(end,Number(days) as 1|7|30);
+  const filters = {
+    start_at_utc:bounds?.start,end_at_utc:bounds?.end,staff_id:manager ? staff || undefined : undefined,
+    service_id:service || undefined,department_id:department || undefined,own:manager ? undefined : "true",
+  };
   const services = useApiQuery<{items:CatalogService[]}|CatalogService[]>(allowed && can(P.catalogServicesRead) ? "/api/v1/catalog/services" : null,"بارگذاری خدمات ناموفق بود");
   const departments = useApiQuery<{items:{id:string;department_name:string}[]}>(allowed && (can(P.departmentsView)||can(P.departmentsManage)) ? "/api/v1/ops/departments" : null,"بارگذاری بخش‌ها ناموفق بود");
   const staffQuery = useApiQuery<{items:{staff_profile_id:string;first_name:string;last_name:string;staff_kind:string}[]}>(manager && can(P.staffView) ? "/api/v1/staff?limit=100" : null,"بارگذاری درمانگران ناموفق بود");
   const report = useApiQuery<{items:ShareRow[];has_more:boolean}>(status === "ready" && allowed && bounds
-    ? "/api/v1/finance/practitioner-shares/recorded"+buildQuery({start_at_utc:bounds.start,end_at_utc:bounds.end,
-      staff_id:manager ? staff || undefined : undefined,service_id:service || undefined,
-      department_id:department || undefined,own:manager ? undefined : "true",limit:LIMIT,offset}) : null,"بارگذاری گزارش سهم ناموفق بود");
+    ? "/api/v1/finance/practitioner-shares/recorded"+buildQuery({...filters,limit:LIMIT,offset}) : null,"بارگذاری گزارش سهم ناموفق بود");
   if (status === "loading") return <PageSkeleton/>;
   if (!allowed) return <AccessDenied what="گزارش سهم درمانگران"/>;
 
@@ -99,5 +102,7 @@ export function PractitionerShareReport() {
         <Button size="sm" variant="ghost" disabled={!report.data.has_more} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>
       </div> : null}
     </section> : null}
+    {bounds ? <RealizationMovements key={buildQuery(filters)} filters={filters}
+      period={`${formatJalaliFromTehranYmd(bounds.firstDay)} تا ${formatJalaliFromTehranYmd(end)}`} /> : null}
   </main>;
 }

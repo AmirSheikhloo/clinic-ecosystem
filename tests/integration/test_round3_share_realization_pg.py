@@ -1,6 +1,7 @@
 """PostgreSQL 15 evidence for commission realization against actual clinic ledger operations."""
 
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
@@ -137,6 +138,18 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     })
     assert report.status_code == 200, report.text
     assert report.json()["range_net_irr"] == str(contract * 3 // 4)
+    movements = client.get(SHARES+"/realizations", headers=owner, params={
+        "staff_id":staff_id,"start_at_utc":start.isoformat(),
+        "end_at_utc":(start+timedelta(minutes=10)).isoformat(),
+    })
+    assert movements.status_code==200,movements.text
+    latest = movements.json()["items"][0]
+    assert latest["source_kind"]=="REVERSE"
+    assert latest["rule_version"]==rule_version and latest["discount_policy"]==policy
+    assert (latest["tariff_irr"],latest["discount_irr"],latest["collected_irr"])==("10000000","2000000","6000000")
+    assert (latest["realized_irr"],latest["delta_irr"],latest["clinic_remainder_irr"])==(
+        str(contract*3//4),str(-(contract//4)),str(6_000_000-contract*3//4),
+    )
     refund(second, 2_000_000)
     refund(before_service, 4_000_000)
     rows = events()
@@ -145,3 +158,67 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     assert {(row["contractual_irr"],row["version"],row["discount_policy"]) for row in rows} == {
         (contract, rule_version, policy)
     }
+
+
+@pytest.mark.parametrize(("payable", "expected"), [(3,200),(0,409)])
+def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(ops,clinic,payable,expected):
+    resource,staff=clinic
+    owner,client=ops.owner(),ops.client
+    seed=ops.seed.base
+    rule_url=f"{SHARES}/staff/{staff}/rules"
+    versions=client.get(rule_url,headers=owner).json()["items"]
+    version=versions[0]["version"] if versions else 0
+    rule=client.put(rule_url,headers=owner,json={
+        "rule_kind":"FIXED_IRR","rule_value":1,"discount_policy":"CLINIC_FUNDED","expected_version":version,
+    })
+    assert rule.status_code==200,rule.text
+
+    def post(path,body=None,*,version=None,code=200):
+        headers={**owner,"Idempotency-Key":str(uuid4())}
+        if version is not None:
+            headers["If-Match"]=str(version)
+        response=client.post(path,headers=headers,json=body)
+        assert response.status_code==code,response.text
+        return response.json()
+
+    slot=datetime.now(timezone.utc)+timedelta(days=5,hours=payable)
+    appointment=post("/api/v1/appointments",{
+        "beneficiary_patient_id":str(seed.patient_a_id),"service_id":str(seed.service_no_req_id),
+        "resource_ids":[resource],"start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat(),
+    })["appointment_id"]
+    draft=post(FINANCE+"/invoices/draft",{
+        "patient_id":str(seed.patient_a_id),"lines":[{
+            "line_kind":"SERVICE","description":"Synthetic rounding","code":"ROUND-IRR",
+            "unit_price_irr":3,"discount_amount":3-payable,"service_id":str(seed.service_no_req_id),
+            "appointment_id":appointment,
+        }],
+    })["id"]
+    invoice=f"{FINANCE}/invoices/{draft}"
+    post(invoice+"/post",{"expected_version":1})
+    route=f"/api/v1/appointments/{appointment}"
+    original=client.get(route,headers=owner).json()
+    checked=post(route+"/check-in",version=original["aggregate_version"])
+    result=post(route+"/complete",version=checked["aggregate_version"],code=expected)
+    if not payable:
+        assert result["error"]=="share_financial_review_required"
+        assert client.get(route,headers=owner).json()["status"]=="CHECKED_IN"
+        assert not ops.admin_query(
+            "SELECT id FROM service_records WHERE appointment_id=$1",UUID(appointment),
+        )
+        return
+    line=client.get(invoice,headers=owner).json()["lines"][0]["id"]
+
+    def receipt(_):
+        return post(FINANCE+"/receipts",{
+            "invoice_id":draft,"amount_irr":1,"payment_method":"CASH",
+            "allocations":[{"invoice_line_id":line,"amount_irr":1}],
+        })
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        ids={result["id"] for result in pool.map(receipt,range(3))}
+    assert len(ids)==3
+    events=ops.admin_query("""
+        SELECT collected_irr,cumulative_irr,delta_irr FROM revenue_share_realization_events
+        WHERE invoice_line_id=$1 ORDER BY position
+    """, UUID(line))
+    assert [tuple(row) for row in events]==[(0,0,0),(1,0,0),(2,1,1),(3,1,0)]
