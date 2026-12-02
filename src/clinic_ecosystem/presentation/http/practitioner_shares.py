@@ -27,6 +27,7 @@ class RuleIn(BaseModel):
     service_id: UUID | None = None
     rule_kind: Literal["PERCENT_BPS", "FIXED_IRR"]
     rule_value: int = Field(strict=True, ge=0, le=9_223_372_036_854_775_807)
+    discount_policy: Literal["AFFECTS_SHARE", "CLINIC_FUNDED"] = "AFFECTS_SHARE"
     is_active: bool = True
     expected_version: int = Field(ge=0, lt=2_147_483_647)
 
@@ -54,7 +55,7 @@ async def list_rules(principal: Principal, uow: Uow, staff_id: UUID, service_id:
     params = await _rule_context(principal, uow, staff_id)
     rows = (await uow.session.execute(text("""
         SELECT DISTINCT ON (r.service_id) r.service_id, s.service_name, r.version, r.rule_kind,
-          r.rule_value::text, r.is_active, r.created_at_utc
+          r.rule_value::text, r.discount_policy, r.is_active, r.created_at_utc
         FROM practitioner_share_rule_versions r
         LEFT JOIN services s ON s.tenant_id=r.tenant_id AND s.id=r.service_id
         WHERE r.tenant_id=:tenant AND r.staff_profile_id=:staff
@@ -72,7 +73,7 @@ async def rule_history(
 ) -> dict:
     params = await _rule_context(principal, uow, staff_id)
     rows = (await uow.session.execute(text("""
-        SELECT version, rule_kind, rule_value::text, is_active, created_by_user_id, created_at_utc
+        SELECT version, rule_kind, rule_value::text, discount_policy, is_active, created_by_user_id, created_at_utc
         FROM practitioner_share_rule_versions
         WHERE tenant_id=:tenant AND staff_profile_id=:staff
           AND service_id IS NOT DISTINCT FROM CAST(:service AS uuid)
@@ -103,7 +104,7 @@ async def save_rule(principal: Principal, uow: Uow, staff_id: UUID, body: RuleIn
     await uow.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key})
     require_object_scope(await load_scopes(principal, uow, perm.PRACTITIONER_SHARE_CONFIGURE))
     previous = (await uow.session.execute(text("""
-        SELECT version, rule_kind, rule_value, is_active FROM practitioner_share_rule_versions
+        SELECT version, rule_kind, rule_value, discount_policy, is_active FROM practitioner_share_rule_versions
         WHERE tenant_id=:tenant AND staff_profile_id=:staff
           AND service_id IS NOT DISTINCT FROM CAST(:service AS uuid)
         ORDER BY version DESC LIMIT 1
@@ -113,23 +114,25 @@ async def save_rule(principal: Principal, uow: Uow, staff_id: UUID, body: RuleIn
         raise PreconditionFailed("Share rule was changed", extra={"current_version": current_version})
     if not body.is_active and previous is None:
         raise ValidationFailed("No rule exists to deactivate", code="share_rule_invalid")
-    values = (body.rule_kind, body.rule_value, body.is_active)
-    if previous and tuple(previous[name] for name in ("rule_kind", "rule_value", "is_active")) == values:
+    values = (body.rule_kind, body.rule_value, body.discount_policy, body.is_active)
+    if previous and tuple(previous[name] for name in ("rule_kind", "rule_value", "discount_policy", "is_active")) == values:
         return {"version": current_version}
 
     rule_id = new_uuid7()
     version = current_version + 1
     await uow.session.execute(text("""
         INSERT INTO practitioner_share_rule_versions (id,tenant_id,staff_profile_id,service_id,version,
-          rule_kind,rule_value,is_active,created_by_user_id,created_at_utc)
-        VALUES (:id,:tenant,:staff,:service,:version,:kind,:value,:active,:actor,now())
+          rule_kind,rule_value,discount_policy,is_active,created_by_user_id,created_at_utc)
+        VALUES (:id,:tenant,:staff,:service,:version,:kind,:value,:discount_policy,:active,:actor,clock_timestamp())
     """), {**params, "id": rule_id, "version": version, "kind": body.rule_kind,
-            "value": body.rule_value, "active": body.is_active, "actor": principal.account.id})
+            "value": body.rule_value, "discount_policy": body.discount_policy,
+            "active": body.is_active, "actor": principal.account.id})
     await SqlAuditStore(uow.session).append(
         tenant_id=params["tenant"], actor_type="USER_ACCOUNT", actor_id=principal.account.id,
         operation="finance.practitioner_share_rule_saved", target_type="practitioner_share_rule", target_id=rule_id,
         details={"staff_profile_id": str(staff_id), "service_id": str(body.service_id) if body.service_id else None,
-                 "version": version, "rule_kind": body.rule_kind, "rule_value": body.rule_value, "is_active": body.is_active},
+                 "version": version, "rule_kind": body.rule_kind, "rule_value": body.rule_value,
+                 "discount_policy": body.discount_policy, "is_active": body.is_active},
     )
     await uow.commit()
     return {"version": version}

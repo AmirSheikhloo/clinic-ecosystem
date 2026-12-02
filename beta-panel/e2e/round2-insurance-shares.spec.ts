@@ -29,10 +29,15 @@ test("manager saves percentage and fixed service rules with exact previews", asy
   await page.getByTestId("share-value").fill("200000");
   await page.getByTestId("share-sample").fill("800000");
   await expect(page.getByTestId("share-preview")).toContainText("سهم کلینیک 600,000 تومان");
+  await page.getByTestId("share-sample-discount").fill("200000");
+  await expect(page.getByTestId("share-preview")).toContainText("سهم درمانگر 150,000 تومان");
+  await choose(page, "share-discount-policy", "تخفیف فقط از سهم کلینیک کسر شود");
+  await expect(page.getByTestId("share-preview")).toContainText("سهم درمانگر 200,000 تومان");
   await page.setViewportSize({width:820,height:1100});
   await page.screenshot({path:test.info().outputPath("commission-fixed.png")});
   await page.getByTestId("share-save").click();
   await expect(page.getByTestId("effective-share-rule")).toContainText("اختصاصی خدمت");
+  await expect(page.getByTestId("share-discount-policy").getByRole("button")).toContainText("تخفیف فقط از سهم کلینیک");
   await page.getByRole("button",{name:"تاریخچهٔ قاعده"}).click();
   await expect(page.getByTestId("share-history")).toContainText("نسخه 1");
   await page.screenshot({path:test.info().outputPath("commission-rule-history.png")});

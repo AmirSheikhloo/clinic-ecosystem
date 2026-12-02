@@ -12,12 +12,18 @@ import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { useApiQuery } from "@/lib/use-api-query";
 import type { StaffRow } from "./types";
-import { parseShareValue, previewFullCollection, shareInputValue, type ShareKind } from "./practitioner-share-values";
+import {
+  parseShareValue, previewFullCollection, shareInputValue, type ShareDiscountPolicy, type ShareKind,
+} from "./practitioner-share-values";
 
 type Rule = { service_id?: string | null; service_name?: string | null; version: number;
-  rule_kind: ShareKind; rule_value: string; is_active: boolean; created_at_utc: string };
+  rule_kind: ShareKind; rule_value: string; discount_policy: ShareDiscountPolicy; is_active: boolean; created_at_utc: string };
 type Service = { id: string; service_name: string; is_active?: boolean };
 const kinds = [{ value: "PERCENT_BPS", label: "درصدی" }, { value: "FIXED_IRR", label: "مبلغ ثابت" }];
+const discountPolicies = [
+  { value: "AFFECTS_SHARE", label: "تخفیف بر سهم درمانگر هم اثر دارد" },
+  { value: "CLINIC_FUNDED", label: "تخفیف فقط از سهم کلینیک کسر شود" },
+];
 const number = new Intl.NumberFormat("en-US");
 const toman = (value: bigint) => {
   const fraction = value % BigInt(10);
@@ -68,7 +74,9 @@ export function PractitionerShareDialog({ staff, showReport, onClose }: { staff:
         {history.loading ? <p role="status" className="ds-hint">در حال دریافت تاریخچه…</p> : null}
         {history.error ? <Alert>{history.error.message}</Alert> : null}
         {history.data?.items.length === 0 ? <p className="ds-hint">سابقه‌ای ثبت نشده است.</p> : null}
-        {history.data?.items.map(rule => <p key={rule.version} className="text-sm">نسخه {rule.version} · {labelRule(rule)} · {rule.is_active ? "فعال" : "غیرفعال"} · {formatJalaliDateTime(rule.created_at_utc)}</p>)}
+        {history.data?.items.map(rule => <p key={rule.version} className="text-sm">نسخه {rule.version} · {labelRule(rule)} · {
+          discountPolicies.find(option => option.value === rule.discount_policy)?.label
+        } · {rule.is_active ? "فعال" : "غیرفعال"} · {formatJalaliDateTime(rule.created_at_utc)}</p>)}
         {history.data?.next_before_version ? <Button size="sm" variant="ghost" onClick={() => setHistoryBefore(history.data?.next_before_version ?? undefined)}>نسخه‌های قدیمی‌تر</Button> : null}
         {historyBefore ? <Button size="sm" variant="ghost" onClick={() => setHistoryBefore(undefined)}>آخرین نسخه‌ها</Button> : null}
       </div> : null}
@@ -81,19 +89,24 @@ function ShareRuleForm({ current, service, route, onSaved }: { current?: Rule; s
   const [kind, setKind] = useState<ShareKind>(current?.rule_kind ?? "PERCENT_BPS");
   const [value, setValue] = useState(current ? shareInputValue(current.rule_kind, current.rule_value) : "");
   const [sample, setSample] = useState("");
+  const [sampleDiscount, setSampleDiscount] = useState("");
+  const [discountPolicy, setDiscountPolicy] = useState<ShareDiscountPolicy>(current?.discount_policy ?? "AFFECTS_SHARE");
   const [active, setActive] = useState(current?.is_active ?? true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ok:boolean;message:string} | null>(null);
   const parsed = parseShareValue(kind, value);
-  const basis = parseShareValue("FIXED_IRR", sample);
-  const share = parsed !== null && basis !== null ? previewFullCollection(kind, parsed, basis) : null;
+  const gross = parseShareValue("FIXED_IRR", sample);
+  const discount = parseShareValue("FIXED_IRR", sampleDiscount || "0");
+  const payable = gross !== null && discount !== null ? gross - discount : null;
+  const share = parsed !== null && gross !== null && discount !== null
+    ? previewFullCollection(kind, parsed, gross, discount, discountPolicy) : null;
 
   async function save() {
     if (busy || parsed === null) return;
     setBusy(true);
     try {
       const result = await apiJson(`${route}/rules`, {method:"PUT",body:{service_id:service || null,rule_kind:kind,
-        rule_value:Number(parsed),is_active:active,expected_version:current?.version ?? 0},fallbackMessage:"ذخیرهٔ قاعده ناموفق بود"});
+        rule_value:Number(parsed),discount_policy:discountPolicy,is_active:active,expected_version:current?.version ?? 0},fallbackMessage:"ذخیرهٔ قاعده ناموفق بود"});
       if (result.ok) {
         toast.success("قاعدهٔ سهم ذخیره شد");
         onSaved();
@@ -110,15 +123,23 @@ function ShareRuleForm({ current, service, route, onSaved }: { current?: Rule; s
       <input className="ds-input mt-1" data-testid="share-value" inputMode="decimal" dir="ltr" value={value}
         onChange={event => setValue(normalizeInputDigits(event.target.value))} disabled={busy} />
     </label>
-    <label className="text-sm">وصول نمونه (تومان)
+    <SelectMenu label="اثر تخفیف" value={discountPolicy} options={discountPolicies}
+      onChange={value => setDiscountPolicy(value as ShareDiscountPolicy)} disabled={busy} testId="share-discount-policy" />
+    <label className="text-sm">تعرفهٔ نمونه (تومان)
       <input className="ds-input mt-1" data-testid="share-sample" inputMode="decimal" dir="ltr" value={sample}
         onChange={event => setSample(normalizeInputDigits(event.target.value))} />
+    </label>
+    <label className="text-sm">تخفیف نمونه (تومان)
+      <input className="ds-input mt-1" data-testid="share-sample-discount" inputMode="decimal" dir="ltr" value={sampleDiscount}
+        onChange={event => setSampleDiscount(normalizeInputDigits(event.target.value))} />
     </label>
     {current ? <label className="flex items-center gap-2 self-center text-sm"><input type="checkbox" checked={active}
       onChange={event => setActive(event.target.checked)} disabled={busy} /> قاعده فعال باشد</label> : null}
     {sample ? <div className="space-y-1 sm:col-span-2" data-testid="share-preview">
       <p className="ds-hint">نمونهٔ فرضی وصول کامل، بدون ذی‌نفع دیگر</p>
-      {parsed !== null && basis !== null && share !== null && active ? <p className="tabular-nums">سهم درمانگر {toman(share)} تومان · سهم کلینیک {toman(basis - share)} تومان</p>
+      {payable !== null && share !== null && active ? <p className="tabular-nums">سهم درمانگر {toman(share)} تومان · {
+        payable >= share ? `سهم کلینیک ${toman(payable - share)} تومان` : `کسری تأمین کلینیک ${toman(share - payable)} تومان`
+      }</p>
         : <p className="ds-hint">{!active ? "این قاعده غیرفعال است." : "برای ارقام فعلی، پیش‌نمایش دقیق به ریال در دسترس نیست."}</p>}
     </div> : null}
     {feedback ? <div className="sm:col-span-2"><Alert tone={feedback.ok ? "ok" : "danger"}>{feedback.message}</Alert></div> : null}

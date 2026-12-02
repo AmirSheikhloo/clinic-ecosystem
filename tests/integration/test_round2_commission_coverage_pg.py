@@ -56,6 +56,11 @@ def test_default_specific_zero_disable_history_and_stale_version(ops):
     assert history["next_before_version"] == 2
     oldest = client.get(root+"/history",headers=owner,params={"service_id":service,"before_version":2}).json()["items"]
     assert oldest[0]["rule_value"] == "2000000"
+    changed_policy = {**default, "discount_policy": "CLINIC_FUNDED", "expected_version": 1}
+    assert client.put(root+"/rules", headers=owner, json=changed_policy).json() == {"version": 2}
+    assert effective(service)["discount_policy"] == "CLINIC_FUNDED"
+    history = client.get(root+"/history", headers=owner).json()["items"]
+    assert [row["discount_policy"] for row in history] == ["CLINIC_FUNDED", "AFFECTS_SHARE"]
 
 
 def test_registered_coverage_does_not_change_checkout_amount(ops):

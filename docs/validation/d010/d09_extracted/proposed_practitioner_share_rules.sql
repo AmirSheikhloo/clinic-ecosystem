@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS public.practitioner_share_rule_versions (
   CHECK (rule_kind <> 'PERCENT_BPS' OR rule_value <= 10000)
 );
 
+ALTER TABLE public.practitioner_share_rule_versions
+  ADD COLUMN IF NOT EXISTS discount_policy text NOT NULL DEFAULT 'AFFECTS_SHARE'
+  CHECK (discount_policy IN ('AFFECTS_SHARE', 'CLINIC_FUNDED'));
+
 ALTER TABLE public.practitioner_share_rule_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.practitioner_share_rule_versions FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.practitioner_share_rule_versions FROM PUBLIC, db_app_runtime;

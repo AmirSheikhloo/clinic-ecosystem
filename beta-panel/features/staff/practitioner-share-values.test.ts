@@ -12,9 +12,21 @@ test("practitioner percentage and fixed Toman amounts convert to integer rules",
   assert.equal(shareInputValue("FIXED_IRR", "2000001"), "200000.1");
 });
 
-test("full-collection previews are exact and do not assume rounding or excess fixed share", () => {
+test("full-collection previews use exact half-up IRR and enforce the gross ceiling", () => {
   assert.equal(previewFullCollection("PERCENT_BPS", BigInt(1000), 10_000_000n), 1_000_000n);
   assert.equal(previewFullCollection("FIXED_IRR", 2_000_000n, 8_000_000n), 2_000_000n);
   assert.equal(previewFullCollection("FIXED_IRR", 2_000_000n, 1_999_999n), null);
-  assert.equal(previewFullCollection("PERCENT_BPS", BigInt(1000), BigInt(1)), null);
+  assert.equal(previewFullCollection("PERCENT_BPS", 1000n, 1n), 0n);
+  assert.equal(previewFullCollection("PERCENT_BPS", 5000n, 1n), 1n);
+});
+
+test("the approved discount examples reproduce both percentage and fixed policies", () => {
+  const gross = 10_000_000n;
+  const discount = 2_000_000n;
+  for (const [kind, value] of [["PERCENT_BPS", 3000n], ["FIXED_IRR", 3_000_000n]] as const) {
+    assert.equal(previewFullCollection(kind, value, gross, discount, "AFFECTS_SHARE"), 2_400_000n);
+    assert.equal(previewFullCollection(kind, value, gross, discount, "CLINIC_FUNDED"), 3_000_000n);
+  }
+  assert.equal(previewFullCollection("FIXED_IRR", 9_000_000n, gross, discount, "CLINIC_FUNDED"), 9_000_000n);
+  assert.equal(previewFullCollection("FIXED_IRR", 3_000_000n, gross, gross), null);
 });

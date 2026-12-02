@@ -1,6 +1,7 @@
 import { normalizeInputDigits } from "@/lib/format/digits";
 
 export type ShareKind = "PERCENT_BPS" | "FIXED_IRR";
+export type ShareDiscountPolicy = "AFFECTS_SHARE" | "CLINIC_FUNDED";
 
 function parseScaled(raw: string, digits: number): bigint | null {
   const value = normalizeInputDigits(raw).replace(/[,٬]/g, "").replace("٫", ".").trim();
@@ -22,8 +23,17 @@ export function shareInputValue(kind: ShareKind, amount: string): string {
   return `${value / divisor}${fraction ? `.${fraction}` : ""}`;
 }
 
-export function previewFullCollection(kind: ShareKind, value: bigint, collected: bigint): bigint | null {
-  if (kind === "FIXED_IRR") return value <= collected ? value : null;
-  const numerator = value * collected;
-  return numerator % BigInt(10000) === BigInt(0) ? numerator / BigInt(10000) : null;
+export function previewFullCollection(
+  kind: ShareKind,
+  value: bigint,
+  gross: bigint,
+  discount = BigInt(0),
+  policy: ShareDiscountPolicy = "AFFECTS_SHARE",
+): bigint | null {
+  const payable = gross - discount;
+  if (gross <= BigInt(0) || discount < BigInt(0) || payable <= BigInt(0)) return null;
+  if (value < BigInt(0) || value > (kind === "FIXED_IRR" ? gross : BigInt(10000))) return null;
+  const basis = policy === "AFFECTS_SHARE" ? payable : gross;
+  const denominator = kind === "FIXED_IRR" ? gross : BigInt(10000);
+  return (BigInt(2) * value * basis + denominator) / (BigInt(2) * denominator);
 }
