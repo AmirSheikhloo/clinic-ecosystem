@@ -22,6 +22,7 @@ export type DraftServiceLine = {
   key: string;
   serviceId: string;
   serviceName: string;
+  departmentId?: string;
   resourceIds: string[];
   resourceNames: string[];
   localStart: string;

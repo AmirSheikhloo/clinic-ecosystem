@@ -98,6 +98,7 @@ def canonical_group_schedule_request_object(
                     str(x) for x in line.get("acknowledged_conflict_ids", [])
                 ),
                 "client_line_id": str(line["client_line_id"]),
+                **({"department_id": line["department_id"]} if line.get("department_id") else {}),
                 "end_at_utc": line["end_at_utc"],
                 "patient_booking_note": line.get("patient_booking_note"),
                 "resource_ids": sorted(str(x) for x in line["resource_ids"]),

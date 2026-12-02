@@ -117,6 +117,40 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
     assert enabled.status_code == 200, enabled.text
     assert book(receptionist, 13, ids[0]).status_code == 200
 
+    def group(headers, key, departments, start_hour):
+        lines = []
+        for index, department in enumerate(departments):
+            start = day + timedelta(hours=start_hour + index)
+            lines.append({"client_line_id": f"department-{index}", "department_id": str(department),
+                "service_id": str(seed.service_a_id), "resource_ids": [str(seed.resource_a_id)],
+                "start_at_utc": start.isoformat(), "end_at_utc": (start + timedelta(minutes=30)).isoformat()})
+        return client.post("/api/v1/appointments/group", headers={**headers, "Idempotency-Key": key},
+            json={"beneficiary_patient_id": str(seed.patient_a_id), "lines": lines})
+
+    key = str(uuid4())
+    def count_appointments():
+        return ops.admin_query("SELECT COUNT(*) AS count FROM appointments WHERE tenant_id=$1", seed.tenant_a_id)[0]["count"]
+
+    before = count_appointments()
+    assert group(receptionist, key, ids, 15).status_code == 403
+    broken = group(owner, key, [ids[0], uuid4()], 15)
+    assert broken.status_code == 409, broken.text
+    assert broken.json()["error"] == "department_service_unavailable"
+    assert count_appointments() == before
+    created = group(owner, key, ids, 15)
+    assert created.status_code == 200, created.text
+    actual = [UUID(line["appointment_id"]) for line in created.json()["lines"]]
+    saved = ops.admin_query("""SELECT a.department_id,g.group_id,g.line_no FROM appointments a
+        JOIN reception_group_appointments g ON g.tenant_id=a.tenant_id AND g.appointment_id=a.id
+        WHERE a.id=ANY($1::uuid[]) ORDER BY g.line_no""", actual)
+    assert [row["department_id"] for row in saved] == ids
+    assert len({row["group_id"] for row in saved}) == 1
+    replay = group(owner, key, ids, 15)
+    assert replay.status_code == 200 and replay.json() == {**created.json(), "replayed": True}
+    changed = group(owner, key, ids[::-1], 15)
+    assert changed.status_code == 409, changed.text
+    assert count_appointments() == before + 2
+
 
 
 

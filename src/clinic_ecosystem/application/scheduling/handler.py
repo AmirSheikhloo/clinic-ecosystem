@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5, NAMESPACE_URL
@@ -141,7 +141,8 @@ class ScheduleAppointmentHandler:
             return result
 
     async def handle_group(
-        self, command: ScheduleAppointmentGroupCommand
+        self, command: ScheduleAppointmentGroupCommand, *,
+        after_book: Callable[[ScheduleAppointmentGroupResult], Awaitable[None]] | None = None,
     ) -> ScheduleAppointmentGroupResult:
         """Persist all group lines in one UoW; fail together on any line error."""
         if not command.lines:
@@ -181,6 +182,8 @@ class ScheduleAppointmentHandler:
 
             try:
                 result = await self._execute_group_business(uow, command)
+                if after_book is not None:
+                    await after_book(result)
             except Exception:
                 await uow.rollback()
                 raise
@@ -220,8 +223,24 @@ class ScheduleAppointmentHandler:
         audit_by_line: dict[str, list[dict[str, Any]] | None] = {}
         conflicts_by_line: dict[str, list[ConflictDisplayItem]] = {}
         self._merge_intra_group_overlaps(command, conflicts_by_line)
+        peer_ids = {self.peer_conflict_id(line.client_line_id) for line in command.lines}
+        if conflicts_by_line and not await self._permissions.principal_has(
+            tenant_id=command.tenant_id, principal_id=command.principal_id,
+            permission_code=ALLOW_MANUAL_OVERBOOKING,
+        ):
+            raise UnauthorizedScheduling(ALLOW_MANUAL_OVERBOOKING)
+        peers_by_id = {self.peer_conflict_id(line.client_line_id): line.client_line_id for line in command.lines}
+        acknowledged_peers = {}
         for line in command.lines:
-            line_cmd = self._line_to_command(command, line)
+            peer_conflicts = conflicts_by_line.pop(line.client_line_id, [])
+            expected_peers = {item.appointment_id for item in peer_conflicts}
+            supplied = set(line.acknowledged_conflict_ids)
+            if expected_peers and (not line.acknowledge_overlap or supplied & peer_ids != expected_peers):
+                conflicts_by_line[line.client_line_id] = peer_conflicts
+            elif expected_peers:
+                acknowledged_peers[line.client_line_id] = peer_conflicts
+            line_cmd = replace(self._line_to_command(command, line),
+                               acknowledged_conflict_ids=tuple(sorted(supplied - peer_ids)))
             try:
                 audit_by_line[line.client_line_id] = await self._manual_overlap_gate(
                     line_cmd, resource_ids=sorted(line.resource_ids)
@@ -251,10 +270,18 @@ class ScheduleAppointmentHandler:
                     status=persisted.status or AppointmentStatus.CONFIRMED.value,
                 )
             )
+        appointment_by_line = {line.client_line_id: line.appointment_id for line in results}
+        for line_id, conflicts in acknowledged_peers.items():
+            peer_appointments = [str(appointment_by_line[peers_by_id[item.appointment_id]]) for item in conflicts]
+            await self._audit.append(
+                tenant_id=command.tenant_id, actor_type=command.actor_type, actor_id=command.principal_id,
+                operation=ALLOW_MANUAL_OVERBOOKING, target_type="appointment", target_id=appointment_by_line[line_id],
+                details={"context": "group_peer_overlap", "conflict_appointment_ids": peer_appointments},
+            )
         return ScheduleAppointmentGroupResult(lines=results, replayed=False)
 
     @staticmethod
-    def _peer_conflict_id(peer_client_line_id: str) -> UUID:
+    def peer_conflict_id(peer_client_line_id: str) -> UUID:
         """Stable synthetic conflict id for an unpersisted peer draft line."""
         return uuid5(NAMESPACE_URL, f"clinic-ecosystem:group-peer:{peer_client_line_id}")
 
@@ -276,7 +303,7 @@ class ScheduleAppointmentHandler:
                     continue
                 # Overlap: each side must ack the peer as a conflict snapshot.
                 for owner, peer in ((left, right), (right, left)):
-                    peer_id = self._peer_conflict_id(peer.client_line_id)
+                    peer_id = self.peer_conflict_id(peer.client_line_id)
                     item = ConflictDisplayItem(
                         appointment_id=peer_id,
                         display_safe_patient_name=f"ردیف صف پذیرش ({peer.client_line_id})",
@@ -284,10 +311,6 @@ class ScheduleAppointmentHandler:
                         scheduled_start_at_utc=peer.start_at_utc,
                         scheduled_end_at_utc=peer.end_at_utc,
                     )
-                    if owner.acknowledge_overlap and peer_id in set(
-                        owner.acknowledged_conflict_ids
-                    ):
-                        continue
                     bucket = conflicts_by_line.setdefault(owner.client_line_id, [])
                     if all(c.appointment_id != peer_id for c in bucket):
                         bucket.append(item)

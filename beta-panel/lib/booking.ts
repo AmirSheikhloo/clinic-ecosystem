@@ -20,6 +20,7 @@ export type BookingIntent = {
 export type GroupLineIntent = {
   clientLineId: string;
   serviceId: string;
+  departmentId?: string;
   resourceIds: string[];
   startLocal: string;
   durationMinutes: number;
@@ -56,6 +57,7 @@ export function groupBookingFingerprint(intent: GroupBookingIntent): string {
       [
         line.clientLineId,
         line.serviceId,
+        line.departmentId ?? "",
         [...line.resourceIds].sort().join(","),
         line.startLocal,
         String(line.durationMinutes),

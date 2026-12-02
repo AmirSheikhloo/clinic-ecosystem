@@ -6,6 +6,7 @@ import type { DraftServiceLine, Service } from "./types";
 
 type BuildArgs = {
   serviceId: string;
+  departmentId?: string;
   services: Service[];
   resourceIds: string[];
   resourceNames: string[];
@@ -31,6 +32,7 @@ export function useDeskDraftLines(patientId: string | null = null) {
       key: `${keyPrefix}-${args.serviceId}-${args.localStart}-${args.resourceIds.join(",")}`,
       serviceId: args.serviceId,
       serviceName: service.service_name,
+      departmentId: args.departmentId,
       resourceIds: [...args.resourceIds],
       resourceNames: [...args.resourceNames],
       localStart: args.localStart,
@@ -42,7 +44,7 @@ export function useDeskDraftLines(patientId: string | null = null) {
   function addDraftLine(args: BuildArgs): boolean {
     const line = buildLine(args, "line");
     if (!line) return false;
-    setDraftLines((prev) => [...prev, { ...line, key: `${line.key}-${prev.length}-${Date.now()}` }]);
+    setDraftLines((prev) => [...prev, { ...line, key: crypto.randomUUID() }]);
     return true;
   }
 

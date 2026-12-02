@@ -18,6 +18,7 @@ import type { DraftServiceLine, Patient } from "./types";
 import type { BookedSummary } from "./useDeskBookingState";
 
 type Props = {
+  departmentNames?: Map<string, string>;
   patient: Patient | null;
   lines: DraftServiceLine[];
   draft?: DraftServiceLine | null;
@@ -41,7 +42,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -210,6 +211,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                 <div className="min-w-0">
                   <p className="font-medium truncate">{line.serviceName}</p>
                   <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">
+                    {line.departmentId && departmentNames?.get(line.departmentId) ? `${departmentNames.get(line.departmentId)} · ` : ""}
                     {line.localStart || "زمان؟"} · {line.durationMinutes} دقیقه
                   </p>
                 </div>

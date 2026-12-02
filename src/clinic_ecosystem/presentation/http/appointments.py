@@ -22,6 +22,7 @@ from clinic_ecosystem.application.scheduling.exceptions import (
     ServiceRequirementsNotMet,
     UnauthorizedScheduling,
 )
+from clinic_ecosystem.application.scheduling.handler import ScheduleAppointmentHandler, ScheduleAppointmentGroupResult
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
@@ -93,6 +94,7 @@ class ScheduleAppointmentResponse(BaseModel):
 class GroupScheduleLineRequest(BaseModel):
     client_line_id: str = Field(min_length=1, max_length=128)
     service_id: UUID
+    department_id: UUID | None = None
     resource_ids: list[UUID] = Field(min_length=1, max_length=20)
     start_at_utc: datetime
     end_at_utc: datetime
@@ -308,6 +310,9 @@ async def schedule_appointment_group(
             detail={"error": "patient_not_found", "message": "Patient not found"},
         )
 
+    peer_ids = {ScheduleAppointmentHandler.peer_conflict_id(line.client_line_id) for line in body.lines}
+    requirements = [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else [])
+    practitioners_by_line = {}
     for line in body.lines:
         practitioners = await validate_schedule_catalog(
             uow=uow,
@@ -315,13 +320,14 @@ async def schedule_appointment_group(
             service_id=line.service_id,
             resource_ids=list(line.resource_ids),
         )
-        for permission in [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else []):
+        practitioners_by_line[line.client_line_id] = practitioners
+        for permission in requirements:
             await require_schedule_scope(
-                principal, uow, permission, department_id=None, service_id=line.service_id,
+                principal, uow, permission, department_id=line.department_id, service_id=line.service_id,
                 practitioner_ids=practitioners,
             )
         if line.acknowledge_overlap and line.acknowledged_conflict_ids:
-            await require_conflict_visibility(principal, uow, line.acknowledged_conflict_ids)
+            await require_conflict_visibility(principal, uow, set(line.acknowledged_conflict_ids) - peer_ids)
 
     payload = {
         "beneficiary_patient_id": str(body.beneficiary_patient_id),
@@ -333,6 +339,7 @@ async def schedule_appointment_group(
             {
                 "client_line_id": line.client_line_id,
                 "service_id": str(line.service_id),
+                "department_id": str(line.department_id) if line.department_id else None,
                 "resource_ids": [str(rid) for rid in line.resource_ids],
                 "start_at_utc": line.start_at_utc.isoformat(),
                 "end_at_utc": line.end_at_utc.isoformat(),
@@ -356,13 +363,46 @@ async def schedule_appointment_group(
 
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     session = factory()
+
+    async def finish_group(result: ScheduleAppointmentGroupResult) -> None:
+        tenant = principal.claims.tenant_id
+        booking_uow = SqlAlchemyUnitOfWork(session, owns_session=False)
+        group_id = new_uuid7()
+        appointments = {line.client_line_id: line.appointment_id for line in result.lines}
+        group_table_ready = await session.scalar(text("SELECT to_regclass('public.reception_group_appointments') IS NOT NULL"))
+        if group_table_ready:
+            await session.execute(text("""
+                INSERT INTO reception_groups (id,tenant_id,patient_id,created_by_user_id,correlation_id,created_at_utc)
+                VALUES (:id,:tenant,:patient,:actor,:correlation,now())
+            """), {"id":group_id, "tenant":tenant, "patient":body.beneficiary_patient_id,
+                   "actor":principal.account.id, "correlation":command.correlation_id})
+        for line_no, line in enumerate(body.lines, start=1):
+            practitioners = practitioners_by_line[line.client_line_id]
+            for permission in requirements:
+                await require_schedule_scope(principal, booking_uow, permission, department_id=line.department_id,
+                    service_id=line.service_id, practitioner_ids=practitioners)
+            if line.department_id is not None:
+                await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=line.department_id,
+                    service_id=line.service_id, practitioner_ids=practitioners)
+                await session.execute(text("""
+                    UPDATE appointments SET department_id=:dept WHERE tenant_id=:tenant AND id=:appointment
+                """), {"dept": line.department_id, "tenant": tenant, "appointment": appointments[line.client_line_id]})
+            if group_table_ready:
+                await session.execute(text("""
+                    INSERT INTO reception_group_appointments (id,tenant_id,group_id,patient_id,
+                        appointment_id,line_key,line_no,created_at_utc)
+                    VALUES (:id,:tenant,:group,:patient,:appointment,:key,:line_no,now())
+                """), {"id":new_uuid7(), "tenant":tenant, "group":group_id, "patient":body.beneficiary_patient_id,
+                       "appointment":appointments[line.client_line_id],"key":line.client_line_id,"line_no":line_no})
+
     try:
         handler = build_handler_for_session(session)
-        result = await handler.handle_group(command)
+        result = await handler.handle_group(command, after_book=finish_group)
     except Exception as exc:  # noqa: BLE001
         if isinstance(exc, GroupManualOverlapAcknowledgementRequired):
             await require_conflict_visibility(principal, uow, (
                 conflict.appointment_id for row in exc.conflicts_by_line.values() for conflict in row
+                if conflict.appointment_id not in peer_ids
             ))
         _raise_schedule_http(exc)
         raise  # pragma: no cover

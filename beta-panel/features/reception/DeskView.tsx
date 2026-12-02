@@ -415,7 +415,7 @@ export function DeskView() {
               </div>
               {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
                 label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
-                disabled={desk.submitting || !!desk.pendingConflicts || desk.draftLines.length > 0}
+                disabled={desk.submitting || !!desk.pendingConflicts}
                 options={[{value:"",label:"بدون بخش"},...activeDepartments.map(dept=>({value:dept.id,label:dept.department_name}))]}
               /> : null}
               {departments.error ? <Alert>{departments.error.message}</Alert> : null}
@@ -509,6 +509,7 @@ export function DeskView() {
         >
           <div className="ds-card p-2" data-testid="desk-stage-review">
             <CashierPanel
+              departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}
               draft={stage >= 2 ? desk.liveDraftLine : null}

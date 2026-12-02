@@ -64,6 +64,7 @@ export async function postGroupAppointments(
     return {
       client_line_id: line.clientLineId,
       service_id: line.serviceId,
+      department_id: line.departmentId,
       resource_ids: line.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),

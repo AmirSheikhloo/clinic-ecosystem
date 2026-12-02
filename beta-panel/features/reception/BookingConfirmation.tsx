@@ -22,7 +22,9 @@ export function BookingConfirmation({ message, booking, onNext, onContinueToCash
         <Icon name="success" className="mt-1" />
         <div className="min-w-0 flex-1">
           <p className="font-semibold">
-            {booking.overlapAcknowledged ? "نوبت با تأیید تداخل ثبت شد" : "نوبت ثبت شد"}
+            {booking.lines && booking.lines.length > 1
+              ? `گروه پذیرش ثبت شد · ${booking.lines.length} نوبت`
+              : booking.overlapAcknowledged ? "نوبت با تأیید تداخل ثبت شد" : "نوبت ثبت شد"}
             {booking.replayed ? " (بازیابی تکرار)" : ""}
           </p>
           <p className="text-sm tabular-nums">

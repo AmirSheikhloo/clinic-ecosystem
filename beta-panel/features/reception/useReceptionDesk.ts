@@ -87,6 +87,7 @@ export function useReceptionDesk() {
 
   const lineArgs = {
     serviceId: catalog.serviceId,
+    departmentId: departmentId || undefined,
     services: catalog.services,
     resourceIds: booking.selectedResourceIds,
     resourceNames,
@@ -168,7 +169,6 @@ export function useReceptionDesk() {
     addDraftLine,
     canAddDraftLine:
       !submit.waitlistEntryId &&
-      !departmentId &&
       !!patients.selectedPatient &&
       catalog.requirementsReady &&
       submit.selectionCheck.ok &&
@@ -178,7 +178,7 @@ export function useReceptionDesk() {
     clearDraftLines: drafts.clearDraftLines,
     afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
-    canSubmitGroup: !submit.waitlistEntryId && !departmentId && drafts.draftLines.length > 0 && !!patients.selectedPatient && !submit.submitting,
+    canSubmitGroup: !submit.waitlistEntryId && drafts.draftLines.some(line => !line.appointmentId) && !!patients.selectedPatient && !submit.submitting,
     submitGroup: submit.submitGroup,
     startNext,
     searchPatients: patients.searchPatients,
