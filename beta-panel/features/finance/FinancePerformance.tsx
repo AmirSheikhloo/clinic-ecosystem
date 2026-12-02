@@ -25,7 +25,7 @@ const amounts = (row: Report["items"][number]) => [row.gross_irr,row.discount_ir
   row.patient_payable_irr,row.allocated_irr,row.outstanding_irr];
 const safeCell = (value: string) => '"' + (/^[\s]*[=+@-]/.test(value) && !/^-?\d+$/.test(value) ? "'" : "") + value.replaceAll('"','""') + '"';
 
-function download(rows: string[][], name: string) {
+export function download(rows: string[][], name: string) {
   const blob = new Blob(["\uFEFF", rows.map(r => r.map(safeCell).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"});
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -33,19 +33,19 @@ function download(rows: string[][], name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function printReport(sections: {title:string; headings:string[]; rows:string[][]}[], period: string) {
+export function printReport(sections: {title:string; headings:string[]; rows:string[][]}[], period: string, reportTitle = "گزارش عملکرد مالی") {
   const view = window.open("", "_blank");
   if (!view) return false;
   view.opener = null;
   const doc = view.document;
   doc.documentElement.lang = "fa";
   doc.documentElement.dir = "rtl";
-  doc.title = "گزارش عملکرد مالی";
+  doc.title = reportTitle;
   const style = doc.createElement("style");
   style.textContent = "body{font:14px sans-serif;margin:20px}table{width:100%;border-collapse:collapse}th,td{padding:7px;border:1px solid #ccd3de;text-align:start}thead{display:table-header-group}tr{break-inside:avoid}";
   doc.head.append(style);
   const title = doc.createElement("h1");
-  title.textContent = "گزارش عملکرد مالی · ریال";
+  title.textContent = `${reportTitle} · ریال`;
   const range = doc.createElement("p");
   range.textContent = period;
   doc.body.append(title,range);

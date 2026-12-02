@@ -23,10 +23,12 @@ import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useDebouncedValue } from "@/lib/use-debounced";
 import { ProvisionLoginDialog } from "./ProvisionLoginDialog";
+import { PractitionerShareDialog } from "./PractitionerShareDialog";
 import { StaffFormDialog } from "./StaffFormDialog";
 import { STAFF_KINDS, STAFF_PAGE_SIZE, staffKindLabel, type StaffRow } from "./types";
 
-type Dialog = { type: "form"; staff: StaffRow | null } | { type: "login"; staff: StaffRow } | null;
+type Dialog = { type: "form"; staff: StaffRow | null } | { type: "login" | "share"; staff: StaffRow } | null;
+const SHARE_STAFF_KINDS = new Set(["DOCTOR", "SPECIALIST", "PRACTITIONER", "MULTI_PRACTITIONER"]);
 
 export function StaffView() {
   const { can, status } = useSession();
@@ -104,6 +106,7 @@ export function StaffView() {
   if (!allowed) return <AccessDenied what="مشاهدهٔ کارکنان" />;
 
   const canManage = can(P.staffManage);
+  const canConfigureShares = can(P.practitionerShareConfigure);
   const showLogin = can(P.accountsView);
 
   async function toggleActive(row: StaffRow) {
@@ -161,7 +164,7 @@ export function StaffView() {
       width: "17rem",
       className: "text-end",
       cell: (r) =>
-        canManage || (can(P.staffProvisionLogin) && !r.account) ? (
+        canManage || (can(P.staffProvisionLogin) && !r.account) || (canConfigureShares && SHARE_STAFF_KINDS.has(r.staff_kind)) ? (
           <span className="inline-flex flex-wrap justify-end gap-1">
             {canManage ? (
               <>
@@ -173,6 +176,9 @@ export function StaffView() {
             ) : null}
             {can(P.staffProvisionLogin) && !r.account ? (
               <Button variant="ghost" size="sm" icon="lock" onClick={() => setDialog({ type: "login", staff: r })} data-testid="staff-provision">ایجاد حساب ورود</Button>
+            ) : null}
+            {canConfigureShares && SHARE_STAFF_KINDS.has(r.staff_kind) ? (
+              <Button variant="ghost" size="sm" onClick={() => setDialog({type:"share",staff:r})} data-testid="staff-share">سهم خدمات</Button>
             ) : null}
           </span>
         ) : null,
@@ -229,6 +235,7 @@ export function StaffView() {
         <StaffFormDialog key={dialog.staff?.staff_profile_id ?? "new"} staff={dialog.staff} canProvisionLogin={can(P.staffProvisionLogin)} onClose={() => setDialog(null)} onSaved={saved} />
       ) : null}
       {dialog?.type === "login" ? <ProvisionLoginDialog staff={dialog.staff} onClose={() => setDialog(null)} onSaved={saved} /> : null}
+      {dialog?.type === "share" ? <PractitionerShareDialog staff={dialog.staff} showReport={can(P.practitionerShareReport)} onClose={() => setDialog(null)} /> : null}
       <ConfirmDialog
         open={!!confirming}
         title={confirming?.is_active === false ? "فعال‌سازی عضو" : "غیرفعال‌سازی عضو"}

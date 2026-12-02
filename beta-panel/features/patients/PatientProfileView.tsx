@@ -22,6 +22,7 @@ import { PatientCoursesPanel } from "@/features/courses/PatientCoursesPanel";
 import { PatientDossierOps } from "./PatientDossierOps";
 import { PatientEditForm } from "./PatientEditForm";
 import { PatientHistory } from "./PatientHistory";
+import { PatientInsurance } from "./PatientInsurance";
 import type { PatientRow } from "./types";
 
 export function PatientProfileView({ patientId }: { patientId: string }) {
@@ -163,6 +164,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                 <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />
               )}
             </div>
+            <PatientInsurance patientId={patientId} />
             <PatientCoursesPanel key={patientId} patientId={patientId} patientActive={patient.is_active} />
             <PatientDossierOps key={patientId} patientId={patientId} />
           </>

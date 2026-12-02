@@ -20,6 +20,7 @@ import { tehranTodayYmd } from "@/lib/client";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { clampOffset } from "@/lib/pagination";
 import { FinancePerformance } from "./FinancePerformance";
+import { InsuranceSummary } from "./InsuranceSummary";
 import { customFinancePeriodBounds, financePeriodBounds } from "./finance-period";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatCount } from "@/lib/format/numbers";
@@ -372,6 +373,7 @@ export function FinanceView() {
 
       {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatToman(method.amount_irr)} تومان</span></div>)}</section> : null}
       {can(P.financeSummary) && !patientIdFilter ? <FinancePerformance range={bounds} refresh={refresh}/> : null}
+      {can(P.financeSummary) && can(P.patientsViewProfile) && !patientIdFilter ? <InsuranceSummary/> : null}
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
           <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">

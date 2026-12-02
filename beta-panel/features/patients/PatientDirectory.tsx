@@ -7,12 +7,14 @@ import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
 import { SelectField } from "@/components/forms/SelectField";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { DataTable, type DataTableColumn } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/session/SessionProvider";
 import { buildQuery } from "@/lib/api";
+import { parseUuidQueryParam } from "@/lib/deep-links";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
@@ -23,6 +25,13 @@ import { useDebouncedValue } from "@/lib/use-debounced";
 import { PATIENT_PAGE_SIZE, type PatientRow, type PatientStatusFilter } from "./types";
 
 type Props = { refreshToken: number };
+type Insurer = { id: string; insurer_name: string };
+const coverageOptions = [
+  { value: "", label: "همه وضعیت‌های بیمه" },
+  { value: "RECORDED", label: "دارای بیمه" },
+  { value: "UNINSURED", label: "بدون بیمه" },
+  { value: "UNKNOWN", label: "نامشخص" },
+];
 
 function parseStatus(raw: string | null): PatientStatusFilter {
   if (raw === "inactive" || raw === "all" || raw === "active") return raw;
@@ -39,6 +48,7 @@ export function PatientDirectory({ refreshToken }: Props) {
   const urlStatus = parseStatus(params.get("status"));
   const [draft, setDraft] = useState(urlQuery);
   const [status, setStatus] = useState<PatientStatusFilter>(urlStatus);
+  const [coverage, setCoverage] = useState("");
   const [offset, setOffset] = useState(0);
   const [submitted, setSubmitted] = useState<string | null>(urlQuery.trim() || null);
   const [seenUrl, setSeenUrl] = useState(`${urlQuery}\0${urlStatus}`);
@@ -67,7 +77,11 @@ export function PatientDirectory({ refreshToken }: Props) {
     router.replace(qs ? `/patients?${qs}` : "/patients");
   }, [debounced, submitted, status, params, router]);
 
-  const path = `/api/v1/patients/directory${buildQuery({ q, status, limit: PATIENT_PAGE_SIZE, offset })}`;
+  const insurers = useApiQuery<{ items: Insurer[] }>(canProfile ? "/api/v1/ops/insurance/insurers" : null, "بارگذاری بیمه‌گران ناموفق بود");
+  const insurerId = canProfile ? parseUuidQueryParam(coverage) : null;
+  const coverageStatus = canProfile && coverage && !insurerId ? coverage : undefined;
+  const path = `/api/v1/patients/directory${buildQuery({ q, status, coverage_status: coverageStatus,
+    insurer_id: insurerId ?? undefined, limit: PATIENT_PAGE_SIZE, offset })}`;
   const query = useApiQuery<Page<PatientRow>>(path, "جستجوی بیمار ناموفق بود", refreshToken, { keepPrevious: true });
 
   function submit(event: FormEvent) {
@@ -161,6 +175,9 @@ export function PatientDirectory({ refreshToken }: Props) {
             <option value="all">همه</option>
           </SelectField>
         ) : null}
+        {canProfile ? <SelectMenu label="بیمه" value={coverage} testId="patients-insurance-filter" searchable
+          options={[...coverageOptions, ...(insurers.data?.items ?? []).map(row => ({ value: row.id, label: row.insurer_name }))]}
+          onChange={value => { setOffset(0); setCoverage(value); }} /> : null}
         <Button type="submit" variant="ghost" icon="search" data-testid="patients-search-submit">جستجو</Button>
       </form>
 
@@ -178,7 +195,7 @@ export function PatientDirectory({ refreshToken }: Props) {
                 <EmptyState
                   icon="patients"
                   title="بیماری یافت نشد"
-                  description={q ? "عبارت جستجو یا فیلتر وضعیت را تغییر دهید." : "هنوز بیماری ثبت نشده است؛ با دکمهٔ «بیمار جدید» ثبت کنید."}
+                  description={q || coverage || status !== "active" ? "عبارت جستجو یا فیلترها را تغییر دهید." : "هنوز بیماری ثبت نشده است؛ با دکمهٔ «بیمار جدید» ثبت کنید."}
                 />
               }
             />
