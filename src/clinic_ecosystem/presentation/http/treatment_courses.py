@@ -11,7 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from clinic_ecosystem.application.shared.errors import Conflict, NotFound, PreconditionRequired, ValidationFailed
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound, PreconditionFailed, PreconditionRequired, ValidationFailed
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.application.treatment_courses.service import TreatmentCourseService
 from clinic_ecosystem.domain.access import permissions as perm
@@ -110,6 +110,81 @@ class CompleteSessionIn(BaseModel):
 
 class LifecycleIn(BaseModel):
     status: Literal["ACTIVE", "PAUSED", "TERMINATED", "REASSESSMENT_REQUIRED", "COMPLETED"]
+
+
+class CourseTeamMemberIn(BaseModel):
+    expected_version: int = Field(ge=0, lt=2_147_483_647)
+    is_active: bool
+    can_share_notes: bool = False
+
+
+async def _course_team_access(principal: Principal, uow: Uow, course_id: UUID) -> dict:
+    await _require_courses_schema(uow)
+    if not await uow.session.scalar(text("SELECT to_regclass('public.current_treatment_course_team') IS NOT NULL")):
+        raise Conflict("Course team schema unavailable", code="ops_schema_unavailable")
+    tenant = principal.claims.tenant_id
+    course = await SqlTreatmentCourseStore(uow.session).get_course(tenant, course_id)
+    require_object_scope(await load_scopes(principal,uow,perm.COURSES_MANAGE), service_id=course["service_id"])
+    return {"tenant":tenant, "course":course_id, "operator":principal.account.id}
+
+
+@router.get("/{course_id}/team")
+async def course_team(course_id: UUID, principal: Principal, uow: Uow) -> dict:
+    params = await _course_team_access(principal,uow,course_id)
+    rows = (await uow.session.execute(text("""
+        SELECT m.id, concat_ws(' ',p.first_name,p.last_name) AS name,
+          COALESCE(t.version,0) AS version, COALESCE(t.is_active,false) AS is_active,
+          COALESCE(t.can_share_notes,false) AS can_share_notes,
+          (m.is_active AND s.is_active) AS eligible
+        FROM staff_practitioner_resources m
+        JOIN staff_profiles s ON s.tenant_id=m.tenant_id AND s.id=m.staff_profile_id
+        JOIN tenant_persons p ON p.tenant_id=s.tenant_id AND p.id=s.person_id
+        LEFT JOIN current_treatment_course_team t
+          ON t.tenant_id=m.tenant_id AND t.practitioner_mapping_id=m.id AND t.course_id=:course
+        WHERE m.tenant_id=:tenant AND ((m.is_active AND s.is_active) OR t.version IS NOT NULL)
+        ORDER BY COALESCE(t.is_active,false) DESC, name,m.id LIMIT 200
+    """), params)).mappings().all()
+    return {"items":[dict(row) for row in rows]}
+
+
+@router.put("/{course_id}/team/{mapping_id}")
+async def update_course_team(course_id: UUID, mapping_id: UUID, body: CourseTeamMemberIn,
+                             principal: Principal, uow: Uow) -> dict:
+    params = {**await _course_team_access(principal,uow,course_id), "mapping":mapping_id}
+    await uow.session.execute(text("""
+        SELECT id FROM treatment_courses WHERE tenant_id=:tenant AND id=:course FOR UPDATE
+    """), params)
+    await _course_team_access(principal,uow,course_id)
+    current = (await uow.session.execute(text("""
+        SELECT (m.is_active AND s.is_active) AS eligible, COALESCE(t.version,0) AS version,
+          COALESCE(t.is_active,false) AS is_active, COALESCE(t.can_share_notes,false) AS can_share_notes
+        FROM staff_practitioner_resources m JOIN staff_profiles s
+          ON s.tenant_id=m.tenant_id AND s.id=m.staff_profile_id
+        LEFT JOIN current_treatment_course_team t ON t.tenant_id=m.tenant_id
+          AND t.practitioner_mapping_id=m.id AND t.course_id=:course
+        WHERE m.tenant_id=:tenant AND m.id=:mapping
+    """), params)).mappings().one_or_none()
+    if current is None or (body.is_active and not current["eligible"]):
+        raise NotFound("Practitioner mapping is unavailable", code="practitioner_not_found")
+    if current["version"] != body.expected_version:
+        raise PreconditionFailed("Course membership was changed", extra={"current_version":current["version"]})
+    share = body.is_active and body.can_share_notes
+    if body.is_active == current["is_active"] and share == current["can_share_notes"]:
+        return {"version":current["version"]}
+    version = current["version"]+1
+    await uow.session.execute(text("""
+        INSERT INTO treatment_course_team_versions(id,tenant_id,course_id,practitioner_mapping_id,
+          version,is_active,can_share_notes,operator_user_id,recorded_at_utc)
+        VALUES (:id,:tenant,:course,:mapping,:version,:active,:share,:operator,now())
+    """), {**params,"id":new_uuid7(),"version":version,"active":body.is_active,"share":share})
+    await SqlAuditStore(uow.session).append(
+        tenant_id=params["tenant"], actor_type="USER_ACCOUNT", actor_id=params["operator"],
+        operation="course.team_member_changed",target_type="treatment_course",target_id=course_id,
+        details={"practitioner_mapping_id":str(mapping_id),"version":version,
+                 "is_active":body.is_active,"can_share_notes":share},
+    )
+    await uow.commit()
+    return {"version":version}
 
 
 async def _require_courses_schema(uow: Uow) -> None:

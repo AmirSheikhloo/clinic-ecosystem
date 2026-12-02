@@ -21,6 +21,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote_plus
+from uuid import uuid4
 
 import asyncpg
 
@@ -249,6 +250,11 @@ def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
                 tenant_id=ops.base.tenant_a_id,
                 receptionist_login=ops.base.receptionist_login,
             )
+            # Keep the finance scenario independent from the clinician-mapping scenario.
+            await conn.execute("""
+                INSERT INTO bookable_resources(id,tenant_id,resource_type,resource_name,is_active,created_at_utc)
+                VALUES ($1,$2,'PRACTITIONER','Synthetic commission acceptance',true,now())
+            """, uuid4(), ops.base.tenant_a_id)
             return ops, demo, alias_info
         finally:
             await conn.close()

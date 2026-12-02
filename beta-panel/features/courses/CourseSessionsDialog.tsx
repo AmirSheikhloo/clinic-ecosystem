@@ -9,6 +9,7 @@ import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { CourseTeam } from "./CourseTeam";
 
 type CourseSessions = {
   items: { id: string; session_no: number; completion_at_utc: string | null; status: string }[];
@@ -21,8 +22,8 @@ const SESSION_STATUS: Record<string, string> = {
   COMPLETED: "انجام‌شده", PLANNED: "برنامه‌ریزی‌شده", BOOKED: "نوبت‌دار", VOIDED: "باطل‌شده", SUPERSEDED: "جایگزین‌شده",
 };
 
-export function CourseSessionsDialog({ courseId, serviceName, onClose, onRecorded }: {
-  courseId: string; serviceName: string; onClose: () => void; onRecorded: () => void;
+export function CourseSessionsDialog({ courseId, serviceName, canManageTeam, onClose, onRecorded }: {
+  courseId: string; serviceName: string; canManageTeam: boolean; onClose: () => void; onRecorded: () => void;
 }) {
   const url = `/api/v1/courses/${courseId}/sessions`;
   const sessions = useApiQuery<CourseSessions>(url, "بارگذاری جلسات ناموفق بود");
@@ -89,6 +90,7 @@ export function CourseSessionsDialog({ courseId, serviceName, onClose, onRecorde
           value: item.id, label: formatJalaliDateTime(item.occurred_at_utc) + " · " + (item.appointment_id ?? item.id).slice(0, 8),
         }))} testId="course-session-evidence" /> : null}
       {ready && data?.can_record && !data.candidates.length ? <p className="ds-hint">خدمت انجام‌شدهٔ ثبت‌نشده‌ای برای این دوره وجود ندارد.</p> : null}
+      {canManageTeam ? <CourseTeam courseId={courseId} /> : null}
     </div>
   </Dialog>;
 }

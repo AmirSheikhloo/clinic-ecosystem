@@ -3,7 +3,7 @@ import { tehranTodayYmd } from "../lib/tehran";
 import { fillJalaliDate } from "./jalali-helpers";
 import { bff, credsFromEnv, loginAs } from "./ops-helpers";
 
-test("assigned practitioner records a clinical note and sees only their encounter history", async ({ page }) => {
+test("assigned practitioner records a first course session and a shared clinical note", async ({ page }) => {
   await loginAs(page,credsFromEnv("OWNER"),"owner");
   const marker = Date.now().toString();
   const login = `clinician-${marker}@synthetic.local`;
@@ -71,12 +71,27 @@ test("assigned practitioner records a clinical note and sees only their encounte
       "Idempotency-Key":`clinical-${action}-${marker}`}});
     expect(status.status,JSON.stringify(status.body)).toBe(200);
   }
+  const course = await bff(page,"POST","/api/v1/courses/enroll",{headers:{"Idempotency-Key":"clinical-course-"+marker},
+    body:{patient_id:patient.body?.patient_profile_id,service_id:service?.id,planned_sessions:4}});
+  expect(course.status,JSON.stringify(course.body)).toBe(200);
+  await page.goto(`/patients/${patient.body?.patient_profile_id}`);
+  await page.getByTestId("course-sessions-open").click();
+  await page.getByTestId("course-team-toggle").click();
+  await pick("course-team-member","درمانگر آزمایشی");
+  await page.getByTestId("course-team-share").click();
+  await expect(page.getByTestId("course-team-member").getByRole("button")).toContainText("عضو تیم");
+  await page.screenshot({path:test.info().outputPath("round3-shared-course-team.png")});
   await page.context().clearCookies();
   await loginAs(page,{login,password},"practitioner");
   await page.setViewportSize({width:820,height:1100});
   await page.goto(`/appointments?view=list&date=${ymd}&open=${booked.body?.appointment_id}`);
   await page.getByTestId("clinical-encounter-toggle").click();
   await expect(page.getByTestId("clinical-service-history")).toContainText(service!.service_name);
+  const progress = page.getByTestId("clinical-course-progress");
+  await expect(progress).toContainText("4 برنامه‌ریزی‌شده");
+  await expect(progress).toContainText("0 انجام‌شده");
+  await progress.getByRole("button",{name:"ثبت جلسه از این نوبت"}).click();
+  await expect(progress).toContainText("1 انجام‌شده");
   const note = "یادداشت ساختگی برای آزمون ثبت اقدام درمانگر";
   await page.getByTestId("clinical-note-body").fill(note);
   day.setUTCDate(day.getUTCDate()+10);
@@ -84,6 +99,10 @@ test("assigned practitioner records a clinical note and sees only their encounte
   await page.getByTestId("clinical-note-save").click();
   await expect(page.getByTestId("clinical-notes")).toContainText(note);
   await expect(page.getByTestId("clinical-notes")).toContainText("پیشنهاد مراجعهٔ بعدی");
+  await pick("clinical-note-audience",`تیم درمان · ${service?.service_name} · ${String(course.body?.id).slice(0,8)}`);
+  await page.getByTestId("clinical-note-body").fill("یادداشت مشترک ساختگی تیم درمان");
+  await page.getByTestId("clinical-note-save").click();
+  await expect(page.getByTestId("clinical-notes")).toContainText("مشترک تیم درمان");
   await page.getByTestId("clinical-notes").scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("practitioner-clinical-notes-tablet.png")});
   expect((await bff(page,"GET", `/api/v1/patients/${patient.body?.patient_profile_id}`)).status).toBe(403);

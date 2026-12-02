@@ -234,6 +234,11 @@ async def _apply_informational_coverage(conn: asyncpg.Connection) -> None:
         await _exec_script(conn, (EXTRACTED / "proposed_informational_coverage.sql").read_text(encoding="utf-8"))
 
 
+async def _apply_course_team(conn: asyncpg.Connection) -> None:
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_course_team.sql").read_text(encoding="utf-8"))
+
+
 async def apply_ops_schema(
     conn: asyncpg.Connection, *, explicit: bool = False
 ) -> dict:
@@ -250,6 +255,7 @@ async def apply_ops_schema(
     if exists:
         await _apply_workspace_extensions(conn)
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
+        await _apply_course_team(conn)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         await _apply_informational_coverage(conn)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
@@ -277,6 +283,7 @@ async def apply_ops_schema(
             applied.append(name)
     await _apply_workspace_extensions(conn)
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
+    await _apply_course_team(conn)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     await _apply_informational_coverage(conn)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)

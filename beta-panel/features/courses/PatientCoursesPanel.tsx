@@ -311,7 +311,8 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
         </ul>
       ) : null}
       {sessionCourse ? <CourseSessionsDialog key={sessionCourse.id} courseId={sessionCourse.id}
-        serviceName={sessionCourse.service_name || "خدمت دوره"} onClose={() => setSessionCourse(null)}
+        serviceName={sessionCourse.service_name || "خدمت دوره"} canManageTeam={sessionCourse.can_manage}
+        onClose={() => setSessionCourse(null)}
         onRecorded={() => setRefresh(value => value + 1)} /> : null}
       <ConfirmDialog open={!!terminate} title="خاتمه دوره درمان" tone="danger" confirmLabel="خاتمه دوره" busy={!!busyId} onCancel={() => { if (!busyId) setTerminate(null); }} onConfirm={() => { if (terminate) void pauseOrResume(terminate, "TERMINATED"); }} testId="course-terminate-confirm">
         این دوره خاتمه می‌یابد و یادآوری‌های باز آن متوقف می‌شوند. سوابق جلسات باقی می‌مانند.

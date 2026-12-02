@@ -31,11 +31,20 @@ _ASSIGNED = """EXISTS (
     JOIN staff_profiles p ON p.tenant_id=m.tenant_id AND p.id=m.staff_profile_id AND p.is_active
     WHERE r.tenant_id=a.tenant_id AND r.appointment_id=a.id AND p.person_id=:person
 )"""
+_MY_TEAM = """
+    SELECT t.course_id,bool_or(t.can_share_notes) AS can_share_notes FROM current_treatment_course_team t
+    JOIN staff_practitioner_resources m
+      ON m.tenant_id=t.tenant_id AND m.id=t.practitioner_mapping_id AND m.is_active
+    JOIN staff_profiles p ON p.tenant_id=m.tenant_id AND p.id=m.staff_profile_id AND p.is_active
+    WHERE t.tenant_id=:tenant AND t.is_active AND p.person_id=:person
+    GROUP BY t.course_id
+"""
 
 
 class ClinicalNoteIn(BaseModel):
     body: str | None = Field(default=None, max_length=2000)
     follow_up_date: date | None = None
+    shared_course_id: UUID | None = None
 
 
 class ClinicalSessionIn(BaseModel):
@@ -47,13 +56,14 @@ async def _encounter_access(principal: Principal, uow: Uow, appointment_id: UUID
     scopes = await load_scopes(principal, uow, permission)
     if not scopes:
         deny()
-    if not await uow.session.scalar(text("SELECT to_regclass('public.encounter_clinical_notes') IS NOT NULL")):
+    if not await uow.session.scalar(text("SELECT to_regclass('public.current_treatment_course_team') IS NOT NULL")):
         raise Conflict("Clinical note schema unavailable", code="ops_schema_unavailable")
     params = {"tenant": principal.claims.tenant_id, "person": principal.account.person_id,
               "appointment": appointment_id, "author": principal.account.id}
     scope = appointment_scope_predicate(scopes, params)
     row = (await uow.session.execute(text(f"""
-        SELECT a.beneficiary_patient_id AS patient,a.status,a.service_id AS service FROM appointments a
+        SELECT a.beneficiary_patient_id AS patient,a.status,a.service_id AS service,a.department_id AS department
+        FROM appointments a
         WHERE a.tenant_id=:tenant AND a.id=:appointment AND ({scope}) AND ({_ASSIGNED})
     """), params)).mappings().one_or_none()
     if row is None:
@@ -83,9 +93,20 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
     context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
     own = _own_appointments(context)
     notes = (await uow.session.execute(text(f"""
-        SELECT n.id,n.appointment_id,n.body,n.follow_up_date,n.created_at_utc
-        FROM encounter_clinical_notes n JOIN ({own}) own ON own.id=n.appointment_id
-        WHERE n.tenant_id=:tenant AND n.author_account_id=:author
+        SELECT n.id,n.appointment_id,n.body,n.follow_up_date,n.created_at_utc,n.shared_course_id
+        FROM encounter_clinical_notes n JOIN appointments source
+          ON source.tenant_id=n.tenant_id AND source.id=n.appointment_id
+        WHERE n.tenant_id=:tenant AND (
+          (n.shared_course_id IS NULL AND n.author_account_id=:author AND n.appointment_id IN ({own}))
+          OR (
+            source.department_id IS NOT DISTINCT FROM CAST(:department AS uuid)
+            AND EXISTS (
+              SELECT 1 FROM treatment_courses c JOIN ({_MY_TEAM}) member ON member.course_id=c.id
+              WHERE c.tenant_id=:tenant AND c.id=n.shared_course_id AND c.patient_id=:patient AND
+                c.service_id=:service AND member.can_share_notes
+            )
+          )
+        )
         ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 25
     """), context)).mappings().all()
     history = (await uow.session.execute(text(f"""
@@ -96,7 +117,18 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
         ORDER BY sr.occurred_at_utc DESC,sr.id DESC LIMIT 25
     """), context)).mappings().all()
     courses = (await uow.session.execute(text(f"""
-        SELECT c.id,s.service_name,COUNT(*) AS related_completed_sessions,c.aggregate_version,
+        WITH related AS (
+          SELECT t.course_id, count(*) AS completed FROM treatment_course_sessions t
+          JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
+          WHERE t.tenant_id=:tenant AND t.status='COMPLETED' AND sr.appointment_id IN ({own})
+          GROUP BY t.course_id
+        )
+        SELECT c.id,s.service_name,COALESCE(related.completed,0) AS related_completed_sessions,c.aggregate_version,
+          CASE WHEN member.course_id IS NOT NULL THEN c.planned_sessions END AS planned_sessions,
+          CASE WHEN member.course_id IS NOT NULL THEN c.completed_session_count END AS completed_sessions,
+          CASE WHEN member.course_id IS NOT NULL THEN c.status END AS course_status,
+          CASE WHEN member.course_id IS NOT NULL THEN c.next_suggested_date_tehran END AS next_suggested_date,
+          COALESCE(member.can_share_notes,false) AS can_share_notes,
           (c.status IN ('ACTIVE','REASSESSMENT_REQUIRED') AND c.service_id=:service AND EXISTS (
             SELECT 1 FROM service_records current_record
             WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
@@ -105,13 +137,14 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
                 WHERE taken.tenant_id=current_record.tenant_id AND taken.service_record_id=current_record.id
                   AND taken.status='COMPLETED')
           )) AS can_record
-        FROM treatment_course_sessions t
-        JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
-        JOIN ({own}) own ON own.id=sr.appointment_id
-        JOIN treatment_courses c ON c.tenant_id=t.tenant_id AND c.id=t.course_id
+        FROM treatment_courses c
         JOIN services s ON s.tenant_id=c.tenant_id AND s.id=c.service_id
-        WHERE t.tenant_id=:tenant AND t.status='COMPLETED'
-        GROUP BY c.id,s.service_name ORDER BY s.service_name,c.id LIMIT 25
+        LEFT JOIN related ON related.course_id=c.id
+        LEFT JOIN ({_MY_TEAM}) member ON member.course_id=c.id
+        WHERE c.tenant_id=:tenant AND c.patient_id=:patient AND c.service_id=:service
+          AND (member.course_id IS NOT NULL OR (related.completed>0 AND NOT EXISTS (
+            SELECT 1 FROM current_treatment_course_team team WHERE team.tenant_id=c.tenant_id AND team.course_id=c.id)))
+        ORDER BY s.service_name,c.id LIMIT 25
     """), context)).mappings().all()
     return {"notes": [dict(row) for row in notes], "history": [dict(row) for row in history],
             "courses": [dict(row) for row in courses]}
@@ -131,15 +164,26 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
         checked = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
         if checked["status"] not in {"CHECKED_IN", "COMPLETED"}:
             raise Conflict("Clinical notes require an arrived or completed appointment", code="clinical_encounter_not_started")
+        if body.shared_course_id is not None:
+            await _lock_course(uow, checked, body.shared_course_id)
+            has_share_grant = await uow.session.scalar(text(f"""
+                SELECT EXISTS (SELECT 1 FROM treatment_courses c JOIN ({_MY_TEAM}) member ON member.course_id=c.id
+                  WHERE c.tenant_id=:tenant AND c.id=:course AND c.patient_id=:patient
+                    AND c.service_id=:service AND member.can_share_notes)
+            """), {**checked,"course":body.shared_course_id})
+            if not has_share_grant:
+                deny()
         note_id = new_uuid7()
         await uow.session.execute(text("""
-            INSERT INTO encounter_clinical_notes (id,tenant_id,appointment_id,author_account_id,body,follow_up_date,created_at_utc)
-            VALUES (:id,:tenant,:appointment,:author,:body,:follow,now())
-        """), {**checked,"id":note_id,"body":note,"follow":body.follow_up_date})
+            INSERT INTO encounter_clinical_notes (id,tenant_id,appointment_id,author_account_id,
+              body,follow_up_date,shared_course_id,created_at_utc)
+            VALUES (:id,:tenant,:appointment,:author,:body,:follow,:shared,now())
+        """), {**checked,"id":note_id,"body":note,"follow":body.follow_up_date,"shared":body.shared_course_id})
         await SqlAuditStore(uow.session).append(
             tenant_id=checked["tenant"], actor_type="USER_ACCOUNT", actor_id=checked["author"],
             operation="appointment.clinical_note_added", target_type="appointment", target_id=appointment_id,
-            details={"id":str(note_id),"has_follow_up":body.follow_up_date is not None},
+            details={"id":str(note_id),"has_follow_up":body.follow_up_date is not None,
+                     "shared_course_id":str(body.shared_course_id) if body.shared_course_id else None},
         )
         return {"id":str(note_id)}
 
@@ -147,6 +191,13 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
         scope=f"appointment.clinical_note:{appointment_id}", key=validate_key(idempotency_key),
         request_payload=body.model_dump(mode="json"), action=record)
     return {**result,"replayed":replayed}
+
+
+async def _lock_course(uow: Uow, context: dict, course_id: UUID) -> None:
+    await uow.session.execute(text("""
+        SELECT id FROM treatment_courses WHERE tenant_id=:tenant AND id=:course
+           AND patient_id=:patient AND service_id=:service FOR UPDATE
+    """), {**context,"course":course_id})
 
 
 @router.post("/{appointment_id}/clinical-encounter/session")
@@ -161,17 +212,25 @@ async def record_clinical_session(appointment_id: UUID, body: ClinicalSessionIn,
         context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
         if context["status"] != "COMPLETED":
             raise Conflict("Complete the encounter before recording the course session", code="clinical_encounter_not_started")
+        await _lock_course(uow, context, body.course_id)
         own = _own_appointments(context)
         evidence = await uow.session.scalar(text(f"""
             SELECT current_record.id FROM service_records current_record
             WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
               AND current_record.record_kind='PERFORMED'
               AND EXISTS (
-                SELECT 1 FROM treatment_courses c JOIN treatment_course_sessions t
-                  ON t.tenant_id=c.tenant_id AND t.course_id=c.id AND t.status='COMPLETED'
-                JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
-                JOIN ({own}) own ON own.id=sr.appointment_id
+                SELECT 1 FROM treatment_courses c
                 WHERE c.tenant_id=:tenant AND c.id=:course AND c.patient_id=:patient AND c.service_id=:service
+                  AND (c.id IN (SELECT course_id FROM ({_MY_TEAM}) member) OR (
+                    NOT EXISTS (SELECT 1 FROM current_treatment_course_team t
+                                WHERE t.tenant_id=c.tenant_id AND t.course_id=c.id)
+                    AND EXISTS (
+                      SELECT 1 FROM treatment_course_sessions t JOIN service_records sr
+                        ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
+                      WHERE t.tenant_id=c.tenant_id AND t.course_id=c.id AND t.status='COMPLETED'
+                        AND sr.appointment_id IN ({own})
+                    )
+                  ))
               )
         """), {**context, "course": body.course_id})
         if evidence is None:

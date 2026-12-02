@@ -15,13 +15,14 @@ test("the authorized report and CSV reconcile a performed share and its refund",
     return result.body;
   };
   const mapping = await call("GET", "/api/v1/ops/practitioner-mapping-options");
-  const resource = (mapping?.resources as {id: string}[])[0];
+  const resource = (mapping?.resources as {id: string; label: string}[])
+    .find(item => item.label === "Synthetic commission acceptance");
   expect(resource).toBeTruthy();
   const staff = await call("POST", "/api/v1/staff", {
     first_name:"سهم آزمایشی", last_name:marker, staff_kind:"DOCTOR",
   }, 201);
   const staffId = staff?.staff_profile_id;
-  await call("POST", "/api/v1/ops/practitioner-mappings", {staff_profile_id:staffId, resource_id:resource.id});
+  await call("POST", "/api/v1/ops/practitioner-mappings", {staff_profile_id:staffId, resource_id:resource!.id});
   await call("PUT", `${finance}/practitioner-shares/staff/${staffId}/rules`, {
     rule_kind:"FIXED_IRR", rule_value:3_000_000, discount_policy:"CLINIC_FUNDED", expected_version:0,
   });
@@ -35,7 +36,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   day.setUTCDate(day.getUTCDate()+9);
   const ymd = day.toISOString().slice(0,10);
   const booking = await call("POST", "/api/v1/appointments", {
-    beneficiary_patient_id:patient?.patient_profile_id, service_id:service?.id, resource_ids:[resource.id],
+    beneficiary_patient_id:patient?.patient_profile_id, service_id:service?.id, resource_ids:[resource!.id],
     start_at_utc:`${ymd}T22:30:00+03:30`, end_at_utc:`${ymd}T23:00:00+03:30`,
   });
   const appointment = `/api/v1/appointments/${booking?.appointment_id}`;
