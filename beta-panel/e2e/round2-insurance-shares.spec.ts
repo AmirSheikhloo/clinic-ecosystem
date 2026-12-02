@@ -35,6 +35,7 @@ test("manager saves percentage and fixed service rules with exact previews", asy
   await expect(page.getByTestId("effective-share-rule")).toContainText("اختصاصی خدمت");
   await page.getByRole("button",{name:"تاریخچهٔ قاعده"}).click();
   await expect(page.getByTestId("share-history")).toContainText("نسخه 1");
+  await page.screenshot({path:test.info().outputPath("commission-rule-history.png")});
   await page.getByRole("link",{name:"گزارش سهم درمانگر"}).click();
   await expect(page.getByTestId("practitioner-share-report")).toBeVisible();
   await expect(page.getByText("سهمی برای فیلترهای انتخابی ثبت نشده است.")).toBeVisible();

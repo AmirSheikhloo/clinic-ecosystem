@@ -167,9 +167,13 @@ def test_recorded_share_reports_only_posted_facts_and_personal_scope(ops):
     report = client.get(SHARES+"/recorded",headers=owner,params=params)
     assert report.status_code == 200,report.text
     assert {row["staff_profile_id"]:row["net_share_irr"] for row in report.json()["items"]} == {str(pair[0]):"10000",str(pair[1]):"20000"}
+    first_page = client.get(SHARES+"/recorded",headers=owner,params={**params,"limit":1}).json()
+    assert first_page["has_more"] and len(first_page["items"]) == 1
+    assert first_page["range_net_irr"] == "30000"
     personal = ops.login(login,password)
     assert client.get(SHARES+"/recorded",headers=personal,params=params).status_code == 403
     own = client.get(SHARES+"/recorded",headers=personal,params={**params,"own":"true"})
     assert own.status_code == 200,own.text
+    assert own.json()["range_net_irr"] == "10000"
     assert [row["staff_profile_id"] for row in own.json()["items"]] == [str(pair[0])]
     assert client.get(SHARES+"/recorded",headers=personal,params={**params,"own":"true","staff_id":str(pair[1])}).json()["items"] == []

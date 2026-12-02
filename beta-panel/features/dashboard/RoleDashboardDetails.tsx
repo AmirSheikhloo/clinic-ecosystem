@@ -6,6 +6,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Alert } from "@/components/feedback/Alert";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { P } from "@/lib/permissions";
+import { buildQuery } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
@@ -29,9 +30,20 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
   const history = useApiQuery<PatientHistory>(historyPatient ? `/api/v1/patients/${historyPatient.patient_id}/appointments?limit=5` : null,
     "بارگذاری سوابق مراجعه ناموفق بود",refresh);
   const shifts = useApiQuery<{items:Shift[]}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
+  const canSeeInventory = management && (can(P.inventoryView)||can(P.inventoryAdjust));
   const inventory = useApiQuery<{items:{id:string;item_name:string;low_stock:boolean}[]}>(
-    management && (can(P.inventoryView)||can(P.inventoryAdjust)) ? "/api/v1/ops/inventory/items" : null,
+    canSeeInventory ? "/api/v1/ops/inventory/items" : null,
     "بارگذاری هشدار انبار ناموفق بود",refresh);
+  const expiration = useApiQuery<{expiry_alerts:{soon:number;expired:number}}>(
+    canSeeInventory ? "/api/v1/ops/inventory/lots?limit=1&expiry_days=30" : null,
+    "بارگذاری هشدار انقضا ناموفق بود",refresh);
+  const showShareTotal = management && can(P.practitionerShareReport);
+  const showPersonalShare = !showShareTotal && !!schedule?.assigned && can(P.practitionerShareViewOwn);
+  const day = financePeriodBounds(today,1);
+  const shares = useApiQuery<{range_net_irr:string|null;items:unknown[]}>(
+    day && (showShareTotal || showPersonalShare) ? "/api/v1/finance/practitioner-shares/recorded"+buildQuery({
+      start_at_utc:day.start,end_at_utc:day.end,own:showPersonalShare,limit:1,
+    }) : null,"بارگذاری سهم ثبت‌شده ناموفق بود",refresh);
   const low = inventory.data?.items.filter(item=>item.low_stock) ?? [];
   const active = shifts.data?.items.filter(s=>!s.closed_at_utc) ?? [];
   const variance = shifts.data?.items.filter(s=>s.closed_at_utc && s.variance_irr !== null && Number(s.variance_irr)!==0).slice(0,3) ?? [];
@@ -85,10 +97,26 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
           <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">مدیریت صندوق</Link>
         </>}
       </section> : null}
-      {inventory.data || inventory.error ? <section className="ds-card p-4 space-y-2">
+      {canSeeInventory ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-stock-alerts">
         <h2 className="ds-section-title">هشدار موجودی</h2>
-        {inventory.error ? <Alert>{inventory.error.message}</Alert> : <><p>{formatCount(low.length)} کالای کم‌موجود</p>
-          {low.slice(0,3).map(i=><p className="ds-hint" key={i.id}>{i.item_name}</p>)}</>}
+        {inventory.loading || expiration.loading ? <p role="status" className="ds-hint">در حال دریافت هشدارها…</p> : null}
+        {inventory.error || expiration.error ? <Alert>{inventory.error?.message ?? expiration.error?.message}</Alert> : null}
+        {inventory.data && !inventory.error ? <><p>{formatCount(low.length)} کالای کم‌موجود</p>
+          {low.slice(0,3).map(i=><p className="ds-hint" key={i.id}>{i.item_name}</p>)}</> : null}
+        {expiration.data && !expiration.error ? <>
+          <p>{formatCount(expiration.data.expiry_alerts.soon)} بسته نزدیک به انقضا در 30 روز</p>
+          <p>{formatCount(expiration.data.expiry_alerts.expired)} بستهٔ منقضی با موجودی</p>
+        </> : null}
+        <Link href="/ops#inventory-expiry-alerts" className="ds-btn ds-btn-ghost ds-btn-sm">هشدارهای انبار</Link>
+      </section> : null}
+      {showShareTotal || showPersonalShare ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-recorded-shares">
+        <h2 className="ds-section-title">{showPersonalShare ? "سهم ثبت‌شدهٔ من" : "سهم ثبت‌شدهٔ درمانگران"}</h2>
+        {shares.loading ? <p role="status" className="ds-hint">در حال دریافت سهم ثبت‌شده…</p> : null}
+        {shares.error ? <Alert>{shares.error.message}</Alert> : null}
+        {shares.data && !shares.error ? shares.data.items.length ?
+          <p>خالص سهم ثبت‌شده امروز · <b className="tabular-nums">{BigInt(shares.data.range_net_irr ?? "0").toLocaleString("en-US")} ریال</b></p>
+          : <p className="ds-hint">امروز سهمی ثبت نشده است.</p> : null}
+        <Link href="/finance/shares" className="ds-btn ds-btn-ghost ds-btn-sm">گزارش سهم</Link>
       </section> : null}
     </div>
     {summary?.departments?.length ? <section className="ds-card space-y-2 p-4" data-testid="dashboard-department-activity">

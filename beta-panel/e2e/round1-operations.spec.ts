@@ -27,6 +27,10 @@ test("finance custom Jalali range and dashboard report read recorded facts", asy
   await expect(page.getByTestId("dashboard-financial-today")).toBeVisible();
   await expect(page.getByRole("heading",{name:"بیماران جدید امروز"})).toBeVisible();
   await expect(page.getByTestId("dashboard-finance-comparison")).toContainText("ناخالص بازهٔ هم‌طول قبلی");
+  await expect(page.getByTestId("dashboard-recorded-shares")).toContainText("امروز سهمی ثبت نشده است.");
+  await expect(page.getByTestId("dashboard-stock-alerts")).toContainText("بستهٔ منقضی با موجودی");
+  await page.getByTestId("dashboard-stock-alerts").scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("management-operational-alerts.png")});
   await page.getByTestId("dashboard-role-details").screenshot({path:test.info().outputPath("management-dashboard.png")});
 });
 

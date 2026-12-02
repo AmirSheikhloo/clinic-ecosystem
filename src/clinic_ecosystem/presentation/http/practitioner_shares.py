@@ -178,10 +178,13 @@ async def recorded_shares(
         )
         SELECT e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name,
           SUM(e.amount_irr)::text AS gross_share_irr, COALESCE(SUM(c.delta),0)::text AS adjustment_irr,
-          SUM(e.amount_irr+COALESCE(c.delta,0))::text AS net_share_irr
+          SUM(e.amount_irr+COALESCE(c.delta,0))::text AS net_share_irr,
+          (SUM(SUM(e.amount_irr+COALESCE(c.delta,0))) OVER ())::text AS range_net_irr
         FROM entries e LEFT JOIN changes c ON c.original_share_id=e.id
         GROUP BY e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name
         ORDER BY e.staff_name,e.staff_profile_id,e.service_name,e.service_id,e.department_name,e.department_id
         LIMIT :limit OFFSET :offset
     """), params)).mappings().all()
-    return {"items": [dict(row) for row in rows[:limit]], "has_more": len(rows) > limit}
+    amount = rows[0]["range_net_irr"] if rows else "0" if offset == 0 else None
+    return {"items": [{key:value for key,value in row.items() if key != "range_net_irr"} for row in rows[:limit]],
+            "has_more": len(rows) > limit, "range_net_irr": amount}

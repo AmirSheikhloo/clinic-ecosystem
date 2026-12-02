@@ -139,7 +139,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
         </li>)}
       </ul>
     </details> : null}
-    <section className="ds-card flex flex-wrap items-end gap-3 p-4" aria-label="هشدار انقضای موجودی" data-testid="inventory-expiry-alerts">
+    <section id="inventory-expiry-alerts" className="ds-card flex flex-wrap items-end gap-3 p-4" aria-label="هشدار انقضای موجودی" data-testid="inventory-expiry-alerts">
       <SelectMenu label="بازهٔ هشدار انقضا" value={expiryDays} options={EXPIRY_WINDOWS}
         onChange={value => { setExpiryDays(value); setOffset(0); }} testId="inventory-expiry-window" />
       <Button variant="warning" aria-pressed={expiryAlert === "soon"} onClick={() => filterExpiry("soon")} data-testid="inventory-expiry-soon">
