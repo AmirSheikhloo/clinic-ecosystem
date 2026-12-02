@@ -88,6 +88,36 @@ def _own_appointments(context: dict) -> str:
                 AND ({context['scope']}) AND ({_ASSIGNED})"""
 
 
+@router.get("/clinical-encounter/assigned-course-progress")
+async def assigned_course_progress(principal: Principal, uow: Uow) -> dict:
+    scopes = await load_scopes(principal,uow,perm.PRACTITIONER_CLINICAL_VIEW)
+    if not scopes:
+        deny()
+    if not await uow.session.scalar(text("SELECT to_regclass('public.current_treatment_course_team') IS NOT NULL")):
+        raise Conflict("Course team schema unavailable",code="ops_schema_unavailable")
+    params = {"tenant":principal.claims.tenant_id,"person":principal.account.person_id}
+    predicate = appointment_scope_predicate(scopes,params)
+    rows = (await uow.session.execute(text(f"""
+        SELECT c.id,s.service_name,concat_ws(' ',person.first_name,person.last_name) AS patient_name,
+          c.planned_sessions,c.completed_session_count AS completed_sessions,c.status,
+          c.next_suggested_date_tehran AS next_suggested_date,encounter.appointment_id,encounter.appointment_date
+        FROM ({_MY_TEAM}) member
+        JOIN treatment_courses c ON c.tenant_id=:tenant AND c.id=member.course_id
+        JOIN services s ON s.tenant_id=c.tenant_id AND s.id=c.service_id
+        JOIN patient_profiles p ON p.tenant_id=c.tenant_id AND p.id=c.patient_id
+        JOIN tenant_persons person ON person.tenant_id=p.tenant_id AND person.id=p.person_id
+        JOIN LATERAL (
+          SELECT a.id AS appointment_id,(a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date AS appointment_date
+          FROM appointments a WHERE a.tenant_id=c.tenant_id AND a.beneficiary_patient_id=c.patient_id
+            AND a.service_id=c.service_id AND ({predicate}) AND ({_ASSIGNED})
+          ORDER BY a.scheduled_start_at_utc DESC,a.id LIMIT 1
+        ) encounter ON true
+        WHERE c.status IN ('ACTIVE','REASSESSMENT_REQUIRED','PAUSED')
+        ORDER BY c.next_suggested_date_tehran NULLS LAST,c.id LIMIT 15
+    """),params)).mappings().all()
+    return {"items":[dict(row) for row in rows]}
+
+
 @router.get("/{appointment_id}/clinical-encounter")
 async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow) -> dict:
     context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)

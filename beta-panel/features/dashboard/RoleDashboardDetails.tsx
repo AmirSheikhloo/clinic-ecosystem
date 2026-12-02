@@ -8,7 +8,7 @@ import { SelectMenu } from "@/components/forms/SelectMenu";
 import { P } from "@/lib/permissions";
 import { buildQuery } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
-import { formatTehranTime } from "@/lib/format/jalali";
+import { formatJalaliFromTehranYmd, formatTehranTime } from "@/lib/format/jalali";
 import { formatCount } from "@/lib/format/numbers";
 import { formatToman } from "@/lib/format/money";
 import { shiftTehranYmd } from "@/lib/tehran";
@@ -18,6 +18,8 @@ import type { OwnSchedule, Summary } from "./types";
 
 type Shift = {id:string;shift_label:string;department_name:string|null;closed_at_utc:string|null;variance_irr:string|null};
 type PatientHistory = {items:{appointment_id:string;status:string;service_name:string;scheduled_start_at_utc:string}[]};
+type AssignedCourse = {id:string;patient_name:string;service_name:string;planned_sessions:number;completed_sessions:number;
+  status:string;next_suggested_date:string|null;appointment_id:string;appointment_date:string};
 const APPT_LABEL:Record<string,string> = {CONFIRMED:"در انتظار",CHECKED_IN:"پذیرش‌شده",COMPLETED:"انجام‌شده",CANCELLED:"لغوشده",NO_SHOW:"عدم حضور"};
 
 export function RoleDashboardDetails({summary, management, schedule, today, refresh}: {
@@ -29,6 +31,10 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
   const historyPatient = schedule?.items.find(row=>row.patient_id===patientHistory && row.can_view_history);
   const history = useApiQuery<PatientHistory>(historyPatient ? `/api/v1/patients/${historyPatient.patient_id}/appointments?limit=5` : null,
     "بارگذاری سوابق مراجعه ناموفق بود",refresh);
+  const showAssignedCourses = can(P.practitionerClinicalView) && (!management || !!schedule?.assigned);
+  const assignedCourses = useApiQuery<{items:AssignedCourse[]}>(showAssignedCourses
+    ? "/api/v1/appointments/clinical-encounter/assigned-course-progress" : null,
+    "بارگذاری پیشرفت دوره‌ها ناموفق بود",refresh);
   const shifts = useApiQuery<{items:Shift[]}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
   const canSeeInventory = management && (can(P.inventoryView)||can(P.inventoryAdjust));
   const inventory = useApiQuery<{items:{id:string;item_name:string;low_stock:boolean}[]}>(
@@ -71,6 +77,21 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
           {row.service_name} · {APPT_LABEL[row.status] ?? row.status}
         </p>)}
       </div> : null}
+    </section> : null}
+    {showAssignedCourses ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-assigned-course-progress">
+      <h2 className="ds-section-title">پیشرفت دوره‌های مرتبط من</h2>
+      {assignedCourses.loading ? <p className="ds-hint" role="status">در حال دریافت دوره‌ها…</p> : null}
+      {assignedCourses.error ? <Alert>{assignedCourses.error.message}</Alert> : null}
+      {assignedCourses.data?.items.length === 0 ? <p className="ds-hint">دورهٔ فعالی در محدودهٔ دسترسی شما ثبت نشده است.</p> : null}
+      {(assignedCourses.data?.items ?? []).map(course=><div key={course.id} className="flex flex-wrap justify-between gap-2 border-b border-[var(--ds-border)] pb-2 last:border-0 last:pb-0">
+        <div>
+          <p className="font-medium">{course.patient_name} · {course.service_name}</p>
+          <p className="ds-hint">{formatCount(course.completed_sessions)} از {formatCount(course.planned_sessions)} جلسه انجام شد
+          {course.next_suggested_date ? ` · مراجعهٔ بعدی ${formatJalaliFromTehranYmd(course.next_suggested_date)}` : ""}</p>
+        </div>
+        {can(P.appointmentsDetails) ? <Link className="ds-btn ds-btn-sm ds-btn-navigation"
+          href={`/appointments?view=day&date=${course.appointment_date}&open=${course.appointment_id}`}>نوبت مرتبط</Link> : null}
+      </div>)}
     </section> : null}
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {management && summary?.new_patients != null ? <section className="ds-card p-4">

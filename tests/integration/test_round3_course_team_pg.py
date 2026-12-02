@@ -98,6 +98,9 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     assert second_state["notes"] == []
     assert second_state["courses"][0]["completed_sessions"] == 1
     assert second_state["courses"][0]["related_completed_sessions"] == 0
+    progress = "/api/v1/appointments/clinical-encounter/assigned-course-progress"
+    dashboard = request("GET",progress,second_headers)["items"]
+    assert [(row["id"],row["completed_sessions"]) for row in dashboard] == [(course,1)]
     request("POST",second_encounter+"/notes",second_headers,{"body":"Denied","shared_course_id":course},code=403)
     request("PUT",team+"/"+second,body={"expected_version":1,"is_active":True,"can_share_notes":True})
     assert [row["body"] for row in request("GET",second_encounter,second_headers)["notes"]] == ["Shared synthetic care"]
@@ -106,6 +109,7 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     request("PUT",team+"/"+second,body={"expected_version":2,"is_active":True},code=412)
     state = request("GET",second_encounter,second_headers)
     assert state["courses"] == state["notes"] == []
+    assert request("GET",progress,second_headers)["items"] == []
     request("POST",second_encounter+"/session",second_headers,
         {"course_id":course,"expected_version":first_course["aggregate_version"]+1},code=403)
     assert ops.admin_query("""

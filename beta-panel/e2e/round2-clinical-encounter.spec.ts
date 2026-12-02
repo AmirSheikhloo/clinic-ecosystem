@@ -106,4 +106,7 @@ test("assigned practitioner records a first course session and a shared clinical
   await page.getByTestId("clinical-notes").scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("practitioner-clinical-notes-tablet.png")});
   expect((await bff(page,"GET", `/api/v1/patients/${patient.body?.patient_profile_id}`)).status).toBe(403);
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-assigned-course-progress")).toContainText("1 از 4 جلسه انجام شد");
+  await page.screenshot({path:test.info().outputPath("round3-practitioner-course-dashboard.png")});
 });
