@@ -69,6 +69,8 @@ class SqlPatientRegistry:
         is_active: bool | None,
         limit: int,
         offset: int,
+        coverage_status: str | None = None,
+        insurer_id: UUID | None = None,
     ) -> tuple[list[PatientProfileRow], int]:
         where = ["pp.tenant_id = :tenant_id"]
         params: dict[str, Any] = {"tenant_id": tenant_id, "limit": limit, "offset": offset}
@@ -82,6 +84,22 @@ class SqlPatientRegistry:
         if is_active is not None:
             where.append("pp.is_active = :is_active")
             params["is_active"] = is_active
+        if coverage_status or insurer_id:
+            profile_coverage = """
+                SELECT 1 FROM patient_insurance_coverages c
+                WHERE c.tenant_id=pp.tenant_id AND c.patient_profile_id=pp.id
+            """
+            if coverage_status == "UNKNOWN" and insurer_id is None:
+                where.append(f"NOT EXISTS ({profile_coverage} AND c.coverage_status <> 'UNKNOWN')")
+            else:
+                coverage = [profile_coverage]
+                if coverage_status:
+                    coverage.append("AND c.coverage_status=:coverage_status")
+                    params["coverage_status"] = coverage_status
+                if insurer_id:
+                    coverage.append("AND c.insurer_id=:insurer_id")
+                    params["insurer_id"] = insurer_id
+                where.append(f"EXISTS ({' '.join(coverage)})")
         clause = " AND ".join(where)
         total = await self._session.execute(
             text(

@@ -1,0 +1,187 @@
+"""Manage practitioner share rules and read the existing revenue-share ledger."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound, PreconditionFailed, ValidationFailed
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal, get_authenticated_principal, get_uow
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
+from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+
+router = APIRouter(prefix="/api/v1/finance/practitioner-shares", tags=["practitioner-shares"])
+Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
+Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
+
+
+class RuleIn(BaseModel):
+    service_id: UUID | None = None
+    rule_kind: Literal["PERCENT_BPS", "FIXED_IRR"]
+    rule_value: int = Field(strict=True, ge=0, le=9_223_372_036_854_775_807)
+    is_active: bool = True
+    expected_version: int = Field(ge=0, lt=2_147_483_647)
+
+
+async def _rule_context(principal: Principal, uow: Uow, staff_id: UUID) -> dict:
+    require_object_scope(await load_scopes(principal, uow, perm.PRACTITIONER_SHARE_CONFIGURE))
+    await _require_schema(uow, "public.practitioner_share_rule_versions")
+    params = {"tenant": principal.claims.tenant_id, "staff": staff_id}
+    active = await uow.session.scalar(text("""
+        SELECT is_active FROM staff_profiles WHERE tenant_id=:tenant AND id=:staff
+          AND staff_kind IN ('DOCTOR','SPECIALIST','PRACTITIONER','MULTI_PRACTITIONER')
+    """), params)
+    if active is None:
+        raise NotFound("Practitioner profile not found", code="practitioner_not_found")
+    return {**params, "staff_active": active}
+
+
+async def _require_schema(uow: Uow, relation: str) -> None:
+    if not await uow.session.scalar(text("SELECT to_regclass(:relation) IS NOT NULL"), {"relation": relation}):
+        raise Conflict("Operational schema unavailable", code="ops_schema_unavailable")
+
+
+@router.get("/staff/{staff_id}/rules")
+async def list_rules(principal: Principal, uow: Uow, staff_id: UUID, service_id: UUID | None = None) -> dict:
+    params = await _rule_context(principal, uow, staff_id)
+    rows = (await uow.session.execute(text("""
+        SELECT DISTINCT ON (r.service_id) r.service_id, s.service_name, r.version, r.rule_kind,
+          r.rule_value::text, r.is_active, r.created_at_utc
+        FROM practitioner_share_rule_versions r
+        LEFT JOIN services s ON s.tenant_id=r.tenant_id AND s.id=r.service_id
+        WHERE r.tenant_id=:tenant AND r.staff_profile_id=:staff
+        ORDER BY r.service_id NULLS FIRST, r.version DESC
+    """), params)).mappings().all()
+    active = {row["service_id"]: dict(row) for row in rows if row["is_active"]}
+    return {"items": [dict(row) for row in rows], "effective": active.get(service_id) or active.get(None)}
+
+
+@router.get("/staff/{staff_id}/history")
+async def rule_history(
+    principal: Principal, uow: Uow, staff_id: UUID, service_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before_version: Annotated[int | None, Query(ge=1)] = None,
+) -> dict:
+    params = await _rule_context(principal, uow, staff_id)
+    rows = (await uow.session.execute(text("""
+        SELECT version, rule_kind, rule_value::text, is_active, created_by_user_id, created_at_utc
+        FROM practitioner_share_rule_versions
+        WHERE tenant_id=:tenant AND staff_profile_id=:staff
+          AND service_id IS NOT DISTINCT FROM CAST(:service AS uuid)
+          AND (CAST(:before AS integer) IS NULL OR version < :before)
+        ORDER BY version DESC LIMIT :limit
+    """), {**params, "service": service_id, "before": before_version, "limit": limit + 1})).mappings().all()
+    return {"items": [dict(row) for row in rows[:limit]],
+            "next_before_version": rows[limit - 1]["version"] if len(rows) > limit else None}
+
+
+@router.put("/staff/{staff_id}/rules")
+async def save_rule(principal: Principal, uow: Uow, staff_id: UUID, body: RuleIn) -> dict:
+    params = await _rule_context(principal, uow, staff_id)
+    if body.rule_kind == "PERCENT_BPS" and body.rule_value > 10000:
+        raise ValidationFailed("Percentage cannot exceed 100%", code="share_rule_invalid")
+    if body.is_active and not params["staff_active"]:
+        raise Conflict("Practitioner is inactive", code="practitioner_inactive")
+    params["service"] = body.service_id
+    if body.service_id is not None:
+        service_active = await uow.session.scalar(text("""
+            SELECT is_active FROM services WHERE tenant_id=:tenant AND id=:service
+        """), params)
+        if service_active is None or (body.is_active and not service_active):
+            raise NotFound("Service not available", code="service_not_found")
+
+    # Scope is known before locking; first creation and subsequent versions serialize on the same key.
+    lock_key = f"ops.share-rule:{params['tenant']}:{staff_id}:{body.service_id}"
+    await uow.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key})
+    require_object_scope(await load_scopes(principal, uow, perm.PRACTITIONER_SHARE_CONFIGURE))
+    previous = (await uow.session.execute(text("""
+        SELECT version, rule_kind, rule_value, is_active FROM practitioner_share_rule_versions
+        WHERE tenant_id=:tenant AND staff_profile_id=:staff
+          AND service_id IS NOT DISTINCT FROM CAST(:service AS uuid)
+        ORDER BY version DESC LIMIT 1
+    """), params)).mappings().one_or_none()
+    current_version = previous["version"] if previous else 0
+    if current_version != body.expected_version:
+        raise PreconditionFailed("Share rule was changed", extra={"current_version": current_version})
+    if not body.is_active and previous is None:
+        raise ValidationFailed("No rule exists to deactivate", code="share_rule_invalid")
+    values = (body.rule_kind, body.rule_value, body.is_active)
+    if previous and tuple(previous[name] for name in ("rule_kind", "rule_value", "is_active")) == values:
+        return {"version": current_version}
+
+    rule_id = new_uuid7()
+    version = current_version + 1
+    await uow.session.execute(text("""
+        INSERT INTO practitioner_share_rule_versions (id,tenant_id,staff_profile_id,service_id,version,
+          rule_kind,rule_value,is_active,created_by_user_id,created_at_utc)
+        VALUES (:id,:tenant,:staff,:service,:version,:kind,:value,:active,:actor,now())
+    """), {**params, "id": rule_id, "version": version, "kind": body.rule_kind,
+            "value": body.rule_value, "active": body.is_active, "actor": principal.account.id})
+    await SqlAuditStore(uow.session).append(
+        tenant_id=params["tenant"], actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="finance.practitioner_share_rule_saved", target_type="practitioner_share_rule", target_id=rule_id,
+        details={"staff_profile_id": str(staff_id), "service_id": str(body.service_id) if body.service_id else None,
+                 "version": version, "rule_kind": body.rule_kind, "rule_value": body.rule_value, "is_active": body.is_active},
+    )
+    await uow.commit()
+    return {"version": version}
+
+
+@router.get("/recorded")
+async def recorded_shares(
+    principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime,
+    staff_id: UUID | None = None, service_id: UUID | None = None, department_id: UUID | None = None,
+    own: bool = False, limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> dict:
+    permission = perm.PRACTITIONER_SHARE_VIEW_OWN if own else perm.PRACTITIONER_SHARE_REPORT
+    # Own access is narrower than its grant: the beneficiary is bound to the actor's person.
+    require_object_scope(await load_scopes(principal, uow, permission))
+    await _require_schema(uow, "public.revenue_share_allocations")
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or not timedelta(0) < end_at_utc - start_at_utc <= timedelta(days=31)):
+        raise ValidationFailed("Invalid share report range", code="invalid_time_range")
+    params = {"tenant": principal.claims.tenant_id, "start": start_at_utc, "end": end_at_utc,
+              "staff": staff_id, "service": service_id, "department": department_id,
+              "own": own, "person": principal.account.person_id if own else None,
+              "limit": limit + 1, "offset": offset}
+    rows = (await uow.session.execute(text("""
+        WITH entries AS (
+            SELECT a.id, a.staff_profile_id, concat_ws(' ',p.first_name,p.last_name) AS staff_name,
+              l.service_id, s.service_name, COALESCE(l.department_id,i.department_id) AS department_id,
+              d.department_name, a.amount_irr, a.created_at_utc
+            FROM revenue_share_allocations a
+            JOIN invoice_documents i ON i.tenant_id=a.tenant_id AND i.id=a.invoice_id
+            JOIN invoice_lines l ON l.tenant_id=a.tenant_id AND l.id=a.invoice_line_id AND l.invoice_id=i.id
+            JOIN staff_profiles sp ON sp.tenant_id=a.tenant_id AND sp.id=a.staff_profile_id
+            JOIN tenant_persons p ON p.tenant_id=sp.tenant_id AND p.id=sp.person_id
+            LEFT JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
+            LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)
+            WHERE a.tenant_id=:tenant AND a.beneficiary_kind IN ('DOCTOR','SPECIALIST')
+              AND i.status IN ('POSTED','VOIDED') AND a.created_at_utc>=:start AND a.created_at_utc<:end
+              AND (NOT :own OR sp.person_id=CAST(:person AS uuid))
+              AND (CAST(:staff AS uuid) IS NULL OR a.staff_profile_id=:staff)
+              AND (CAST(:service AS uuid) IS NULL OR l.service_id=:service)
+              AND (CAST(:department AS uuid) IS NULL OR COALESCE(l.department_id,i.department_id)=:department)
+        ), changes AS (
+            SELECT a.original_share_id, SUM(a.delta_irr) AS delta
+            FROM revenue_share_adjustments a JOIN entries e ON e.id=a.original_share_id
+            WHERE a.tenant_id=:tenant AND a.occurred_at_utc<:end GROUP BY a.original_share_id
+        )
+        SELECT e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name,
+          SUM(e.amount_irr)::text AS gross_share_irr, COALESCE(SUM(c.delta),0)::text AS adjustment_irr,
+          SUM(e.amount_irr+COALESCE(c.delta,0))::text AS net_share_irr
+        FROM entries e LEFT JOIN changes c ON c.original_share_id=e.id
+        GROUP BY e.staff_profile_id,e.staff_name,e.service_id,e.service_name,e.department_id,e.department_name
+        ORDER BY e.staff_name,e.staff_profile_id,e.service_name,e.service_id,e.department_name,e.department_id
+        LIMIT :limit OFFSET :offset
+    """), params)).mappings().all()
+    return {"items": [dict(row) for row in rows[:limit]], "has_more": len(rows) > limit}

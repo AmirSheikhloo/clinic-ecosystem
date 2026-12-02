@@ -28,12 +28,14 @@ from clinic_ecosystem.presentation.http import catalog as catalog_routes
 from clinic_ecosystem.presentation.http import catalog_admin as catalog_admin_routes
 from clinic_ecosystem.presentation.http import cashier_shifts as cashier_shift_routes
 from clinic_ecosystem.presentation.http import finance as finance_routes
+from clinic_ecosystem.presentation.http import practitioner_shares as practitioner_share_routes
 from clinic_ecosystem.presentation.http import historical as historical_routes
 from clinic_ecosystem.presentation.http import ops_management as ops_management_routes
 from clinic_ecosystem.presentation.http import notifications as notifications_routes
 from clinic_ecosystem.presentation.http import overview as overview_routes
 from clinic_ecosystem.presentation.http import patient_ops as patient_ops_routes
 from clinic_ecosystem.presentation.http import patient_registry as patient_registry_routes
+from clinic_ecosystem.presentation.http import patient_insurance as patient_insurance_routes
 from clinic_ecosystem.presentation.http import patients as patient_routes
 from clinic_ecosystem.presentation.http.common import install_problem_handlers
 from clinic_ecosystem.presentation.http import resources as resource_routes
@@ -130,6 +132,7 @@ def create_app(
     app.include_router(resource_routes.router)
     app.include_router(patient_routes.router)
     app.include_router(patient_registry_routes.router)
+    app.include_router(patient_insurance_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(access_routes.router)
     app.include_router(audit_routes.router)
@@ -138,6 +141,7 @@ def create_app(
     app.include_router(appointment_routes.router)
     app.include_router(appointment_admin_routes.router)
     app.include_router(finance_routes.router)
+    app.include_router(practitioner_share_routes.router)
     app.include_router(cashier_shift_routes.router)
     app.include_router(waitlist_routes.router)
     app.include_router(ops_management_routes.router)

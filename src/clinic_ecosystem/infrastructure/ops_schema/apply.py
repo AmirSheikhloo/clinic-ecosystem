@@ -221,8 +221,14 @@ def ops_schema_authorized(*, explicit: bool = False) -> bool:
 
 
 async def _apply_workspace_extensions(conn: asyncpg.Connection) -> None:
-    for name in ("ops_note_action_lock.sql", "ops_inventory_reorder_point.sql", "ops_stock_return_pair.sql"):
+    for name in ("ops_note_action_lock.sql", "ops_inventory_reorder_point.sql", "ops_stock_return_pair.sql",
+                 "proposed_practitioner_share_rules.sql"):
         await _exec_script(conn, (EXTRACTED / name).read_text(encoding="utf-8"))
+
+
+async def _apply_informational_coverage(conn: asyncpg.Connection) -> None:
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_informational_coverage.sql").read_text(encoding="utf-8"))
 
 
 async def apply_ops_schema(
@@ -242,6 +248,7 @@ async def apply_ops_schema(
         await _apply_workspace_extensions(conn)
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
+        await _apply_informational_coverage(conn)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
         manual_card = await apply_manual_card_schema(conn, explicit=explicit)
         receipt_correction = await apply_receipt_correction_schema(conn, explicit=explicit)
@@ -268,6 +275,7 @@ async def apply_ops_schema(
     await _apply_workspace_extensions(conn)
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
+    await _apply_informational_coverage(conn)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)
     manual_card = await apply_manual_card_schema(conn, explicit=explicit)
     receipt_correction = await apply_receipt_correction_schema(conn, explicit=explicit)
