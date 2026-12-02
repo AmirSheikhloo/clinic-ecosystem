@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import Link from "next/link";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -452,7 +453,12 @@ function AppointmentListContent({
                     </span>
                   ),
                 },
-                { key: "patient", header: "بیمار", className: "font-medium", cell: (row) => `${row.patient_first_name} ${row.patient_last_name}` },
+                { key: "patient", header: "بیمار", className: "font-medium", cell: (row) => (
+                  <span className="inline-flex items-center gap-1">
+                    {`${row.patient_first_name} ${row.patient_last_name}`}
+                    {row.has_operational_notes ? <AppointmentNoteMarker /> : null}
+                  </span>
+                ) },
                 { key: "service", header: "خدمت", cell: (row) => row.service_name },
                 {
                   key: "status",

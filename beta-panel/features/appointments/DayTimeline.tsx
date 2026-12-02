@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { tehranTodayYmd } from "@/lib/client";
@@ -85,7 +86,7 @@ export function DayTimeline({ items, dateYmd, onOpen }: Props) {
                   data-tone={appointmentStatusTone(item.status)}
                   data-testid="timeline-event"
                   data-lanes={place.lanes}
-                  aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}`}
+                  aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}${item.has_operational_notes ? "، یادداشت نوبت دارد" : ""}`}
                   title={`${label} — ${item.service_name}${overlapHint}`}
                   style={{
                     insetBlockStart: `calc(var(--ds-hour-height) * ${top / 100})`,
@@ -97,6 +98,7 @@ export function DayTimeline({ items, dateYmd, onOpen }: Props) {
                   <span className="flex min-w-0 gap-1.5">
                     <span className="flex-none tabular-nums font-medium">{formatTehranTime(item.scheduled_start_at_utc)}</span>
                     <span className="truncate">{label}</span>
+                    {item.has_operational_notes ? <AppointmentNoteMarker /> : null}
                   </span>
                   {compact ? null : (
                     <>

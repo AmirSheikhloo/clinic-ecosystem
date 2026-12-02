@@ -6,6 +6,7 @@ export type AppointmentItem = {
   status: string;
   scheduled_start_at_utc: string;
   scheduled_end_at_utc: string;
+  has_operational_notes?: boolean;
 };
 
 export type CalendarItem = AppointmentItem & {

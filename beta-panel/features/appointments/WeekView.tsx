@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { WEEKDAYS_SAT_FIRST, jalaliParts, JALALI_MONTHS } from "@/lib/calendar/jalali-grid";
 import { formatTehranTime } from "@/lib/format/jalali";
@@ -40,7 +41,7 @@ export function WeekView({ days, groups, todayYmd, onOpen }: Props) {
                   const label = `${item.patient_first_name} ${item.patient_last_name}`;
                   const overlapHint =
                     place && place.lanes > 1 ? `، هم‌پوشانی مسیر ${place.lane + 1} از ${place.lanes}` : "";
-                  const aria = `${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}`;
+                  const aria = `${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}${item.has_operational_notes ? "، یادداشت نوبت دارد" : ""}`;
                   return (
                     <li key={item.appointment_id} data-testid="week-item" data-lanes={place?.lanes ?? 1}>
                       <button
@@ -56,6 +57,7 @@ export function WeekView({ days, groups, todayYmd, onOpen }: Props) {
                             {formatTehranTime(item.scheduled_start_at_utc)}
                           </span>
                           <span className="truncate">{label}</span>
+                          {item.has_operational_notes ? <AppointmentNoteMarker /> : null}
                         </span>
                         <span className="block truncate text-[var(--ds-text-muted)]">{item.service_name}</span>
                         <StatusBadge tone={appointmentStatusTone(item.status)}>

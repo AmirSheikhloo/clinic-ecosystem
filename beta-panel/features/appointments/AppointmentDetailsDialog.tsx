@@ -25,6 +25,7 @@ import { failureMessage } from "./action-errors";
 import type { FinanceDrawerTarget } from "@/features/finance/AppointmentFinanceDrawer";
 import { CancelPanel } from "./CancelPanel";
 import { ClinicalEncounter } from "./ClinicalEncounter";
+import { AppointmentNotes } from "./AppointmentNotes";
 import { ReschedulePanel } from "./ReschedulePanel";
 import type { AppointmentDetails } from "./types";
 
@@ -326,6 +327,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 ) : null}
               </section>
             ) : null}
+            {mode === "view" ? <AppointmentNotes appointmentId={detail.appointment_id} onChanged={onChanged} /> : null}
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} status={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}

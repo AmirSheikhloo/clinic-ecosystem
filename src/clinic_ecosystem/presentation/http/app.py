@@ -21,6 +21,7 @@ from clinic_ecosystem.infrastructure.auth.settings import (
 )
 from clinic_ecosystem.presentation.http import access as access_routes
 from clinic_ecosystem.presentation.http import appointment_admin as appointment_admin_routes
+from clinic_ecosystem.presentation.http import appointment_notes as appointment_note_routes
 from clinic_ecosystem.presentation.http import appointments as appointment_routes
 from clinic_ecosystem.presentation.http import audit as audit_routes
 from clinic_ecosystem.presentation.http import auth as auth_routes
@@ -144,6 +145,7 @@ def create_app(
     app.include_router(notifications_routes.router)
     app.include_router(appointment_routes.router)
     app.include_router(appointment_admin_routes.router)
+    app.include_router(appointment_note_routes.router)
     app.include_router(finance_routes.router)
     app.include_router(practitioner_share_routes.router)
     app.include_router(cashier_shift_routes.router)

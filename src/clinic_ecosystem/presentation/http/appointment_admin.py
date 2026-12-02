@@ -28,6 +28,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
 )
 from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
 from clinic_ecosystem.presentation.http.clinical_encounters import available_clinical_encounter
+from clinic_ecosystem.presentation.http.appointment_notes import appointments_with_notes
 
 router = APIRouter(prefix="/api/v1/appointments", tags=["appointment-admin"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
@@ -89,6 +90,11 @@ def _item(r: dict[str, Any]) -> dict[str, Any]:
         "resource_names": list(r["resource_names"]),
         "aggregate_version": int(r["aggregate_version"]),
     }
+
+
+async def _items_with_notes(principal: Principal, uow: Uow, rows: list[dict[str,Any]]) -> list[dict]:
+    with_notes = await appointments_with_notes(principal, uow, [row["appointment_id"] for row in rows])
+    return [{**_item(row),"has_operational_notes":row["appointment_id"] in with_notes} for row in rows]
 
 
 def validate_management_channel_filters(
@@ -217,7 +223,7 @@ async def calendar(
     aggregates = build_calendar_aggregates(rows, period=period)
     truncated = len(rows) > limit
     return {
-        "items": [_item(r) for r in rows[:limit]],
+        "items": await _items_with_notes(principal, uow, rows[:limit]),
         "truncated": truncated,
         "limit": limit,
         "aggregates": aggregates,
@@ -286,7 +292,7 @@ async def management_list(
         capacity_pool=capacity_pool,
     )
     return {
-        "items": [_item(r) for r in page],
+        "items": await _items_with_notes(principal, uow, page),
         "total": total,
         "limit": limit,
         "offset": offset,

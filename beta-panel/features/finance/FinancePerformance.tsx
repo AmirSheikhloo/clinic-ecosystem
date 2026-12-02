@@ -33,7 +33,8 @@ export function download(rows: string[][], name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function printReport(sections: {title:string; headings:string[]; rows:string[][]}[], period: string, reportTitle = "گزارش عملکرد مالی") {
+export function printReport(sections: {title:string; headings:string[]; rows:string[][]}[], period: string,
+                            reportTitle = "گزارش عملکرد مالی", unit = "ریال") {
   const view = window.open("", "_blank");
   if (!view) return false;
   view.opener = null;
@@ -45,7 +46,7 @@ export function printReport(sections: {title:string; headings:string[]; rows:str
   style.textContent = "body{font:14px sans-serif;margin:20px}table{width:100%;border-collapse:collapse}th,td{padding:7px;border:1px solid #ccd3de;text-align:start}thead{display:table-header-group}tr{break-inside:avoid}";
   doc.head.append(style);
   const title = doc.createElement("h1");
-  title.textContent = `${reportTitle} · ریال`;
+  title.textContent = unit ? `${reportTitle} · ${unit}` : reportTitle;
   const range = doc.createElement("p");
   range.textContent = period;
   doc.body.append(title,range);
