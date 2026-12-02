@@ -69,6 +69,7 @@ INVENTORY_VIEW = "BETA02_INVENTORY_VIEW"
 INVENTORY_ADJUST = "BETA02_INVENTORY_ADJUST"
 DEPARTMENTS_VIEW = "BETA02_DEPARTMENTS_VIEW"
 DEPARTMENTS_MANAGE = "BETA02_DEPARTMENTS_MANAGE"
+WORKING_HOURS_MANAGE = "BETA02_WORKING_HOURS_MANAGE"
 ELIGIBILITY_MANAGE = "BETA02_ELIGIBILITY_MANAGE"
 ONLINE_CLOSURE_MANAGE = "BETA02_ONLINE_CLOSURE_MANAGE"
 CASHIER_SHIFT_MANAGE = "BETA02_CASHIER_SHIFT_MANAGE"
@@ -148,6 +149,7 @@ _DEFS: tuple[PermissionDefinition, ...] = (
     PermissionDefinition(INVENTORY_ADJUST, "inventory", "تعدیل انبار", "Consume/return/write-off/quarantine"),
     PermissionDefinition(DEPARTMENTS_VIEW, "ops", "مشاهده بخش‌ها", "View departments"),
     PermissionDefinition(DEPARTMENTS_MANAGE, "ops", "مدیریت بخش‌ها", "Manage departments and links"),
+    PermissionDefinition(WORKING_HOURS_MANAGE, "ops", "مدیریت ساعات کاری", "Manage clinic, department and practitioner working hours"),
     PermissionDefinition(ELIGIBILITY_MANAGE, "ops", "صلاحیت خدمات", "Staff-to-service eligibility"),
     PermissionDefinition(ONLINE_CLOSURE_MANAGE, "ops", "بستن ظرفیت آنلاین", "Temporary online closures"),
     PermissionDefinition(CASHIER_SHIFT_MANAGE, "finance", "شیفت صندوق", "Open/configure cashier shifts"),

@@ -11,6 +11,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { CourseTemplatesView } from "@/features/courses/CourseTemplatesView";
 import { InventoryWorkspace } from "./InventoryWorkspace";
 import { DepartmentLinks } from "./DepartmentLinks";
+import { WorkingHours } from "./WorkingHours";
 import { PractitionerMapping } from "./PractitionerMapping";
 import { apiJson } from "@/lib/api";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
@@ -48,6 +49,7 @@ export function OpsConfigView() {
   const canAny =
     can(P.departmentsView) ||
     can(P.departmentsManage) ||
+    can(P.workingHoursManage) ||
     can(P.eligibilityManage) ||
     canInventory ||
     can(P.coursesView) ||
@@ -276,6 +278,7 @@ export function OpsConfigView() {
       {depts.error || elig.error || services.error ? (
         <Alert>{depts.error?.message || elig.error?.message || services.error?.message}</Alert>
       ) : null}
+      {can(P.workingHoursManage) ? <WorkingHours refresh={refresh} /> : null}
 
       {can(P.departmentsView) || can(P.departmentsManage) ? (
         <section data-testid="ops-departments">

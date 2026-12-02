@@ -43,6 +43,7 @@ from clinic_ecosystem.infrastructure.persistence.appointment_queries import (
 from clinic_ecosystem.infrastructure.persistence.compose import build_handler_for_session
 from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.infrastructure.persistence.working_hours import require_open_hours
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -381,6 +382,8 @@ async def schedule_appointment_group(
             for permission in requirements:
                 await require_schedule_scope(principal, booking_uow, permission, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
+            await require_open_hours(session, tenant, line.department_id, list(line.resource_ids),
+                                     line.start_at_utc, line.end_at_utc)
             if line.department_id is not None:
                 await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
@@ -581,6 +584,7 @@ async def schedule_appointment(
         for permission in permissions:
             await require_schedule_scope(principal, booking_uow, permission, department_id=department_id,
                                          service_id=body.service_id, practitioner_ids=practitioners)
+        await require_open_hours(session, tenant, department_id, list(body.resource_ids), start, end)
         if department_id is not None:
             await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=department_id,
                                                  service_id=body.service_id, practitioner_ids=practitioners)

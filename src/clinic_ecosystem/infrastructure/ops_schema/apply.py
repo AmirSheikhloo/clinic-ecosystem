@@ -222,7 +222,7 @@ def ops_schema_authorized(*, explicit: bool = False) -> bool:
 
 async def _apply_workspace_extensions(conn: asyncpg.Connection) -> None:
     for name in ("ops_note_action_lock.sql", "ops_inventory_reorder_point.sql", "ops_stock_return_pair.sql",
-                 "proposed_practitioner_share_rules.sql"):
+                 "proposed_practitioner_share_rules.sql", "proposed_working_hours.sql"):
         await _exec_script(conn, (EXTRACTED / name).read_text(encoding="utf-8"))
 
 

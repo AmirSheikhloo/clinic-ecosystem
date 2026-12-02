@@ -42,6 +42,7 @@ from clinic_ecosystem.infrastructure.persistence.outbox import SqlOutboxStore
 from clinic_ecosystem.infrastructure.persistence.patient_display import SqlPatientDisplayDirectory
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.infrastructure.persistence.working_hours import require_open_hours
 
 MANUAL_POOL = "MANUAL"
 MUTABLE_STATUS = "CONFIRMED"
@@ -259,11 +260,22 @@ class AppointmentLifecycleService:
         except InvalidStatusTransition as exc:
             raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
         facts = await self._admin.correction_facts(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+        blocker = self._correction_blocker(current, target_status, facts, datetime.now(timezone.utc))
+        if blocker is None and target_status == "CONFIRMED":
+            allocations = await self._admin.get_allocations(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+            try:
+                await require_open_hours(self._uow.session, actor.tenant_id, None,
+                    [row["resource_id"] for row in allocations], current["scheduled_start_at_utc"],
+                    current["scheduled_end_at_utc"], appointment_id=appointment_id)
+            except Conflict as exc:
+                if exc.code != "working_hours_closed":
+                    raise
+                blocker = exc.code
         return {
             "aggregate_version": current["aggregate_version"],
             "target_status": target_status,
             "facts": facts,
-            "blocker": self._correction_blocker(current, target_status, facts, datetime.now(timezone.utc)),
+            "blocker": blocker,
             "restores_capacity": target_status == "CONFIRMED" and current["status"] in {"COMPLETED", "NO_SHOW", "CANCELLED"},
             "records_service": target_status == "COMPLETED" and not facts["performed"],
         }
@@ -345,6 +357,9 @@ class AppointmentLifecycleService:
                 "no_show_before_start": "No-show cannot be recorded before scheduled start",
                 "correction_linked_facts_require_review": "Linked operational facts require an approved reconciliation",
             }[blocker], code=blocker)
+        if target_status == "CONFIRMED":
+            await require_open_hours(self._uow.session, actor.tenant_id, None, resource_ids,
+                appt["scheduled_start_at_utc"], appt["scheduled_end_at_utc"], appointment_id=appointment_id)
 
         if needs_reclaim and resource_ids:
             facts = [
@@ -515,6 +530,8 @@ class AppointmentLifecycleService:
             start_at_utc, end_at_utc,
         ):
             raise ValidationFailed("New time equals the current time", code="no_change")
+        await require_open_hours(self._uow.session, actor.tenant_id, None, resource_ids,
+                                 start_at_utc, end_at_utc, appointment_id=appointment_id)
 
         facts = [
             f
