@@ -3,7 +3,7 @@ import type { Requirement } from "@/lib/resources";
 export type Patient = {
   is_active?: boolean;
   patient_profile_id: string;
-  person_id: string;
+  person_id: string | null;
   first_name: string;
   last_name: string;
   birth_date: string | null;

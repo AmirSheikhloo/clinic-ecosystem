@@ -14,9 +14,9 @@ export function useReceptionDesk() {
   const feedback = useDeskFeedback();
   const booking = useDeskBookingState();
   const catalog = useDeskCatalog(booking.resetForServiceChange);
-  const patients = useDeskPatients(feedback, booking.invalidate);
-  const drafts = useDeskDraftLines(patients.selectedPatient?.patient_profile_id ?? null);
   const [departmentId, setDepartmentId] = useState("");
+  const patients = useDeskPatients(feedback, booking.invalidate, departmentId);
+  const drafts = useDeskDraftLines(patients.selectedPatient?.patient_profile_id ?? null);
   const submit = useDeskSubmit({
     feedback,
     state: booking,

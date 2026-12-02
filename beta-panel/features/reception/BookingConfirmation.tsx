@@ -11,10 +11,11 @@ type Props = {
   booking: BookedSummary;
   onNext: () => void;
   onContinueToCashier?: () => void;
+  showPatientProfile?: boolean;
 };
 
 /** Success summary shown after a booking; it keeps the form intact so a repeat submit replays safely. */
-export function BookingConfirmation({ message, booking, onNext, onContinueToCashier }: Props) {
+export function BookingConfirmation({ message, booking, onNext, onContinueToCashier, showPatientProfile }: Props) {
   const trackingCode = message.match(/کد پیگیری: ([0-9a-f-]{36})/i)?.[1] ?? booking.appointmentId;
   return (
     <section className="ds-alert ds-alert-ok flex-col !items-stretch gap-3" role="status" data-testid="desk-status" aria-label="نتیجهٔ ثبت نوبت">
@@ -55,9 +56,9 @@ export function BookingConfirmation({ message, booking, onNext, onContinueToCash
         <Link href={`/appointments?date=${tehranYmdOf(booking.startIso)}`} className="ds-btn ds-btn-ghost" data-testid="desk-open-calendar">
           مشاهده در تقویم
         </Link>
-        <Link href={`/patients/${booking.patientId}`} className="ds-btn ds-btn-ghost">
+        {showPatientProfile ? <Link href={`/patients/${booking.patientId}`} className="ds-btn ds-btn-ghost">
           پروندهٔ بیمار
-        </Link>
+        </Link> : null}
       </div>
     </section>
   );

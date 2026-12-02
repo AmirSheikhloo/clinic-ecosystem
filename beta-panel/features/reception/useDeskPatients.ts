@@ -28,7 +28,7 @@ type IdentifierLookup = {
 };
 
 /** Patient search (debounced, cancellable), quick registration and `?patient=<id>` deep-link selection. */
-export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () => void) {
+export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () => void, departmentId: string) {
   const router = useRouter();
   const { status } = useSession();
   const requestedPatientId = parseUuidQueryParam(useSearchParams().get("patient"));
@@ -46,6 +46,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const [registering, setRegistering] = useState(false);
 
   const term = query.trim();
+  const searchKey = `${departmentId}\0${term}`;
   const nationalDigits = normalizeNationalIdInput(term);
   const lookupByNationalId = nationalDigits.length === 10 && isValidNationalIdChecksum(nationalDigits);
   const phoneDigits = normalizePhoneInput(term);
@@ -54,8 +55,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     (phoneDigits.startsWith("+98") || phoneDigits.startsWith("09") || phoneDigits.startsWith("9")) &&
     phoneDigits.replace(/\D/g, "").length >= 10;
   const searchable = lookupByNationalId || lookupByPhone || term.length >= PATIENT_SEARCH_MIN;
-  const patients = searchState?.q === term ? searchState.items : [];
-  const searching = status === "ready" && searchable && searchState?.q !== term;
+  const patients = searchState?.q === searchKey ? searchState.items : [];
+  const searching = status === "ready" && searchable && searchState?.q !== searchKey;
 
   useEffect(() => {
     if (status !== "ready" || !searchable) return;
@@ -64,14 +65,14 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
       const request = lookupByNationalId
         ? apiJson<IdentifierLookup>("/api/patients/lookup/identifier", {
             method: "POST",
-            body: { id_type: "IR_NATIONAL_ID", value: nationalDigits },
+            body: { id_type: "IR_NATIONAL_ID", value: nationalDigits, department_id: departmentId || undefined },
             signal: controller.signal,
             fallbackMessage: "جستجوی کد ملی ناموفق بود",
           }).then((result) => {
             if (!result.ok) {
               if (result.aborted) return;
               setError(result.message);
-              setSearchState({ q: term, items: [] });
+              setSearchState({ q: searchKey, items: [] });
               return;
             }
             const hit = result.data;
@@ -80,7 +81,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
                 ? [
                     {
                       patient_profile_id: hit.patient_profile_id,
-                      person_id: hit.person_id ?? hit.patient_profile_id,
+                      person_id: hit.person_id ?? null,
                       first_name: hit.first_name ?? "",
                       last_name: hit.last_name ?? "",
                       birth_date: null,
@@ -88,22 +89,22 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
                     },
                   ]
                 : [];
-            setSearchState({ q: term, items });
+            setSearchState({ q: searchKey, items });
           })
         : lookupByPhone
           ? apiJson<{ items?: Patient[] }>("/api/patients/lookup/phone", {
               method: "POST",
-              body: { phone: term, limit: 20 },
+              body: { phone: term, limit: 20, department_id: departmentId || undefined },
               signal: controller.signal,
               fallbackMessage: "جستجوی شماره تماس ناموفق بود",
             }).then((result) => {
               if (!result.ok) {
                 if (result.aborted) return;
                 setError(result.message);
-                setSearchState({ q: term, items: [] });
+                setSearchState({ q: searchKey, items: [] });
                 return;
               }
-              setSearchState({ q: term, items: result.data.items ?? [] });
+              setSearchState({ q: searchKey, items: result.data.items ?? [] });
             })
           : apiJson<{ items?: Patient[] }>(`/api/patients${buildQuery({ q: term, limit: 20 })}`, {
               signal: controller.signal,
@@ -112,10 +113,10 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
               if (!result.ok) {
                 if (result.aborted) return;
                 setError(result.message);
-                setSearchState({ q: term, items: [] });
+                setSearchState({ q: searchKey, items: [] });
                 return;
               }
-              setSearchState({ q: term, items: result.data.items ?? [] });
+              setSearchState({ q: searchKey, items: result.data.items ?? [] });
             });
       void request;
     }, SEARCH_DEBOUNCE_MS);
@@ -123,7 +124,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [term, status, setError, searchable, lookupByNationalId, lookupByPhone, nationalDigits]);
+  }, [term, status, setError, searchable, lookupByNationalId, lookupByPhone, nationalDigits, departmentId, searchKey]);
 
   useEffect(() => {
     if (status !== "ready" || !requestedPatientId) return;
@@ -187,7 +188,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     if (lookupByNationalId) {
       const result = await apiJson<IdentifierLookup>("/api/patients/lookup/identifier", {
         method: "POST",
-        body: { id_type: "IR_NATIONAL_ID", value: nationalDigits },
+        body: { id_type: "IR_NATIONAL_ID", value: nationalDigits, department_id: departmentId || undefined },
         fallbackMessage: "جستجوی کد ملی ناموفق بود",
       });
       if (!result.ok) {
@@ -200,7 +201,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           ? [
               {
                 patient_profile_id: hit.patient_profile_id,
-                person_id: hit.person_id ?? hit.patient_profile_id,
+                person_id: hit.person_id ?? null,
                 first_name: hit.first_name ?? "",
                 last_name: hit.last_name ?? "",
                 birth_date: null,
@@ -208,20 +209,20 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
               },
             ]
           : [];
-      setSearchState({ q: term, items });
+      setSearchState({ q: searchKey, items });
       return;
     }
     if (lookupByPhone) {
       const result = await apiJson<{ items?: Patient[] }>("/api/patients/lookup/phone", {
         method: "POST",
-        body: { phone: term, limit: 20 },
+        body: { phone: term, limit: 20, department_id: departmentId || undefined },
         fallbackMessage: "جستجوی شماره تماس ناموفق بود",
       });
       if (!result.ok) {
         if (result.status !== 401) setError(result.message);
         return;
       }
-      setSearchState({ q: term, items: result.data.items ?? [] });
+      setSearchState({ q: searchKey, items: result.data.items ?? [] });
       return;
     }
     const result = await apiJson<{ items?: Patient[] }>(`/api/patients${buildQuery({ q: term, limit: 20 })}`, {
@@ -231,7 +232,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
       if (result.status !== 401) setError(result.message);
       return;
     }
-    setSearchState({ q: term, items: result.data.items ?? [] });
+    setSearchState({ q: searchKey, items: result.data.items ?? [] });
   }
 
   async function registerPatient(event: FormEvent) {
@@ -285,7 +286,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setQuery: (value: string) => setQuery(normalizeInputDigits(value)),
     patients,
     searching,
-    searched: searchState?.q === term && searchable,
+    searched: searchState?.q === searchKey && searchable,
     selectedPatient,
     selectPatient,
     clearSelection,

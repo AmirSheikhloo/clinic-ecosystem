@@ -276,6 +276,7 @@ export function DeskView() {
         <BookingConfirmation
           message={desk.message}
           booking={desk.lastBooking}
+          showPatientProfile={!!desk.selectedPatient?.person_id && can(P.patientsViewProfile)}
           onNext={startNext}
           onContinueToCashier={() => setStage(3)}
         />
@@ -336,6 +337,9 @@ export function DeskView() {
             <section className="ds-card space-y-4 p-5" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
               <h2 className="ds-section-title">1. شناسایی فشرده بیمار</h2>
               <p className="ds-hint">جستجوی دقیق کد ملی، تلفن، یا نام — ثبت درون‌خطی با استثناهای هویت/تماس مستقل.</p>
+              {activeDepartments.length > 0 && !desk.waitlistEntryId ? <SelectMenu label="بخش برای جستجوی دقیق"
+                value={desk.departmentId} onChange={desk.setDepartmentId} testId="desk-lookup-department" searchable
+                options={[{value:"",label:"انتخاب بخش در صورت نیاز"},...activeDepartments.map(department=>({value:department.id,label:department.department_name}))]} /> : null}
               <PatientPicker
                 query={desk.query}
                 onQueryChange={desk.setQuery}

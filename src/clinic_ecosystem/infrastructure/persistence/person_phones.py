@@ -100,13 +100,14 @@ class SqlPersonPhoneStore:
         keys: PiiKeys,
         hmac_key_version: int = KEY_VERSION,
         limit: int = 20,
+        only_active: bool = False,
     ) -> list[PhoneSearchHit]:
         e164 = normalize_phone_e164(phone)
         digest = phone_lookup_digest(tenant_id=tenant_id, e164=e164, keys=keys)
         result = await self._session.execute(
             text(
                 """
-                SELECT DISTINCT ON (pp.person_id)
+                SELECT DISTINCT ON (ph.person_id)
                        ph.id AS phone_id, ph.person_id, ph.masked_phone,
                        ph.is_shared_phone, ph.is_primary,
                        pp.id AS patient_profile_id, pp.is_active,
@@ -119,6 +120,7 @@ class SqlPersonPhoneStore:
                 WHERE ph.tenant_id = :tenant_id
                   AND ph.hmac_key_version = :hmac_ver
                   AND ph.phone_lookup_hmac = :digest
+                  AND (NOT :only_active OR pp.is_active)
                 ORDER BY ph.person_id, ph.is_primary DESC, ph.created_at_utc ASC
                 LIMIT :limit
                 """
@@ -128,6 +130,7 @@ class SqlPersonPhoneStore:
                 "hmac_ver": hmac_key_version,
                 "digest": digest,
                 "limit": limit,
+                "only_active": only_active,
             },
         )
         return [
