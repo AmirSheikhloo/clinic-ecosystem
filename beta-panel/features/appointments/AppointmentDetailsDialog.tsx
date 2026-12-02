@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { SelectField } from "@/components/forms/SelectField";
 import { Dialog } from "@/components/ui/Dialog";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
-import { apiJson, type ApiFail } from "@/lib/api";
+import { apiJson, buildQuery, type ApiFail } from "@/lib/api";
 import { extractOverlapConflicts, formatTehran, sortedConflictIds, type OverlapConflict } from "@/lib/client";
 import { OverlapDialog } from "@/features/reception/OverlapDialog";
 import { bookingChannelLabel } from "@/lib/format/status";
@@ -36,6 +36,19 @@ type Props = {
 };
 type Mode = "view" | "cancel" | "reschedule" | "correct" | "outcome";
 type LifecycleAction = "check-in" | "complete" | "no-show";
+type CorrectionFact = "arrival" | "performed" | "invoice" | "course" | "stock" | "share";
+type CorrectionImpact = {
+  aggregate_version: number;
+  target_status: string;
+  facts: Partial<Record<CorrectionFact, boolean>>;
+  blocker: string | null;
+  restores_capacity: boolean;
+  records_service: boolean;
+};
+const CORRECTION_FACT_LABELS: Record<CorrectionFact, string> = {
+  arrival: "ثبت حضور", performed: "سابقهٔ انجام خدمت", invoice: "سند مالی",
+  course: "جلسهٔ درمانی تکمیل‌شده", stock: "مصرف انبار", share: "سهم ثبت‌شدهٔ درمانگر",
+};
 
 const LIFECYCLE_COPY: Record<LifecycleAction, { done: string; replayed: string; fallback: string }> = {
   "check-in": { done: "حضور ثبت شد", replayed: "ثبت حضور قبلاً انجام شده بود", fallback: "ثبت حضور ناموفق بود" },
@@ -72,6 +85,11 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
   const detail = query.data;
+  const impact = useApiQuery<CorrectionImpact>(mode === "correct" && correctTarget
+    ? `/api/v1/appointments/${appointmentId}/correction-impact${buildQuery({ target_status: correctTarget })}`
+    : null, "بارگذاری آثار اصلاح وضعیت ناموفق بود", detail?.aggregate_version ?? 0);
+  const verifiedImpact = !impact.loading && !impact.error && !impact.refreshing &&
+    impact.data?.target_status === correctTarget && impact.data?.aggregate_version === detail?.aggregate_version;
 
   function done(message: string) {
     toast.success(message);
@@ -138,7 +156,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
 
   async function runCorrection(acknowledge = false) {
-    if (!detail || correctBusy || !correctReason.trim() || !validCorrectionTarget) return;
+    if (!detail || correctBusy || !correctReason.trim() || !validCorrectionTarget || !verifiedImpact || impact.data?.blocker) return;
     setCorrectBusy(true);
     setFailure(null);
     const body = { reason: correctReason.trim(), target_status: correctTarget, acknowledge_overlap: acknowledge, acknowledged_conflict_ids: acknowledge && correctionConflicts ? sortedConflictIds(correctionConflicts) : [] };
@@ -316,8 +334,19 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   <option value="">انتخاب وضعیت</option>
                   {correctionOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </SelectField>
-                {correctTarget === "COMPLETED" ? <Alert tone="warn">با ثبت این اصلاح تأیید می‌کنید که خدمت واقعاً انجام شده است.</Alert> : null}
-                <p className="ds-hint">سوابق قبلی حضور و خدمت حذف نمی‌شوند.</p>
+                {impact.loading || impact.refreshing ? <p role="status" className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
+                {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
+                  <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}
+                {verifiedImpact && impact.data ? <div className="space-y-2" data-testid="appointment-correction-impact" aria-live="polite">
+                  {impact.data.records_service ? <Alert tone="warn">این اصلاح انجام واقعی خدمت را ثبت می‌کند. اقلام تعیین‌شده در دستور مصرف خدمت از انبار کسر می‌شوند.</Alert> : null}
+                  {impact.data.restores_capacity ? <p className="ds-hint">ظرفیت نوبت دوباره رزرو می‌شود. تعارض منابع هنگام ثبت بررسی خواهد شد.</p> : null}
+                  <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند. اصلاح وضعیت، دریافت یا استرداد وجه انجام نمی‌دهد.</p>
+                  <ul className="flex flex-wrap gap-2">
+                    {(Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).filter(key => impact.data?.facts[key])
+                      .map(key => <li key={key} className="rounded-full bg-[var(--ds-bg)] px-3 py-1 text-sm">{CORRECTION_FACT_LABELS[key]}</li>)}
+                  </ul>
+                  {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
+                </div> : null}
                 <input
                   className="ds-input"
                   placeholder="دلیل اصلاح وضعیت (الزامی)"
@@ -330,7 +359,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   <Button
                     variant="warning"
                     loading={correctBusy}
-                    disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy}
+                    disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy || !verifiedImpact || !!impact.data?.blocker}
                     title={!correctReason.trim() ? "دلیل اصلاح وضعیت الزامی است" : undefined}
                     onClick={() => void runCorrection()}
                     data-testid="appointment-correct-submit"

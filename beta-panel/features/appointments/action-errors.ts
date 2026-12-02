@@ -9,5 +9,6 @@ export function failureMessage(failure: Pick<ApiFail, "status" | "error" | "mess
   if (failure.status === 403) return "برای این عملیات مجوز لازم را ندارید.";
   if (failure.error === "correction_waiting_past") return "بعد از رسیدن زمان نوبت، بازگردانی به در انتظار ممکن نیست.";
   if (failure.error === "no_show_before_start") return "قبل از رسیدن زمان نوبت، عدم حضور قابل ثبت نیست.";
+  if (failure.error === "correction_linked_facts_require_review") return "اصلاح این نوبت به بررسی سوابق وابسته و مسیر اصلاح مصوب نیاز دارد.";
   return failure.message;
 }

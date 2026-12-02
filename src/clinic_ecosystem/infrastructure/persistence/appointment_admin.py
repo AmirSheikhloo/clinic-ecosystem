@@ -47,6 +47,50 @@ class SqlAppointmentAdmin:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def correction_facts(self, *, tenant_id: UUID, appointment_id: UUID) -> dict[str, bool]:
+        """Return linked historical fact presence, without returning detail or amounts."""
+        ready = (await self._session.execute(text("""
+            SELECT to_regclass('public.appointment_arrival_facts') IS NOT NULL AS arrival,
+                   to_regclass('public.service_records') IS NOT NULL AS performed,
+                   to_regclass('public.invoice_lines') IS NOT NULL AS invoice,
+                   to_regclass('public.treatment_course_sessions') IS NOT NULL AS course,
+                   to_regclass('public.stock_movements') IS NOT NULL AS stock,
+                   to_regclass('public.revenue_share_allocations') IS NOT NULL AS share
+        """))).mappings().one()
+        tests = {
+            "arrival": "SELECT 1 FROM appointment_arrival_facts WHERE tenant_id=:tenant AND appointment_id=:appt",
+            "performed": "SELECT 1 FROM records WHERE record_kind='PERFORMED'",
+            "invoice": "SELECT 1 FROM lines",
+            "posted_charge": "SELECT 1 FROM lines WHERE status IN ('POSTED','VOIDED')",
+            "course": """SELECT 1 FROM treatment_course_sessions WHERE tenant_id=:tenant
+                AND status='COMPLETED' AND (appointment_id=:appt OR service_record_id IN (SELECT id FROM records))""",
+            "stock": """SELECT 1 FROM stock_movements WHERE tenant_id=:tenant
+                AND movement_kind='SERVICE_CONSUMPTION'
+                AND (appointment_id=:appt OR service_record_id IN (SELECT id FROM records))""",
+            "share": """SELECT 1 FROM revenue_share_allocations WHERE tenant_id=:tenant
+                AND invoice_line_id IN (SELECT id FROM lines WHERE status IN ('POSTED','VOIDED'))""",
+        }
+        enabled = {**ready, "posted_charge": ready["invoice"], "share": ready["share"] and ready["invoice"]}
+        columns = ", ".join(
+            f"EXISTS ({query}) AS {name}" if enabled[name] else f"false AS {name}"
+            for name, query in tests.items()
+        )
+        records = (
+            "SELECT id, record_kind FROM service_records WHERE tenant_id=:tenant AND appointment_id=:appt"
+            if ready["performed"] else "SELECT NULL::uuid AS id, NULL::text AS record_kind WHERE false"
+        )
+        lines = """
+            SELECT l.id, d.status FROM invoice_lines l JOIN invoice_documents d
+              ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
+            WHERE l.tenant_id=:tenant
+              AND (l.appointment_id=:appt OR l.service_record_id IN (SELECT id FROM records))
+        """ if ready["invoice"] else "SELECT NULL::uuid AS id, NULL::text AS status WHERE false"
+        result = await self._session.execute(text(f"""
+            WITH records AS ({records}), lines AS ({lines})
+            SELECT {columns}
+        """), {"tenant": tenant_id, "appt": appointment_id})
+        return dict(result.mappings().one())
+
     @staticmethod
     def _range_filters(
         *,

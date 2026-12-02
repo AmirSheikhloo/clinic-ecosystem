@@ -232,6 +232,42 @@ class AppointmentLifecycleService:
             to_status="NO_SHOW", event_type="appointment.no_show",
         )
 
+    @staticmethod
+    def _correction_blocker(
+        appointment: dict[str, Any], target_status: str, facts: dict[str, bool], now: datetime
+    ) -> str | None:
+        if target_status == "CONFIRMED" and now >= appointment["scheduled_start_at_utc"]:
+            return "correction_waiting_past"
+        if target_status == "NO_SHOW" and now < appointment["scheduled_start_at_utc"]:
+            return "no_show_before_start"
+        if target_status != "COMPLETED" and (
+            facts["course"] or facts["stock"] or facts["share"]
+            or (facts["performed"] and facts["posted_charge"])
+        ):
+            return "correction_linked_facts_require_review"
+        return None
+
+    async def correction_impact(
+        self, actor: Actor, appointment_id: UUID, target_status: str,
+    ) -> dict[str, Any]:
+        current = await self._admin.get_appointment(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+        if current is None:
+            raise NotFound("Appointment not found", code="appointment_not_found")
+        self._require_manual_pool(current)
+        try:
+            validate_correction(from_status=current["status"], to_status=target_status)
+        except InvalidStatusTransition as exc:
+            raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
+        facts = await self._admin.correction_facts(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+        return {
+            "aggregate_version": current["aggregate_version"],
+            "target_status": target_status,
+            "facts": facts,
+            "blocker": self._correction_blocker(current, target_status, facts, datetime.now(timezone.utc)),
+            "restores_capacity": target_status == "CONFIRMED" and current["status"] in {"COMPLETED", "NO_SHOW", "CANCELLED"},
+            "records_service": target_status == "COMPLETED" and not facts["performed"],
+        }
+
     async def correct_status(
         self,
         actor: Actor,
@@ -300,6 +336,16 @@ class AppointmentLifecycleService:
                 extra={"current_version": appt["aggregate_version"]},
             )
 
+        now = datetime.now(timezone.utc)
+        facts_on_file = await self._admin.correction_facts(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+        blocker = self._correction_blocker(appt, target_status, facts_on_file, now)
+        if blocker:
+            raise Conflict({
+                "correction_waiting_past": "Waiting is only available before scheduled start",
+                "no_show_before_start": "No-show cannot be recorded before scheduled start",
+                "correction_linked_facts_require_review": "Linked operational facts require an approved reconciliation",
+            }[blocker], code=blocker)
+
         if needs_reclaim and resource_ids:
             facts = [
                 f
@@ -337,11 +383,6 @@ class AppointmentLifecycleService:
                     for f in {f.appointment_id: f for f in facts}.values()
                 ]
 
-        now = datetime.now(timezone.utc)
-        if target_status == "CONFIRMED" and now >= appt["scheduled_start_at_utc"]:
-            raise Conflict("Waiting is only available before scheduled start", code="correction_waiting_past")
-        if target_status == "NO_SHOW" and now < appt["scheduled_start_at_utc"]:
-            raise Conflict("No-show cannot be recorded before scheduled start", code="no_show_before_start")
         # A staff correction to COMPLETED explicitly attests actual service.
         # Missing facts carry the recording time, not an invented past time.
         if target_status == "COMPLETED":
@@ -401,6 +442,7 @@ class AppointmentLifecycleService:
                 "capacity_reclaimed": needs_reclaim,
                 "overlap_acknowledged": snapshot is not None,
                 "facts_preserved": True,
+                "linked_fact_types": [name for name, exists in facts_on_file.items() if exists],
             },
         )
         if snapshot is not None:

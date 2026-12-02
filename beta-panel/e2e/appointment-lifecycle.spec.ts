@@ -99,6 +99,9 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCount(0);
   await dialog.getByTestId("appointment-correct-status").click();
   await dialog.getByTestId("appointment-correct-target").selectOption("CANCELLED");
+  await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سابقهٔ انجام خدمت");
+  await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سوابق ثبت‌شده حفظ می‌شوند");
+  await page.screenshot({path:test.info().outputPath("appointment-correction-impact.png")});
   await dialog.getByTestId("appointment-correct-reason").fill("اصلاح آزمایشی نتیجه");
   await dialog.getByTestId("appointment-correct-submit").click();
   await expectToast(page, "وضعیت نوبت اصلاح شد");

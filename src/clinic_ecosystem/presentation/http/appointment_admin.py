@@ -613,6 +613,28 @@ async def no_show_appointment(
     )
 
 
+@router.get("/{appointment_id}/correction-impact")
+async def appointment_correction_impact(
+    appointment_id: UUID,
+    principal: Principal,
+    uow: Uow,
+    target_status: Literal["CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"],
+) -> dict:
+    await _require_appointment_permission(principal, uow, appointment_id, perm.APPOINTMENTS_VIEW_DETAILS)
+    await _require_appointment_permission(principal, uow, appointment_id, perm.APPOINTMENTS_CORRECT_STATUS)
+    impact = await AppointmentLifecycleService(uow).correction_impact(actor_of(principal), appointment_id, target_status)
+    all_facts = impact.pop("facts")
+    visible = {name: all_facts[name] for name in ("arrival", "performed")}
+    for name, permission in (
+        ("invoice", perm.FINANCE_INVOICE_VIEW), ("course", perm.COURSES_VIEW),
+        ("stock", perm.INVENTORY_VIEW), ("share", perm.PRACTITIONER_SHARE_REPORT),
+    ):
+        scopes = await load_scopes(principal, uow, permission)
+        if any(scope.scope_mode == "ALL" for scope in scopes):
+            visible[name] = all_facts[name]
+    return {**impact, "facts": visible}
+
+
 @router.post("/{appointment_id}/correct-status")
 async def correct_appointment_status(
     appointment_id: UUID,
