@@ -1072,18 +1072,27 @@ async def list_lots(
     status: Literal["AVAILABLE", "QUARANTINE", "EXPIRED", "RECALLED"] | None = None,
     limit: Annotated[int | None, Query(ge=1, le=100)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
+    expiry_alert: Literal["soon", "expired"] | None = None,
+    expiry_days: Annotated[int, Query(ge=1, le=90)] = 30,
 ) -> dict:
     await _inventory_access(principal, uow)
     if not await _ops_table(uow, "inventory_lots"):
         raise Conflict("Ops schema unavailable", code="ops_schema_unavailable")
     clauses = ["l.tenant_id = :tenant_id"]
-    params: dict[str, Any] = {"tenant_id": principal.claims.tenant_id}
+    params: dict[str, Any] = {"tenant_id": principal.claims.tenant_id, "expiry_days": expiry_days}
     if item_id:
         clauses.append("l.item_id = :item_id")
         params["item_id"] = item_id
-    effective_status = """CASE WHEN l.lot_status='AVAILABLE'
-        AND l.expires_on < (transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date
+    today = "(transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date"
+    expired = f"(l.lot_status='EXPIRED' OR l.expires_on < {today})"
+    soon = f"""(l.lot_status='AVAILABLE' AND l.expires_on >= {today}
+        AND l.expires_on <= {today} + CAST(:expiry_days AS integer))"""
+    effective_status = f"""CASE WHEN l.lot_status='AVAILABLE' AND l.expires_on < {today}
         THEN 'EXPIRED' ELSE l.lot_status END"""
+    on_hand = """COALESCE((
+        SELECT SUM(m.quantity_delta) FROM stock_movements m
+        WHERE m.tenant_id=l.tenant_id AND m.lot_id=l.id
+    ), 0)"""
     if status:
         clauses.append(f"({effective_status})=:status")
         params["status"] = status
@@ -1094,6 +1103,10 @@ async def list_lots(
             OR strpos(lower(l.lot_code), lower(:query)) > 0
         )""")
         params["query"] = q.strip()
+    if expiry_alert:
+        clauses.append("i.is_active")
+        clauses.append(soon if expiry_alert == "soon" else expired)
+        clauses.append(f"{on_hand} > 0")
     where = " AND ".join(clauses)
     joins = """FROM inventory_lots l JOIN inventory_items i
         ON i.tenant_id=l.tenant_id AND i.id=l.item_id"""
@@ -1102,17 +1115,21 @@ async def list_lots(
         SELECT ({effective_status}) AS status, COUNT(*) AS count
         FROM inventory_lots l WHERE l.tenant_id=:tenant_id GROUP BY 1
     """), {"tenant_id": principal.claims.tenant_id})).mappings().all()
+    alerts = (await uow.session.execute(text(f"""
+        SELECT COUNT(*) FILTER (WHERE {soon}) AS soon,
+               COUNT(*) FILTER (WHERE {expired}) AS expired
+        {joins}
+        WHERE l.tenant_id=:tenant_id AND i.is_active AND ({soon} OR {expired})
+          AND {on_hand} > 0
+    """), params)).mappings().one()
     params.update({"limit": limit, "offset": offset})
     result = await uow.session.execute(
         text(
             f"""
             SELECT l.id, l.item_id, l.lot_code, l.lot_status, l.expires_on,
                    i.item_code, i.item_name, i.unit_code, i.quantity_scale, i.is_active,
-                   (l.expires_on IS NOT NULL AND l.expires_on < (transaction_timestamp() AT TIME ZONE 'Asia/Tehran')::date) AS expired_by_date,
-                   COALESCE((
-                     SELECT SUM(m.quantity_delta) FROM stock_movements m
-                     WHERE m.tenant_id = l.tenant_id AND m.lot_id = l.id
-                   ), 0) AS on_hand,
+                   (l.expires_on < {today}) AS expired_by_date,
+                   {on_hand} AS on_hand,
                    origin.id AS return_origin_id, origin.remaining AS returnable_quantity
             {joins}
             LEFT JOIN LATERAL (
@@ -1141,6 +1158,7 @@ async def list_lots(
     return {
         "total": total.scalar_one(),
         "totals_by_status": {row["status"]: row["count"] for row in totals},
+        "expiry_alerts": dict(alerts),
         "items": [
             {
                 "id": str(r["id"]),

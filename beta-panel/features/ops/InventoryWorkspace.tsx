@@ -25,9 +25,11 @@ import { ServiceStockRecipes } from "./ServiceStockRecipes";
 
 type Lot = { id:string; item_id:string; item_code:string; item_name:string; lot_code:string; lot_status:string; quantity_on_hand_scaled:string; quantity_scale:number; unit_code:string; expires_on:string|null; expired_by_date:boolean; is_active:boolean; return_origin_id:string|null; returnable_quantity_scaled:string };
 type Action = "write-off" | "return" | "quarantine" | "inspect";
+type ExpiryAlert = "soon" | "expired";
 const LABEL: Record<Action,string> = {"write-off":"خروج از رده","return":"برگشت مصرف یا فروش","quarantine":"قرنطینه","inspect":"بازرسی بسته"};
 const STATUS_OPTIONS = [{value:"ALL",label:"همه وضعیت‌ها"},{value:"AVAILABLE",label:"قابل استفاده"},{value:"QUARANTINE",label:"قرنطینه"},{value:"EXPIRED",label:"منقضی"},{value:"RECALLED",label:"فراخوان‌شده"}];
 const PAGE_SIZE = 25;
+const EXPIRY_WINDOWS = ["7", "30", "60", "90"].map(value => ({ value, label: `${value} روز` }));
 function effectiveStatus(lot: Lot) { return lot.lot_status === "AVAILABLE" && lot.expired_by_date ? "EXPIRED" : lot.lot_status; }
 
 export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number}) {
@@ -39,11 +41,14 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   const [search, setSearch] = useState("");
   const [itemFilter, setItemFilter] = useState("");
   const [lotFilter, setLotFilter] = useState("ALL");
+  const [expiryAlert, setExpiryAlert] = useState<ExpiryAlert>();
+  const [expiryDays, setExpiryDays] = useState("30");
   const [offset, setOffset] = useState(0);
   const query = useDeferredValue(search.trim());
-  const lots = useApiQuery<{ items: Lot[]; total: number; totals_by_status: Record<string, number> }>(
+  const lots = useApiQuery<{ items: Lot[]; total: number; totals_by_status: Record<string, number>; expiry_alerts: Record<ExpiryAlert, number> }>(
     allowed && status === "ready" ? "/api/v1/ops/inventory/lots" + buildQuery({
-      q: query, item_id: itemFilter, status: lotFilter === "ALL" ? undefined : lotFilter, limit: PAGE_SIZE, offset,
+      q: query, item_id: itemFilter, status: lotFilter === "ALL" ? undefined : lotFilter,
+      expiry_alert: expiryAlert, expiry_days: expiryDays, limit: PAGE_SIZE, offset,
     }) : null, "بارگذاری بسته‌ها ناموفق بود", externalRefresh + refresh,
   );
   const [inspection, setInspection] = useState("DISCARD");
@@ -64,6 +69,7 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
   if (dataReady && offset !== safeOffset) setOffset(safeOffset);
   const lowStock = items.data?.items.filter(item => item.low_stock) ?? [];
   const totals = lots.data?.totals_by_status;
+  const expiryCounts = lots.data?.expiry_alerts;
   const selectedLot=lots.data?.items.find(lot=>lot.id===selected?.lot.id);
   const amount=selectedLot ? parseStockQuantity(quantity,selectedLot.quantity_scale):null;
   const max=selectedLot ? (selected?.action==="return"?selectedLot.returnable_quantity_scaled:selectedLot.quantity_on_hand_scaled):"0";
@@ -75,6 +81,12 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
     : selected?.action === "inspect" ? selectedLot.lot_status === "QUARANTINE"
       && (inspection !== "RELEASE" || !selectedLot.expired_by_date) : selectedLot.lot_status === "AVAILABLE");
   if(!allowed) return null;
+
+  function filterExpiry(next: ExpiryAlert) {
+    setExpiryAlert(current => current === next ? undefined : next);
+    setLotFilter("ALL");
+    setOffset(0);
+  }
 
   function open(lot:Lot,action:Action) {
     if(!dataReady || !can(P.inventoryAdjust) || busy) return;
@@ -127,11 +139,21 @@ export function InventoryWorkspace({ refresh: externalRefresh }: {refresh:number
         </li>)}
       </ul>
     </details> : null}
+    <section className="ds-card flex flex-wrap items-end gap-3 p-4" aria-label="هشدار انقضای موجودی" data-testid="inventory-expiry-alerts">
+      <SelectMenu label="بازهٔ هشدار انقضا" value={expiryDays} options={EXPIRY_WINDOWS}
+        onChange={value => { setExpiryDays(value); setOffset(0); }} testId="inventory-expiry-window" />
+      <Button variant="warning" aria-pressed={expiryAlert === "soon"} onClick={() => filterExpiry("soon")} data-testid="inventory-expiry-soon">
+        نزدیک به انقضا <span className="tabular-nums">{expiryCounts ? formatCount(expiryCounts.soon) : "—"}</span>
+      </Button>
+      <Button variant="danger" aria-pressed={expiryAlert === "expired"} onClick={() => filterExpiry("expired")} data-testid="inventory-expiry-expired">
+        منقضی با موجودی <span className="tabular-nums">{expiryCounts ? formatCount(expiryCounts.expired) : "—"}</span>
+      </Button>
+    </section>
     <div className="ds-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
       <label className="text-sm">جستجوی کالا یا بسته<input className="ds-input mt-1" value={search} onChange={e=>{setSearch(e.target.value);setOffset(0);}} placeholder="نام یا کد" data-testid="inventory-search"/></label>
       <SelectMenu label="کالا" value={itemFilter} options={[{value:"",label:"همه اقلام"},...(items.data?.items??[]).map(i=>({value:i.id,label:i.item_name+" · "+formatStockQuantity(i.quantity_on_hand_scaled,i.quantity_scale)+" "+stockUnit(i.unit_code)}))]} onChange={v=>{setItemFilter(v);setOffset(0);}} testId="inventory-item-filter"/>
-      <SelectMenu label="وضعیت بسته" value={lotFilter} options={STATUS_OPTIONS} onChange={v=>{setLotFilter(v);setOffset(0);}} testId="inventory-status-filter"/>
-      <Button variant="cancel" icon="close" onClick={()=>{setSearch("");setItemFilter("");setLotFilter("ALL");setOffset(0);}}>پاک کردن</Button>
+      <SelectMenu label="وضعیت بسته" value={lotFilter} options={STATUS_OPTIONS} onChange={v=>{setLotFilter(v);setExpiryAlert(undefined);setOffset(0);}} testId="inventory-status-filter"/>
+      <Button variant="cancel" icon="close" onClick={()=>{setSearch("");setItemFilter("");setLotFilter("ALL");setExpiryAlert(undefined);setOffset(0);}}>پاک کردن</Button>
     </div>
     {reportItem ? <Button variant="subtle" size="sm" onClick={()=>setMovementItem(reportItem)}>گردش کالای انتخابی</Button> : null}
     {movementItem ? <InventoryMovements key={movementItem.id} item={movementItem} onClose={()=>setMovementItem(null)}/> : null}

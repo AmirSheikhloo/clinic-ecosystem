@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
@@ -24,7 +25,7 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     owner, receptionist = ops.owner(), ops.receptionist()
     client = ops.client
     code = "P5-" + uuid4().hex[:8].upper()
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(ZoneInfo("Asia/Tehran")).date()
 
     def post(path, body, key=None):
         return client.post(INVENTORY + path, headers={**owner, "Idempotency-Key": key or str(uuid4())}, json=body)
@@ -63,6 +64,12 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     assert lots.status_code == 200, lots.text
     assert lots.json()["total"] == 2 and lots.json()["items"][0]["id"] == early.json()["lot_id"]
     assert client.get(INVENTORY + "/lots", headers=owner, params={"q": code, "limit": 1, "offset": 1}).json()["items"][0]["id"] == later.json()["lot_id"]
+    soon_params = {"item_id": item_id, "expiry_alert": "soon", "expiry_days": 3}
+    soon = client.get(INVENTORY + "/lots", headers=owner, params=soon_params)
+    assert soon.status_code == 200, soon.text
+    assert soon.json()["total"] == 1
+    assert soon.json()["items"][0]["id"] == early.json()["lot_id"]
+    assert client.get(INVENTORY + "/lots", headers=ops.unauthorized(), params=soon_params).status_code == 403
 
     service = ops.seed.base.service_a_id
     recipe_path = f"/services/{service}/bom"
@@ -96,6 +103,7 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     assert len({row["service_record_id"] for row in movements}) == 1
     assert _post(ops, receptionist, appointment, "complete", before_completion).status_code in {409, 412}
     assert state()["quantity_on_hand_scaled"] == "125" and state()["low_stock"] is True
+    assert client.get(INVENTORY + "/lots", headers=owner, params=soon_params).json()["total"] == 0
 
     for movement, disposition in zip(movements, ("WRITE_OFF", "QUARANTINE"), strict=True):
         returned = post("/return", {
@@ -204,8 +212,14 @@ def test_previously_received_expired_lot_can_be_discarded_but_not_released(ops):
             await conn.close()
 
     asyncio.run(seed_older_stock())
+    query = {"item_id": str(item), "expiry_alert": "expired"}
+    alerts = client.get(INVENTORY + "/lots", headers=owner, params=query)
+    assert alerts.status_code == 200, alerts.text
+    assert alerts.json()["total"] == 1 and alerts.json()["expiry_alerts"]["expired"] >= 1
+    assert alerts.json()["items"][0]["id"] == str(lot)
     body = {"item_id":str(item),"lot_id":str(lot),"reason_code":"EXPIRED_INSPECTION"}
     assert client.post(INVENTORY+"/quarantine",headers={**owner,"Idempotency-Key":str(uuid4())},json=body).status_code == 200
+    assert client.get(INVENTORY + "/lots", headers=owner, params=query).json()["total"] == 1
     for disposition, code_expected in (("RELEASE",409),("DISCARD",200)):
         result = client.post(INVENTORY+"/inspect",headers={**owner,"Idempotency-Key":str(uuid4())},
                              json={**body,"disposition":disposition})
@@ -214,3 +228,4 @@ def test_previously_received_expired_lot_can_be_discarded_but_not_released(ops):
             assert result.json()["error"] == "inventory_expiry_invalid"
     movements = client.get(INVENTORY+f"/items/{item}/movements",headers=owner).json()["items"]
     assert sum(int(row["quantity_delta"]) for row in movements) == 0
+    assert client.get(INVENTORY + "/lots", headers=owner, params=query).json()["total"] == 0
