@@ -6,7 +6,7 @@ import { apiFetch, formatApiError, type ApiErrorBody } from "@/lib/client";
 import { apiJson, buildQuery } from "@/lib/api";
 import { useSession } from "@/components/session/SessionProvider";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
-import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { isValidNationalIdChecksum } from "@/lib/national-id";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { normalizePhoneInput } from "@/lib/phone";
@@ -47,7 +47,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
 
   const term = query.trim();
   const searchKey = `${departmentId}\0${term}`;
-  const nationalDigits = normalizeNationalIdInput(term);
+  // Keep the full input so a mobile number cannot match a ten-digit ID prefix.
+  const nationalDigits = normalizeInputDigits(term).replace(/\D/g, "");
   const lookupByNationalId = nationalDigits.length === 10 && isValidNationalIdChecksum(nationalDigits);
   const phoneDigits = normalizePhoneInput(term);
   const lookupByPhone =

@@ -160,7 +160,7 @@ def test_recorded_share_reports_only_posted_facts_and_personal_scope(ops):
             await conn.close()
 
     asyncio.run(recorded_facts_fixture())
-    params = {"start_at_utc":start.isoformat(),"end_at_utc":(start+timedelta(minutes=1)).isoformat()}
+    params = {"start_at_utc":start.isoformat(),"end_at_utc":(start+timedelta(minutes=10)).isoformat()}
     assert client.get(SHARES+"/recorded",headers=owner,params=params).json()["items"] == []
     posted = client.post(f"/api/v1/finance/invoices/{invoice}/post",headers=owner,json={"expected_version":1})
     assert posted.status_code == 200,posted.text
@@ -177,3 +177,41 @@ def test_recorded_share_reports_only_posted_facts_and_personal_scope(ops):
     assert own.json()["range_net_irr"] == "10000"
     assert [row["staff_profile_id"] for row in own.json()["items"]] == [str(pair[0])]
     assert client.get(SHARES+"/recorded",headers=personal,params={**params,"own":"true","staff_id":str(pair[1])}).json()["items"] == []
+
+    adjustment = client.post(
+        "/api/v1/finance/adjustments",
+        headers={**owner, "Idempotency-Key": str(uuid4())},
+        json={
+            "invoice_id": str(invoice),
+            "invoice_line_id": str(line),
+            "adjustment_kind": "CORRECTION",
+            "patient_delta_irr": -1000,
+            "reason_code": "SYNTHETIC_RECORDED_SHARE_EVIDENCE",
+        },
+    )
+    assert adjustment.status_code == 200, adjustment.text
+    original = ops.admin_query(
+        "SELECT id FROM revenue_share_allocations WHERE staff_profile_id=$1", pair[0],
+    )[0]["id"]
+
+    async def recorded_adjustment_fixture():
+        # A historical share adjustment has already been authorized and recorded.
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("""
+                INSERT INTO revenue_share_adjustments (id,tenant_id,original_share_id,financial_adjustment_id,
+                    delta_irr,reason_code,operator_user_id,actor_type,actor_id,correlation_id,occurred_at_utc,created_at_utc)
+                VALUES ($1,$2,$3,$4,-2500,'SYNTHETIC_EXISTING_ADJUSTMENT',$5,'STAFF_USER',$5,$6,now(),now())
+            """, uuid4(), tenant, original, UUID(adjustment.json()["id"]), ops.seed.owner_account_id, uuid4())
+        finally:
+            await conn.close()
+
+    asyncio.run(recorded_adjustment_fixture())
+    adjusted_own = client.get(SHARES+"/recorded", headers=personal, params={**params, "own": "true"})
+    assert adjusted_own.status_code == 200, adjusted_own.text
+    assert adjusted_own.json()["range_net_irr"] == "7500"
+    assert adjusted_own.json()["items"][0]["adjustment_irr"] == "-2500"
+    adjusted_total = client.get(SHARES+"/recorded", headers=owner, params={**params, "limit": 1})
+    assert adjusted_total.status_code == 200, adjusted_total.text
+    assert adjusted_total.json()["range_net_irr"] == "27500"

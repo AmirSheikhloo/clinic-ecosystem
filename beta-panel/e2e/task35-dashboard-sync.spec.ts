@@ -39,12 +39,12 @@ test("Task 35: dashboard loads after appointment details open/close", async ({ p
   await page.goto("/appointments?view=list");
   await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
   const openBtn = page.getByTestId("appointment-open").first();
-  if (!(await openBtn.isVisible().catch(() => false))) return;
+  await expect(openBtn).toBeVisible({ timeout: 15_000 });
   await openBtn.click();
-  await expect(page.getByTestId("appointment-dialog").or(page.getByTestId("appointment-detail"))).toBeVisible({
-    timeout: 15_000,
-  });
+  const dialog = page.getByTestId("appointment-dialog");
+  await expect(dialog.getByTestId("appointment-detail")).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 
   await navLink(page, "داشبورد").click();
   await expect(page.getByTestId("dashboard-page")).toBeVisible({ timeout: 30_000 });
