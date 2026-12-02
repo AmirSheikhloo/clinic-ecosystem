@@ -35,6 +35,7 @@ ORDER BY tenant_id,course_id,practitioner_mapping_id,version DESC;
 GRANT SELECT ON public.current_treatment_course_team TO db_app_runtime;
 
 ALTER TABLE public.encounter_clinical_notes ADD COLUMN IF NOT EXISTS shared_course_id uuid;
+ALTER TABLE public.encounter_clinical_notes ADD COLUMN IF NOT EXISTS show_in_report boolean NOT NULL DEFAULT false;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.encounter_clinical_notes'::regclass
@@ -46,3 +47,29 @@ END $$;
 CREATE INDEX IF NOT EXISTS clinical_shared_course_notes_idx ON
   public.encounter_clinical_notes(tenant_id, shared_course_id, created_at_utc DESC)
   WHERE shared_course_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS encounter_clinical_note_identity_idx ON
+  public.encounter_clinical_notes(tenant_id,id,author_account_id);
+
+CREATE TABLE IF NOT EXISTS public.encounter_clinical_note_retractions (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.tenant_registry(tenant_id),
+  note_id uuid NOT NULL,
+  author_account_id uuid NOT NULL,
+  reason varchar(200) NOT NULL CHECK (length(btrim(reason))>0),
+  created_at_utc timestamptz NOT NULL,
+  UNIQUE (tenant_id, note_id),
+  FOREIGN KEY (tenant_id,note_id,author_account_id)
+    REFERENCES public.encounter_clinical_notes(tenant_id,id,author_account_id)
+);
+ALTER TABLE public.encounter_clinical_note_retractions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.encounter_clinical_note_retractions FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.encounter_clinical_note_retractions FROM PUBLIC, db_app_runtime;
+GRANT SELECT, INSERT ON public.encounter_clinical_note_retractions TO db_app_runtime;
+DROP POLICY IF EXISTS clinical_note_retractions_runtime ON public.encounter_clinical_note_retractions;
+CREATE POLICY clinical_note_retractions_runtime ON public.encounter_clinical_note_retractions TO db_app_runtime
+  USING (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid)
+  WITH CHECK (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid);
+DROP POLICY IF EXISTS clinical_note_retractions_maintenance ON public.encounter_clinical_note_retractions;
+CREATE POLICY clinical_note_retractions_maintenance ON public.encounter_clinical_note_retractions TO db_migrator
+  USING (true) WITH CHECK (true);

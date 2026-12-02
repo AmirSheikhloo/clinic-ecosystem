@@ -45,6 +45,11 @@ class ClinicalNoteIn(BaseModel):
     body: str | None = Field(default=None, max_length=2000)
     follow_up_date: date | None = None
     shared_course_id: UUID | None = None
+    show_in_report: bool = False
+
+
+class ClinicalNoteRetractionIn(BaseModel):
+    reason: str = Field(min_length=1,max_length=200)
 
 
 class ClinicalSessionIn(BaseModel):
@@ -119,13 +124,20 @@ async def assigned_course_progress(principal: Principal, uow: Uow) -> dict:
 
 
 @router.get("/{appointment_id}/clinical-encounter")
-async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow) -> dict:
+async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow, report_only: bool=False) -> dict:
     context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
     own = _own_appointments(context)
     notes = (await uow.session.execute(text(f"""
-        SELECT n.id,n.appointment_id,n.body,n.follow_up_date,n.created_at_utc,n.shared_course_id
+        SELECT n.id,n.appointment_id,
+          CASE WHEN retracted.id IS NULL THEN n.body END AS body,
+          CASE WHEN retracted.id IS NULL THEN n.follow_up_date END AS follow_up_date,
+          n.created_at_utc,n.shared_course_id,n.show_in_report,
+          (retracted.id IS NULL AND n.author_account_id=:author) AS can_retract,
+          retracted.created_at_utc AS retracted_at_utc,retracted.reason AS retraction_reason
         FROM encounter_clinical_notes n JOIN appointments source
           ON source.tenant_id=n.tenant_id AND source.id=n.appointment_id
+        LEFT JOIN encounter_clinical_note_retractions retracted
+          ON retracted.tenant_id=n.tenant_id AND retracted.note_id=n.id
         WHERE n.tenant_id=:tenant AND (
           (n.shared_course_id IS NULL AND n.author_account_id=:author AND n.appointment_id IN ({own}))
           OR (
@@ -136,9 +148,12 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
                 c.service_id=:service AND member.can_share_notes
             )
           )
-        )
+        ) AND (retracted.id IS NULL OR n.author_account_id=:author)
+          AND (NOT :report_only OR (retracted.id IS NULL AND n.show_in_report))
         ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 25
-    """), context)).mappings().all()
+    """), {**context,"report_only":report_only})).mappings().all()
+    if report_only:
+        return {"notes":[dict(row) for row in notes],"history":[],"courses":[]}
     history = (await uow.session.execute(text(f"""
         SELECT sr.appointment_id,s.service_name,sr.occurred_at_utc
         FROM service_records sr JOIN ({own}) own ON own.id=sr.appointment_id
@@ -206,9 +221,10 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
         note_id = new_uuid7()
         await uow.session.execute(text("""
             INSERT INTO encounter_clinical_notes (id,tenant_id,appointment_id,author_account_id,
-              body,follow_up_date,shared_course_id,created_at_utc)
-            VALUES (:id,:tenant,:appointment,:author,:body,:follow,:shared,now())
-        """), {**checked,"id":note_id,"body":note,"follow":body.follow_up_date,"shared":body.shared_course_id})
+              body,follow_up_date,shared_course_id,show_in_report,created_at_utc)
+            VALUES (:id,:tenant,:appointment,:author,:body,:follow,:shared,:report,now())
+        """), {**checked,"id":note_id,"body":note,"follow":body.follow_up_date,
+               "shared":body.shared_course_id,"report":body.show_in_report})
         await SqlAuditStore(uow.session).append(
             tenant_id=checked["tenant"], actor_type="USER_ACCOUNT", actor_id=checked["author"],
             operation="appointment.clinical_note_added", target_type="appointment", target_id=appointment_id,
@@ -220,6 +236,53 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
     result, replayed = await run_idempotent(uow, tenant_id=context["tenant"], principal_id=context["author"],
         scope=f"appointment.clinical_note:{appointment_id}", key=validate_key(idempotency_key),
         request_payload=body.model_dump(mode="json"), action=record)
+    return {**result,"replayed":replayed}
+
+
+@router.post("/{appointment_id}/clinical-encounter/notes/{note_id}/retract")
+async def retract_clinical_note(appointment_id: UUID,note_id: UUID,body: ClinicalNoteRetractionIn,
+                                principal: Principal,uow: Uow,
+                                idempotency_key: Annotated[str | None,Header()] = None) -> dict:
+    await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+    context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
+    reason = body.reason.strip()
+    if not reason:
+        raise ValidationFailed("A retraction reason is required",code="appointment_note_required")
+
+    async def record() -> dict:
+        await uow.session.execute(text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"),context)
+        params = {**await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE),"note":note_id}
+        note = (await uow.session.execute(text("""
+            SELECT n.shared_course_id,r.id AS retraction FROM encounter_clinical_notes n
+            LEFT JOIN encounter_clinical_note_retractions r ON r.tenant_id=n.tenant_id AND r.note_id=n.id
+            WHERE n.tenant_id=:tenant AND n.appointment_id=:appointment AND n.author_account_id=:author AND n.id=:note
+        """),params)).mappings().one_or_none()
+        if note is None:
+            deny()
+        if note["shared_course_id"] is not None:
+            await _lock_course(uow,params,note["shared_course_id"])
+            allowed = await uow.session.scalar(text(f"""
+                SELECT EXISTS (SELECT 1 FROM ({_MY_TEAM}) member WHERE course_id=:course AND can_share_notes)
+            """),{**params,"course":note["shared_course_id"]})
+            if not allowed:
+                deny()
+        if note["retraction"] is not None:
+            raise Conflict("Clinical note was already retracted",code="appointment_note_retracted")
+        event = new_uuid7()
+        await uow.session.execute(text("""
+            INSERT INTO encounter_clinical_note_retractions(id,tenant_id,note_id,author_account_id,reason,created_at_utc)
+            VALUES (:id,:tenant,:note,:author,:reason,now())
+        """),{**params,"id":event,"reason":reason})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=params["tenant"],actor_type="USER_ACCOUNT",actor_id=params["author"],
+            operation="appointment.clinical_note_retracted",target_type="appointment",target_id=appointment_id,
+            details={"clinical_note_id":str(note_id),"retraction_id":str(event)},
+        )
+        return {"id":str(event)}
+
+    result,replayed = await run_idempotent(uow,tenant_id=context["tenant"],principal_id=context["author"],
+        scope=f"appointment.clinical_note_retract:{appointment_id}:{note_id}",key=validate_key(idempotency_key),
+        request_payload=body.model_dump(mode="json"),action=record)
     return {**result,"replayed":replayed}
 
 

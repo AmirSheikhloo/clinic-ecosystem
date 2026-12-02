@@ -12,9 +12,11 @@ import { formatJalaliDateTime, formatJalaliFromTehranYmd } from "@/lib/format/ja
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { download,printReport } from "@/features/finance/FinancePerformance";
 
 type Encounter = {
-  notes: {id:string;body:string|null;follow_up_date:string|null;created_at_utc:string;shared_course_id:string|null}[];
+  notes: {id:string;appointment_id:string;body:string|null;follow_up_date:string|null;created_at_utc:string;shared_course_id:string|null;
+    can_retract:boolean;retracted_at_utc:string|null;retraction_reason:string|null}[];
   history: {appointment_id:string;service_name:string;occurred_at_utc:string}[];
   courses: {id:string;service_name:string;related_completed_sessions:number;aggregate_version:number;can_record:boolean;
     planned_sessions:number|null;completed_sessions:number|null;course_status:string|null;
@@ -33,26 +35,60 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
   const [note,setNote] = useState("");
   const [date,setDate] = useState("");
   const [sharedCourse,setSharedCourse] = useState("");
+  const [includeInReport,setIncludeInReport] = useState(false);
+  const [reportOnly,setReportOnly] = useState(false);
+  const [retraction,setRetraction] = useState<string>();
+  const [reason,setReason] = useState("");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState<string>();
   const [sessionError,setSessionError] = useState<string>();
   const [recording,setRecording] = useState<string>();
   const url = `/api/v1/appointments/${appointmentId}/clinical-encounter`;
-  const query = useApiQuery<Encounter>(open ? url : null,"بارگذاری سوابق درمانی ناموفق بود");
+  const query = useApiQuery<Encounter>(open ? url+(reportOnly?"?report_only=true":"") : null,"بارگذاری سوابق درمانی ناموفق بود");
   const canWrite = can(P.practitionerClinicalWrite) && ["CHECKED_IN", "COMPLETED"].includes(status);
 
   async function save() {
     if (!canWrite || busy || (!note.trim() && !date)) return;
     setBusy(true);
     setError(undefined);
-    const body = {body:note.trim()||null,follow_up_date:date||null,shared_course_id:sharedCourse||null};
+    const body = {body:note.trim()||null,follow_up_date:date||null,shared_course_id:sharedCourse||null,show_in_report:includeInReport};
     const result = await apiJson(url+"/notes",{method:"POST",body,idempotencyKey:intent.keyFor(body),fallbackMessage:"ثبت یادداشت درمانی ناموفق بود"});
     setBusy(false);
     if (!result.ok) {setError(result.message);return;}
     intent.reset();
-    setNote("");setDate("");setSharedCourse("");
+    setNote("");setDate("");setSharedCourse("");setIncludeInReport(false);
     toast.success("یادداشت درمانی ثبت شد");
     query.reload();
+  }
+
+  async function retract(item:Encounter["notes"][number]) {
+    if (!canWrite || !item.can_retract || busy || !reason.trim()) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const body = {reason:reason.trim()};
+      const result = await apiJson(`/api/v1/appointments/${item.appointment_id}/clinical-encounter/notes/${item.id}/retract`,{
+        method:"POST",body,idempotencyKey:intent.keyFor({id:item.id,body}),fallbackMessage:"پس‌گرفتن یادداشت درمانی ناموفق بود",
+      });
+      if (!result.ok) {setError(result.message);return;}
+      intent.reset();
+      setReason("");setRetraction(undefined);
+      toast.success("یادداشت درمانی پس گرفته شد");
+      query.reload();
+    } finally {setBusy(false);}
+  }
+
+  function exportClinical(print: boolean) {
+    if (!reportOnly || query.loading || query.refreshing) return;
+    const headings = ["تاریخ ثبت","مخاطب","یادداشت","پیشنهاد مراجعهٔ بعدی"];
+    const rows = (query.data?.notes ?? []).map(item=>[
+      formatJalaliDateTime(item.created_at_utc),item.shared_course_id?"تیم درمان":"خصوصی",item.body??"",
+      item.follow_up_date ? formatJalaliFromTehranYmd(item.follow_up_date) : "",
+    ]);
+    if (print) {
+      if (!printReport([{title:"یادداشت‌های مجاز درمانی",headings,rows}],"","گزارش درمانی",""))
+        setError("مرورگر پنجرهٔ چاپ را مسدود کرد.");
+    } else download([headings,...rows],"clinical-notes.csv");
   }
 
   async function recordSession(course:Encounter["courses"][number]) {
@@ -73,6 +109,10 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
   return <section className="space-y-3 border-t border-[var(--ds-border)] pt-3" data-testid="clinical-encounter">
     <Button size="sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)} data-testid="clinical-encounter-toggle">سوابق درمانی مرتبط</Button>
     {open ? <>
+      <Button size="sm" variant="ghost" aria-pressed={reportOnly} disabled={busy}
+        onClick={()=>{setReportOnly(!reportOnly);setError(undefined);}}>
+        {reportOnly ? "بازگشت به پروندهٔ مرتبط" : "یادداشت‌های بالینی قابل گزارش"}
+      </Button>
       {query.loading ? <p role="status" className="ds-hint">در حال دریافت سوابق مرتبط…</p> : null}
       {query.error ? <div className="space-y-2"><Alert>{query.error.message}</Alert><Button size="sm" variant="ghost" onClick={query.reload}>تلاش دوباره</Button></div> : null}
       {query.data && !query.error ? <>
@@ -101,8 +141,24 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
             {item.shared_course_id ? " · مشترک تیم درمان" : " · خصوصی"}</p>
             {item.body ? <p className="whitespace-pre-wrap break-words text-sm">{item.body}</p> : null}
             {item.follow_up_date ? <p className="ds-hint">پیشنهاد مراجعهٔ بعدی · {formatJalaliFromTehranYmd(item.follow_up_date)}</p> : null}
+            {item.retracted_at_utc ? <p className="ds-hint">پس‌گرفته‌شده · {item.retraction_reason}</p> : null}
+            {!reportOnly && canWrite && item.can_retract && retraction!==item.id ? <Button size="sm" variant="ghost"
+              onClick={()=>{setRetraction(item.id);setReason("");}} data-testid="clinical-note-retract">پس‌گرفتن</Button> : null}
+            {!reportOnly && retraction===item.id ? <form className="flex flex-wrap items-end gap-2"
+              onSubmit={event=>{event.preventDefault();void retract(item);}}>
+              <label className="text-sm">دلیل پس‌گرفتن<input className="ds-input mt-1" maxLength={200} disabled={busy} value={reason}
+                onChange={event=>setReason(event.target.value)} data-testid="clinical-note-retraction-reason" /></label>
+              <Button variant="danger" type="submit" disabled={!reason.trim()||busy} loading={busy}
+                data-testid="clinical-note-confirm-retraction">تأیید پس‌گرفتن</Button>
+              <Button variant="cancel" disabled={busy} onClick={()=>setRetraction(undefined)}>انصراف</Button>
+            </form> : null}
           </li>)}</ul> : <p className="ds-hint">یادداشتی ثبت نشده است.</p>}
-        {canWrite ? <form className="grid gap-3" onSubmit={event=>{event.preventDefault();void save();}}>
+        {reportOnly && !query.refreshing && query.data.notes.length ? <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="subtle" onClick={()=>exportClinical(false)}>CSV یادداشت‌های بالینی</Button>
+          <Button size="sm" variant="subtle" onClick={()=>exportClinical(true)}>چاپ یادداشت‌های بالینی</Button>
+        </div> : null}
+        {error ? <Alert>{error}</Alert> : null}
+        {canWrite && !reportOnly ? <form className="grid gap-3" onSubmit={event=>{event.preventDefault();void save();}}>
           <label className="text-sm">یادداشت یا اقدام درمانی<textarea className="ds-input mt-1 min-h-20" maxLength={2000} value={note} onChange={event=>setNote(event.target.value)} disabled={busy} data-testid="clinical-note-body" /></label>
           <JalaliDateField label="پیشنهاد مراجعهٔ بعدی" value={date} onChange={setDate} disabled={busy} allowClear testId="clinical-note-follow-up" />
           {query.data.courses.some(course=>course.can_share_notes) ? <SelectMenu label="مخاطب یادداشت"
@@ -110,7 +166,8 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
             options={[{value:"",label:"خصوصی"}, ...query.data.courses.filter(course=>course.can_share_notes).map(course=>({
               value:course.id,label:`تیم درمان · ${course.service_name} · ${course.id.slice(0,8)}`,
             }))]} /> : null}
-          {error ? <Alert>{error}</Alert> : null}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeInReport} disabled={busy}
+            onChange={event=>setIncludeInReport(event.target.checked)} /> نمایش در گزارش بالینی مجاز</label>
           <Button className="justify-self-start" type="submit" disabled={busy||(!note.trim()&&!date)} loading={busy} data-testid="clinical-note-save">ثبت در سابقهٔ درمانی</Button>
         </form> : null}
       </> : null}

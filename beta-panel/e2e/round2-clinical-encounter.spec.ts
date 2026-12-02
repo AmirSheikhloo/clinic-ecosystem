@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
 import { fillJalaliDate } from "./jalali-helpers";
@@ -100,11 +101,26 @@ test("assigned practitioner records a first course session and a shared clinical
   await expect(page.getByTestId("clinical-notes")).toContainText(note);
   await expect(page.getByTestId("clinical-notes")).toContainText("پیشنهاد مراجعهٔ بعدی");
   await pick("clinical-note-audience",`تیم درمان · ${service?.service_name} · ${String(course.body?.id).slice(0,8)}`);
-  await page.getByTestId("clinical-note-body").fill("یادداشت مشترک ساختگی تیم درمان");
+  const sharedNote = "یادداشت مشترک ساختگی تیم درمان";
+  await page.getByTestId("clinical-note-body").fill(sharedNote);
+  await page.getByRole("checkbox",{name:"نمایش در گزارش بالینی مجاز"}).check();
   await page.getByTestId("clinical-note-save").click();
   await expect(page.getByTestId("clinical-notes")).toContainText("مشترک تیم درمان");
   await page.getByTestId("clinical-notes").scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("practitioner-clinical-notes-tablet.png")});
+  await page.getByRole("button",{name:"یادداشت‌های بالینی قابل گزارش"}).click();
+  await expect(page.getByTestId("clinical-notes")).toContainText(sharedNote);
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"CSV یادداشت‌های بالینی"}).click();
+  const csv = await readFile(await (await downloadWait).path(),"utf8");
+  expect(csv).toContain(sharedNote);
+  expect(csv).not.toContain(note);
+  await page.getByRole("button",{name:"بازگشت به پروندهٔ مرتبط"}).click();
+  await page.getByTestId("clinical-notes").getByRole("listitem").filter({hasText:sharedNote})
+    .getByTestId("clinical-note-retract").click();
+  await page.getByTestId("clinical-note-retraction-reason").fill("اصلاح ساختگی اطلاعات درمانی");
+  await page.getByTestId("clinical-note-confirm-retraction").click();
+  await expect(page.getByTestId("clinical-notes")).toContainText("پس‌گرفته‌شده");
   expect((await bff(page,"GET", `/api/v1/patients/${patient.body?.patient_profile_id}`)).status).toBe(403);
   await page.goto("/dashboard");
   await expect(page.getByTestId("dashboard-assigned-course-progress")).toContainText("1 از 4 جلسه انجام شد");

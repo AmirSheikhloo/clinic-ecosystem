@@ -92,7 +92,9 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     request("POST",first_encounter+"/session",first_headers,
         {"course_id":course,"expected_version":first_course["aggregate_version"]})
     request("POST",first_encounter+"/notes",first_headers,{"body":"Private synthetic care"})
-    request("POST",first_encounter+"/notes",first_headers,{"body":"Shared synthetic care","shared_course_id":course})
+    shared = request("POST",first_encounter+"/notes",first_headers,{
+        "body":"Shared synthetic care","shared_course_id":course,"show_in_report":True,
+    })["id"]
 
     second_state = request("GET",second_encounter,second_headers)
     assert second_state["notes"] == []
@@ -104,6 +106,15 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     request("POST",second_encounter+"/notes",second_headers,{"body":"Denied","shared_course_id":course},code=403)
     request("PUT",team+"/"+second,body={"expected_version":1,"is_active":True,"can_share_notes":True})
     assert [row["body"] for row in request("GET",second_encounter,second_headers)["notes"]] == ["Shared synthetic care"]
+    assert [row["id"] for row in request("GET",second_encounter+"?report_only=true",second_headers)["notes"]]==[shared]
+    retract = f"/notes/{shared}/retract"
+    request("POST",second_encounter+retract,second_headers,{"reason":"Not the author"},code=403)
+    request("POST",first_encounter+retract,first_headers,{"reason":"Synthetic clinical correction"})
+    assert request("GET",second_encounter+"?report_only=true",second_headers)["notes"]==[]
+    history = request("GET",first_encounter,first_headers)["notes"]
+    assert next(item for item in history if item["id"]==shared)["retraction_reason"]=="Synthetic clinical correction"
+    record = ops.admin_query("SELECT body FROM encounter_clinical_notes WHERE id=$1",UUID(shared))
+    assert record[0]["body"]=="Shared synthetic care"
 
     request("PUT",team+"/"+second,body={"expected_version":2,"is_active":False})
     request("PUT",team+"/"+second,body={"expected_version":2,"is_active":True},code=412)
