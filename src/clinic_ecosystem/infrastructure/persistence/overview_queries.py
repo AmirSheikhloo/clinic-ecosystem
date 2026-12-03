@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.infrastructure.persistence.finance_ops import (
+    APPOINTMENT_FINANCE_TOTALS_SQL,
     NO_RECORDED_APPOINTMENT_FINANCE_SQL,
 )
 from clinic_ecosystem.infrastructure.persistence.permissions import (
@@ -264,51 +265,27 @@ class SqlOverviewQueries:
             if not allow_no_payment_projection:
                 return [], 0
             extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN"}:
-            # Appointment-line scoped financial status (not whole-invoice).
-            # Include financial_adjustments so filter matches appointment_balance display.
-            appt_payable = (
-                "("
-                "COALESCE((SELECT SUM(il.patient_payable_amount) FROM invoice_lines il "
-                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
-                "AND il.line_status = 'ACTIVE'), 0)"
-                " + COALESCE((SELECT SUM(fa.patient_delta_irr) FROM financial_adjustments fa "
-                "JOIN invoice_lines ila ON ila.tenant_id = fa.tenant_id AND ila.id = fa.invoice_line_id "
-                "WHERE ila.tenant_id = a.tenant_id AND ila.appointment_id = a.id "
-                "AND ila.line_status = 'ACTIVE'), 0)"
-                ")"
-            )
-            appt_allocated = (
-                "COALESCE((SELECT SUM("
-                "CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr "
-                "WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr ELSE 0 END) "
-                "FROM receipt_allocations ra "
-                "JOIN invoice_lines il ON il.tenant_id = ra.tenant_id AND il.id = ra.invoice_line_id "
-                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
-                "AND il.line_status = 'ACTIVE'), 0)"
-            )
-            # REVERSE already reduces the amount allocated to the service.
-            net_paid = f"GREATEST(0, ({appt_allocated}))"
-            outstanding = f"GREATEST(0, ({appt_payable}) - ({net_paid}))"
-            has_lines = (
-                "EXISTS (SELECT 1 FROM invoice_lines il "
-                "WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id "
-                "AND il.line_status = 'ACTIVE')"
-            )
-            if financial_status == "UNKNOWN":
-                extra_clause += f" AND NOT {has_lines}"
-                if allow_no_payment_projection:
-                    extra_clause += f" AND NOT ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-            elif financial_status == "UNPAID":
-                extra_clause += f" AND {has_lines} AND ({net_paid}) <= 0"
-            elif financial_status == "PAID":
-                extra_clause += (
-                    f" AND {has_lines} AND ({outstanding}) = 0 AND ({net_paid}) > 0"
-                )
-            elif financial_status == "PARTIAL":
-                extra_clause += (
-                    f" AND {has_lines} AND ({outstanding}) > 0 AND ({net_paid}) > 0"
-                )
+        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE",
+                                "REFUND_PENDING", "PARTIAL_REFUND", "FULL_REFUND"}:
+            finance_totals = APPOINTMENT_FINANCE_TOTALS_SQL.replace(
+                ":tenant_id", "a.tenant_id",
+            ).replace(":appointment_id", "a.id")
+            extra_clause += f"""
+                AND EXISTS (SELECT 1 FROM ({finance_totals}) totals
+                    WHERE (CASE
+                        WHEN line_count=0 THEN 'UNKNOWN'
+                        WHEN pending>0 THEN 'REFUND_PENDING'
+                        WHEN refunded>0 AND refunded=received THEN 'FULL_REFUND'
+                        WHEN refunded>0 THEN 'PARTIAL_REFUND'
+                        WHEN payable+adjustment_delta=0 AND allocated<=0 THEN 'ZERO_PAYABLE'
+                        WHEN allocated<=0 THEN 'UNPAID'
+                        WHEN payable+adjustment_delta<=allocated THEN 'PAID'
+                        ELSE 'PARTIAL'
+                    END) = :financial_status)
+            """
+            params["financial_status"] = financial_status
+            if financial_status == "UNKNOWN" and allow_no_payment_projection:
+                extra_clause += f" AND NOT ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
         if insurance:
             coverages_ok = await self._session.execute(
                 text(

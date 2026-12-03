@@ -38,7 +38,7 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
         { id: "other-line", line_status: "ACTIVE", description: "خدمت نامرتبط", patient_payable_amount: 999999, discount_amount: 0, appointment_id: "unrelated", service_id: null },
       ],
       allocations: [
-        { id: "apply", receipt_id: "r1", invoice_line_id: lineId, allocation_kind: "APPLY", refundable_irr: 60000, amount_irr: 100000, payment_method: "CASH" },
+        { id: "apply", receipt_id: "r1", invoice_line_id: lineId, allocation_kind: "APPLY", refundable_irr: 60000, reversed_irr: 40000, refunded_irr: 40000, amount_irr: 100000, payment_method: "CASH" },
         { id: "reverse", receipt_id: "r1", invoice_line_id: lineId, allocation_kind: "REVERSE", refundable_irr: 0, amount_irr: 40000, payment_method: "CASH" },
       ],
       refunds: [{ id: "refund", invoice_line_id: lineId, refund_number: "SYN-R1", amount_irr: 40000, refund_method: "CASH", reason_code: "PATIENT_REQUEST", occurred_at_utc: "2026-11-29T10:00:00Z" }],
@@ -60,7 +60,7 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
   await page.getByTestId("finance-quick-MORE").click();
   await expect(drawer.getByTestId("finance-drawer-detail-error")).toBeVisible();
   await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
-  await expect(drawer.getByTestId("finance-drawer-status")).toContainText("عودت جزئی");
+  await expect(drawer.getByTestId("finance-drawer-status")).toContainText("بازپرداخت جزئی");
   await expect(drawer.getByTestId("finance-drawer-payments")).toBeVisible();
   await expect(drawer.getByTestId("finance-drawer-refund-history")).toBeVisible();
   await expect(drawer.getByText("خدمت نامرتبط", { exact: true })).toHaveCount(0);

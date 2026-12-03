@@ -103,6 +103,9 @@ type InvoiceDetail = {
   outstanding: number;
   allocated_total: number;
   financial_status: string;
+  received_attributed_total?: number;
+  refunded_total?: number;
+  pending_refund_irr?: number;
 };
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
@@ -119,7 +122,7 @@ function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
 
 function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
   if (fs === "PAID" || fs === "ZERO_PAYABLE") return "ok";
-  if (fs === "PARTIAL" || fs === "PARTIAL_REFUND") return "warn";
+  if (fs === "PARTIAL" || fs === "PARTIAL_REFUND" || fs === "REFUND_PENDING") return "warn";
   if (fs === "FULL_REFUND" || fs === "UNPAID") return "danger";
   return "neutral";
 }
@@ -529,9 +532,20 @@ export function FinanceView() {
               </li>
             ))}
           </ul>
-          <p className="text-sm tabular-nums">
-            پرداخت‌شده {formatToman(detail.data.allocated_total)} · مانده {formatToman(detail.data.outstanding)}
-          </p>
+          <dl className="space-y-1 text-sm tabular-nums">
+            {[
+              ["تخصیص خالص به صورتحساب", detail.data.allocated_total],
+              ["ماندهٔ بدهی صورتحساب", detail.data.status === "POSTED" && detail.data.outstanding > 0 ? detail.data.outstanding : undefined],
+              ["بازپرداخت واقعی", detail.data.refunded_total || undefined],
+              ["خالص وجه پس از بازپرداخت", detail.data.refunded_total && typeof detail.data.received_attributed_total === "number"
+                ? detail.data.received_attributed_total - detail.data.refunded_total : undefined],
+              ["مبلغ نیازمند بازپرداخت", detail.data.pending_refund_irr || undefined],
+            ].map(([label, amount]) => typeof amount === "number" ? (
+              <div key={label} className="flex justify-between gap-2">
+                <dt>{label}</dt><dd><bdi dir="ltr">{formatToman(amount)}</bdi> تومان</dd>
+              </div>
+            ) : null)}
+          </dl>
           <section aria-label="سوابق دریافت و استرداد" className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="finance-receipt-history">
             <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
             {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (
@@ -620,7 +634,7 @@ export function FinanceView() {
               <SelectField label="ردیف خدمت" value={settlementLine.id} disabled={busy} onChange={e=>{setAdjLineId(e.target.value);setSettlementOpen(null);}} data-testid="finance-adj-line">{activeLines.map(line=><option key={line.id} value={line.id}>{line.description}</option>)}</SelectField>
               {settlementOpen ? <LineSettlementForm key={`${selectedId}:${settlementLine.id}:${settlementOpen}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={settlementLine.id} state={settlement} initialOperation={settlementOpen} canDiscount={can(P.financeAdjustment)} canRefund={can(P.financeRefund)} allowPos={detail.data.allocations.filter(a=>a.invoice_line_id===settlementLine.id&&refundableForApply(a)>0).every(a=>(a.original_payment_method??a.payment_method)==="POS")} disabled={busy} onBusy={setBusy} onDone={message=>{setSettlementOpen(null);setActionMsg(message);setRefresh(v=>v+1);}} onCancel={()=>setSettlementOpen(null)} testPrefix="finance-settlement" /> : <div className="ds-drawer-actions">
                 {can(P.financeAdjustment) && settlement.payable_irr > 0 && settlement.pending_irr===0 && !(settlement.paid_irr===settlement.payable_irr && settlement.refundable_irr>0 && can(P.financeRefund)) ? <Button disabled={busy} variant="subtle" data-testid="finance-adjust" onClick={()=>setSettlementOpen("DISCOUNT")}>تخفیف</Button>:null}
-                {can(P.financeRefund) && settlement.refundable_irr>0 ? <Button disabled={busy} variant="warning" data-testid="finance-refund" onClick={()=>setSettlementOpen("REFUND")}>{settlement.pending_irr?"تسویه عودت":"استرداد / تخفیف پس از پرداخت"}</Button>:null}
+                {can(P.financeRefund) && settlement.refundable_irr>0 ? <Button disabled={busy} variant="warning" data-testid="finance-refund" onClick={()=>setSettlementOpen("REFUND")}>{settlement.pending_irr?"ثبت بازپرداخت باقی‌مانده":"استرداد / تخفیف پس از پرداخت"}</Button>:null}
               </div>}
             </section>
           ):null}

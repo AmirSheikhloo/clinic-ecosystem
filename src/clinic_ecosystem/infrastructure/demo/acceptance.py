@@ -224,6 +224,11 @@ def build_acceptance_appointments(
                     case_key = "COURSE-NEXT"
                 if stock_slot:
                     case_key = "STOCK-APPOINTMENT"
+                # Reuse scheduled visits without adding patients or capacity.
+                if day == today and wave == 2 and provider in (6, 7, 8):
+                    case_key = ("FIN-12", "FIN-13", "FIN-14")[provider - 6]
+                    if status in {"CANCELLED", "NO_SHOW"}:
+                        status = "CONFIRMED"
                 if day == today and (wave, provider) == (4, 9):
                     case_key = "BOOK-TODAY"
                 if day == days[-1] and wave == 4 and provider == 9:

@@ -49,11 +49,11 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "UNPAID": "پرداخت‌نشده",
     "PARTIAL": "پرداخت ناقص",
     "PAID": "پرداخت‌شده",
-    "ZERO_PAYABLE": "بدون مبلغ قابل پرداخت",
+    "ZERO_PAYABLE": "بدون هزینه",
     "NO_PAYMENT": "بدون پرداخت",
-    "FULL_REFUND": "عودت کامل",
-    "PARTIAL_REFUND": "عودت جزئی",
-    "REFUND_PENDING": "در انتظار عودت",
+    "FULL_REFUND": "بازپرداخت کامل",
+    "PARTIAL_REFUND": "بازپرداخت جزئی",
+    "REFUND_PENDING": "نیازمند بازپرداخت",
     "UNKNOWN": "وضعیت مالی نامشخص",
     "NONE": "وضعیت مالی نامشخص",
 }
@@ -63,7 +63,7 @@ PAYMENT_METHOD_FA: dict[str, str] = {
     "POS": "دستگاه پوز",
     "CARD_TO_CARD": "کارت‌به‌کارت",
     "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)",
-    "REFUND": "عودت وجه",
+    "REFUND": "بازپرداخت وجه",
     "MIXED": "پرداخت ترکیبی",
 }
 
@@ -457,7 +457,7 @@ async def dashboard_day(
     can_view_finance = perm.FINANCE_INVOICE_VIEW in granted and SqlPermissionService(uow.session).is_unrestricted(
         await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
     )
-    if financial_status and not can_view_finance:
+    if financial_status and (not can_view_finance or not await finance_ops.schema_ready()):
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
     allow_no_payment_projection = can_view_finance and await finance_ops.no_payment_evidence_ready()
     rows, total = await queries.list_operational_day(
@@ -539,7 +539,9 @@ async def dashboard_day(
                     str(method), str(method)
                 )
             # Ops done without settled finance → receptionist warning.
-            if r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}:
+            if (r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}) or (
+                code == "REFUND_PENDING" and item["outstanding_irr"] > 0
+            ):
                 item["finance_review_required"] = True
         elif r["appointment_id"] in no_payment_ids:
             item["financial_status_code"] = "NO_PAYMENT"
@@ -759,9 +761,9 @@ async def finance_quick(
             "financial_status_code": refunded.get("financial_status", "PARTIAL_REFUND"),
             "financial_status_label": FINANCIAL_STATUS_FA.get(
                 str(refunded.get("financial_status", "PARTIAL_REFUND")),
-                "عودت وجه",
+                "بازپرداخت وجه",
             ),
-            "payment_method_label": "عودت وجه",
+            "payment_method_label": "بازپرداخت وجه",
             "refund_id": str(refunded["refund_id"]) if refunded.get("refund_id") else None,
             "reason_code": reason,
             "note": body.note,

@@ -14,7 +14,7 @@ export function readSettlementState(line:Line,history:Entry[]): SettlementState 
     const rev=a.reversed_irr!, refunded=a.refunded_irr!;
     if(refunded<0||rev<refunded||a.amount_irr<rev) return null;
     paid+=a.amount_irr-rev;
-    const available=refundableForApply(a);
+    const available=refundableForApply({ ...a, payment_method: a.original_payment_method ?? a.payment_method });
     refundable+=available;
     if(available>0) pending+=rev-refunded;
   }

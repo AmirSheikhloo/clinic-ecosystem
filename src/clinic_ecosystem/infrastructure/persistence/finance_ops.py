@@ -72,6 +72,71 @@ def _posted_receivable_balances(department_ids: set[UUID] | None, params: dict) 
 
 
 
+APPOINTMENT_FINANCE_TOTALS_SQL = """
+SELECT
+  COUNT(*) AS line_count,
+  COALESCE(SUM(il.patient_payable_amount), 0) AS payable,
+  COALESCE((
+    SELECT SUM(ra.amount_irr) FROM receipt_allocations ra
+    JOIN invoice_lines ilr ON ilr.tenant_id=ra.tenant_id AND ilr.id=ra.invoice_line_id
+    WHERE ilr.tenant_id=:tenant_id AND ilr.appointment_id=:appointment_id
+      AND ilr.line_status='ACTIVE' AND ra.allocation_kind='APPLY'
+  ), 0) AS received,
+  COALESCE((
+    SELECT SUM(fa.patient_delta_irr)
+    FROM financial_adjustments fa
+    JOIN invoice_lines ila
+      ON ila.tenant_id = fa.tenant_id AND ila.id = fa.invoice_line_id
+    WHERE ila.tenant_id = :tenant_id
+      AND ila.appointment_id = :appointment_id
+      AND ila.line_status = 'ACTIVE'
+  ), 0) AS adjustment_delta,
+  COALESCE((
+    SELECT SUM(
+      CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
+           WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr
+           ELSE 0 END
+    )
+    FROM receipt_allocations ra
+    JOIN invoice_lines il2
+      ON il2.tenant_id = ra.tenant_id AND il2.id = ra.invoice_line_id
+    WHERE il2.tenant_id = :tenant_id
+      AND il2.appointment_id = :appointment_id
+      AND il2.line_status = 'ACTIVE'
+  ), 0) AS allocated,
+  COALESCE((
+    SELECT SUM(r.amount_irr)
+    FROM clinic_payment_refunds r
+    JOIN receipt_allocations ra
+      ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
+    JOIN invoice_lines il3
+      ON il3.tenant_id = ra.tenant_id AND il3.id = ra.invoice_line_id
+    WHERE il3.tenant_id = :tenant_id
+      AND il3.appointment_id = :appointment_id
+      AND il3.line_status = 'ACTIVE'
+  ), 0) AS refunded,
+  COALESCE((
+    SELECT SUM(GREATEST(0, COALESCE((
+        SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+        WHERE rev.tenant_id=ra.tenant_id AND rev.reverses_allocation_id=ra.id AND rev.allocation_kind='REVERSE'
+    ),0) - COALESCE((
+        SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+        WHERE r.tenant_id=ra.tenant_id AND r.original_allocation_id=ra.id
+    ),0)))
+    FROM receipt_allocations ra JOIN payment_receipts pr
+      ON pr.tenant_id=ra.tenant_id AND pr.id=ra.receipt_id
+    JOIN invoice_lines il4 ON il4.tenant_id=ra.tenant_id AND il4.id=ra.invoice_line_id
+    WHERE il4.tenant_id=:tenant_id AND il4.appointment_id=:appointment_id
+      AND il4.line_status='ACTIVE' AND ra.allocation_kind='APPLY'
+      AND pr.actor_type='STAFF_USER' AND pr.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
+  ),0) AS pending
+FROM invoice_lines il
+WHERE il.tenant_id = :tenant_id
+  AND il.appointment_id = :appointment_id
+  AND il.line_status = 'ACTIVE'
+"""
+
+
 class SqlFinanceOps:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -214,92 +279,25 @@ class SqlFinanceOps:
         return int(result.scalar_one())
 
     @staticmethod
-    def _financial_status(*, payable: int, allocated: int, outstanding: int, refunded: int) -> str:
-        """Derive operator-facing status; refunds must not look like fresh UNPAID."""
-        if refunded > 0 and allocated <= 0:
-            return "FULL_REFUND"
-        if refunded > 0 and outstanding > 0:
-            return "PARTIAL_REFUND"
+    def _financial_status(*, payable: int, allocated: int, refunded: int, received: int, pending: int) -> str:
+        """Classify actual cash-out separately from reversals of allocations."""
+        if pending > 0:
+            return "REFUND_PENDING"
+        if refunded > 0:
+            return "FULL_REFUND" if refunded == received else "PARTIAL_REFUND"
+        if payable == 0 and allocated == 0:
+            return "ZERO_PAYABLE"
         if allocated <= 0:
             return "UNPAID"
-        if outstanding == 0:
-            return "PAID"
-        return "PARTIAL"
+        return "PAID" if payable <= allocated else "PARTIAL"
 
     async def invoice_balance(self, *, tenant_id: UUID, invoice_id: UUID) -> dict[str, Any]:
-        payable = await self._session.execute(
-            text(
-                """
-                SELECT COALESCE(SUM(patient_payable_amount), 0) AS payable
-                FROM invoice_lines
-                WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
-                  AND line_status = 'ACTIVE'
-                """
-            ),
-            {"tenant_id": tenant_id, "invoice_id": invoice_id},
-        )
-        adjustments = await self._session.execute(
-            text(
-                """
-                SELECT COALESCE(SUM(fa.patient_delta_irr), 0) AS adj
-                FROM financial_adjustments fa
-                JOIN invoice_lines il
-                  ON il.tenant_id = fa.tenant_id AND il.id = fa.invoice_line_id
-                WHERE fa.tenant_id = :tenant_id
-                  AND fa.invoice_id = :invoice_id
-                  AND il.line_status = 'ACTIVE'
-                """
-            ),
-            {"tenant_id": tenant_id, "invoice_id": invoice_id},
-        )
-        allocated = await self._session.execute(
-            text(
-                """
-                SELECT COALESCE(SUM(
-                  CASE WHEN allocation_kind = 'APPLY' THEN amount_irr
-                       WHEN allocation_kind = 'REVERSE' THEN -amount_irr
-                       ELSE 0 END
-                ), 0) AS paid
-                FROM receipt_allocations
-                WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
-                """
-            ),
-            {"tenant_id": tenant_id, "invoice_id": invoice_id},
-        )
-        refunded_q = await self._session.execute(
-            text(
-                """
-                SELECT COALESCE(SUM(r.amount_irr), 0) AS refunded
-                FROM clinic_payment_refunds r
-                JOIN receipt_allocations ra
-                  ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
-                WHERE r.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
-                """
-            ),
-            {"tenant_id": tenant_id, "invoice_id": invoice_id},
-        )
-        base = int(payable.mappings().one()["payable"])
-        adj = int(adjustments.mappings().one()["adj"])
-        p = base + adj
-        paid = int(allocated.mappings().one()["paid"])
-        refunded = int(refunded_q.mappings().one()["refunded"])
-        outstanding = max(0, p - paid)
-        financial_status = self._financial_status(
-            payable=p, allocated=paid, outstanding=outstanding, refunded=refunded
-        )
-        return {
-            "patient_payable_total": p,
-            "adjustment_delta_total": adj,
-            "allocated_total": paid,
-            "outstanding": outstanding,
-            "refunded_total": refunded,
-            "financial_status": financial_status,
-        }
+        return (await self.balances_for_invoices(tenant_id=tenant_id, invoice_ids=[invoice_id]))[invoice_id]
 
     async def balances_for_invoices(
         self, *, tenant_id: UUID, invoice_ids: list[UUID]
     ) -> dict[UUID, dict[str, Any]]:
-        """Batch payable/allocated/outstanding for many invoices (2 SQL queries)."""
+        """Read invoice obligations and allocation, refund and receipt attribution facts."""
         if not invoice_ids:
             return {}
         empty = {
@@ -309,6 +307,8 @@ class SqlFinanceOps:
             "outstanding": 0,
             "refunded_total": 0,
             "financial_status": "UNPAID",
+            "received_attributed_total": 0,
+            "pending_refund_irr": 0,
         }
         out: dict[UUID, dict[str, Any]] = {iid: dict(empty) for iid in invoice_ids}
         payable = await self._session.execute(
@@ -343,40 +343,40 @@ class SqlFinanceOps:
         )
         for row in adjustments.mappings().all():
             out[row["invoice_id"]]["adjustment_delta_total"] = int(row["adj"])
-        allocated = await self._session.execute(
-            text(
-                """
-                SELECT invoice_id, COALESCE(SUM(
-                  CASE WHEN allocation_kind = 'APPLY' THEN amount_irr
-                       WHEN allocation_kind = 'REVERSE' THEN -amount_irr
-                       ELSE 0 END
-                ), 0) AS paid
-                FROM receipt_allocations
-                WHERE tenant_id = :tenant_id
-                  AND invoice_id = ANY(:invoice_ids)
-                GROUP BY invoice_id
-                """
-            ),
+        facts = await self._session.execute(
+            text("""
+                WITH applies AS (
+                    SELECT a.id, a.tenant_id, a.invoice_id, a.amount_irr,
+                           pr.actor_type='STAFF_USER' AND
+                           pr.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER') AS refundable,
+                           COALESCE(rev.amount, 0) AS reversed,
+                           COALESCE(rf.amount, 0) AS refunded
+                    FROM receipt_allocations a
+                    JOIN payment_receipts pr ON pr.tenant_id=a.tenant_id AND pr.id=a.receipt_id
+                    LEFT JOIN LATERAL (
+                        SELECT SUM(r.amount_irr) AS amount FROM receipt_allocations r
+                        WHERE r.tenant_id=a.tenant_id AND r.reverses_allocation_id=a.id
+                          AND r.allocation_kind='REVERSE'
+                    ) rev ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT SUM(r.amount_irr) AS amount FROM clinic_payment_refunds r
+                        WHERE r.tenant_id=a.tenant_id AND r.original_allocation_id=a.id
+                    ) rf ON TRUE
+                    WHERE a.tenant_id=:tenant_id AND a.invoice_id=ANY(:invoice_ids)
+                      AND a.allocation_kind='APPLY'
+                )
+                SELECT invoice_id, SUM(amount_irr) AS received, SUM(refunded) AS refunded,
+                       SUM(amount_irr-reversed) AS paid,
+                       COALESCE(SUM(GREATEST(0, reversed-refunded)) FILTER (WHERE refundable), 0) AS pending
+                FROM applies GROUP BY invoice_id
+            """),
             {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
         )
-        for row in allocated.mappings().all():
-            out[row["invoice_id"]]["allocated_total"] = int(row["paid"])
-        refunded_rows = await self._session.execute(
-            text(
-                """
-                SELECT ra.invoice_id, COALESCE(SUM(r.amount_irr), 0) AS refunded
-                FROM clinic_payment_refunds r
-                JOIN receipt_allocations ra
-                  ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
-                WHERE r.tenant_id = :tenant_id
-                  AND ra.invoice_id = ANY(:invoice_ids)
-                GROUP BY ra.invoice_id
-                """
-            ),
-            {"tenant_id": tenant_id, "invoice_ids": list(invoice_ids)},
-        )
-        for row in refunded_rows.mappings().all():
-            out[row["invoice_id"]]["refunded_total"] = int(row["refunded"])
+        for row in facts.mappings():
+            out[row["invoice_id"]].update(
+                allocated_total=int(row["paid"]), refunded_total=int(row["refunded"]),
+                received_attributed_total=int(row["received"]), pending_refund_irr=int(row["pending"]),
+            )
         for bal in out.values():
             base = int(bal["patient_payable_total"])
             adj = int(bal.get("adjustment_delta_total") or 0)
@@ -389,7 +389,8 @@ class SqlFinanceOps:
             bal["outstanding"] = outstanding
             bal["refunded_total"] = refunded
             bal["financial_status"] = self._financial_status(
-                payable=p, allocated=paid, outstanding=outstanding, refunded=refunded
+                payable=p, allocated=paid, refunded=refunded,
+                received=bal["received_attributed_total"], pending=bal["pending_refund_irr"]
             )
         return out
 
@@ -398,81 +399,11 @@ class SqlFinanceOps:
     ) -> dict[str, Any] | None:
         """Payable/allocated/outstanding restricted to ACTIVE lines for one appointment."""
         result = await self._session.execute(
-            text(
-                """
-                SELECT
-                  COALESCE(SUM(il.patient_payable_amount), 0) AS payable,
-                  COALESCE((
-                    SELECT SUM(fa.patient_delta_irr)
-                    FROM financial_adjustments fa
-                    JOIN invoice_lines ila
-                      ON ila.tenant_id = fa.tenant_id AND ila.id = fa.invoice_line_id
-                    WHERE ila.tenant_id = :tenant_id
-                      AND ila.appointment_id = :appointment_id
-                      AND ila.line_status = 'ACTIVE'
-                  ), 0) AS adjustment_delta,
-                  COALESCE((
-                    SELECT SUM(
-                      CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
-                           WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr
-                           ELSE 0 END
-                    )
-                    FROM receipt_allocations ra
-                    JOIN invoice_lines il2
-                      ON il2.tenant_id = ra.tenant_id AND il2.id = ra.invoice_line_id
-                    WHERE il2.tenant_id = :tenant_id
-                      AND il2.appointment_id = :appointment_id
-                      AND il2.line_status = 'ACTIVE'
-                  ), 0) AS allocated,
-                  COALESCE((
-                    SELECT SUM(r.amount_irr)
-                    FROM clinic_payment_refunds r
-                    JOIN receipt_allocations ra
-                      ON ra.tenant_id = r.tenant_id AND ra.id = r.original_allocation_id
-                    JOIN invoice_lines il3
-                      ON il3.tenant_id = ra.tenant_id AND il3.id = ra.invoice_line_id
-                    WHERE il3.tenant_id = :tenant_id
-                      AND il3.appointment_id = :appointment_id
-                      AND il3.line_status = 'ACTIVE'
-                  ), 0) AS refunded,
-                  COALESCE((
-                    SELECT SUM(GREATEST(0, COALESCE((
-                        SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
-                        WHERE rev.tenant_id=ra.tenant_id AND rev.reverses_allocation_id=ra.id AND rev.allocation_kind='REVERSE'
-                    ),0) - COALESCE((
-                        SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
-                        WHERE r.tenant_id=ra.tenant_id AND r.original_allocation_id=ra.id
-                    ),0)))
-                    FROM receipt_allocations ra JOIN payment_receipts pr
-                      ON pr.tenant_id=ra.tenant_id AND pr.id=ra.receipt_id
-                    JOIN invoice_lines il4 ON il4.tenant_id=ra.tenant_id AND il4.id=ra.invoice_line_id
-                    WHERE il4.tenant_id=:tenant_id AND il4.appointment_id=:appointment_id
-                      AND il4.line_status='ACTIVE' AND ra.allocation_kind='APPLY'
-                      AND pr.actor_type='STAFF_USER' AND pr.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
-                  ),0) AS pending
-                FROM invoice_lines il
-                WHERE il.tenant_id = :tenant_id
-                  AND il.appointment_id = :appointment_id
-                  AND il.line_status = 'ACTIVE'
-                """
-            ),
+            text(APPOINTMENT_FINANCE_TOTALS_SQL),
             {"tenant_id": tenant_id, "appointment_id": appointment_id},
         )
         row = result.mappings().one()
-        # No ACTIVE lines → unknown / absent.
-        line_count = await self._session.execute(
-            text(
-                """
-                SELECT COUNT(*) AS n
-                FROM invoice_lines
-                WHERE tenant_id = :tenant_id
-                  AND appointment_id = :appointment_id
-                  AND line_status = 'ACTIVE'
-                """
-            ),
-            {"tenant_id": tenant_id, "appointment_id": appointment_id},
-        )
-        if int(line_count.mappings().one()["n"]) == 0:
+        if not row["line_count"]:
             return None
         adj = int(row["adjustment_delta"])
         payable = int(row["payable"]) + adj
@@ -481,14 +412,8 @@ class SqlFinanceOps:
         outstanding = max(0, payable - allocated)
         pending = int(row["pending"])
         status = self._financial_status(
-            payable=payable, allocated=allocated, outstanding=outstanding, refunded=refunded
+            payable=payable, allocated=allocated, refunded=refunded, received=int(row["received"]), pending=pending
         )
-        if pending > 0:
-            status = "REFUND_PENDING"
-        elif refunded > 0:
-            status = "FULL_REFUND" if allocated == 0 else "PARTIAL_REFUND"
-        elif payable == 0 and allocated == 0:
-            status = "ZERO_PAYABLE"
         receipt_source, method_expr, _ = await self.receipt_method_projection()
         method_row = await self._session.execute(
             text(
@@ -513,7 +438,8 @@ class SqlFinanceOps:
             "adjustment_delta_total": adj,
             "allocated_total": allocated,
             "outstanding": outstanding,
-            "refunded_total": int(row["refunded"]),
+            "refunded_total": refunded,
+            "received_attributed_total": int(row["received"]),
             "financial_status": status,
             "pending_refund_irr": pending,
             "payment_method": "MIXED" if len(methods) > 1 else methods[0] if methods else None,
@@ -1076,7 +1002,7 @@ class SqlFinanceOps:
         bal = await self.appointment_balance(
             tenant_id=tenant_id, appointment_id=appointment_id
         )
-        status = "FULL_REFUND" if bal and bal["allocated_total"] <= 0 else "PARTIAL_REFUND"
+        status = bal["financial_status"] if bal else "UNKNOWN"
         return {
             "refund_id": refund_id,
             "financial_status": status,

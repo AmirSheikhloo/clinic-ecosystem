@@ -72,6 +72,7 @@ type InvoiceDetail = {
     patient_payable_amount: number;
     adjustment_delta_irr?: number;
     discount_amount: number;
+    gross_service_amount?: number;
     appointment_id: string | null;
     service_id: string | null;
     line_kind?: string;
@@ -79,6 +80,7 @@ type InvoiceDetail = {
   allocations: Array<{
     id: string;
     receipt_id: string;
+    is_patient_credit?: boolean;
     invoice_line_id: string;
     allocation_kind: string;
     refundable_irr: number;
@@ -158,13 +160,25 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const settlement = serviceLine ? readSettlementState(serviceLine, history) : null;
   const refundEligible = settlement?.refundable_irr ?? 0;
-  const paid = Math.max(0, history.reduce((sum, item) => sum + (item.allocation_kind === "APPLY" ? item.amount_irr : item.allocation_kind === "REVERSE" ? -item.amount_irr : 0), 0));
-  const payable =
-    (serviceLine?.patient_payable_amount ?? 0) + (serviceLine?.adjustment_delta_irr ?? 0);
+  const paid = settlement?.paid_irr ?? 0;
+  const payable = settlement?.payable_irr ?? 0;
+  const pending = settlement?.pending_irr ?? 0;
   const outstanding = Math.max(0, payable - paid);
+  const received = history.filter(item => item.allocation_kind === "APPLY").reduce((sum, item) => sum + item.amount_irr, 0);
   const refundedTotal = refundHistory.reduce((sum, item) => sum + item.amount_irr, 0);
-  const paymentStatus = (settlement?.pending_irr ?? 0) > 0 ? "REFUND_PENDING" : appointmentLineFinanceStatus({ payable, paid, refundedTotal, hasHistory: history.length > 0, refundHistoryKnown: detail.data?.refunds !== undefined });
-  const blockRepayAfterRefund = (settlement?.pending_irr ?? 0) > 0 || (refundedTotal > 0 && paid <= 0);
+  const netReceived = received - refundedTotal;
+  const reconciled = settlement !== null && detail.data?.refunds !== undefined && netReceived >= 0;
+  const paymentStatus = appointmentLineFinanceStatus({
+    payable, paid, received, refundedTotal, pending, hasHistory: history.length > 0, refundHistoryKnown: reconciled,
+  });
+  const creditSources = useApiQuery<{items: {id: string; available_irr: string}[]; has_more: boolean}>(
+    detailReady && detail.data?.status === "POSTED" && can(P.financeReceiptRecord) && outstanding > 0
+      && pending === 0 && !refundedTotal ? `/api/v1/finance/invoices/${invoiceId}/credit` : null,
+    "بارگذاری اعتبار بیمار ناموفق بود", refresh,
+  );
+  const freeCredit = creditSources.data && !creditSources.data.has_more && !creditSources.error
+    ? creditSources.data.items.reduce((sum, item) => sum + Number(item.available_irr), 0) : 0;
+  const blockRepayAfterRefund = pending > 0 || (refundedTotal > 0 && paid <= 0);
   const methodLabel = (method: string) => paymentMethodFa(method);
 
   function resetOp() {
@@ -319,21 +333,39 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   <p className="ds-hint">{serviceLine.description}</p>
                 </div>
                 <dl data-finance-tone={financeTone(paymentStatus)} className="ds-finance-summary space-y-2 rounded-xl border p-3 text-sm">
-                  <div className="flex justify-between gap-2"><dt>سهم بیمار</dt><dd className="font-semibold tabular-nums">{formatToman(payable)} تومان</dd></div>
-                  <div className="flex justify-between gap-2"><dt>خالص پرداخت</dt><dd className="font-semibold tabular-nums text-emerald-700">{formatToman(paid)} تومان</dd></div>
-                  <div className="flex justify-between gap-2 border-t border-[var(--ds-border)] pt-3"><dt className="font-semibold">مانده قابل پرداخت</dt><dd className="ds-finance-summary-balance font-bold tabular-nums" data-testid="finance-drawer-outstanding">{formatToman(outstanding)} تومان</dd></div>
-                  {(settlement?.pending_irr ?? 0) > 0 ? <div className="flex justify-between gap-2 text-orange-700"><dt>در انتظار عودت</dt><dd>{formatToman(settlement!.pending_irr)} تومان</dd></div> : null}
+                  {[
+                    ["gross", "مبلغ این ردیف صورتحساب", serviceLine.gross_service_amount],
+                    ["discount", "تخفیف اولیه", serviceLine.discount_amount || undefined],
+                    ["adjustment", "تعدیل ثبت‌شده", serviceLine.adjustment_delta_irr || undefined],
+                    ["payable", "مبلغ نهایی قابل پرداخت", serviceLine.patient_payable_amount + (serviceLine.adjustment_delta_irr ?? 0)],
+                    ["received", "دریافت منتسب به این ردیف", reconciled && received > 0 ? received : undefined],
+                    ["refunded", "بازپرداخت واقعی", reconciled && refundedTotal > 0 ? refundedTotal : undefined],
+                    ["net-received", "خالص وجه پس از بازپرداخت", reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
+                    ["allocated", "تخصیص خالص به این ردیف", reconciled && (received !== paid || refundedTotal > 0) ? paid : undefined],
+                    ["credit", "اعتبار تخصیص‌نیافتهٔ بیمار", freeCredit > 0 && Number.isSafeInteger(freeCredit) ? freeCredit : undefined],
+                    ["outstanding", "ماندهٔ بدهی صورتحساب", reconciled && detail.data.status === "POSTED" && outstanding > 0 ? outstanding : undefined],
+                    ["pending", "مبلغ نیازمند بازپرداخت", reconciled && pending > 0 ? pending : undefined],
+                  ].map(([key, title, value]) => typeof value === "number" ? (
+                    <div className="flex justify-between gap-2" key={key}>
+                      <dt>{title}</dt>
+                      <dd className="font-semibold tabular-nums" data-testid={`finance-drawer-${key}`}><bdi dir="ltr">{formatToman(value)}</bdi> تومان</dd>
+                    </div>
+                  ) : null)}
                 </dl>
+                {!reconciled ? <Alert tone="warn">اطلاعات تخصیص ناقص است و ماندهٔ قطعی از این صفحه قابل تشخیص نیست.</Alert> : null}
+                {reconciled && pending > 0 && outstanding > 0 ? (
+                  <p className="ds-hint">برگشت تخصیص ماندهٔ صورتحساب را تغییر داده است. مبلغ نیازمند بازپرداخت هنوز به بیمار پرداخت نشده و جدا از بدهی صورتحساب ثبت می‌شود.</p>
+                ) : null}
                 <div>
                   <h4 className="ds-section-title mb-2">تراکنش‌های این نوبت</h4>
                   {history.length === 0 ? (
                     <p className="ds-hint">پرداخت ثبت‌شده‌ای نیست.</p>
                   ) : (
                     <ul className="space-y-1 text-sm" data-testid="finance-drawer-payments">
-                      {history.filter(a => a.allocation_kind === "APPLY").map((a) => (
+                      {history.map((a) => (
                         <li key={a.id} className="rounded-lg border border-[var(--ds-border)] p-3 space-y-1">
                           <div className="flex justify-between gap-2">
-                            <span className="font-medium">{a.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "دریافت"} · {methodLabel(a.payment_method)}</span>
+                            <span className="font-medium">{a.allocation_kind === "REVERSE" ? "برگشت تخصیص" : a.is_patient_credit ? "تخصیص اعتبار بیمار" : "دریافت منتسب"} · {methodLabel(a.payment_method)}</span>
                             <span className={a.allocation_kind === "REVERSE" ? "tabular-nums text-amber-700" : "tabular-nums text-emerald-700"}>{formatToman(a.amount_irr)} تومان</span>
                           </div>
                           {a.occurred_at_utc ? <p className="ds-hint">{formatTehran(a.occurred_at_utc)}</p> : null}
@@ -346,7 +378,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 </div>
 
                 <section className="space-y-2" aria-label="سوابق استرداد">
-                  <h4 className="ds-hint">عودت وجه</h4>
+                  <h4 className="ds-hint">بازپرداخت وجه</h4>
                   {detail.data.refunds === undefined ? <p className="ds-hint">اطلاعات استرداد از سرور دریافت نشده است.</p> : refundHistory.length === 0 ? <p className="ds-hint">استردادی برای این ردیف ثبت نشده است.</p> : (
                     <ul className="space-y-2" data-testid="finance-drawer-refund-history">
                       {refundHistory.map((r) => <li key={r.id} className="rounded-lg border border-[var(--ds-border)] p-3 text-sm space-y-1">
@@ -438,7 +470,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         }}
                         data-testid="finance-drawer-refund"
                       >
-                        {settlement?.pending_irr ? "تسویه عودت" : outstanding === 0 && can(P.financeAdjustment) ? "استرداد / تخفیف پس از پرداخت" : "استرداد"}
+                        {settlement?.pending_irr ? "ثبت بازپرداخت باقی‌مانده" : outstanding === 0 && can(P.financeAdjustment) ? "استرداد / تخفیف پس از پرداخت" : "استرداد"}
                       </Button>
                     ) : null}
                     </div>

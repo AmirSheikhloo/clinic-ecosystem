@@ -149,6 +149,18 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   await page.getByTestId("reschedule-submit").click();
   await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("overlap-dialog")).toContainText(`A${RUN}`);
+  const nested = page.getByTestId("overlap-dialog");
+  const viewport = page.viewportSize()!;
+  const bounds = await nested.locator("..").boundingBox();
+  expect(bounds?.width).toBe(viewport.width);
+  expect(bounds?.height).toBe(viewport.height);
+  await page.keyboard.press("Escape");
+  await expect(nested).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-scroll-locked", "true");
+  await expect(dialog.getByTestId("reschedule-submit")).toBeFocused();
+  await dialog.getByTestId("reschedule-submit").click();
+  await expect(nested).toBeVisible();
   await page.getByTestId("overlap-confirm").click();
   await expectToast(page, "نوبت جابه‌جا شد");
 

@@ -66,7 +66,7 @@ export function LineSettlementForm({invoiceId,lineId,state,initialOperation,draf
     try{
       const result=await apiJson(draft?"/api/v1/finance/discounts":"/api/v1/finance/line-settlement",{method:"POST",body:payload,idempotencyKey:idem.keyFor(payload),fallbackMessage:"ثبت عملیات مالی ناموفق بود"});
       if(!result.ok){setError(result.message);return;}
-      idem.reset();onDone(operation==="REFUND"?"استرداد وجه ثبت شد":preview.moneyOut>0&&!actualMoneyOut?"تخفیف ثبت شد؛ وجه در انتظار عودت است":preview.moneyOut>0?"تخفیف و استرداد ثبت شد":"تخفیف ثبت شد");
+      idem.reset();onDone(operation==="REFUND"?"استرداد وجه ثبت شد":preview.moneyOut>0&&!actualMoneyOut?"تخفیف ثبت شد؛ وجه به بازپرداخت نیاز دارد":preview.moneyOut>0?"تخفیف و استرداد ثبت شد":"تخفیف ثبت شد");
     }finally{inFlight.current=false;setSaving(false);onBusy(false);}
   }
   const lock=disabled||saving;
@@ -79,7 +79,7 @@ export function LineSettlementForm({invoiceId,lineId,state,initialOperation,draf
     {operation==="DISCOUNT"?<div className="grid grid-cols-2 gap-2">
       <label className="text-sm"><span className="ds-field-label">درصد تخفیف:</span><input className="ds-input tabular-nums" dir="ltr" inputMode="decimal" value={displayPercent} disabled={lock} onFocus={e=>e.currentTarget.select()} onChange={e=>changePercent(e.target.value)} onBlur={()=>setPercent(null)} data-testid={testPrefix+"-discount-percent"}/></label>
       <label className="text-sm"><span className="ds-field-label">مبلغ تخفیف (تومان):</span><MoneyInput valueIrr={amount||""} maxIrr={preview.max} disabled={lock} onValueIrrChange={changeAmount} data-testid={testPrefix+"-amount"}/></label>
-    </div>:<><Button variant="navigation" disabled={lock||preview.max<=0} className="w-full justify-between" onClick={()=>changeAmount(preview.max)} data-testid={testPrefix+"-refund-all"}>{state.pending_irr>0?"کل وجه در انتظار عودت":"کل مبلغ قابل استرداد"} · {formatToman(preview.max)} تومان</Button>
+    </div>:<><Button variant="navigation" disabled={lock||preview.max<=0} className="w-full justify-between" onClick={()=>changeAmount(preview.max)} data-testid={testPrefix+"-refund-all"}>{state.pending_irr>0?"کل وجه باقی‌مانده برای بازپرداخت":"کل مبلغ قابل استرداد"} · {formatToman(preview.max)} تومان</Button>
       <label className="block text-sm"><span className="ds-field-label">مبلغ استرداد (تومان):</span><MoneyInput valueIrr={amount||""} maxIrr={preview.max} disabled={lock} onValueIrrChange={changeAmount} data-testid={testPrefix+"-amount"}/></label></>}
     <dl className="rounded-lg bg-[var(--ds-surface-muted)] p-3 space-y-2 text-sm tabular-nums">
       <div className="flex justify-between gap-2"><dt>{operation==="DISCOUNT"?"مبلغ فعلی خدمت:":"مبلغ قابل استرداد:"}</dt><dd className={amount>0?"line-through":""}>{formatToman(preview.max)} تومان</dd></div>
@@ -87,7 +87,7 @@ export function LineSettlementForm({invoiceId,lineId,state,initialOperation,draf
       <div className="flex justify-between gap-2"><dt>مانده قابل پرداخت:</dt><dd>{formatToman(preview.outstanding)} تومان</dd></div>
       {operation==="DISCOUNT"&&preview.moneyOut>0?<div className="flex justify-between gap-2 font-semibold text-[var(--ds-warning)]"><dt>وجه قابل عودت:</dt><dd>{formatToman(preview.moneyOut)} تومان</dd></div>:null}
     </dl>
-    {operation==="DISCOUNT"&&preview.moneyOut>0&&!draft?<SelectMenu label="زمان عودت وجه:" value={timing} options={[{value:"later",label:"هنوز وجه بازنگشته است"},{value:"now",label:"وجه اکنون بازگردانده شد"}]} disabled={lock||!canRefund} onChange={v=>{setTiming(v as "later"|"now");setConfirmed(false);}} testId={testPrefix+"-refund-timing"}/>:null}
+    {operation==="DISCOUNT"&&preview.moneyOut>0&&!draft?<SelectMenu label="زمان بازپرداخت وجه:" value={timing} options={[{value:"later",label:"هنوز وجه بازنگشته است"},{value:"now",label:"وجه اکنون بازگردانده شد"}]} disabled={lock||!canRefund} onChange={v=>{setTiming(v as "later"|"now");setConfirmed(false);}} testId={testPrefix+"-refund-timing"}/>:null}
     {actualMoneyOut?<SelectMenu label="روش بازگرداندن وجه:" value={method} options={[{value:"CASH",label:"نقدی"},{value:"MANUAL_CARD_TRANSFER",label:"کارت‌به‌کارت"},...(allowPos?[{value:"POS",label:"کارت‌خوان (آزمایشی)"}]:[])]} disabled={lock} onChange={v=>{setMethod(v);setConfirmed(false);}} testId={testPrefix+"-refund-method"}/>:null}
     <SelectMenu label={operation==="DISCOUNT"?"دلیل تخفیف:":"دلیل استرداد:"} value={reason} options={[{value:"",label:"انتخاب کنید"},...reasons.map(r=>({value:r.code,label:r.labelFa}))]} disabled={lock} onChange={v=>{setReason(v);setConfirmed(false);}} testId={testPrefix+"-reason"}/>
     <Button variant="subtle" size="sm" className="w-full justify-between" disabled={lock} aria-expanded={notesOpen||reason==="OTHER"} onClick={()=>setNotesOpen(v=>!v)}>{reason==="OTHER"?"توضیحات تکمیلی (الزامی)":"توضیحات تکمیلی (اختیاری)"} {notesOpen||reason==="OTHER"?"−":"+"}</Button>

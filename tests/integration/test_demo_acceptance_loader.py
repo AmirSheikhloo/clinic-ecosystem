@@ -90,7 +90,20 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
             WHERE e.tenant_id=$1 GROUP BY l.id ORDER BY paid
         """, tenant)
         assert [r["paid"] for r in shares] == [0, 42500, 80000, 85000, 87500, 90000]
-        assert await conn.fetchval("SELECT SUM(amount_irr) FROM clinic_payment_refunds WHERE tenant_id=$1", tenant) == 50000
+        refunds = await conn.fetch("""
+            SELECT r.amount_irr, a.amount_irr AS received, d.gross_service_amount,
+                   COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                             WHERE rev.reverses_allocation_id=a.id),0) AS reversed
+            FROM clinic_payment_refunds r
+            JOIN receipt_allocations a ON a.tenant_id=r.tenant_id AND a.id=r.original_allocation_id
+            JOIN invoice_lines d ON d.tenant_id=r.tenant_id AND d.id=r.invoice_line_id
+            WHERE r.tenant_id=$1 ORDER BY r.amount_irr
+        """, tenant)
+        partial = next(r for r in refunds if r["amount_irr"] == 57_000)
+        assert tuple(partial) == (57_000, 750_000, 750_000, 750_000)
+        assert partial["received"] - partial["amount_irr"] == 693_000
+        assert partial["reversed"] - partial["amount_irr"] == 693_000
+        assert len(refunds) == 3 and refunds[-1]["amount_irr"] == refunds[-1]["received"]
         assert await conn.fetchval("""
             SELECT COUNT(*) FROM treatment_course_sessions WHERE tenant_id=$1 AND status='COMPLETED'
         """, tenant) == 2
@@ -101,7 +114,7 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
         assert "1405/09/12" in guide and "87,500" in guide and "desk.multi" in guide
         assert "FIN-07" in guide and "COURSE-NEXT" in guide
         assert "Clinic123!" not in guide
-        assert demo.counts["ops"]["today_appointment_linked_invoices"] == 4
+        assert demo.counts["ops"]["today_appointment_linked_invoices"] == 7
         assert await conn.fetchval("""
             SELECT count(*) FROM appointment_waitlist_entries WHERE tenant_id=$1 AND
                 preferred_resource_id IS NOT NULL AND preferred_end_utc > preferred_start_utc

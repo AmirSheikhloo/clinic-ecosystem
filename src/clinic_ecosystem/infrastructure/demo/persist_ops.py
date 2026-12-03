@@ -531,6 +531,7 @@ async def persist_ops_demo(
         invoice_plan = [
             *(finance_cases[f"FIN-{i:02d}"] for i in range(8)),
             *(finance_cases[f"FIN-TODAY-{i}"] for i in range(4)),
+            *(finance_cases[f"FIN-{i:02d}"] for i in range(12, 15)),
         ]
     invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
@@ -556,6 +557,8 @@ async def persist_ops_demo(
         inv_id = demo_uuid(seed, "invoice", i)
         line_id = demo_uuid(seed, "inv_line", i)
         unit_price = svc.price_irr
+        if acceptance and i in {12, 14}:
+            unit_price = 750_000 if i == 12 else 0
         discount = 0
         if acceptance and i in {0, 4, 5}:
             discount = 40_000
@@ -567,11 +570,11 @@ async def persist_ops_demo(
         created = now - timedelta(days=(i % 60), hours=(i % 12))
         if acceptance:
             created = (
-                appointment.end_utc + timedelta(minutes=5) if i < 8 else now - timedelta(minutes=15)
+                appointment.end_utc + timedelta(minutes=5) if i < 8 else now - timedelta(minutes=90 if i in {12, 13} else 15)
             )
         invoice_department = (appointment.department_id if appointment else dept_id) or dept_id
         # Cycle: unpaid, partial, paid, paid+refund
-        mode = (0, 1, 3, 0)[i - 8] if acceptance and i >= 8 else i % 10
+        mode = (0, 1, 3, 0, 7, 7, 0)[i - 8] if acceptance and i >= 8 else i % 10
         active_shift, terminal_instrument = department_payment.get(invoice_department, (shift_id, pos_inst))
         inv_number = f"DI{str(inv_id).replace('-', '')[:30]}"
         # Guards require DRAFT birth then POST transition.
@@ -714,9 +717,13 @@ async def persist_ops_demo(
             )
             receipts_made += 1
 
-            if mode == 7 and refunds_made < refund_budget and pay_amount >= 10_000:
-                refund_amt = 50_000 if acceptance else min(pay_amount, 50_000 + (i % 10) * 1_000)
-                reversal_amount = refund_amt if acceptance else pay_amount
+            if mode == 7 and (acceptance or refunds_made < refund_budget) and pay_amount >= 10_000:
+                if acceptance:
+                    refund_amt = {7: 50_000, 12: 57_000, 13: pay_amount}[i]
+                    reversal_amount = pay_amount if i == 12 else refund_amt
+                else:
+                    refund_amt = min(pay_amount, 50_000 + (i % 10) * 1_000)
+                    reversal_amount = pay_amount
                 rev_id = demo_uuid(seed, "alloc_rev", i)
                 await conn.execute(
                     """
