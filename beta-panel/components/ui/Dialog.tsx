@@ -24,7 +24,8 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Open dialogs, innermost last: only the top one handles Escape and focus trapping. */
-const openStack: symbol[] = [];
+type OpenDialog = { panel: HTMLElement | null; lastFocused: HTMLElement | null };
+const openStack: OpenDialog[] = [];
 
 export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer, headerActions, closeTone = "default" }: Props) {
   const descriptionId = useId();
@@ -37,11 +38,22 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
 
   useEffect(() => {
     if (!open) return;
-    const self = Symbol("dialog");
+    const parent = openStack.at(-1);
+    const panel = panelRef.current;
+    const self: OpenDialog = { panel, lastFocused: null };
+    const activeBeforeOpen = document.activeElement as HTMLElement | null;
+    const previous = parent && !parent.panel?.contains(activeBeforeOpen)
+      ? parent.lastFocused ?? parent.panel
+      : activeBeforeOpen;
     openStack.push(self);
     const unlockScroll = lockPageScroll();
-    const previous = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
+
+    function rememberFocus(event: FocusEvent) {
+      if (event.target instanceof HTMLElement && panel?.contains(event.target)) {
+        self.lastFocused = event.target;
+      }
+    }
+    document.addEventListener("focusin", rememberFocus);
     const first =
       panel?.querySelector<HTMLElement>("[data-autofocus]") ??
       panel?.querySelector<HTMLElement>(".ds-dialog-body")?.querySelector<HTMLElement>(FOCUSABLE) ??
@@ -75,6 +87,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", rememberFocus);
       unlockScroll();
       const index = openStack.indexOf(self);
       if (index >= 0) openStack.splice(index, 1);

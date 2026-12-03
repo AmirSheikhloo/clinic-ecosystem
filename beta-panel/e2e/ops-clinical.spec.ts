@@ -152,8 +152,11 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   const nested = page.getByTestId("overlap-dialog");
   const viewport = page.viewportSize()!;
   const bounds = await nested.locator("..").boundingBox();
+  expect(bounds?.x).toBe(0);
+  expect(bounds?.y).toBe(0);
   expect(bounds?.width).toBe(viewport.width);
   expect(bounds?.height).toBe(viewport.height);
+  await page.screenshot({path:test.info().outputPath("after-nested-drawer.png")});
   await page.keyboard.press("Escape");
   await expect(nested).toBeHidden();
   await expect(dialog).toBeVisible();

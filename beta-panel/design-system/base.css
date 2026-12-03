@@ -26,6 +26,12 @@
 
   html[data-scroll-locked="true"] {
     overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  html[data-scroll-locked="true"] > body {
+    padding-left: var(--ds-locked-gutter-left, 0px);
+    padding-right: var(--ds-locked-gutter-right, 0px);
   }
 
   html[data-appearance="dark"] {
