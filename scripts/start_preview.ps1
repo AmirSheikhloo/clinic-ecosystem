@@ -5,7 +5,7 @@
     1) Resolve repo + venv
     2) Check Docker readiness BEFORE expensive prepare/build
     3) Reuse dependency/build cache
-    4) Start disposable PG15 + API + panel with rich demo seed
+    4) Start disposable PG15 + API + panel with the compact acceptance dataset
     5) Open the default browser to the current PANEL_URL (unless -NoBrowser)
 
   Usage:
@@ -68,7 +68,7 @@ if (-not (Test-Path $venvPython)) {
 $env:PYTHONPATH = "$repo\src;$repo"
 # Disposable ACR-D0.11 ops schema for full-operations preview (never official Alembic).
 $env:CLINIC_OPS_SCHEMA_MODE = "disposable"
-if (-not $env:CLINIC_DEMO_PROFILE) { $env:CLINIC_DEMO_PROFILE = "demo" }
+if (-not $env:CLINIC_DEMO_PROFILE) { $env:CLINIC_DEMO_PROFILE = "acceptance" }
 if ($NoBrowser) {
   $env:CLINIC_PREVIEW_NO_BROWSER = "1"
 } else {

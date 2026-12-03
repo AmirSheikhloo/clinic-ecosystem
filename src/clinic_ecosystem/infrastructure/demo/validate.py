@@ -176,7 +176,10 @@ async def validate_demo_counts(
             targets.exceptional_identity_patients,
         ),
     )
+    before_opening = profile_name == "acceptance" and (now_utc or datetime.now(timezone.utc)).astimezone(TEHRAN).hour < 8
     for label, actual, minimum in checks:
+        if label == "checked_in_waiting_today" and before_opening:
+            continue
         _require(failures, label, actual, minimum)
 
     crypto_on = counts["national_id_rows"] > 0 or counts["phone_rows"] > 0
@@ -195,6 +198,8 @@ async def validate_demo_counts(
 
     if profile_name != "minimal":
         for status in ("CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW"):
+            if status == "CHECKED_IN" and before_opening:
+                continue
             if counts["appointments_by_status"].get(status, 0) < 1:
                 failures.append(f"missing status {status}")
 

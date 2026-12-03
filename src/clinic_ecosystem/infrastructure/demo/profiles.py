@@ -1,11 +1,11 @@
-"""Demo dataset profile targets (minimal | demo | performance)."""
+"""Demo dataset profile targets (minimal | acceptance | demo | performance)."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-ProfileName = Literal["minimal", "demo", "performance"]
+ProfileName = Literal["minimal", "acceptance", "demo", "performance"]
 
 DEMO_SEED = 20261126
 
@@ -67,6 +67,32 @@ MINIMAL = DemoTargets(
     billable_or_inventory_items=10,
 )
 
+ACCEPTANCE = DemoTargets(
+    patients=70,
+    inactive_patients=4,
+    similar_name_clusters=3,
+    shared_phone_families=2,
+    national_id_patients=48,
+    exceptional_identity_patients=4,
+    staff_total=16,
+    receptionist_logins=2,
+    practitioner_no_login=9,
+    services=20,
+    resources_rooms=5,
+    appointments=4_500,
+    appointments_today=50,
+    appointments_tomorrow=0,  # Tomorrow is a working day unless it is Friday.
+    manual_overlap_pairs=0,
+    checked_in_waiting_today=2,
+    multi_service_groups=0,
+    audit_entries=36,
+    future_waitlist_entries=6,
+    invoices=12,
+    discounts=3,
+    refunds=1,
+    billable_or_inventory_items=16,
+)
+
 DEMO = DemoTargets(
     patients=520,
     inactive_patients=40,
@@ -124,6 +150,7 @@ PERFORMANCE = DemoTargets(
 
 PROFILES: dict[ProfileName, DemoTargets] = {
     "minimal": MINIMAL,
+    "acceptance": ACCEPTANCE,
     "demo": DEMO,
     "performance": PERFORMANCE,
 }

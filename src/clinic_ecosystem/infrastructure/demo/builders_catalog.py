@@ -8,7 +8,7 @@ and multi-resource clinics are both represented in the same demo tenant.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -49,6 +49,7 @@ class CatalogBundle:
     services: list[ServiceRow]
     rooms: list[ResourceRow]
     requirements: list[RequirementRow]
+    devices: list[ResourceRow] = field(default_factory=list)
 
 
 def build_catalog(targets: DemoTargets, *, now: datetime) -> CatalogBundle:

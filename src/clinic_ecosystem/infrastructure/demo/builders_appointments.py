@@ -40,6 +40,9 @@ class AppointmentRow:
     allocation_status: str
     created_at: datetime
     practitioner_resource_id: UUID | None = None
+    device_resource_id: UUID | None = None
+    department_id: UUID | None = None
+    case_key: str | None = None
 
 
 @dataclass

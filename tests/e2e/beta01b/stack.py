@@ -183,7 +183,7 @@ def require_docker_for_browser_e2e() -> None:
         raise RuntimeError(f"SKIP_BROWSER_E2E: {SKIP_REASON}")
 
 
-def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
+def start_browser_stack(*, artifact_dir: Path, default_demo_profile: str = "demo") -> BrowserStack:
     require_docker_for_browser_e2e()
 
     from testcontainers.postgres import PostgresContainer
@@ -224,7 +224,7 @@ def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
             os.environ.setdefault(key, value)
         # Disposable ACR-D0.11 ops schema (never official Alembic).
         os.environ.setdefault("CLINIC_OPS_SCHEMA_MODE", "disposable")
-        demo_profile = os.environ.get("CLINIC_DEMO_PROFILE", "demo").strip() or "demo"
+        demo_profile = os.environ.get("CLINIC_DEMO_PROFILE", "").strip() or default_demo_profile
         conn = await asyncpg.connect(migrator.asyncpg_dsn())
         try:
             await conn.execute("SET ROLE db_migrator")
@@ -250,16 +250,24 @@ def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
                 tenant_id=ops.base.tenant_a_id,
                 receptionist_login=ops.base.receptionist_login,
             )
-            # Keep the finance scenario independent from the clinician-mapping scenario.
-            await conn.execute("""
-                INSERT INTO bookable_resources(id,tenant_id,resource_type,resource_name,is_active,created_at_utc)
-                VALUES ($1,$2,'PRACTITIONER','Synthetic commission acceptance',true,now())
-            """, uuid4(), ops.base.tenant_a_id)
+            if demo.profile == "acceptance":
+                from clinic_ecosystem.infrastructure.demo.acceptance_ops import localize_acceptance_base
+                await localize_acceptance_base(conn, ops.base.tenant_a_id)
+            else:
+                # Keep the finance scenario independent from the clinician-mapping scenario.
+                await conn.execute("""
+                    INSERT INTO bookable_resources(id,tenant_id,resource_type,resource_name,is_active,created_at_utc)
+                    VALUES ($1,$2,'PRACTITIONER','Synthetic commission acceptance',true,now())
+                """, uuid4(), ops.base.tenant_a_id)
             return ops, demo, alias_info
         finally:
             await conn.close()
 
-    ops_seed, demo_result, alias_info = asyncio.run(_migrate_and_seed())
+    try:
+        ops_seed, demo_result, alias_info = asyncio.run(_migrate_and_seed())
+    except BaseException:
+        cloud.stop()
+        raise
     seed = ops_seed.base
     from clinic_ecosystem.infrastructure.auth.demo_aliases import DEMO_SHARED_PASSWORD
 
@@ -270,6 +278,13 @@ def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
         json.dumps(demo_result.manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+
+    guide = artifact_dir / "ACCEPTANCE-FA.md"
+    if demo_result.profile == "acceptance":
+        from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
+        guide.write_text(render_scenario_index(demo_result.manifest), encoding="utf-8")
+    else:
+        guide.unlink(missing_ok=True)
 
     app_url = (
         f"postgresql+asyncpg://{quote_plus('tp_app_login')}:"
@@ -366,8 +381,8 @@ def start_browser_stack(*, artifact_dir: Path) -> BrowserStack:
         manager_password=preview_password,
         deputy_login=ops_seed.deputy_login,
         deputy_password=preview_password,
-        service_name="Tenant A Consultation",
-        resource_name="Room Alpha",
+        service_name="ویزیت آشنایی" if demo_result.profile == "acceptance" else "Tenant A Consultation",
+        resource_name="اتاق معاینه پذیرش" if demo_result.profile == "acceptance" else "Room Alpha",
         tenant_a_id=str(seed.tenant_a_id),
         artifact_dir=artifact_dir,
         _cloud=cloud,

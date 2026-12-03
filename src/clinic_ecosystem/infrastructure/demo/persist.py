@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import asyncpg
@@ -169,12 +169,12 @@ async def persist_catalog(
         ],
     )
     resource_rows = [
-        (r.id, tenant_id, r.resource_type, r.name, r.is_active, now) for r in catalog.rooms
+        (r.id, tenant_id, r.resource_type, r.name, r.is_active, now) for r in (catalog.rooms + catalog.devices)
     ]
     for s in staff.staff:
         if s.resource_id and s.resource_name:
             resource_rows.append(
-                (s.resource_id, tenant_id, "PRACTITIONER", s.resource_name, True, now)
+                (s.resource_id, tenant_id, "PRACTITIONER", s.resource_name, s.is_active, now)
             )
     await copy_rows(
         conn,
@@ -259,46 +259,40 @@ async def persist_appointments(
 ) -> None:
     appt_rows = []
     alloc_params = []
+    has_departments = any(a.department_id is not None for a in appts.appointments)
     alloc_seq = 0
-    for i, a in enumerate(appts.appointments):
+    for a in appts.appointments:
+        updated_at = a.created_at
+        if has_departments:
+            if a.status == "NO_SHOW":
+                updated_at = a.end_utc
+            elif a.status == "CANCELLED":
+                updated_at = a.start_utc - timedelta(hours=2)
         appt_rows.append(
             (
                 a.id, tenant_id, a.patient_id, a.booker_person_id, a.note, a.service_id,
                 a.status, a.booking_channel, a.capacity_pool, a.start_utc, a.end_utc,
-                None, 1, a.created_at, a.created_at,
-            )
+                None, 1, a.created_at, updated_at,
+            ) + ((a.department_id,) if has_departments else ())
         )
-        # Optional ROOM allocation — never fabricate when the service does not require one.
-        if a.resource_id is not None:
-            alloc_params.append(
-                (
-                    demo_uuid(targets.seed, "allocation", alloc_seq),
-                    tenant_id,
-                    a.id,
-                    a.resource_id,
-                    a.booking_channel,
-                    a.capacity_pool,
-                    a.allocation_status,
-                    a.start_utc,
-                    a.end_utc,
-                    a.created_at,
-                )
-            )
-            alloc_seq += 1
-        # MANUAL pool bypasses ONLINE GiST EXCLUDE — safe to share practitioners.
-        # Practitioner-only ONLINE rows also need the practitioner allocation.
+        # Legacy profiles omit practitioner allocations on online bookings with a room.
         add_practitioner = (
             a.practitioner_resource_id is not None
             and a.practitioner_resource_id != a.resource_id
-            and (a.capacity_pool == "MANUAL" or a.resource_id is None)
+            and (has_departments or a.capacity_pool == "MANUAL" or a.resource_id is None)
         )
+        resources = [a.resource_id, a.device_resource_id]
         if add_practitioner:
+            resources.append(a.practitioner_resource_id)
+        if not any(resources):
+            raise ValueError(f"demo appointment {a.id} has no resource allocation")
+        for resource_id in filter(None, resources):
             alloc_params.append(
                 (
                     demo_uuid(targets.seed, "allocation", alloc_seq),
                     tenant_id,
                     a.id,
-                    a.practitioner_resource_id,
+                    resource_id,
                     a.booking_channel,
                     a.capacity_pool,
                     a.allocation_status,
@@ -308,10 +302,6 @@ async def persist_appointments(
                 )
             )
             alloc_seq += 1
-        if a.resource_id is None and not add_practitioner:
-            raise ValueError(
-                f"demo appointment {a.id} has neither room nor practitioner allocation"
-            )
     await copy_rows(
         conn,
         "appointments",
@@ -320,7 +310,7 @@ async def persist_appointments(
             "patient_booking_note", "service_id", "status", "booking_channel",
             "capacity_pool", "scheduled_start_at_utc", "scheduled_end_at_utc",
             "hold_expires_at_utc", "aggregate_version", "created_at_utc", "updated_at_utc",
-        ],
+        ] + (["department_id"] if has_departments else []),
         appt_rows,
     )
     for i in range(0, len(alloc_params), BATCH):

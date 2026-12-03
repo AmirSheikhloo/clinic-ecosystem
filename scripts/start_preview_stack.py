@@ -81,7 +81,7 @@ def main() -> int:
     artifact.mkdir(parents=True, exist_ok=True)
     runtime.mkdir(parents=True, exist_ok=True)
     # Manifests, logs, and credentials stay under runtime/ (gitignored).
-    stack = start_browser_stack(artifact_dir=runtime)
+    stack = start_browser_stack(artifact_dir=runtime, default_demo_profile="acceptance")
     env_path = runtime / "preview.env"
     stack.write_env_file(env_path)
     panel_login = f"{stack.panel_base_url}/login"
@@ -106,6 +106,8 @@ def main() -> int:
     print(f"PANEL_URL={panel_login}")
     print(f"API_HEALTH={stack.api_base_url}/health")
     print(f"CREDENTIALS_FILE={env_path}")
+    if (runtime / "ACCEPTANCE-FA.md").is_file():
+        print(f"ACCEPTANCE_GUIDE={runtime / 'ACCEPTANCE-FA.md'}")
     print(f"RECEPTIONIST_LOGIN={stack.receptionist_login}")
     print("Password: see CREDENTIALS_FILE (never embedded in the URL).")
     _open_browser(panel_login)

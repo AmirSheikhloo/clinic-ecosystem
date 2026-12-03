@@ -38,7 +38,9 @@ const artifactDir =
 
 export default defineConfig({
   testDir: "./",
-  testMatch: /.*\.spec\.ts/,
+  testMatch: process.env.CLINIC_DEMO_PROFILE?.trim() === "acceptance"
+    ? /.*\.acceptance\.ts/
+    : /.*\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
   retries: 0,

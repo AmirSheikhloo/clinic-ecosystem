@@ -8,7 +8,12 @@ from uuid import UUID
 
 import asyncpg
 
-from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle, AppointmentRow
+from clinic_ecosystem.infrastructure.demo.acceptance import DEPARTMENTS, ITEMS, PAST_DAYS, department_id
+from clinic_ecosystem.infrastructure.demo.acceptance_ops import (
+    persist_acceptance_course, persist_acceptance_roles_and_hours,
+    persist_acceptance_share_rules, persist_acceptance_stock_cases,
+)
+from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle, AppointmentRow, tehran_day_window
 from clinic_ecosystem.infrastructure.demo.builders_catalog import CatalogBundle
 from clinic_ecosystem.infrastructure.demo.builders_people import PeopleBundle
 from clinic_ecosystem.infrastructure.demo.ids import demo_uuid
@@ -57,30 +62,36 @@ async def persist_ops_demo(
     appts: AppointmentBundle,
     operator_account_id: UUID,
     now: datetime,
+    acceptance_statuses: dict[UUID, str] | None = None,
 ) -> dict[str, Any]:
     """Seed departments, eligibility, waitlist, finance, inventory when schema exists."""
     if not await ops_schema_present(conn):
         return {"skipped": True, "reason": "ops_schema_absent"}
 
     seed = targets.seed
+    acceptance = acceptance_statuses is not None
+    catalog_since = now - timedelta(days=PAST_DAYS + 7) if acceptance else now
     dept_id = demo_uuid(seed, "department", 0)
-    await conn.execute(
-        """
-        INSERT INTO departments (
-          id, tenant_id, department_code, department_name, is_active,
-          aggregate_version, created_at_utc, updated_at_utc
-        ) VALUES ($1,$2,'GEN','عمومی',TRUE,1,$3,$3)
-        ON CONFLICT (tenant_id, department_code) DO NOTHING
-        """,
-        dept_id,
-        tenant_id,
-        now,
-    )
-    # Resolve actual id if conflict
-    dept_id = await conn.fetchval(
-        "SELECT id FROM departments WHERE tenant_id=$1 AND department_code='GEN'",
-        tenant_id,
-    )
+    if acceptance:
+        dept_id = department_id(seed, 0)
+    else:
+        await conn.execute(
+            """
+            INSERT INTO departments (
+              id, tenant_id, department_code, department_name, is_active,
+              aggregate_version, created_at_utc, updated_at_utc
+            ) VALUES ($1,$2,'GEN','عمومی',TRUE,1,$3,$3)
+            ON CONFLICT (tenant_id, department_code) DO NOTHING
+            """,
+            dept_id,
+            tenant_id,
+            now,
+        )
+        # Resolve actual id if conflict
+        dept_id = await conn.fetchval(
+            "SELECT id FROM departments WHERE tenant_id=$1 AND department_code='GEN'",
+            tenant_id,
+        )
 
     # Department ↔ services
     for i, svc in enumerate(catalog.services):
@@ -93,9 +104,9 @@ async def persist_ops_demo(
             """,
             demo_uuid(seed, "dept_svc", i),
             tenant_id,
-            dept_id,
+            department_id(seed, i // 4) if acceptance else dept_id,
             svc.id,
-            now,
+            catalog_since,
         )
 
     # Practitioner resources for practitioner staff + eligibility for all services
@@ -107,7 +118,7 @@ async def persist_ops_demo(
     rooms = catalog.rooms
     for i, st in enumerate(pract_staff):
         resource_id = st.resource_id or (rooms[i % len(rooms)].id if rooms else None)
-        if resource_id is None:
+        if resource_id is None or (acceptance and not st.is_active):
             continue
         mapping_id = demo_uuid(seed, "pract_map", i)
         await conn.execute(
@@ -122,7 +133,7 @@ async def persist_ops_demo(
             tenant_id,
             st.id,
             resource_id,
-            now,
+            catalog_since,
         )
         actual = await conn.fetchval(
             "SELECT id FROM staff_practitioner_resources WHERE tenant_id=$1 AND staff_profile_id=$2",
@@ -142,11 +153,13 @@ async def persist_ops_demo(
                 """,
                 demo_uuid(seed, "dept_pract", i),
                 tenant_id,
-                dept_id,
+                department_id(seed, i // 2) if acceptance else dept_id,
                 actual,
-                now,
+                catalog_since,
             )
             for j, svc in enumerate(catalog.services):
+                if acceptance and j // 4 != i // 2:
+                    continue
                 await conn.execute(
                     """
                     INSERT INTO staff_service_links (
@@ -159,8 +172,12 @@ async def persist_ops_demo(
                     tenant_id,
                     actual,
                     svc.id,
-                    now,
+                    catalog_since,
                 )
+
+    if acceptance:
+        await persist_acceptance_roles_and_hours(conn, tenant_id, seed, staff, operator_account_id, now)
+        await persist_acceptance_share_rules(conn, tenant_id, seed, staff, catalog, operator_account_id, now)
 
     # Cashier shift + instruments
     cash_inst = demo_uuid(seed, "cash_inst", 0)
@@ -189,7 +206,7 @@ async def persist_ops_demo(
         INSERT INTO cashier_shifts (
           id, tenant_id, department_id, shift_label, opened_by_user_id,
           opened_at_utc, opening_cash_irr
-        ) VALUES ($1,$2,$3,'شیفت نمایشی',$4,$5,0)
+        ) VALUES ($1,$2,$3,$6,$4,$5,0)
         ON CONFLICT (tenant_id, id) DO NOTHING
         """,
         shift_id,
@@ -197,31 +214,62 @@ async def persist_ops_demo(
         dept_id,
         operator_account_id,
         shift_opened,
+        "صندوق توان‌بخشی" if acceptance else "شیفت نمایشی",
     )
+
+    department_payment = {}
+    if acceptance:
+        for index in range(1, 5):
+            department = department_id(seed, index)
+            terminal = demo_uuid(seed, "pos_inst", index)
+            shift = demo_uuid(seed, "shift", index)
+            await conn.execute("""
+                INSERT INTO clinic_payment_instruments(id,tenant_id,instrument_kind,instrument_label,
+                    external_reference,department_id,is_active,created_at_utc)
+                VALUES ($1,$2,'POS_TERMINAL',$3,$4,$5,true,$6)
+            """, terminal, tenant_id, f"کارت‌خوان {DEPARTMENTS[index][1]}", f"POS-ACCEPT-{index + 1}", department, shift_opened)
+            await conn.execute("""
+                INSERT INTO cashier_shifts(id,tenant_id,department_id,shift_label,opened_by_user_id,
+                    opened_at_utc,opening_cash_irr)
+                VALUES ($1,$2,$3,$4,$5,$6,0)
+            """, shift, tenant_id, department, f"صندوق {DEPARTMENTS[index][1]}", operator_account_id, shift_opened)
+            department_payment[department] = (shift, terminal)
+
+        await conn.execute("""
+            INSERT INTO cashier_shifts(id,tenant_id,department_id,shift_label,opened_by_user_id,
+                opened_at_utc,opening_cash_irr,closed_by_user_id,closed_at_utc,
+                expected_cash_irr,counted_cash_irr,variance_irr)
+            VALUES ($1,$2,$3,'صندوق پایان هفته',$4,$5,150000,$4,$6,150000,145000,-5000)
+        """, demo_uuid(seed, "acceptance_closed_shift", 0), tenant_id, dept_id,
+            operator_account_id, now - timedelta(days=4, hours=8), now - timedelta(days=4))
 
     # Billable + inventory items
     item_count = targets.billable_or_inventory_items
-    billable_ids: list[UUID] = []
     for i in range(item_count):
         bid = demo_uuid(seed, "billable", i)
-        billable_ids.append(bid)
+        unit, scale = ("ML", 2) if acceptance and i == 0 else ("EA", 0)
+        item_name = ITEMS[i] if acceptance else f"قلم مصرفی {i + 1}"
+        stock_received = now - timedelta(days=8) if acceptance else now
+        stock_qty = (250 if i == 0 else 2 if i == 1 else 12 + i) if acceptance else 100
         await conn.execute(
             """
             INSERT INTO billable_items (
               id, tenant_id, item_code, item_name, unit_code, quantity_scale,
               default_price_irr, is_active, aggregate_version, created_at_utc, updated_at_utc
-            ) VALUES ($1,$2,$3,$4,'EA',0,$5,TRUE,1,$6,$6)
+            ) VALUES ($1,$2,$3,$4,$7,$8,$5,TRUE,1,$6,$6)
             ON CONFLICT (tenant_id, item_code) DO NOTHING
             """,
             bid,
             tenant_id,
             f"ITM-{i:04d}",
-            f"قلم مصرفی {i + 1}",
+            item_name,
             10_000 + (i % 50) * 500,
-            now,
+            stock_received,
+            unit,
+            scale,
         )
         # Half linked to inventory
-        if i % 2 == 0:
+        if acceptance or i % 2 == 0:
             iid = demo_uuid(seed, "inv_item", i)
             await conn.execute(
                 """
@@ -229,18 +277,20 @@ async def persist_ops_demo(
                   id, tenant_id, billable_item_id, item_code, item_name, unit_code,
                   quantity_scale, is_lot_tracked, requires_expiry, is_active,
                   aggregate_version, created_at_utc, updated_at_utc
-                ) VALUES ($1,$2,$3,$4,$5,'EA',0,TRUE,TRUE,TRUE,1,$6,$6)
+                ) VALUES ($1,$2,$3,$4,$5,$7,$8,TRUE,TRUE,TRUE,1,$6,$6)
                 ON CONFLICT (tenant_id, item_code) DO NOTHING
                 """,
                 iid,
                 tenant_id,
                 bid,
                 f"INV-{i:04d}",
-                f"موجودی {i + 1}",
-                now,
+                item_name if acceptance else f"موجودی {i + 1}",
+                stock_received,
+                unit,
+                scale,
             )
             lot = demo_uuid(seed, "inv_lot", i)
-            expires = date.today() + timedelta(days=90 + i)
+            expires = (now.astimezone(TEHRAN).date() if acceptance else date.today()) + timedelta(days=18 if acceptance and i == 0 else 90 + i)
             await conn.execute(
                 """
                 INSERT INTO inventory_lots (
@@ -255,7 +305,7 @@ async def persist_ops_demo(
                 iid,
                 f"LOT-{i:04d}",
                 expires,
-                now,
+                stock_received,
             )
             await conn.execute(
                 """
@@ -263,7 +313,7 @@ async def persist_ops_demo(
                   id, tenant_id, item_id, lot_id, movement_kind, quantity_delta, quantity_scale,
                   reason_code, operator_user_id, actor_type, actor_id, correlation_id,
                   occurred_at_utc, created_at_utc
-                ) VALUES ($1,$2,$3,$4,'PURCHASE_RECEIPT',100,0,'RECV',$5,'STAFF_USER',$5,$6,$7,$7)
+                ) VALUES ($1,$2,$3,$4,'PURCHASE_RECEIPT',$8,$9,$10,$5,'STAFF_USER',$5,$6,$7,$7)
                 ON CONFLICT (tenant_id, id) DO NOTHING
                 """,
                 demo_uuid(seed, "stock_recv", i),
@@ -272,33 +322,48 @@ async def persist_ops_demo(
                 lot,
                 operator_account_id,
                 demo_uuid(seed, "stock_corr", i),
-                now,
+                stock_received,
+                stock_qty,
+                scale,
+                "تحویل از تأمین‌کننده" if acceptance else "RECV",
             )
+
+    if acceptance:
+        await persist_acceptance_stock_cases(conn, tenant_id, seed, catalog, operator_account_id, now)
 
     # Future waitlist
     waitlist_n = targets.future_waitlist_entries
     patients = [p for p in people.patients if p.is_active]
+    next_working_day = next(
+        (a.start_utc.astimezone(TEHRAN).date() for a in appts.appointments if a.case_key == "COURSE-NEXT"), None,
+    )
     for i in range(waitlist_n):
         patient = patients[i % len(patients)]
         svc = catalog.services[i % len(catalog.services)]
+        preferred = tehran_day_window(next_working_day, 9 if i % 2 == 0 else 14, 0, 180) if next_working_day else (None, None)
         await conn.execute(
             """
             INSERT INTO appointment_waitlist_entries (
               id, tenant_id, patient_id, service_id, department_id, priority,
               status, contact_state, notes, created_by_user_id, updated_by_user_id,
-              aggregate_version, created_at_utc, updated_at_utc
-            ) VALUES ($1,$2,$3,$4,$5,$6,'OPEN','NONE',$7,$8,$8,1,$9,$9)
+              aggregate_version, created_at_utc, updated_at_utc,
+              preferred_resource_id, preferred_start_utc, preferred_end_utc
+            ) VALUES ($1,$2,$3,$4,$5,$6,'OPEN','NONE',$7,$8,$8,1,$9,$9,$10,$11,$12)
             ON CONFLICT (tenant_id, id) DO NOTHING
             """,
             demo_uuid(seed, "waitlist", i),
             tenant_id,
             patient.id,
             svc.id,
-            dept_id,
+            department_id(seed, i // 4) if acceptance else dept_id,
             50 + (i % 200),
-            f"لیست انتظار نمایشی {i + 1}",
+            (("ترجیح مراجعه در ابتدای صبح؛ پیش از رزرو تماس بگیرید." if i % 2 == 0 else
+              "مراجعه بعد از ساعت 14؛ زمان پیشنهادی را پیش از ثبت تأیید کنید.")
+             if acceptance else f"لیست انتظار نمایشی {i + 1}"),
             operator_account_id,
             now,
+            staff.staff[(i // 4) * 2].resource_id if acceptance else None,
+            *preferred,
         )
 
     # Physical waiting + completed history via required side facts (same UoW as status).
@@ -404,7 +469,7 @@ async def persist_ops_demo(
                     appt.service_id,
                     appt.id,
                     visit_id,
-                    dept_id,
+                    appt.department_id or dept_id,
                     appt.end_utc,
                     operator_account_id,
                 )
@@ -436,23 +501,37 @@ async def persist_ops_demo(
                 appt.allocation_status = "CHECKED_IN"
             arrival_count += 1
 
-    for i, appt in enumerate(confirmed_today[:target_waiting]):
-        await _check_in(i, appt, complete_after=False)
+    if acceptance:
+        for i, appointment in enumerate(appts.appointments):
+            desired = acceptance_statuses.get(appointment.id)
+            if desired:
+                await _check_in(i, appointment, complete_after=desired == "COMPLETED")
+        await persist_acceptance_course(conn, tenant_id, seed, appts.appointments,
+                                        pract_by_resource, operator_account_id, now)
+    else:
+        for i, appt in enumerate(confirmed_today[:target_waiting]):
+            await _check_in(i, appt, complete_after=False)
 
-    # Complete a healthy slice of today's remaining CONFIRMED rows (past wall-clock)
-    # so the receptionist default view is not dominated by "needs status".
-    remaining_today = [a for a in confirmed_today[target_waiting:] if a.end_utc <= now]
-    today_complete_n = max(2, min(len(remaining_today), max(targets.appointments_today // 3, 4)))
-    for j, appt in enumerate(remaining_today[:today_complete_n]):
-        await _check_in(5_000 + j, appt, complete_after=True)
+        # Complete a healthy slice of today's remaining CONFIRMED rows (past wall-clock)
+        # so the receptionist default view is not dominated by "needs status".
+        remaining_today = [a for a in confirmed_today[target_waiting:] if a.end_utc <= now]
+        today_complete_n = max(2, min(len(remaining_today), max(targets.appointments_today // 3, 4)))
+        for j, appt in enumerate(remaining_today[:today_complete_n]):
+            await _check_in(5_000 + j, appt, complete_after=True)
 
-    # Complete a slice of past CONFIRMED appointments with PERFORMED service records.
-    complete_target = min(len(confirmed_past), max(targets.appointments // 5, 10))
-    for j, appt in enumerate(confirmed_past[:complete_target]):
-        await _check_in(10_000 + j, appt, complete_after=True)
+        # Complete a slice of past CONFIRMED appointments with PERFORMED service records.
+        complete_target = min(len(confirmed_past), max(targets.appointments // 5, 10))
+        for j, appt in enumerate(confirmed_past[:complete_target]):
+            await _check_in(10_000 + j, appt, complete_after=True)
 
     # Invoices: mix of unpaid / partial / paid / discounted / refunded
     invoice_plan = demo_invoice_appointments(appts.appointments, today=today, invoice_budget=targets.invoices)
+    if acceptance:
+        finance_cases = {a.case_key: a for a in appts.appointments if a.case_key}
+        invoice_plan = [
+            *(finance_cases[f"FIN-{i:02d}"] for i in range(8)),
+            *(finance_cases[f"FIN-TODAY-{i}"] for i in range(4)),
+        ]
     invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
     refund_budget = targets.refunds
@@ -478,13 +557,22 @@ async def persist_ops_demo(
         line_id = demo_uuid(seed, "inv_line", i)
         unit_price = svc.price_irr
         discount = 0
-        if discounts_made < discount_budget and i % max(1, invoice_n // max(1, discount_budget)) == 0:
+        if acceptance and i in {0, 4, 5}:
+            discount = 40_000
+            discounts_made += 1
+        elif not acceptance and discounts_made < discount_budget and i % max(1, invoice_n // max(1, discount_budget)) == 0:
             discount = min(10_000 + (i % 5) * 1_000, unit_price // 4)
             discounts_made += 1
         payable = unit_price - discount
         created = now - timedelta(days=(i % 60), hours=(i % 12))
+        if acceptance:
+            created = (
+                appointment.end_utc + timedelta(minutes=5) if i < 8 else now - timedelta(minutes=15)
+            )
+        invoice_department = (appointment.department_id if appointment else dept_id) or dept_id
         # Cycle: unpaid, partial, paid, paid+refund
-        mode = i % 10
+        mode = (0, 1, 3, 0)[i - 8] if acceptance and i >= 8 else i % 10
+        active_shift, terminal_instrument = department_payment.get(invoice_department, (shift_id, pos_inst))
         inv_number = f"DI{str(inv_id).replace('-', '')[:30]}"
         # Guards require DRAFT birth then POST transition.
         await conn.execute(
@@ -498,10 +586,10 @@ async def persist_ops_demo(
             inv_id,
             tenant_id,
             patient.id,
-            dept_id,
+            invoice_department,
             created,
         )
-        charge_reason = None if linked_appt else "demo_charge_without_linked_service"
+        charge_reason = None if linked_appt else ("هزینه مستقل بررسی پرونده" if acceptance else "demo_charge_without_linked_service")
         await conn.execute(
             """
             INSERT INTO invoice_lines (
@@ -522,7 +610,7 @@ async def persist_ops_demo(
             tenant_id,
             inv_id,
             patient.id,
-            dept_id,
+            invoice_department,
             pract,
             linked_appt,
             svc.id,
@@ -541,7 +629,7 @@ async def persist_ops_demo(
                   id, tenant_id, invoice_id, invoice_line_id, discount_scope,
                   calculation_kind, requested_value, reason_code, operator_user_id,
                   policy_version, occurred_at_utc, created_at_utc
-                ) VALUES ($1,$2,$3,$4,'LINE','FIXED_IRR',$5,'DEMO',$6,'disc-v1',$7,$7)
+                ) VALUES ($1,$2,$3,$4,'LINE','FIXED_IRR',$5,$8,$6,'disc-v1',$7,$7)
                 ON CONFLICT (tenant_id, id) DO NOTHING
                 """,
                 demo_uuid(seed, "discount", i),
@@ -551,6 +639,7 @@ async def persist_ops_demo(
                 discount,
                 operator_account_id,
                 created,
+                "تخفیف پیگیری درمان" if acceptance else "DEMO",
             )
         await conn.execute(
             """
@@ -573,7 +662,7 @@ async def persist_ops_demo(
             receipt_id = demo_uuid(seed, "receipt", i)
             method = "CASH" if i % 2 == 0 else "POS"
             evidence = None if method == "CASH" else f"pos-sim-evidence-{i}"
-            instrument = None if method == "CASH" else pos_inst
+            instrument = None if method == "CASH" else terminal_instrument
             terminal = None if method == "CASH" else "SETTLED"
             await conn.execute(
                 """
@@ -598,8 +687,8 @@ async def persist_ops_demo(
                 operator_account_id,
                 demo_uuid(seed, "rcpt_corr", i),
                 patient.id,
-                dept_id,
-                shift_id,
+                invoice_department,
+                active_shift,
                 instrument,
                 evidence,
                 terminal,
@@ -626,7 +715,8 @@ async def persist_ops_demo(
             receipts_made += 1
 
             if mode == 7 and refunds_made < refund_budget and pay_amount >= 10_000:
-                # Full reverse then refund linked to original allocation
+                refund_amt = 50_000 if acceptance else min(pay_amount, 50_000 + (i % 10) * 1_000)
+                reversal_amount = refund_amt if acceptance else pay_amount
                 rev_id = demo_uuid(seed, "alloc_rev", i)
                 await conn.execute(
                     """
@@ -634,7 +724,7 @@ async def persist_ops_demo(
                       id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
                       reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
                       reason_code, occurred_at_utc, created_at_utc
-                    ) VALUES ($1,$2,$3,$4,$5,'REVERSE',$6,$7,$8,$9,'FULL',$10,$10)
+                    ) VALUES ($1,$2,$3,$4,$5,'REVERSE',$6,$7,$8,$9,$11,$10,$10)
                     ON CONFLICT (tenant_id, id) DO NOTHING
                     """,
                     rev_id,
@@ -643,14 +733,14 @@ async def persist_ops_demo(
                     inv_id,
                     line_id,
                     alloc_id,
-                    pay_amount,
+                    reversal_amount,
                     operator_account_id,
                     demo_uuid(seed, "rev_corr", i),
                     created + timedelta(minutes=30),
+                    "برگشت بخشی از پرداخت" if acceptance else "FULL",
                 )
-                refund_amt = min(pay_amount, 50_000 + (i % 10) * 1_000)
                 refund_evidence = None if method == "CASH" else f"pos-refund-evidence-{i}"
-                refund_instrument = None if method == "CASH" else pos_inst
+                refund_instrument = None if method == "CASH" else terminal_instrument
                 await conn.execute(
                     """
                     INSERT INTO clinic_payment_refunds (
@@ -660,7 +750,7 @@ async def persist_ops_demo(
                       operator_user_id, actor_type, actor_id, department_id, shift_id,
                       correlation_id, occurred_at_utc, created_at_utc
                     ) VALUES (
-                      $1,$2,$3,$4,$5,$6,$7,$8,'IRR',$9,$10,$11,'DEMO_REFUND',
+                      $1,$2,$3,$4,$5,$6,$7,$8,'IRR',$9,$10,$11,$17,
                       $12,'STAFF_USER',$12,$13,$14,$15,$16,$16
                     )
                     ON CONFLICT (tenant_id, id) DO NOTHING
@@ -677,10 +767,11 @@ async def persist_ops_demo(
                     refund_instrument,
                     refund_evidence,
                     operator_account_id,
-                    dept_id,
-                    shift_id,
+                    invoice_department,
+                    active_shift,
                     demo_uuid(seed, "refund_corr", i),
                     created + timedelta(hours=1),
+                    "اصلاح مبلغ دریافت‌شده" if acceptance else "DEMO_REFUND",
                 )
                 refunds_made += 1
 
