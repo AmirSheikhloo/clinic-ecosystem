@@ -163,8 +163,99 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     }
 
 
-@pytest.mark.parametrize(("payable", "expected"), [(3,200),(0,409)])
-def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(ops,clinic,payable,expected):
+def test_existing_patient_credit_realizes_only_once_and_is_not_new_cash(ops, clinic):
+    resource, staff = clinic
+    owner, client, seed = ops.owner(), ops.client, ops.seed.base
+    service = str(seed.service_no_req_id)
+    rules = f"{SHARES}/staff/{staff}/rules"
+    previous = client.get(rules, headers=owner).json()["items"]
+    replacement = client.put(rules, headers=owner, json={
+        "rule_kind":"PERCENT_BPS","rule_value":2500,
+        "expected_version":previous[0]["version"] if previous else 0,
+    })
+    assert replacement.status_code == 200, replacement.text
+    start = datetime.now(timezone.utc)
+
+    def post(path, body=None, *, key=None, version=None):
+        headers = {**owner,"Idempotency-Key":key or str(uuid4())}
+        if version is not None:
+            headers["If-Match"] = str(version)
+        result = client.post(path,headers=headers,json=body)
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    def book(days):
+        slot = start+timedelta(days=days)
+        return post("/api/v1/appointments",{
+            "beneficiary_patient_id":str(seed.patient_a_id),"service_id":service,"resource_ids":[resource],
+            "start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat(),
+        })["appointment_id"]
+
+    first_appointment = book(12)
+    deposit = post(FINANCE+"/desk-checkout",{
+        "patient_id":str(seed.patient_a_id),"payment_method":"CASH","payment_amount_irr":15_000,
+        "accept_unapplied_credit":True,"lines":[{"appointment_id":first_appointment,"service_id":service}],
+    })
+    assert deposit["unapplied_credit_irr"] == 10_000
+    receipt = deposit["receipt_id"]
+    volume = "SELECT count(*) AS count FROM payment_receipts WHERE tenant_id=$1"
+    cash_count = ops.admin_query(volume,seed.tenant_a_id)[0]["count"]
+
+    def charge(days):
+        appointment_id = book(days)
+        draft = post(FINANCE+"/invoices/draft",{
+            "patient_id":str(seed.patient_a_id),"lines":[{
+                "line_kind":"SERVICE","description":"Synthetic credit target","code":"CREDIT",
+                "unit_price_irr":8_000,"service_id":service,"appointment_id":appointment_id,
+            }],
+        })
+        invoice = f"{FINANCE}/invoices/{draft['id']}"
+        post(invoice+"/post",{"expected_version":1})
+        line = client.get(invoice,headers=owner).json()["lines"][0]["id"]
+        return invoice,line,appointment_id
+
+    invoice,line,appointment_id = charge(13)
+    other_invoice,other_line,_ = charge(14)
+    route = invoice+"/credit"
+    assert client.get(route,headers=ops.unauthorized()).status_code == 403
+    sources = client.get(route,headers=owner)
+    assert sources.status_code == 200,sources.text
+    assert [row["available_irr"] for row in sources.json()["items"] if row["id"]==receipt] == ["10000"]
+    payload = {"receipt_id":receipt,"invoice_line_id":line,"amount_irr":4_000}
+    key = str(uuid4())
+    credited = post(route,payload,key=key)
+    assert post(route,payload,key=key) == {**credited,"replayed":True}
+    events = """SELECT source_allocation_id,cumulative_irr FROM revenue_share_realization_events
+                WHERE invoice_line_id=$1 ORDER BY position"""
+    assert ops.admin_query(events,UUID(line)) == []
+    appointment = f"/api/v1/appointments/{appointment_id}"
+    version = client.get(appointment,headers=owner).json()["aggregate_version"]
+    checked = post(appointment+"/check-in",version=version)
+    post(appointment+"/complete",version=checked["aggregate_version"])
+    assert [row["cumulative_irr"] for row in ops.admin_query(events,UUID(line))] == [1_000]
+
+    def apply(path, target):
+        return client.post(path+"/credit",headers={**owner,"Idempotency-Key":str(uuid4())},
+                           json={"receipt_id":receipt,"invoice_line_id":target,"amount_irr":4_000})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(apply,path,target) for path,target in ((invoice,line),(other_invoice,other_line))]
+        statuses = sorted(result.result().status_code for result in results)
+    assert statuses == [200,409]
+    assert ops.admin_query(volume,seed.tenant_a_id)[0]["count"] == cash_count
+    assert [row["available_irr"] for row in client.get(route,headers=owner).json()["items"]
+            if row["id"]==receipt] == ["2000"]
+    assert client.get(invoice,headers=owner).json()["allocations"][0]["is_patient_credit"]
+
+
+@pytest.mark.parametrize(("gross", "payable", "kind", "value", "policy", "expected", "slot_hour"), [
+    (3,3,"FIXED_IRR",1,"CLINIC_FUNDED",200,3),
+    (3,0,"FIXED_IRR",1,"CLINIC_FUNDED",409,0),
+    (3,0,"FIXED_IRR",1,"AFFECTS_SHARE",200,1),
+    (3,0,"PERCENT_BPS",3000,"AFFECTS_SHARE",200,2),
+    (0,0,"FIXED_IRR",0,"AFFECTS_SHARE",200,4),
+])
+def test_concurrent_allocations_and_zero_payable_basis(ops,clinic,gross,payable,kind,value,policy,expected,slot_hour):
     resource,staff=clinic
     owner,client=ops.owner(),ops.client
     seed=ops.seed.base
@@ -172,7 +263,7 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
     versions=client.get(rule_url,headers=owner).json()["items"]
     version=versions[0]["version"] if versions else 0
     rule=client.put(rule_url,headers=owner,json={
-        "rule_kind":"FIXED_IRR","rule_value":1,"discount_policy":"CLINIC_FUNDED","expected_version":version,
+        "rule_kind":kind,"rule_value":value,"discount_policy":policy,"expected_version":version,
     })
     assert rule.status_code==200,rule.text
 
@@ -184,7 +275,7 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
         assert response.status_code==code,response.text
         return response.json()
 
-    slot=datetime.now(timezone.utc)+timedelta(days=5,hours=payable)
+    slot=datetime.now(timezone.utc)+timedelta(days=5,hours=slot_hour)
     appointment=post("/api/v1/appointments",{
         "beneficiary_patient_id":str(seed.patient_a_id),"service_id":str(seed.service_no_req_id),
         "resource_ids":[resource],"start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat(),
@@ -192,7 +283,7 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
     draft=post(FINANCE+"/invoices/draft",{
         "patient_id":str(seed.patient_a_id),"lines":[{
             "line_kind":"SERVICE","description":"Synthetic rounding","code":"ROUND-IRR",
-            "unit_price_irr":3,"discount_amount":3-payable,"service_id":str(seed.service_no_req_id),
+            "unit_price_irr":gross,"discount_amount":gross-payable,"service_id":str(seed.service_no_req_id),
             "appointment_id":appointment,
         }],
     })["id"]
@@ -202,7 +293,7 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
     original=client.get(route,headers=owner).json()
     checked=post(route+"/check-in",version=original["aggregate_version"])
     result=post(route+"/complete",version=checked["aggregate_version"],code=expected)
-    if not payable:
+    if expected == 409:
         assert result["error"]=="share_financial_review_required"
         assert client.get(route,headers=owner).json()["status"]=="CHECKED_IN"
         assert not ops.admin_query(
@@ -210,6 +301,15 @@ def test_concurrent_allocations_round_cumulatively_and_zero_payable_rolls_back(o
         )
         return
     line=client.get(invoice,headers=owner).json()["lines"][0]["id"]
+    if not payable:
+        assert client.get(route,headers=owner).json()["status"] == "COMPLETED"
+        assert len(ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1",UUID(appointment))) == 1
+        amounts = ops.admin_query("""
+            SELECT contractual_irr,cumulative_irr,clinic_funded_irr FROM revenue_share_realization_events
+            WHERE invoice_line_id=$1
+        """,UUID(line))
+        assert [tuple(row) for row in amounts] == ([(0,0,0)] if value else [])
+        return
 
     def receipt(_):
         return post(FINANCE+"/receipts",{

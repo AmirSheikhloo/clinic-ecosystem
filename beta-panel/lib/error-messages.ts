@@ -138,6 +138,8 @@ const ERROR_FA: Record<string, string> = {
   report_export_too_large: "برای خروجی کامل یادداشت‌ها، جست‌وجو را محدودتر کنید.",
   report_not_selected: "برای خروجی، یادداشت‌های قابل گزارش را انتخاب کنید.",
   share_export_range_too_large: "برای خروجی کامل، بازه یا فیلترهای محدودتری انتخاب کنید.",
+  patient_credit_unavailable: "اعتبار تأییدشدهٔ کافی برای این رسید در دسترس نیست.",
+  credit_exceeds_outstanding: "مبلغ اعتبار از ماندهٔ ردیف صورتحساب بیشتر است.",
   appointment_note_required: "متن یادداشت یا دلیل پس‌گرفتن را وارد کنید.",
   appointment_note_retracted: "این یادداشت قبلاً پس گرفته شده است.",
   invoice_note_source_invalid: "یک عملیات معتبر از همین صورتحساب انتخاب کنید.",

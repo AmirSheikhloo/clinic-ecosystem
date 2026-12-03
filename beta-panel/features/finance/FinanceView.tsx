@@ -22,6 +22,7 @@ import { tehranTodayYmd } from "@/lib/client";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { clampOffset } from "@/lib/pagination";
 import { FinancePerformance } from "./FinancePerformance";
+import { InvoicePatientCredit } from "./InvoicePatientCredit";
 import { InsuranceSummary } from "./InsuranceSummary";
 import { customFinancePeriodBounds, financePeriodBounds } from "./finance-period";
 import { parseUuidQueryParam } from "@/lib/deep-links";
@@ -70,6 +71,7 @@ type AllocationRow = {
   receipt_id: string;
   invoice_line_id: string;
   allocation_kind: string;
+  is_patient_credit?: boolean;
   amount_irr: number;
   payment_method: string;
   original_payment_method?: string;
@@ -521,7 +523,7 @@ export function FinanceView() {
             {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (
               <ul className="space-y-1 text-sm">
                 {detail.data.allocations.map((allocation) => <li key={allocation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--ds-border)] p-2">
-                  <span>{allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
+                  <span>{allocation.is_patient_credit ? "تخصیص اعتبار" : allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
                   <span className="tabular-nums">{formatToman(allocation.amount_irr)} تومان</span>
                   {detailReady && can(P.financeReceiptRecord) && allocation.allocation_kind === "APPLY" && detail.data!.allocations.find(a => a.receipt_id === allocation.receipt_id && a.allocation_kind === "APPLY")?.id === allocation.id ? <ReceiptMethodEditor key={`${allocation.receipt_id}:${allocation.method_revision ?? 0}`} receipt={allocation} disabled={busy} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);setActionMsg("روش دریافت اصلاح شد");}} /> : null}
                 </li>)}
@@ -532,6 +534,10 @@ export function FinanceView() {
 
 
           <InvoiceNotes key={detail.data.id} invoiceId={detail.data.id} />
+          {can(P.financeReceiptRecord) && detail.data.status==="POSTED" && detail.data.outstanding>0
+            && !blockRepayAfterRefund(detail.data) ? <InvoicePatientCredit key={detail.data.id}
+              invoiceId={detail.data.id} lines={detail.data.lines} allocations={detail.data.allocations}
+              onChanged={()=>{setRefresh(value=>value+1);setActionMsg("اعتبار بیمار تخصیص یافت");}} /> : null}
           {detail.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی جزئیات…</p> : null}
           {detailReady && can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
             <div className="border-t border-[var(--ds-border)] pt-3">

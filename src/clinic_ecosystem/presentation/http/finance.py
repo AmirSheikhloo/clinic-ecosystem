@@ -19,6 +19,7 @@ from clinic_ecosystem.application.shared.errors import (
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.finance_credit import apply_existing_credit, invoice_credit_sources
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService, department_aggregate_scope
@@ -93,6 +94,11 @@ class ReceiptIn(BaseModel):
     payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
     allocations: list[AllocationIn] = Field(min_length=1, max_length=40)
     idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class CreditApplicationIn(AllocationIn):
+    receipt_id: UUID
+    amount_irr: int = Field(gt=0, le=9_223_372_036_854_775_807)
 
 
 class RefundIn(BaseModel):
@@ -249,7 +255,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
     alloc_rows = await uow.session.execute(
         text(
             f"""
-            SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind,
+            SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind, ra.reason_code,
                    ra.amount_irr, {method_expr} AS payment_method, pr.payment_method AS original_payment_method,
                    {revision_expr} AS method_revision, pr.receipt_number, ra.occurred_at_utc,
                    pr.actor_type,
@@ -278,6 +284,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
             "receipt_id": str(a["receipt_id"]),
             "invoice_line_id": str(a["invoice_line_id"]),
             "allocation_kind": a["allocation_kind"],
+            "is_patient_credit": a["allocation_kind"] == "APPLY" and a["reason_code"] == "PATIENT_CREDIT",
             "amount_irr": int(a["amount_irr"]),
             "payment_method": a["payment_method"],
             "original_payment_method": a["original_payment_method"],
@@ -912,6 +919,65 @@ async def post_invoice(
     )
     await uow.commit()
     return {"id": str(invoice_id), "status": "POSTED", "invoice_number": number}
+
+
+async def _credit_invoice_context(principal, uow, invoice_id):
+    finance = SqlFinanceOps(uow.session)
+    tenant = principal.claims.tenant_id
+    grants = await load_granted(principal,uow)
+    require(grants,perm.FINANCE_INVOICE_VIEW)
+    require(grants,perm.FINANCE_RECEIPT_RECORD)
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=invoice_id)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_RECEIPT_RECORD):
+        await _require_invoice_mutation_scope(principal,uow,finance,permission,invoice)
+    if invoice["status"] != "POSTED":
+        raise Conflict("Credit requires a posted invoice", code="invoice_not_posted")
+    read = department_aggregate_scope(await load_scopes(principal,uow,perm.FINANCE_INVOICE_VIEW))
+    allocate = department_aggregate_scope(await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD))
+    departments = allocate if read is None else read if allocate is None else read & allocate
+    if departments == set():
+        raise Forbidden("Credit sources require full department or tenant scope", code="permission_denied")
+    return tenant,invoice["beneficiary_patient_id"],departments
+
+
+@router.get("/invoices/{invoice_id}/credit")
+async def list_invoice_credit(
+    principal: Principal, uow: Uow, invoice_id: UUID, offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    tenant,patient,departments = await _credit_invoice_context(principal,uow,invoice_id)
+    return await invoice_credit_sources(uow.session,tenant=tenant,patient=patient,departments=departments,offset=offset)
+
+
+@router.post("/invoices/{invoice_id}/credit")
+async def allocate_invoice_credit(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: CreditApplicationIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    tenant,patient,departments = await _credit_invoice_context(principal,uow,invoice_id)
+
+    async def record() -> dict:
+        allocation_id = await apply_existing_credit(
+            uow.session,tenant=tenant,invoice=invoice_id,line=body.invoice_line_id,patient=patient,
+            receipt=body.receipt_id,departments=departments,amount=body.amount_irr,
+            actor=principal.account.id,now=datetime.now(timezone.utc),
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="finance.patient_credit_applied",target_type="invoice",target_id=invoice_id,
+            details={"allocation_id":str(allocation_id),"receipt_id":str(body.receipt_id),
+                     "invoice_line_id":str(body.invoice_line_id),"amount_irr":body.amount_irr},
+        )
+        return {"id":str(allocation_id),"invoice_id":str(invoice_id),"amount_irr":body.amount_irr}
+
+    result,replayed = await run_idempotent(
+        uow,tenant_id=tenant,principal_id=principal.claims.principal_id,scope=f"finance.credit:{invoice_id}",
+        key=key,request_payload=body.model_dump(mode="json"),action=record,
+    )
+    return {**result,"replayed":replayed}
 
 
 @router.post("/receipts")

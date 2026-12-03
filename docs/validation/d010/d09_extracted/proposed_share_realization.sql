@@ -114,7 +114,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Allocation belongs to a different charge';
   END IF;
-  IF v_line.gross_service_amount<=0 OR v_line.patient_payable_amount<=0
+  IF v_line.gross_service_amount<=0 OR v_line.patient_payable_amount<0
     OR v_line.patient_payable_amount<>v_line.gross_service_amount-v_line.discount_amount
     OR EXISTS (SELECT 1 FROM public.financial_adjustments WHERE tenant_id=p_tenant AND invoice_line_id=v_line.id)
     OR EXISTS (SELECT 1 FROM public.revenue_share_allocations WHERE tenant_id=p_tenant AND invoice_line_id=v_line.id)
@@ -146,8 +146,15 @@ BEGIN
         THEN v_terms.rule_value
       ELSE div(2*v_terms.rule_value::numeric*v_basis+v_denominator, 2*v_denominator)
       END;
-    v_realized := div(2*v_contract*v_collected+v_line.patient_payable_amount,
-                      2*v_line.patient_payable_amount::numeric);
+    IF v_line.patient_payable_amount=0 THEN
+      IF v_contract<>0 THEN
+        RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='An unfunded zero-payable share requires approval';
+      END IF;
+      v_realized := 0;
+    ELSE
+      v_realized := div(2*v_contract*v_collected+v_line.patient_payable_amount,
+                        2*v_line.patient_payable_amount::numeric);
+    END IF;
     v_sum_contract := v_sum_contract + v_contract;
     v_sum_realized := v_sum_realized + v_realized;
     v_count := v_count + 1;
