@@ -3,9 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
-import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentation";
-import { financialStatusFa } from "@/lib/format/operational-status";
-import { formatToman } from "@/lib/format/money";
+import { FinancialStatusCell, FinanceStatusContent, FinanceReviewWarning } from "./FinancialStatusCell";
 import { apiJson } from "@/lib/api";
 
 export type FinanceQuickMethod = "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
@@ -24,15 +22,6 @@ type Props = {
   canViewDetail?: boolean;
   onChanged?: () => void;
   onOpenDetail?: (intent?: "view" | "refund" | "pay") => void;
-};
-
-const METHOD_FA: Record<string, string> = {
-  CASH: "نقدی",
-  POS: "دستگاه پوز",
-  CARD_TO_CARD: "کارت‌به‌کارت",
-  MANUAL_CARD_TRANSFER: "کارت‌به‌کارت (ثبت دستی)",
-  UNPAID: "پرداخت‌نشده",
-  REFUND: "عودت وجه",
 };
 
 /**
@@ -60,13 +49,12 @@ export function FinanceStatusPopover({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const text = label && !/^[A-Z_]+$/.test(label) ? label : financialStatusFa(code ?? label);
   const outstanding = typeof outstandingIrr === "number" ? outstandingIrr : null;
   const canPayQuick = !!canRecordReceipt;
   const refundStatus =
-    code === "FULL_REFUND" || code === "PARTIAL_REFUND" || code === "REFUND_PENDING" || text.includes("عودت");
+    code === "FULL_REFUND" || code === "PARTIAL_REFUND" || code === "REFUND_PENDING";
   // After refund, outstanding can reopen as UNPAID — never quick-pay; drawer enforces history.
-  const payEnabled = (outstanding ?? 0) > 0 && !refundStatus;
+  const payEnabled = (outstanding ?? 0) > 0 && !refundStatus && !(financeReviewRequired && (!code || code === "UNKNOWN" || code === "NONE"));
 
   function openDrawer(intent: "view" | "refund" | "pay" = "view") {
     setOpen(false);
@@ -95,31 +83,13 @@ export function FinanceStatusPopover({
     onChanged?.();
   }
 
-  const methodLine = paymentMethodLabel || (code && METHOD_FA[code]) || null;
-
-  const body = (
-    <span className="ds-finance-cell" data-testid="finance-status-cell">
-      <span data-finance-tone={financeTone(code)} className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1"><Icon name={financeStatusIcon(code)} size="sm" />{text}{canEdit ? <Icon name="chevronDown" size="sm" /> : null}</span>
-      {methodLine && methodLine !== text ? <span className="ds-finance-method">{methodLine}</span> : null}
-      {outstanding != null && outstanding > 0 ? (
-        <span className="ds-finance-outstanding">
-          مانده <bdi dir="ltr">{formatToman(outstanding)}</bdi> تومان
-        </span>
-      ) : null}
-      {financeReviewRequired ? (
-        <span className="ds-finance-review-warn" data-testid="finance-review-warn">
-          نیازمند بررسی مالی
-        </span>
-      ) : null}
-    </span>
-  );
-
+  const financial = { code, label, outstandingIrr, paymentMethodLabel };
   if (!canEdit) {
-    return <span className="ds-finance-readonly">{body}</span>;
+    return <FinancialStatusCell {...financial} financeReviewRequired={financeReviewRequired} />;
   }
 
   return (
-    <div className="ds-finance-popover" data-testid="finance-status-popover">
+    <div className="ds-finance-popover ds-finance-status-controls" data-testid="finance-status-popover">
       <div ref={triggerWrapRef}>
         <button
           ref={triggerRef}
@@ -131,9 +101,10 @@ export function FinanceStatusPopover({
           data-testid="dashboard-open-finance"
           onClick={() => setOpen((v) => !v)}
         >
-          {body}
+          <FinanceStatusContent {...financial} menu />
         </button>
       </div>
+      {financeReviewRequired ? <FinanceReviewWarning code={code} /> : null}
       <Popover
         open={open}
         onClose={() => {

@@ -58,7 +58,7 @@ export function OpsStatusMenu({
   const editable = !terminal && (!!canEdit || !!canCheckIn || !!onOpenDetail);
 
   const badge = (
-    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} details={terminal && !!onOpenDetail} />
+    <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} />
   );
 
   if (!editable) {

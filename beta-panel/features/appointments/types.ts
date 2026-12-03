@@ -25,6 +25,7 @@ export type CalendarItem = AppointmentItem & {
   financial_status_code?: string | null;
   financial_status_label?: string | null;
   outstanding_irr?: number | null;
+  payment_method?: string | null;
   payment_method_label?: string | null;
   finance_review_required?: boolean;
   created_at_utc?: string | null;

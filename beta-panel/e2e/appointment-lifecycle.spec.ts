@@ -139,7 +139,7 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(completedRow.getByTestId("ops-status-badge")).toHaveAttribute("data-presentation", "completed");
   await expect(completedRow.getByTestId("ops-status-readonly")).toBeVisible();
   await expect(completedRow.getByTestId("ops-status-trigger")).toHaveCount(0);
-  await expect(completedRow.getByTestId("ops-status-details").getByTestId("ops-status-badge").locator("svg")).toHaveCount(2);
+  await expect(completedRow.getByTestId("ops-status-details").getByTestId("ops-status-badge").locator("svg")).toHaveCount(1);
   await completedRow.getByTestId("ops-status-details").click();
   await expect(page.getByTestId("appointment-dialog")).toBeVisible();
   await expect(page.getByTestId("appointment-status")).toContainText("انجام‌شده");

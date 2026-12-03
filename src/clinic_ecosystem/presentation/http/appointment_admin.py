@@ -16,6 +16,8 @@ from clinic_ecosystem.application.shared.preconditions import parse_if_match
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.scheduling.transitions import correction_eligible
 from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
+from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
     SqlResourcesCatalogRepository,
 )
@@ -291,8 +293,31 @@ async def management_list(
         booking_channel=booking_channel,
         capacity_pool=capacity_pool,
     )
+    items = await _items_with_notes(principal, uow, page)
+    finance_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    if items and SqlPermissionService(uow.session).is_unrestricted(finance_scopes) and await finance.schema_ready():
+        ids = [row["appointment_id"] for row in page]
+        balances = await finance.balances_for_appointments(tenant_id=tenant_id, appointment_ids=ids)
+        cancelled = await finance.cancelled_without_recorded_finance(
+            tenant_id=tenant_id,
+            appointment_ids=[row["appointment_id"] for row in page if row["status"] == "CANCELLED"],
+        ) if await finance.no_payment_evidence_ready() else set()
+        for row, item in zip(page, items, strict=True):
+            balance = balances.get(row["appointment_id"])
+            code = balance["financial_status"] if balance else "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
+            outstanding = balance["outstanding"] if balance else None
+            item.update(
+                financial_status_code=code,
+                outstanding_irr=outstanding,
+                payment_method=balance["payment_method"] if balance else None,
+                finance_review_required=(
+                    (item["status"] == "COMPLETED" and code in {"UNPAID", "UNKNOWN"})
+                    or (code == "REFUND_PENDING" and outstanding is not None and outstanding > 0)
+                ),
+            )
     return {
-        "items": await _items_with_notes(principal, uow, page),
+        "items": items,
         "total": total,
         "limit": limit,
         "offset": offset,

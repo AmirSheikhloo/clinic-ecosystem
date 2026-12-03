@@ -12,14 +12,15 @@ import { SelectField } from "@/components/forms/SelectField";
 import { DataTable } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { FinancialStatusCell } from "@/components/dashboard/FinancialStatusCell";
+import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
+import { paymentMethodFa } from "@/lib/format/operational-status";
 import { buildQuery } from "@/lib/api";
 import { formatTehran, shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatTehranTime } from "@/lib/format/jalali";
 import {
   appointmentStatusLabel,
-  appointmentStatusTone,
   bookingChannelLabel,
   capacityPoolLabel,
 } from "@/lib/format/status";
@@ -466,10 +467,18 @@ function AppointmentListContent({
                   width: "8rem",
                   // Terminal (and all) rows use a read-only badge — no ordinary status dropdown in the list.
                   cell: (row) => (
-                    <StatusBadge tone={appointmentStatusTone(row.status)}>{appointmentStatusLabel(row.status)}</StatusBadge>
+                    <OperationalStatusBadge appointmentId={row.appointment_id} status={row.status} />
                   ),
                 },
                 { key: "channel", header: "کانال", width: "7rem", cell: (row) => bookingChannelLabel(row.booking_channel) },
+                ...(canFinance && displayItems.some(row => row.financial_status_code) ? [{
+                  key: "finance", header: "وضعیت مالی", width: "10rem", className: "text-center",
+                  cell: (row: CalendarItem) => (
+                    <FinancialStatusCell code={row.financial_status_code} outstandingIrr={row.outstanding_irr}
+                      paymentMethodLabel={row.payment_method ? paymentMethodFa(row.payment_method) : undefined}
+                      financeReviewRequired={row.finance_review_required} />
+                  ),
+                }] : []),
                 {
                   key: "open", header: "", width: "11rem", className: "text-end",
                   cell: (row) => (
