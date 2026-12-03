@@ -113,6 +113,19 @@ class RefundIn(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=64)
 
 
+class RefundBatchItemIn(AllocationIn):
+    original_receipt_id: UUID
+    original_allocation_id: UUID
+    amount_irr: int = Field(gt=0, le=9_223_372_036_854_775_807)
+
+
+class RefundBatchIn(BaseModel):
+    refund_method: Literal["CASH", "MANUAL_CARD_TRANSFER"]
+    reason_code: str = Field(min_length=1,max_length=64)
+    reason_text: str | None = Field(default=None,max_length=500)
+    items: list[RefundBatchItemIn] = Field(min_length=2,max_length=40)
+
+
 class LineSettlementStateIn(BaseModel):
     payable_irr: int = Field(ge=0)
     paid_irr: int = Field(ge=0)
@@ -1077,6 +1090,218 @@ async def record_receipt(
     return out
 
 
+async def _lock_refund_scope(uow: Uow, tenant: UUID, invoice: UUID, lines: list[UUID], receipts: list[UUID]) -> None:
+    from sqlalchemy import text
+
+    params = {"tenant":tenant,"invoice":invoice,"lines":lines,"receipts":receipts}
+    await uow.session.execute(text("""
+        SELECT a.id FROM appointments a WHERE a.tenant_id=:tenant AND a.id IN (
+          SELECT COALESCE(l.appointment_id,s.appointment_id) FROM invoice_lines l
+          LEFT JOIN service_records s ON s.tenant_id=l.tenant_id AND s.id=l.service_record_id
+          WHERE l.tenant_id=:tenant AND l.invoice_id=:invoice AND l.id=ANY(CAST(:lines AS uuid[]))
+        ) ORDER BY a.id FOR UPDATE
+    """), params)
+    await uow.session.execute(text("""
+        SELECT id FROM invoice_documents WHERE tenant_id=:tenant AND id=:invoice FOR UPDATE
+    """),params)
+    await uow.session.execute(text("""
+        SELECT receipt_id FROM ledger_receipt_guards
+        WHERE tenant_id=:tenant AND receipt_id=ANY(CAST(:receipts AS uuid[]))
+        ORDER BY receipt_id FOR UPDATE
+    """),params)
+
+
+async def _append_refund(principal: Principal, uow: Uow, body: RefundIn, key: str) -> dict:
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    from sqlalchemy import text
+
+    now = datetime.now(timezone.utc)
+    refund_id = new_uuid7()
+    number = f"RF{str(refund_id).replace('-', '')[:30]}"
+    tenant_id = principal.claims.tenant_id
+    receipt = await uow.session.execute(
+        text(
+            """
+            SELECT id, payment_method, instrument_id, verification_evidence_ref
+            FROM payment_receipts
+            WHERE tenant_id = :tenant_id AND id = :receipt_id
+            """
+        ),
+        {
+            "tenant_id": tenant_id,
+            "receipt_id": body.original_receipt_id,
+        },
+    )
+    receipt_row = receipt.mappings().one_or_none()
+    if receipt_row is None:
+        raise NotFound("Original receipt not found", code="receipt_not_found")
+    if receipt_row["payment_method"] not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
+        raise Conflict("External provider refund unsupported", code="refund_method_unsupported")
+    if body.refund_method == "MANUAL_CARD_TRANSFER" and not await finance.receipt_correction_ready():
+        raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
+    apply_row = await uow.session.execute(
+        text(
+            """
+            SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
+                   ra.allocation_kind,
+                   COALESCE((
+                     SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                     WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
+                   ), 0) AS reversed_irr,
+                   COALESCE((
+                     SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                     WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
+                   ), 0) AS refunded_irr
+            FROM receipt_allocations ra
+            WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
+            """
+        ),
+        {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
+    )
+    apply = apply_row.mappings().one_or_none()
+    if apply is None or apply["allocation_kind"] != "APPLY":
+        raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
+    if (
+        apply["receipt_id"] != body.original_receipt_id
+        or apply["invoice_id"] != body.invoice_id
+        or apply["invoice_line_id"] != body.invoice_line_id
+    ):
+        raise ValidationFailed(
+            "Refund linkage does not match the APPLY allocation",
+            code="refund_linkage_mismatch",
+        )
+    invoice = await finance.get_invoice(tenant_id=tenant_id, invoice_id=body.invoice_id)
+    if invoice is None or invoice["status"] != "POSTED":
+        raise Conflict("Refund requires a posted invoice", code="invoice_not_posted")
+    line = next((ln for ln in await finance.list_lines(tenant_id=tenant_id, invoice_id=body.invoice_id) if ln["id"] == body.invoice_line_id), None)
+    if line is None:
+        raise NotFound("Invoice line not found")
+    require_object_scope(await load_scopes(principal, uow, perm.FINANCE_REFUND), department_id=line.get("department_id") or invoice.get("department_id"), service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+    dept = invoice["department_id"]
+    shift = await finance.current_shift(
+        tenant_id=tenant_id, department_id=dept, required=body.refund_method != "MANUAL_CARD_TRANSFER",
+    )
+    remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
+    if body.amount_irr > remaining:
+        raise ValidationFailed(
+            "Refund exceeds remaining APPLY balance",
+            code="refund_exceeds_apply",
+            extra={"remaining_irr": remaining},
+        )
+    instrument_id = None
+    evidence = None
+    if body.refund_method == "POS":
+        if receipt_row["payment_method"] != "POS":
+            raise ValidationFailed("POS refund requires original POS receipt", code="missing_pos_instrument")
+        instrument_id = receipt_row["instrument_id"]
+        if instrument_id is None:
+            raise ValidationFailed(
+                "POS refund requires original POS instrument",
+                code="missing_pos_instrument",
+            )
+        evidence = f"pos-refund-evidence-{refund_id}"
+    # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
+    # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
+    # After this refund, cumulative reverse must be >= cumulative refunds.
+    target_reversed = int(apply["refunded_irr"]) + body.amount_irr
+    reverse_gap = target_reversed - int(apply["reversed_irr"])
+    try:
+        if reverse_gap > 0:
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO receipt_allocations (
+                      id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
+                      reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
+                      reason_code, occurred_at_utc, created_at_utc
+                    ) VALUES (
+                      :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
+                      :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                    )
+                    """
+                ),
+                {
+                    "id": new_uuid7(),
+                    "tenant_id": tenant_id,
+                    "receipt_id": body.original_receipt_id,
+                    "invoice_id": body.invoice_id,
+                    "line_id": body.invoice_line_id,
+                    "alloc_id": body.original_allocation_id,
+                    "amount": reverse_gap,
+                    "user_id": principal.account.id,
+                    "corr": new_uuid7(),
+                    "reason": body.reason_code[:64],
+                    "now": now,
+                },
+            )
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO clinic_payment_refunds (
+                  id, tenant_id, refund_number, original_receipt_id, invoice_id,
+                  invoice_line_id, original_allocation_id, amount_irr, currency_code,
+                  refund_method, instrument_id, verification_evidence_ref, reason_code, reason_text,
+                  operator_user_id, actor_type, actor_id, department_id, shift_id,
+                  correlation_id, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
+                  :amount, 'IRR', :method, :instrument, :evidence, :reason, :reason_text,
+                  :user_id, 'STAFF_USER', :user_id, :dept, :shift,
+                  :corr, :now, :now
+                )
+                """
+            ),
+            {
+                "id": refund_id,
+                "tenant_id": tenant_id,
+                "number": number,
+                "receipt_id": body.original_receipt_id,
+                "invoice_id": body.invoice_id,
+                "line_id": body.invoice_line_id,
+                "alloc_id": body.original_allocation_id,
+                "amount": body.amount_irr,
+                "method": body.refund_method,
+                "instrument": instrument_id,
+                "evidence": evidence,
+                "reason": body.reason_code,
+                "reason_text": body.reason_text,
+                "user_id": principal.account.id,
+                "dept": dept,
+                "shift": shift,
+                "corr": new_uuid7(),
+                "now": now,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 — map DB guard failures
+        raise Conflict(
+            "Refund rejected by ledger guards",
+            code="refund_rejected",
+            extra={"detail": str(exc.__class__.__name__)},
+        ) from exc
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.refund_recorded",
+        target_type="payment_refund",
+        target_id=refund_id,
+        details={
+            "amount_irr": body.amount_irr,
+            "original_receipt_id": str(body.original_receipt_id),
+            "original_allocation_id": str(body.original_allocation_id),
+            "reverse_gap_irr": max(0, reverse_gap),
+            "idempotency_key": key,
+        },
+    )
+    return {
+        "id": str(refund_id),
+        "refund_number": number,
+        "amount_irr": body.amount_irr,
+        "replayed": False,
+    }
+
+
 @router.post("/refunds")
 async def record_refund(
     principal: Principal,
@@ -1092,197 +1317,11 @@ async def record_refund(
     """
     key = validate_key(idempotency_key or body.idempotency_key)
 
-    async def _action() -> dict:
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_REFUND)
-        finance = SqlFinanceOps(uow.session)
-        await _require_ops(finance)
-        from sqlalchemy import text
+    async def action() -> dict:
+        require(await load_granted(principal,uow),perm.FINANCE_REFUND)
+        await _lock_refund_scope(uow,principal.claims.tenant_id,body.invoice_id,[body.invoice_line_id],[body.original_receipt_id])
+        return await _append_refund(principal,uow,body,key)
 
-        now = datetime.now(timezone.utc)
-        refund_id = new_uuid7()
-        number = f"RF{str(refund_id).replace('-', '')[:30]}"
-        tenant_id = principal.claims.tenant_id
-        receipt = await uow.session.execute(
-            text(
-                """
-                SELECT id, payment_method, instrument_id, verification_evidence_ref
-                FROM payment_receipts
-                WHERE tenant_id = :tenant_id AND id = :receipt_id
-                """
-            ),
-            {
-                "tenant_id": tenant_id,
-                "receipt_id": body.original_receipt_id,
-            },
-        )
-        receipt_row = receipt.mappings().one_or_none()
-        if receipt_row is None:
-            raise NotFound("Original receipt not found", code="receipt_not_found")
-        if receipt_row["payment_method"] not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
-            raise Conflict("External provider refund unsupported", code="refund_method_unsupported")
-        if body.refund_method == "MANUAL_CARD_TRANSFER" and not await finance.receipt_correction_ready():
-            raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
-        apply_row = await uow.session.execute(
-            text(
-                """
-                SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
-                       ra.allocation_kind,
-                       COALESCE((
-                         SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
-                         WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
-                       ), 0) AS reversed_irr,
-                       COALESCE((
-                         SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
-                         WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
-                       ), 0) AS refunded_irr
-                FROM receipt_allocations ra
-                WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
-                """
-            ),
-            {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
-        )
-        apply = apply_row.mappings().one_or_none()
-        if apply is None or apply["allocation_kind"] != "APPLY":
-            raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
-        if (
-            apply["receipt_id"] != body.original_receipt_id
-            or apply["invoice_id"] != body.invoice_id
-            or apply["invoice_line_id"] != body.invoice_line_id
-        ):
-            raise ValidationFailed(
-                "Refund linkage does not match the APPLY allocation",
-                code="refund_linkage_mismatch",
-            )
-        invoice = await finance.get_invoice(tenant_id=tenant_id, invoice_id=body.invoice_id)
-        if invoice is None or invoice["status"] != "POSTED":
-            raise Conflict("Refund requires a posted invoice", code="invoice_not_posted")
-        line = next((ln for ln in await finance.list_lines(tenant_id=tenant_id, invoice_id=body.invoice_id) if ln["id"] == body.invoice_line_id), None)
-        if line is None:
-            raise NotFound("Invoice line not found")
-        require_object_scope(await load_scopes(principal, uow, perm.FINANCE_REFUND), department_id=line.get("department_id") or invoice.get("department_id"), service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
-        dept = invoice["department_id"]
-        shift = await finance.current_shift(
-            tenant_id=tenant_id, department_id=dept, required=body.refund_method != "MANUAL_CARD_TRANSFER",
-        )
-        remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
-        if body.amount_irr > remaining:
-            raise ValidationFailed(
-                "Refund exceeds remaining APPLY balance",
-                code="refund_exceeds_apply",
-                extra={"remaining_irr": remaining},
-            )
-        instrument_id = None
-        evidence = None
-        if body.refund_method == "POS":
-            if receipt_row["payment_method"] != "POS":
-                raise ValidationFailed("POS refund requires original POS receipt", code="missing_pos_instrument")
-            instrument_id = receipt_row["instrument_id"]
-            if instrument_id is None:
-                raise ValidationFailed(
-                    "POS refund requires original POS instrument",
-                    code="missing_pos_instrument",
-                )
-            evidence = f"pos-refund-evidence-{refund_id}"
-        # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
-        # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
-        # After this refund, cumulative reverse must be >= cumulative refunds.
-        target_reversed = int(apply["refunded_irr"]) + body.amount_irr
-        reverse_gap = target_reversed - int(apply["reversed_irr"])
-        try:
-            if reverse_gap > 0:
-                await uow.session.execute(
-                    text(
-                        """
-                        INSERT INTO receipt_allocations (
-                          id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
-                          reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
-                          reason_code, occurred_at_utc, created_at_utc
-                        ) VALUES (
-                          :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
-                          :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
-                        )
-                        """
-                    ),
-                    {
-                        "id": new_uuid7(),
-                        "tenant_id": tenant_id,
-                        "receipt_id": body.original_receipt_id,
-                        "invoice_id": body.invoice_id,
-                        "line_id": body.invoice_line_id,
-                        "alloc_id": body.original_allocation_id,
-                        "amount": reverse_gap,
-                        "user_id": principal.account.id,
-                        "corr": new_uuid7(),
-                        "reason": body.reason_code[:64],
-                        "now": now,
-                    },
-                )
-            await uow.session.execute(
-                text(
-                    """
-                    INSERT INTO clinic_payment_refunds (
-                      id, tenant_id, refund_number, original_receipt_id, invoice_id,
-                      invoice_line_id, original_allocation_id, amount_irr, currency_code,
-                      refund_method, instrument_id, verification_evidence_ref, reason_code, reason_text,
-                      operator_user_id, actor_type, actor_id, department_id, shift_id,
-                      correlation_id, occurred_at_utc, created_at_utc
-                    ) VALUES (
-                      :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
-                      :amount, 'IRR', :method, :instrument, :evidence, :reason, :reason_text,
-                      :user_id, 'STAFF_USER', :user_id, :dept, :shift,
-                      :corr, :now, :now
-                    )
-                    """
-                ),
-                {
-                    "id": refund_id,
-                    "tenant_id": tenant_id,
-                    "number": number,
-                    "receipt_id": body.original_receipt_id,
-                    "invoice_id": body.invoice_id,
-                    "line_id": body.invoice_line_id,
-                    "alloc_id": body.original_allocation_id,
-                    "amount": body.amount_irr,
-                    "method": body.refund_method,
-                    "instrument": instrument_id,
-                    "evidence": evidence,
-                    "reason": body.reason_code,
-                    "reason_text": body.reason_text,
-                    "user_id": principal.account.id,
-                    "dept": dept,
-                    "shift": shift,
-                    "corr": new_uuid7(),
-                    "now": now,
-                },
-            )
-        except Exception as exc:  # noqa: BLE001 — map DB guard failures
-            raise Conflict(
-                "Refund rejected by ledger guards",
-                code="refund_rejected",
-                extra={"detail": str(exc.__class__.__name__)},
-            ) from exc
-        await SqlAuditStore(uow.session).append(
-            tenant_id=tenant_id,
-            actor_type="USER_ACCOUNT",
-            actor_id=principal.account.id,
-            operation="finance.refund_recorded",
-            target_type="payment_refund",
-            target_id=refund_id,
-            details={
-                "amount_irr": body.amount_irr,
-                "original_receipt_id": str(body.original_receipt_id),
-                "original_allocation_id": str(body.original_allocation_id),
-                "reverse_gap_irr": max(0, reverse_gap),
-                "idempotency_key": key,
-            },
-        )
-        return {
-            "id": str(refund_id),
-            "refund_number": number,
-            "amount_irr": body.amount_irr,
-            "replayed": False,
-        }
 
     result, replayed = await run_idempotent(
         uow,
@@ -1291,11 +1330,51 @@ async def record_refund(
         scope="finance.refund",
         key=key,
         request_payload=body.model_dump(mode="json"),
-        action=_action,
+        action=action,
     )
     out = dict(result)
     out["replayed"] = replayed
     return out
+
+
+@router.post("/invoices/{invoice_id}/refund-batch")
+async def refund_batch(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: RefundBatchIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    granted = await load_granted(principal,uow)
+    require(granted,perm.FINANCE_REFUND)
+    require(granted,perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    tenant = principal.claims.tenant_id
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant,invoice_id=invoice_id)
+    if invoice is None or invoice["status"]!="POSTED":
+        raise Conflict("Refund requires a posted invoice",code="invoice_not_posted")
+    await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_INVOICE_VIEW,invoice)
+    if not body.reason_code.strip() or (body.reason_code=="OTHER" and not (body.reason_text or "").strip()):
+        raise ValidationFailed("A refund reason is required",code="refund_reason_required")
+    if len({item.original_allocation_id for item in body.items}) != len(body.items):
+        raise ValidationFailed("Select each original allocation once",code="duplicate_refund_allocation")
+
+    async def action() -> dict:
+        await _lock_refund_scope(uow,tenant,invoice_id,[x.invoice_line_id for x in body.items],
+                                [x.original_receipt_id for x in body.items])
+        items = []
+        for item in body.items:
+            result = await _append_refund(principal,uow,RefundIn(
+                invoice_id=invoice_id,refund_method=body.refund_method,reason_code=body.reason_code,
+                reason_text=body.reason_text,**item.model_dump(),
+            ),key)
+            items.append(result)
+        return {"items":items,"amount_irr":sum(x["amount_irr"] for x in items)}
+
+    result,replayed = await run_idempotent(
+        uow,tenant_id=tenant,principal_id=principal.claims.principal_id,scope=f"finance.refund_batch:{invoice_id}",
+        key=key,request_payload=body.model_dump(mode="json"),action=action,
+    )
+    return {**result,"replayed":replayed}
 
 
 @router.post("/receipts/{receipt_id}/correct-method")

@@ -141,6 +141,8 @@ const ERROR_FA: Record<string, string> = {
   finance_export_range_too_large: "برای خروجی کامل گزارش مالی، فیلتر محدودتری انتخاب کنید.",
   patient_credit_unavailable: "اعتبار تأییدشدهٔ کافی برای این رسید در دسترس نیست.",
   credit_exceeds_outstanding: "مبلغ اعتبار از ماندهٔ ردیف صورتحساب بیشتر است.",
+  duplicate_refund_allocation: "هر تخصیص اولیه را فقط یک بار در استرداد انتخاب کنید.",
+  refund_reason_required: "دلیل استرداد را ثبت کنید.",
   appointment_note_required: "متن یادداشت یا دلیل پس‌گرفتن را وارد کنید.",
   appointment_note_retracted: "این یادداشت قبلاً پس گرفته شده است.",
   invoice_note_source_invalid: "یک عملیات معتبر از همین صورتحساب انتخاب کنید.",

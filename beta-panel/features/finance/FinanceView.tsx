@@ -23,6 +23,7 @@ import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { clampOffset } from "@/lib/pagination";
 import { FinancePerformance } from "./FinancePerformance";
 import { InvoicePatientCredit } from "./InvoicePatientCredit";
+import { InvoiceBatchRefund } from "./InvoiceBatchRefund";
 import { ReceivablesReport } from "./ReceivablesReport";
 import { PerformedPerformanceReport } from "./PerformedPerformanceReport";
 import { InsuranceSummary } from "./InsuranceSummary";
@@ -77,6 +78,7 @@ type AllocationRow = {
   amount_irr: number;
   payment_method: string;
   original_payment_method?: string;
+  receipt_number?: string;
   method_revision?: number;
   method_correction_enabled?: boolean;
   refundable_irr?: number;
@@ -546,6 +548,9 @@ export function FinanceView() {
 
 
           <InvoiceNotes key={detail.data.id} invoiceId={detail.data.id} />
+          {can(P.financeRefund) && detail.data.status==="POSTED" ? <InvoiceBatchRefund key={detail.data.id}
+            invoiceId={detail.data.id} allocations={detail.data.allocations} lines={detail.data.lines}
+            onChanged={()=>{setRefresh(value=>value+1);setActionMsg("استرداد چند ردیف ثبت شد");}} /> : null}
           {can(P.financeReceiptRecord) && detail.data.status==="POSTED" && detail.data.outstanding>0
             && !blockRepayAfterRefund(detail.data) ? <InvoicePatientCredit key={detail.data.id}
               invoiceId={detail.data.id} lines={detail.data.lines} allocations={detail.data.allocations}
