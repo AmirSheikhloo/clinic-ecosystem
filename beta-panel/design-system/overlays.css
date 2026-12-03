@@ -28,6 +28,7 @@
   .ds-dialog {
     display: flex;
     max-height: 90vh;
+    max-height: 90dvh;
     width: min(100%, 40rem);
     flex-direction: column;
     overflow: hidden;
@@ -48,6 +49,7 @@
   }
 
   .ds-dialog-head {
+    flex: none;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -59,12 +61,23 @@
   .ds-dialog-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex-shrink: 0; }
   .ds-drawer .ds-dialog-header-actions .ds-btn { min-height: var(--ds-control-height-sm); }
   .ds-drawer .ds-dialog-head { padding: .875rem 1rem; align-items: center; }
-  .ds-drawer .ds-dialog-body { padding: 1rem; }
+  .ds-drawer .ds-dialog-body { flex: 1 1 auto; padding: 1rem 1rem 1.5rem; }
   .ds-dialog-body {
     overflow: auto;
+    overscroll-behavior: contain;
     min-height: 0;
     min-width: 0;
     padding: 1.25rem;
+  }
+
+  .ds-dialog-footer {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .5rem;
+    border-top: 1px solid var(--ds-border);
+    padding: .75rem 1.25rem;
   }
 
   .ds-drawer .ds-btn {

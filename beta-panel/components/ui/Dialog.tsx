@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { lockPageScroll } from "@/lib/scroll-lock";
 import { Icon } from "./Icon";
 
@@ -45,7 +46,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
       panel?.querySelector<HTMLElement>("[data-autofocus]") ??
       panel?.querySelector<HTMLElement>(".ds-dialog-body")?.querySelector<HTMLElement>(FOCUSABLE) ??
       panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? panel)?.focus();
+    (first ?? panel)?.focus({ preventScroll: true });
 
     function onKeyDown(event: KeyboardEvent) {
       if (openStack[openStack.length - 1] !== self) return;
@@ -55,7 +56,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
         return;
       }
       if (event.key !== "Tab" || !panel) return;
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => node.getClientRects().length > 0);
       if (!nodes.length) {
         event.preventDefault();
         return;
@@ -77,11 +78,11 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
       unlockScroll();
       const index = openStack.indexOf(self);
       if (index >= 0) openStack.splice(index, 1);
-      previous?.focus?.();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
   const drawer = placement !== "center";
   const overlayClass = `ds-overlay ${drawer ? "ds-overlay-drawer" : ""} ${placement === "drawer-start" ? "ds-overlay-drawer-start" : ""}`.trim();
   const panelClass = [
@@ -92,7 +93,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
   ]
     .filter(Boolean)
     .join(" ");
-  return (
+  return createPortal(
     <div
       className={overlayClass}
       onMouseDown={(event) => {
@@ -133,8 +134,9 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
           </div>
         </div>
         <div className="ds-dialog-body">{children}</div>
-        {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--ds-border)] px-5 py-3">{footer}</div> : null}
+        {footer ? <div className="ds-dialog-footer">{footer}</div> : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
