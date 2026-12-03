@@ -38,17 +38,19 @@ type Props = {
 };
 type Mode = "view" | "cancel" | "reschedule" | "correct" | "outcome";
 type LifecycleAction = "check-in" | "complete" | "no-show";
-type CorrectionFact = "arrival" | "performed" | "invoice" | "course" | "stock" | "share";
+type CorrectionFact = "arrival" | "performed" | "invoice" | "payment" | "refund" | "adjustment" | "course" | "stock" | "share";
 type CorrectionImpact = {
   aggregate_version: number;
   target_status: string;
   facts: Partial<Record<CorrectionFact, boolean>>;
   blocker: string | null;
   restores_capacity: boolean;
+  has_resource_conflicts: boolean;
   records_service: boolean;
 };
 const CORRECTION_FACT_LABELS: Record<CorrectionFact, string> = {
   arrival: "ثبت حضور", performed: "سابقهٔ انجام خدمت", invoice: "سند مالی",
+  payment: "تخصیص وجه یا اعتبار", refund: "سابقهٔ استرداد", adjustment: "تعدیل مالی",
   course: "جلسهٔ درمانی تکمیل‌شده", stock: "مصرف انبار", share: "سهم ثبت‌شدهٔ درمانگر",
 };
 
@@ -344,12 +346,18 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 {verifiedImpact && impact.data ? <div className="space-y-2" data-testid="appointment-correction-impact" aria-live="polite">
                   {impact.data.records_service ? <Alert tone="warn">این اصلاح انجام واقعی خدمت را ثبت می‌کند. اقلام تعیین‌شده در دستور مصرف خدمت از انبار کسر می‌شوند.</Alert> : null}
                   {impact.data.restores_capacity ? <p className="ds-hint">ظرفیت نوبت دوباره رزرو می‌شود. تعارض منابع هنگام ثبت بررسی خواهد شد.</p> : null}
+                  {impact.data.has_resource_conflicts ? <Alert tone="warn">منبع این نوبت رزرو دیگری دارد.
+                    {impact.data.blocker ? " زمان یا منبع را با مسئول نوبت‌دهی بررسی کنید." : " ادامهٔ اصلاح به بررسی و تأیید تعارض نیاز دارد."}
+                  </Alert> : null}
                   <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند. اصلاح وضعیت، دریافت یا استرداد وجه انجام نمی‌دهد.</p>
                   <ul className="flex flex-wrap gap-2">
                     {(Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).filter(key => impact.data?.facts[key])
                       .map(key => <li key={key} className="rounded-full bg-[var(--ds-bg)] px-3 py-1 text-sm">{CORRECTION_FACT_LABELS[key]}</li>)}
                   </ul>
                   {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
+                  {impact.data.blocker==="correction_linked_facts_require_review" ? <p className="ds-hint">
+                    این مورد را برای بررسی سوابق ثبت‌شده به مدیر ارجاع دهید. استرداد واقعی وجه فقط از مسیر مالی ثبت می‌شود.
+                  </p> : null}
                 </div> : null}
                 <input
                   className="ds-input"

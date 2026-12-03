@@ -107,6 +107,9 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
         {summary.finance.department_scoped ? <p className="ds-hint">در بخش‌های مجاز شما</p> : null}
         <p>دریافت {formatToman(summary.finance.receipt_total_irr)} تومان</p><p>استرداد {formatToman(summary.finance.refund_total_irr)} تومان</p>
         {summary.finance.outstanding_irr != null ? <p data-testid="dashboard-outstanding">مانده مطالبات {BigInt(summary.finance.outstanding_irr).toLocaleString("en-US")} ریال</p> : null}
+        {summary.finance.aged_30_irr && BigInt(summary.finance.aged_30_irr)>0 ? <p className="ds-hint" data-testid="dashboard-aged-receivables">
+          ماندهٔ صورتحساب‌های ثبت‌شده از 30 روز پیش و بیشتر <bdi>{BigInt(summary.finance.aged_30_irr).toLocaleString("en-US")}</bdi> ریال
+        </p> : null}
         <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
         <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link>
       </section> : null}

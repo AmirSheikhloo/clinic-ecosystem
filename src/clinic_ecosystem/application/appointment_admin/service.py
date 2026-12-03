@@ -249,7 +249,7 @@ class AppointmentLifecycleService:
         return None
 
     async def correction_impact(
-        self, actor: Actor, appointment_id: UUID, target_status: str,
+        self, actor: Actor, appointment_id: UUID, target_status: str, *, allow_manual_overbooking: bool,
     ) -> dict[str, Any]:
         current = await self._admin.get_appointment(tenant_id=actor.tenant_id, appointment_id=appointment_id)
         if current is None:
@@ -261,22 +261,33 @@ class AppointmentLifecycleService:
             raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
         facts = await self._admin.correction_facts(tenant_id=actor.tenant_id, appointment_id=appointment_id)
         blocker = self._correction_blocker(current, target_status, facts, datetime.now(timezone.utc))
+        restores_capacity = target_status == "CONFIRMED" and current["status"] in {"COMPLETED","NO_SHOW","CANCELLED"}
+        has_resource_conflicts = False
         if blocker is None and target_status == "CONFIRMED":
             allocations = await self._admin.get_allocations(tenant_id=actor.tenant_id, appointment_id=appointment_id)
+            resources = sorted({row["resource_id"] for row in allocations})
             try:
-                await require_open_hours(self._uow.session, actor.tenant_id, None,
-                    [row["resource_id"] for row in allocations], current["scheduled_start_at_utc"],
+                await require_open_hours(self._uow.session, actor.tenant_id, None,resources,current["scheduled_start_at_utc"],
                     current["scheduled_end_at_utc"], appointment_id=appointment_id)
             except Conflict as exc:
                 if exc.code != "working_hours_closed":
                     raise
                 blocker = exc.code
+            if blocker is None and restores_capacity and resources:
+                overlaps = await self._repo.find_overlap_facts(
+                    tenant_id=actor.tenant_id,resource_ids=resources,start_at_utc=current["scheduled_start_at_utc"],
+                    end_at_utc=current["scheduled_end_at_utc"],
+                )
+                has_resource_conflicts = any(fact.appointment_id!=appointment_id for fact in overlaps)
+                if has_resource_conflicts and not allow_manual_overbooking:
+                    blocker = "capacity_conflict"
         return {
             "aggregate_version": current["aggregate_version"],
             "target_status": target_status,
             "facts": facts,
             "blocker": blocker,
-            "restores_capacity": target_status == "CONFIRMED" and current["status"] in {"COMPLETED", "NO_SHOW", "CANCELLED"},
+            "restores_capacity": restores_capacity,
+            "has_resource_conflicts": has_resource_conflicts,
             "records_service": target_status == "COMPLETED" and not facts["performed"],
         }
 

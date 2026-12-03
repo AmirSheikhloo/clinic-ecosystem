@@ -44,6 +44,10 @@ NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
 """
 
 
+_RECEIVABLE_AGE_DAYS = """((CAST(:cutoff AS timestamptz) - interval '1 microsecond') AT TIME ZONE 'Asia/Tehran')::date
+                         - (b.posted_at_utc AT TIME ZONE 'Asia/Tehran')::date"""
+
+
 def _posted_receivable_balances(department_ids: set[UUID] | None, params: dict) -> str:
     scope = _finance_document_department_filter(department_ids, params)
     return f"""
@@ -1082,15 +1086,18 @@ class SqlFinanceOps:
             "allocation_id": row["allocation_id"],
         }
 
-    async def outstanding_posted_irr(
+    async def posted_receivable_totals(
         self, *, tenant_id: UUID, cutoff: datetime, department_ids: set[UUID] | None = None,
-    ) -> str:
-        """Current posted receivables, including documents issued before the selected day."""
+    ) -> dict[str, str]:
+        """Current posted receivables and balances posted at least 30 civil days ago."""
         params = {"tenant_id":tenant_id,"cutoff":cutoff}
         balance_query = _posted_receivable_balances(department_ids,params)
-        return str(await self._session.scalar(text(f"""
-            SELECT COALESCE(SUM(amount),0)::text FROM ({balance_query}) balances
-        """), params))
+        result = (await self._session.execute(text(f"""
+            SELECT COALESCE(SUM(amount),0)::text AS outstanding_irr,
+              COALESCE(SUM(amount) FILTER (WHERE {_RECEIVABLE_AGE_DAYS}>=30),0)::text AS aged_30_irr
+            FROM ({balance_query}) b
+        """),params)).mappings().one()
+        return dict(result)
 
     async def posted_receivables(
         self, *, tenant_id: UUID, cutoff: datetime, department_ids: set[UUID] | None,
@@ -1102,8 +1109,7 @@ class SqlFinanceOps:
         result = (await self._session.execute(text(f"""
             WITH balances AS ({balance_query}), aged AS MATERIALIZED (
                 SELECT b.id,b.invoice_number,b.posted_at_utc,d.department_name,b.amount,
-                  ((CAST(:cutoff AS timestamptz) - interval '1 microsecond') AT TIME ZONE 'Asia/Tehran')::date
-                     - (b.posted_at_utc AT TIME ZONE 'Asia/Tehran')::date AS age_days
+                  {_RECEIVABLE_AGE_DAYS} AS age_days
                 FROM balances b LEFT JOIN departments d ON d.tenant_id=:tenant_id AND d.id=b.department_id
                 WHERE b.amount>0 AND (CAST(:department AS uuid) IS NULL OR b.department_id=:department)
             ), selected AS MATERIALIZED (

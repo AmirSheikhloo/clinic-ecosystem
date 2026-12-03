@@ -36,6 +36,7 @@ export type FinanceSummary = {
   refund_total_irr: number;
   net_collected_irr: number;
   outstanding_irr?: string;
+  aged_30_irr?: string;
   department_scoped?: boolean;
 };
 

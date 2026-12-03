@@ -331,9 +331,9 @@ async def dashboard_summary(
             finance = await finance_ops.financial_summary(
                 tenant_id=tenant_id, start_at_utc=start, end_at_utc=end, department_ids=finance_departments,
             )
-            finance["outstanding_irr"] = await finance_ops.outstanding_posted_irr(
+            finance.update(await finance_ops.posted_receivable_totals(
                 tenant_id=tenant_id, cutoff=min(end, datetime.now(timezone.utc)), department_ids=finance_departments,
-            )
+            ))
             finance["department_scoped"] = finance_departments is not None
     new_patients = None
     clinic_patients = perm.PATIENTS_SEARCH in granted and SqlPermissionService(uow.session).is_unrestricted(

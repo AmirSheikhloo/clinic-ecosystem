@@ -53,6 +53,9 @@ class SqlAppointmentAdmin:
             SELECT to_regclass('public.appointment_arrival_facts') IS NOT NULL AS arrival,
                    to_regclass('public.service_records') IS NOT NULL AS performed,
                    to_regclass('public.invoice_lines') IS NOT NULL AS invoice,
+                   to_regclass('public.receipt_allocations') IS NOT NULL AS payment,
+                   to_regclass('public.clinic_payment_refunds') IS NOT NULL AS refund,
+                   to_regclass('public.financial_adjustments') IS NOT NULL AS adjustment,
                    to_regclass('public.treatment_course_sessions') IS NOT NULL AS course,
                    to_regclass('public.stock_movements') IS NOT NULL AS stock,
                    to_regclass('public.revenue_share_allocations') IS NOT NULL AS share,
@@ -64,6 +67,12 @@ class SqlAppointmentAdmin:
             "performed": "SELECT 1 FROM records WHERE record_kind='PERFORMED'",
             "invoice": "SELECT 1 FROM lines",
             "posted_charge": "SELECT 1 FROM lines WHERE status IN ('POSTED','VOIDED')",
+            "payment": """SELECT 1 FROM receipt_allocations WHERE tenant_id=:tenant
+                AND allocation_kind='APPLY' AND invoice_line_id IN (SELECT id FROM lines)""",
+            "refund": """SELECT 1 FROM clinic_payment_refunds WHERE tenant_id=:tenant
+                AND invoice_line_id IN (SELECT id FROM lines)""",
+            "adjustment": """SELECT 1 FROM financial_adjustments WHERE tenant_id=:tenant
+                AND invoice_line_id IN (SELECT id FROM lines)""",
             "course": """SELECT 1 FROM treatment_course_sessions WHERE tenant_id=:tenant
                 AND status='COMPLETED' AND (appointment_id=:appt OR service_record_id IN (SELECT id FROM records))""",
             "stock": """SELECT 1 FROM stock_movements WHERE tenant_id=:tenant

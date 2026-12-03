@@ -1,5 +1,6 @@
 """PostgreSQL 15 evidence for explicit course membership and shared-note scopes."""
 
+from concurrent.futures import ThreadPoolExecutor
 import asyncio
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -119,7 +120,11 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     record = ops.admin_query("SELECT body FROM encounter_clinical_notes WHERE id=$1",UUID(shared))
     assert record[0]["body"]=="Shared synthetic care"
 
-    request("PUT",team+"/"+second,body={"expected_version":2,"is_active":False})
+    def revoke(_):
+        return client.put(team+"/"+second,headers=owner,json={"expected_version":2,"is_active":False})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        revocations = list(pool.map(revoke,range(2)))
+    assert sorted(response.status_code for response in revocations)==[200,412]
     request("PUT",team+"/"+second,body={"expected_version":2,"is_active":True},code=412)
     state = request("GET",second_encounter,second_headers)
     assert state["courses"] == state["notes"] == []
