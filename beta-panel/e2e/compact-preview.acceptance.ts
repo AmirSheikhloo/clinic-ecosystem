@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { bff, loginAs, receptionistCreds } from "./ops-helpers";
 
@@ -34,6 +36,8 @@ test("cashier sees realized shares backed by recorded cases", async ({ page }) =
   await expect(report.getByRole("cell", { name: "تمرین‌درمانی", exact: true })).toHaveCount(2);
   await expect(report.getByRole("cell", { name: "257,500", exact: true })).toBeVisible();
   await expect(report.getByRole("cell", { name: "127,500", exact: true })).toHaveCount(2);
+  await expect(report.getByRole("cell", { name: "-12,500", exact: true }).locator("bdi"))
+    .toHaveAttribute("dir", "ltr");
   await page.screenshot({path: test.info().outputPath("acceptance-finance-shares.png")});
 });
 
@@ -72,4 +76,44 @@ test("the dashboard distinguishes unpaid, partially paid, and paid appointment i
   await expect(status.locator('[data-finance-tone="partial"]')).toHaveText("پرداخت ناقص");
   await expect(status.locator('[data-finance-tone="unpaid"]')).toHaveCount(2);
   await schedule.screenshot({path: test.info().outputPath("acceptance-dashboard-finance.png")});
+});
+
+async function caseTarget(id: string) {
+  const file = path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "demo_dataset_manifest.json");
+  const manifest: {acceptance_cases: {id: string; target: string}[]} = JSON.parse(await readFile(file, "utf8"));
+  const entry = manifest.acceptance_cases.find(item => item.id === id);
+  if (!entry?.target) throw new Error(`Missing acceptance case target ${id}`);
+  return entry.target;
+}
+
+test("a second therapist reads the course team's seeded note from their own appointment", async ({ page }) => {
+  await loginAs(page, login("clinician.peer"));
+  const noteTarget = await caseTarget("NOTE-PEER");
+  await page.goto(noteTarget);
+  await page.getByTestId("clinical-encounter-toggle").click();
+  await expect(page.getByTestId("clinical-notes")).toContainText("ادامه تمرین‌های خانگی");
+  await page.screenshot({path: test.info().outputPath("acceptance-shared-course.png")});
+});
+
+test("the guide links to the existing cash credit and reconciles a 500 toman application", async ({ page }) => {
+  await loginAs(page, login("cashier"));
+  const target = await caseTarget("FIN-CREDIT");
+  await page.goto(target);
+  const credit = page.getByTestId("invoice-patient-credit");
+  await credit.getByRole("button", {name:"تخصیص اعتبار بیمار", exact:true}).click();
+  await credit.getByTestId("credit-receipt").getByRole("button").click();
+  await page.getByRole("option", {name: /ACCEPTANCE-CREDIT-01.*70,000/}).click();
+  await credit.getByTestId("credit-line").getByRole("button").click();
+  await page.getByTestId("credit-line-panel").getByRole("option", {name:"تمرین‌درمانی"}).click();
+  await credit.getByLabel("مبلغ اعتبار (تومان)").fill("500");
+  await page.screenshot({path: test.info().outputPath("acceptance-existing-credit.png")});
+  await credit.getByRole("button", {name:"ثبت تخصیص اعتبار"}).click();
+  await expect(page.getByText("اعتبار بیمار تخصیص یافت")).toBeVisible();
+  const id = new URL(target, "http://localhost").searchParams.get("invoice");
+  const detail = await bff(page, "GET", `/api/v1/finance/invoices/${id}`);
+  expect(detail.body?.outstanding).toBe(195_000);
+  const remaining = await bff(page, "GET", `/api/v1/finance/invoices/${id}/credit`);
+  expect(remaining.body?.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({receipt_number: "ACCEPTANCE-CREDIT-01", available_irr: "65000"}),
+  ]));
 });

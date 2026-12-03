@@ -279,13 +279,6 @@ def start_browser_stack(*, artifact_dir: Path, default_demo_profile: str = "demo
         encoding="utf-8",
     )
 
-    guide = artifact_dir / "ACCEPTANCE-FA.md"
-    if demo_result.profile == "acceptance":
-        from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
-        guide.write_text(render_scenario_index(demo_result.manifest), encoding="utf-8")
-    else:
-        guide.unlink(missing_ok=True)
-
     app_url = (
         f"postgresql+asyncpg://{quote_plus('tp_app_login')}:"
         f"{quote_plus(passwords['tp_app_login'])}"
@@ -296,6 +289,13 @@ def start_browser_stack(*, artifact_dir: Path, default_demo_profile: str = "demo
     panel_port = _free_port()
     api_base = f"http://127.0.0.1:{api_port}"
     panel_base = f"http://127.0.0.1:{panel_port}"
+
+    guide = artifact_dir / "ACCEPTANCE-FA.md"
+    if demo_result.profile == "acceptance":
+        from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
+        guide.write_text(render_scenario_index(demo_result.manifest, panel_base), encoding="utf-8")
+    else:
+        guide.unlink(missing_ok=True)
 
     api_env = python_path_env()
     api_env.update(

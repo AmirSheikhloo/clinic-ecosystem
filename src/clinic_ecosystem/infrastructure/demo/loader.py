@@ -217,7 +217,7 @@ async def load_demo_dataset(
     if acceptance:
         from clinic_ecosystem.infrastructure.demo.acceptance_guide import build_scenario_index
 
-        manifest["acceptance_cases"] = build_scenario_index(appts, people, staff_bundle, catalog, now)
+        manifest["acceptance_cases"] = build_scenario_index(appts, people, staff_bundle, catalog, now, targets.seed)
     return DemoLoadResult(
         profile=profile_name,
         tenant_id=tenant_id,

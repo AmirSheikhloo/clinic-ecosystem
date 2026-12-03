@@ -95,7 +95,7 @@ export function PractitionerShareReport() {
         <div className="overflow-x-auto"><table className="w-full text-start text-sm">
           <thead><tr>{HEADINGS.map(label=><th className="p-2 text-start" key={label}>{label}</th>)}</tr></thead>
           <tbody>{output.map((cells,index)=><tr className="border-t border-[var(--ds-border)]" key={index}>
-            {cells.map((cell,column)=><td className="p-2 tabular-nums" key={column}>{column<3 ? cell : number.format(BigInt(cell))}</td>)}
+            {cells.map((cell,column)=><td className="p-2 tabular-nums" key={column}>{column<3 ? cell : <bdi dir="ltr">{number.format(BigInt(cell))}</bdi>}</td>)}
           </tr>)}</tbody>
         </table></div>
         <div className="flex flex-wrap gap-2">

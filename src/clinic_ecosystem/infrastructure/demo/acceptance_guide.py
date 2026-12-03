@@ -9,6 +9,7 @@ from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHR
 from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle
 from clinic_ecosystem.infrastructure.demo.builders_catalog import CatalogBundle
 from clinic_ecosystem.infrastructure.demo.builders_people import PeopleBundle
+from clinic_ecosystem.infrastructure.demo.ids import demo_uuid
 
 FINANCE = "/finance"
 SHARES = "/finance/shares"
@@ -40,7 +41,7 @@ def _local_date(at: datetime) -> str:
 
 def build_scenario_index(
     schedule: AppointmentBundle, people: PeopleBundle, staff: PeopleBundle,
-    catalog: CatalogBundle, now: datetime,
+    catalog: CatalogBundle, now: datetime, seed: int,
 ) -> list[dict[str, str]]:
     cases = []
     person = {p.id: f"{p.first_name} {p.last_name}" for p in people.persons}
@@ -48,7 +49,10 @@ def build_scenario_index(
     service = {s.id: s for s in catalog.services}
     provider = {s.resource_id: s.resource_name or "" for s in staff.staff}
 
-    def add(key, feature, account, path, initial, steps, expected, *, appointment=None, record="—"):
+    def add(key, feature, account, path, initial, steps, expected, *, appointment=None, record="—", target=""):
+        if not target and appointment is not None:
+            ymd = appointment.start_utc.astimezone(TEHRAN).date().isoformat()
+            target = f"{APPOINTMENTS}?view=list&date={ymd}&open={appointment.id}"
         cases.append({
             "id": key, "feature": feature, "account": account, "path": path,
             "record": patients[appointment.patient_id] if appointment else record,
@@ -57,7 +61,7 @@ def build_scenario_index(
                 f"{provider[appointment.practitioner_resource_id]}، {service[appointment.service_id].name}"
                 if appointment else "—"
             ),
-            "initial": initial, "steps": steps, "expected": expected,
+            "initial": initial, "steps": steps, "expected": expected, "target": target,
         })
 
     for appointment in sorted((a for a in schedule.appointments if a.case_key), key=lambda a: a.case_key):
@@ -67,7 +71,8 @@ def build_scenario_index(
             add(key, title, "cashier", f"امور مالی ({FINANCE}) و سهم درمانگران ({SHARES})",
                 "سند ثبت قطعی شده و خدمت انجام شده است.",
                 "در امور مالی تاریخ شمسی و بیمار را فیلتر کنید. جزئیات فاکتور، دریافت و استرداد را باز کنید. همان خدمت و تاریخ را در سهم درمانگران بررسی کنید.",
-                expected, appointment=appointment)
+                expected, appointment=appointment,
+                target=f"{FINANCE}?invoice={demo_uuid(seed, 'invoice', int(key[-2:]))}")
         elif key.startswith("FIN-TODAY-"):
             gross = service[appointment.service_id].price_irr
             paid = (0, gross // 2, gross, 0)[int(key[-1])]
@@ -75,7 +80,7 @@ def build_scenario_index(
                 f"داشبورد ({DASHBOARD}) یا مدیریت نوبت‌ها ({APPOINTMENTS}) ← مدیریت مالی",
                 "فاکتور ثبت قطعی دارد و ممکن است نوبت هنوز انجام نشده باشد.",
                 "ردیف را از روی بیمار و ساعت پیدا کنید؛ نشان مالی و مبلغ داخل مدیریت مالی را مقایسه کنید.",
-                f"تعرفه {gross:,}، دریافت {paid:,} و مانده {gross - paid:,} ریال.", appointment=appointment)
+                f"تعرفه {gross:,}، دریافت {paid:,} و مانده {gross - paid:,} ریال.", appointment=appointment, target=DASHBOARD)
         elif key == "STOCK-APPOINTMENT":
             add(key, "مصرف اعشاری با انجام خدمت", "receptionist / stock",
                 f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← انجام خدمت، سپس پیکربندی عملیات ({INVENTORY}) ← انبار",
@@ -92,7 +97,8 @@ def build_scenario_index(
             add(key, "دورهٔ مشترک و جلسهٔ بعد", "owner", f"بیماران ({PATIENTS}) ← پرونده ← دوره‌های درمانی",
                 "دوره فعال؛ دو جلسه انجام شده و جلسهٔ سوم رزرو شده است.",
                 "پرونده را با شماره جست‌وجو کنید. شمار جلسات، رزرو بعدی و اعضای تیم را باز کنید.",
-                "پیشرفت 2 از 4، تاریخ جلسهٔ سوم مطابق ردیف و دو درمانگر مجاز.", appointment=appointment)
+                "پیشرفت 2 از 4، تاریخ جلسهٔ سوم مطابق ردیف و دو درمانگر مجاز.", appointment=appointment,
+                target=f"{PATIENTS}/{appointment.patient_id}")
         else:
             add(key, "نوبت روز و افق رزرو", "receptionist", f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← لیست",
                 "نوبت در برنامهٔ روز مشخص ثبت شده است.",
@@ -157,7 +163,7 @@ def build_scenario_index(
     add("NOTE-01", "یادداشت مشترک دوره و جداسازی یادداشت پذیرش", "clinician / clinician.peer / receptionist",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات نوبت ← پروندهٔ درمانی",
         "یادداشت دارای اجازهٔ اشتراک برای دو عضو درمانی دوره ثبت شده است.",
-        "درمانگر و همکار از پروندهٔ درمانی بیمار استفاده کنند. منشی از جزئیات نوبت بعدی یادداشت تماس را باز کند.",
+        "درمانگر این نوبت را باز کند. همکار از نوبت خودش در COURSE-NEXT به سوابق درمانی برسد. منشی در نوبت بعدی یادداشت تماس را باز کند.",
         "یادداشت درمانی به اعضای مجاز نمایش داده می‌شود و یادداشت پیگیری پذیرش جدا می‌ماند.",
         appointment=completed)
     add("SHIFT-01", "صندوق باز و گزارش مغایرت", "cashier",
@@ -170,10 +176,79 @@ def build_scenario_index(
     add("CFG-01", "بخش، منابع اختیاری و ساعات کار", "manager", "/ops و /catalog",
         "توان‌بخشی اتاق دارد؛ تغذیه فقط درمانگر لازم دارد.", "شرایط رزرو خدمت هر بخش و بازه‌های کاری درمانگران را مقایسه کنید.",
         "اتاق الزامی در توان‌بخشی قابل انتخاب است؛ در تغذیه انتخاب اتاق و دستگاه لازم نیست.", record="توان‌بخشی و تغذیه")
+    credit_case = next(a for a in schedule.appointments if a.case_key == "FIN-01")
+    credit_link = f"{FINANCE}?invoice={demo_uuid(seed, 'invoice', 1)}"
+    add("FIN-CREDIT", "تخصیص اعتبار دریافت‌شده", "cashier",
+        f"امور مالی ({FINANCE}) ← جزئیات فاکتور ← تخصیص اعتبار بیمار",
+        "ماندهٔ فاکتور 200,000 و رسید نقدیِ تخصیص‌نیافته 70,000 ریال.",
+        "رسید نقدی را انتخاب کنید. 500 تومان به ردیف تمرین‌درمانی تخصیص دهید و صفحه را تازه کنید.",
+        "مانده به 195,000 و اعتبار آزاد به 65,000 ریال می‌رسد؛ رسید دوم ایجاد نمی‌شود.",
+        appointment=credit_case, target=credit_link)
+    add("FIN-PRINT", "رسید، گزارش و خروجی", "cashier",
+        f"امور مالی ({FINANCE}) ← جزئیات فاکتور و سهم درمانگران ({SHARES})",
+        "فاکتور ثبت‌شده و رسید کارت‌خوان 200,000 ریالی.",
+        "جزئیات فاکتور و رسید را در پیش‌نمایش چاپ باز کنید. به سهم درمانگران بروید و CSV کل بازه را بگیرید.",
+        "مبلغ رسید، بیمار و ردیف خدمت با دفتر مالی تطبیق دارند. CSV همان ردیف‌های گزارش را دارد.",
+        appointment=credit_case, target=credit_link)
+    booked = next(a for a in schedule.appointments if a.case_key == "COURSE-NEXT")
+    add("NOTE-PEER", "یادداشت مشترک برای همکار درمانگر", "clinician.peer",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← نوبت جلسهٔ بعد ← سوابق درمانی مرتبط",
+        "نوبت جلسهٔ سوم به حساب همکار و یادداشت جلسهٔ دوم به تیم مشترک تعلق دارد.",
+        "نوبت را با پیوند باز کنید و «سوابق درمانی مرتبط» را بزنید.",
+        "متن «ادامه تمرین‌های خانگی» در سوابق مشترک نمایش داده می‌شود.", appointment=booked)
+    add("BOOK-CAPACITY", "ظرفیت اشغال، علت و هم‌پوشانی مجاز", "owner",
+        "/desk ← انتخاب بیمار ← ثبت نوبت",
+        "درمانگر و اتاقِ ردیف مرجع در تاریخ و ساعت مشخص اشغال‌اند.",
+        "برای بیماری از PAT-03 همان زمان را درخواست کنید. هشدار را بررسی و انصراف دهید؛ در نسخهٔ تازه، مسیر تأیید هم‌پوشانی مجاز را جداگانه بررسی کنید.",
+        "انصراف تعداد نوبت‌ها را تغییر نمی‌دهد. ثبت هم‌پوشان بدون تأیید لازم انجام نمی‌شود.",
+        appointment=booked, target="/desk")
+    horizon = next(a for a in schedule.appointments if a.case_key == "BOOK-HORIZON")
+    add("BOOK-CANCEL", "لغو با علت و آزادشدن ظرفیت", "receptionist",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← لغو",
+        "نوبت آینده تأییدشده و بدون فاکتور.",
+        "یک بار بدون انتخاب علت امتحان کنید. سپس دلیل لغو را انتخاب و ثبت کنید. ظرفیت همان زمان را از میز پذیرش بررسی کنید.",
+        "لغو بدون دلیل ثبت نمی‌شود. پس از لغو معتبر، تاریخچهٔ نوبت باقی می‌ماند و ظرفیت آزاد است.",
+        appointment=horizon)
+    add("BOOK-RESCHEDULE", "جابه‌جایی زمان و جلوگیری از درخواست بدون تغییر", "receptionist",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← جابه‌جایی",
+        "نوبت آینده فعال است. این آزمون را روی نسخهٔ تازه اجرا کنید.",
+        "ابتدا همان ساعت و منابع را نگه دارید؛ سپس در یک زمان آزاد، ساعت تازه را ذخیره کنید و صفحه را تازه کنید.",
+        "ثبت بدون تغییر مسدود است. زمان جدید با همان بیمار و خدمت در فهرست باقی می‌ماند.",
+        appointment=horizon)
+    add("BOOK-TIMING", "کنترل زمان ثبت عدم حضور", "receptionist",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات نوبت آینده",
+        "زمان شروع این نوبت هنوز نرسیده است.",
+        "امکان ثبت عدم حضور را بررسی کنید. اگر در یک روز کاری بعد از زمان نوبت تأییدشدهٔ دیگری بررسی می‌کنید، ثبت عدم حضور را روی آن آزمایش کنید.",
+        "عدم حضور برای نوبت آینده ثبت نمی‌شود. نوبت گذشتهٔ واجد شرایط علت و وضعیت جدید را حفظ می‌کند.",
+        appointment=horizon)
+    add("BOOK-GROUP", "رزرو چند خدمت برای یک بیمار", "receptionist",
+        "/desk ← انتخاب بیمار ← افزودن ردیف خدمت",
+        "یک پروندهٔ ساده بدون نوبت قبلی و زمان‌های آزاد در برنامه.",
+        "بیمار را انتخاب کنید. دو خدمت مرتبط با ساعت‌های جدا اضافه کنید، خلاصه را کنترل و ثبت کنید.",
+        "دو نوبت مستقل با یک بیمار ساخته می‌شوند. هر ردیف ساعت و درمانگر خودش را دارد.",
+        record=patients[first_patients[-1].id], target="/desk")
+    add("BOOK-ONLINE", "بررسی نوبت آنلاین شبیه‌سازی‌شده", "receptionist",
+        f"داشبورد ({DASHBOARD}) ← نوبت‌های آنلاین",
+        "ردیف‌های سایت و ربات در برنامهٔ روز شروع وجود دارند.",
+        "فیلتر نوبت‌های آنلاین را بزنید و یک ردیف بررسی‌نشده را باز و بررسی را ثبت کنید.",
+        "کانال رزرو و نتیجهٔ بررسی در همان ردیف دیده می‌شوند.", record="کانال وب و ربات", target=DASHBOARD)
+    add("STK-ACTIVE", "ویرایش کالا و غیرفعالسازی با حفظ گردش", "stock",
+        f"پیکربندی عملیات ({INVENTORY}) ← انبار و موجودی ← ویرایش یا تغییر وضعیت کالا",
+        "حوله کاغذی موجودی خرید ثبت‌شده دارد و در نسخهٔ تازه مصرف نشده است.",
+        "در نسخهٔ تازه کالا را ویرایش کنید. هنگام غیرفعالسازی پیام موجودی باقی‌مانده را بخوانید؛ پس از تعیین تکلیف، سابقهٔ گردش را دوباره باز کنید.",
+        "حرکت خرید اولیه باقی می‌ماند و کالای غیرفعال در عملیات تازهٔ مصرف قابل انتخاب نیست.",
+        record="حوله کاغذی", target=INVENTORY)
+    stock_appointment = next(a for a in schedule.appointments if a.case_key == "STOCK-APPOINTMENT")
+    add("STK-RETURN", "برگشت مصرف و بررسی جلوگیری از مازاد", "stock",
+        f"پیکربندی عملیات ({INVENTORY}) ← انبار و موجودی ← برگشت مصرف",
+        "سناریوی STOCK-APPOINTMENT اجرا و گردش مصرف ثبت شده است.",
+        "از بچ ژل-دیرتر 0.25 میلی‌لیتر را به‌عنوان قابل استفاده برگشت دهید؛ سپس مقدار بیشتر از قابل‌برگشت را امتحان کنید.",
+        "مانده قابل استفاده به 5.00 میلی‌لیتر می‌رسد و عملیات مازاد موجودی را تغییر نمی‌دهد.",
+        appointment=stock_appointment, target=INVENTORY)
     return cases
 
 
-def render_scenario_index(manifest: dict) -> str:
+def render_scenario_index(manifest: dict, panel_url: str | None = None) -> str:
     lines = [
         "# راهنمای پذیرش دستی کلینیک", "",
         "این داده‌ها مصنوعی‌اند. هر راه‌اندازی تازه، وضعیت اولیه را بازمی‌گرداند.",
@@ -198,13 +273,18 @@ def render_scenario_index(manifest: dict) -> str:
                 f"- رکورد و تاریخ نوبت — {case['record']} | {case['date']}",
                 f"- درمانگر و خدمت — {case['practitioner_service']}",
                 f"- حساب و مسیر — `{case['account']}` | {case['path']}",
+                *([f"- [باز کردن رکورد آزمایشی]({panel_url}{case['target']})"] if panel_url and case["target"] else []),
                 f"- وضعیت اولیه — {case['initial']}",
                 f"- مراحل — {case['steps']}",
                 f"- نتیجهٔ مورد انتظار — {case['expected']}", "",
             ]
     lines += [
+        "## ترتیب پیشنهادی بررسی یک روز کاری", "",
+        "CFG-01 و ACL-01 ← PAT-03 ← BOOK-CAPACITY و WAIT-01 ← STOCK-APPOINTMENT ← COURSE-NEXT و NOTE-01 ← FIN-01 و FIN-CREDIT ← FIN-PRINT و SHIFT-01.",
+        "برای مرور دوباره پس از هر عملیات، صفحه را تازه کنید و فقط همان پرونده یا رسید را باز کنید. اگر مقادیر اولیه لازم است، پیش‌نمایش را دوباره راه‌اندازی کنید.", "",
+        "زمان‌بندی، خطای هم‌زمانی و رزرو تکراری در تست‌های PostgreSQL 15 و مرورگر هم پوشش دارند. قبولی بانک تست جای ثبت نتیجهٔ اجرای دستی سناریوها را نمی‌گیرد.", "",
         "## موارد منتظر قرارداد", "",
-        "سناریوی بیمهٔ تعرفه‌ای، سهم ارجاع‌دهنده و گزارش تاریخی SRC-10 به قرارداد مصوب نیاز دارند. در پرونده‌ها نوع پوشش بیمه برای مشاهده ثبت شده است.",
+        "سناریوی بیمهٔ تعرفه‌ای، سهم ارجاع‌دهنده و گزارش تاریخی SRC-10 به قرارداد مصوب نیاز دارند. در پرونده‌ها نوع پوشش بیمه برای مشاهده ثبت شده است. جبران آثار قطعی خدمت اشتباه، سهم مثبت با مبلغ قابل پرداخت صفر، گردکردن و یارانه چندذی‌نفعی، و هویت هزینه مستقل دوره بدون نوبت به سیاست مصوب نیاز دارند.",
         "",
     ]
     return "\n".join(lines)

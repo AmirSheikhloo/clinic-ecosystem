@@ -102,8 +102,8 @@ export function FinanceStatusPopover({
       <span data-finance-tone={financeTone(code)} className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1"><Icon name={financeStatusIcon(code)} size="sm" />{text}{canEdit ? <Icon name="chevronDown" size="sm" /> : null}</span>
       {methodLine && methodLine !== text ? <span className="ds-finance-method">{methodLine}</span> : null}
       {outstanding != null && outstanding > 0 ? (
-        <span className="ltr-isolate ds-finance-outstanding" dir="ltr">
-          مانده {formatToman(outstanding)} تومان
+        <span className="ds-finance-outstanding">
+          مانده <bdi dir="ltr">{formatToman(outstanding)}</bdi> تومان
         </span>
       ) : null}
       {financeReviewRequired ? (

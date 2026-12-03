@@ -59,6 +59,13 @@ SERVICES = (
 ROOMS = ("سالن تمرین", "اتاق درمان دستی", "اتاق نوار قلب", "اتاق معاینه", "اتاق پانسمان")
 DEVICES = ("دستگاه تحریک عضلات غرب", "دستگاه تحریک عضلات شرق", "نوار قلب غرب", "نوار قلب شرق")
 ADMIN_LOGINS = ("desk.rehab", "desk.multi", "cashier", "stock", "clinician")
+STAFF_NAMES = (
+    ("شادی", "کاشانی"), ("امین", "واعظی"), ("رها", "خالقی"), ("نوید", "رفیعی"),
+    ("شبنم", "جلالی"), ("بهزاد", "سلیمی"), ("یاسمن", "حبیبی"), ("روشنک", "نیک‌خواه"),
+    ("سپهر", "بهشتی"), ("مهناز", "پاکزاد"), ("مهدیه", "داوری"), ("آناهیتا", "دریایی"),
+    ("سمیه", "فرهمند"), ("پیمان", "یوسفی"), ("مهسا", "طاهری"), ("آرش", "باقری"),
+)
+
 ITEMS = (
     "ژل رسانای فیزیوتراپی", "گاز استریل", "چسب پانسمان", "دستکش معاینه",
     "سرنگ یک‌بارمصرف", "پد الکلی", "محلول شست‌وشو", "باند کشی",
@@ -108,7 +115,10 @@ def build_acceptance_catalog(targets: DemoTargets) -> CatalogBundle:
 def build_acceptance_staff(targets: DemoTargets) -> PeopleBundle:
     base = build_staff(replace(targets, receptionist_logins=0))
     for i, staff in enumerate(base.staff):
+        first, last = STAFF_NAMES[i]
+        base.persons[i].first_name, base.persons[i].last_name = first, last
         if i < 11:
+            staff.resource_name = f"{first} {last}"
             staff.job_title = DEPARTMENTS[min(i // 2, 4)][2]
             staff.is_active = i != 10
             if i in (0, 1):
@@ -166,7 +176,7 @@ def build_acceptance_appointments(
                 stock_slot = day == today and (wave, provider) == (0, 0)
                 if stock_slot:
                     service_index = 2
-                course_slot = day == next_working_day and (wave, provider) == (0, 0)
+                course_slot = day == next_working_day and (wave, provider) == (0, 1)
                 if course_slot:
                     patient = finance_patients[0]
                     service_index = 0

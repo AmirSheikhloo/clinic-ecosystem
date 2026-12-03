@@ -135,7 +135,7 @@ async def persist_acceptance_course(
     cases = {a.case_key: a for a in appointments if a.case_key}
     history = [cases["FIN-03"], cases["FIN-04"]]
     booked = cases["COURSE-NEXT"]
-    colleague = cases["FIN-05"].practitioner_resource_id
+    primary = history[0].practitioner_resource_id
     course = demo_uuid(seed, "acceptance_course", 0)
     started = history[0].start_utc - timedelta(days=1)
     await conn.execute("""
@@ -145,7 +145,7 @@ async def persist_acceptance_course(
         VALUES ($1,$2,$3,$4,4,2,'ACTIVE','FIXED_DAYS',7,$5,$6,$7,$8)
     """, course, tenant, booked.patient_id, booked.service_id, started, now,
         booked.start_utc.astimezone(TEHRAN).date(), history[-1].end_utc.astimezone(TEHRAN).date())
-    for i, resource in enumerate((booked.practitioner_resource_id, colleague)):
+    for i, resource in enumerate((primary, booked.practitioner_resource_id)):
         await conn.execute("""
             INSERT INTO treatment_course_team_versions(id,tenant_id,course_id,practitioner_mapping_id,
                  version,is_active,can_share_notes,operator_user_id,recorded_at_utc)

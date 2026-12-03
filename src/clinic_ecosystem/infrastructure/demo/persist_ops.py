@@ -775,6 +775,21 @@ async def persist_ops_demo(
                 )
                 refunds_made += 1
 
+    if acceptance:
+        # A separate verified receipt remains unapplied for the existing credit workflow.
+        credit = demo_uuid(seed, "acceptance_credit_receipt", 0)
+        patient = finance_cases["FIN-01"].patient_id
+        await conn.execute("""
+            INSERT INTO payment_receipts(id,tenant_id,receipt_number,amount_irr,currency_code,
+                payment_method,occurred_at_utc,operator_user_id,actor_type,actor_id,correlation_id,
+                payer_patient_id,credit_beneficiary_patient_id,payer_source,department_id,shift_id,
+                verified_at_utc,created_at_utc)
+            VALUES ($1,$2,'ACCEPTANCE-CREDIT-01',70000,'IRR','CASH',$3,$4,'STAFF_USER',$4,$5,$6,$6,
+                    'patient',$7,$8,$3,$3)
+        """, credit, tenant_id, now - timedelta(minutes=5), operator_account_id,
+            demo_uuid(seed, "acceptance_credit_ref", 0), patient, dept_id, shift_id)
+        receipts_made += 1
+
     # ACR-D0.11: backfill explicit ALL scopes for existing flat grants (demo cutover).
     # Without scope rows the scope-aware resolver default-denies every permission.
     scope_rows = 0
