@@ -41,3 +41,7 @@ The implemented transition matrix is: CHECKED_IN to CONFIRMED or NO_SHOW, COMPLE
 The dashboard now reports the posted balance aged 30 civil days or more within its authorized finance scope. This is the age of the posted patient obligation. No contractual due date has been assigned.
 
 PostgreSQL 15 verified seven targeted cases for corrections, scope, reporting and concurrent membership/reception work, plus eight distinct role rows covering owner, manager, deputy, receptionist, clinician, finance, inventory and a department-scoped custom user. Concurrent receptionists competed for a real resource, only one gained the booking, its retry returned the same appointment, and the original appointment's correction preview detected the occupied capacity. Concurrent revocation of a course member created only one new membership version. Three targeted Chromium scenarios passed for the appointment correction, financial dashboard and inventory regression.
+
+## Receivables query plan
+
+On the disposable 2,000-invoice dataset, PostgreSQL 15 EXPLAIN ANALYZE revealed a repeated aggregate and document join with 2,000 inner loops. Indexed per-document aggregates now look up active lines, adjustments and allocations using the existing tenant/invoice indexes. The original and revised query plans took 808.413 ms and 12.953 ms in isolated runs. The median of five warm HTTP report requests changed from 677.2 ms to 22.5 ms. Date, scope and integer-IRR reconciliation were retested in three targeted PostgreSQL 15 cases. No index migration was needed.

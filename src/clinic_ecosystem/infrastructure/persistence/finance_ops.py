@@ -51,27 +51,25 @@ _RECEIVABLE_AGE_DAYS = """((CAST(:cutoff AS timestamptz) - interval '1 microseco
 def _posted_receivable_balances(department_ids: set[UUID] | None, params: dict) -> str:
     scope = _finance_document_department_filter(department_ids, params)
     return f"""
-        WITH documents AS (
-            SELECT i.id,i.invoice_number,i.posted_at_utc,i.department_id FROM invoice_documents i
-            WHERE i.tenant_id=:tenant_id AND i.status='POSTED' AND i.posted_at_utc<:cutoff {scope}
-        ), charges AS (
-            SELECT l.invoice_id, SUM(l.patient_payable_amount) AS amount
-            FROM invoice_lines l JOIN documents d ON d.id=l.invoice_id
-            WHERE l.tenant_id=:tenant_id AND l.line_status='ACTIVE' GROUP BY l.invoice_id
-        ), adjustments AS (
-            SELECT a.invoice_id, SUM(a.patient_delta_irr) AS amount
-            FROM financial_adjustments a JOIN documents d ON d.id=a.invoice_id
-            WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
-        ), allocations AS (
-            SELECT a.invoice_id, SUM(CASE a.allocation_kind
-                WHEN 'APPLY' THEN a.amount_irr WHEN 'REVERSE' THEN -a.amount_irr ELSE 0 END) AS amount
-            FROM receipt_allocations a JOIN documents d ON d.id=a.invoice_id
-            WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
-        )
-        SELECT d.*,GREATEST(0,c.amount+COALESCE(x.amount,0)-COALESCE(a.amount,0)) AS amount
-        FROM documents d JOIN charges c ON c.invoice_id=d.id
-        LEFT JOIN adjustments x ON x.invoice_id=d.id LEFT JOIN allocations a ON a.invoice_id=d.id
+        SELECT i.id,i.invoice_number,i.posted_at_utc,i.department_id,
+          GREATEST(0,charges.amount+COALESCE(adjustments.amount,0)-COALESCE(allocations.amount,0)) AS amount
+        FROM invoice_documents i
+        JOIN LATERAL (
+          SELECT SUM(l.patient_payable_amount) AS amount
+          FROM invoice_lines l WHERE l.tenant_id=i.tenant_id AND l.invoice_id=i.id AND l.line_status='ACTIVE'
+        ) charges ON charges.amount IS NOT NULL
+        LEFT JOIN LATERAL (
+          SELECT SUM(a.patient_delta_irr) AS amount FROM financial_adjustments a
+          WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND a.occurred_at_utc<:cutoff
+        ) adjustments ON true
+        LEFT JOIN LATERAL (
+          SELECT SUM(CASE a.allocation_kind WHEN 'APPLY' THEN a.amount_irr WHEN 'REVERSE' THEN -a.amount_irr ELSE 0 END) AS amount
+          FROM receipt_allocations a
+          WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND a.occurred_at_utc<:cutoff
+        ) allocations ON true
+        WHERE i.tenant_id=:tenant_id AND i.status='POSTED' AND i.posted_at_utc<:cutoff {scope}
     """
+
 
 
 class SqlFinanceOps:
