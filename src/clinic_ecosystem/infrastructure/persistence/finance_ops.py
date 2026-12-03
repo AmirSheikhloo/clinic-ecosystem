@@ -44,6 +44,32 @@ NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
 """
 
 
+def _posted_receivable_balances(department_ids: set[UUID] | None, params: dict) -> str:
+    scope = _finance_document_department_filter(department_ids, params)
+    return f"""
+        WITH documents AS (
+            SELECT i.id,i.invoice_number,i.posted_at_utc,i.department_id FROM invoice_documents i
+            WHERE i.tenant_id=:tenant_id AND i.status='POSTED' AND i.posted_at_utc<:cutoff {scope}
+        ), charges AS (
+            SELECT l.invoice_id, SUM(l.patient_payable_amount) AS amount
+            FROM invoice_lines l JOIN documents d ON d.id=l.invoice_id
+            WHERE l.tenant_id=:tenant_id AND l.line_status='ACTIVE' GROUP BY l.invoice_id
+        ), adjustments AS (
+            SELECT a.invoice_id, SUM(a.patient_delta_irr) AS amount
+            FROM financial_adjustments a JOIN documents d ON d.id=a.invoice_id
+            WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
+        ), allocations AS (
+            SELECT a.invoice_id, SUM(CASE a.allocation_kind
+                WHEN 'APPLY' THEN a.amount_irr WHEN 'REVERSE' THEN -a.amount_irr ELSE 0 END) AS amount
+            FROM receipt_allocations a JOIN documents d ON d.id=a.invoice_id
+            WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
+        )
+        SELECT d.*,GREATEST(0,c.amount+COALESCE(x.amount,0)-COALESCE(a.amount,0)) AS amount
+        FROM documents d JOIN charges c ON c.invoice_id=d.id
+        LEFT JOIN adjustments x ON x.invoice_id=d.id LEFT JOIN allocations a ON a.invoice_id=d.id
+    """
+
+
 class SqlFinanceOps:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -1060,30 +1086,39 @@ class SqlFinanceOps:
         self, *, tenant_id: UUID, cutoff: datetime, department_ids: set[UUID] | None = None,
     ) -> str:
         """Current posted receivables, including documents issued before the selected day."""
-        params = {"tenant_id": tenant_id, "cutoff": cutoff}
-        scope_sql = _finance_document_department_filter(department_ids, params)
+        params = {"tenant_id":tenant_id,"cutoff":cutoff}
+        balance_query = _posted_receivable_balances(department_ids,params)
         return str(await self._session.scalar(text(f"""
-            WITH documents AS (
-                SELECT i.id FROM invoice_documents i
-                WHERE i.tenant_id=:tenant_id AND i.status='POSTED' AND i.posted_at_utc<:cutoff {scope_sql}
-            ), charges AS (
-                SELECT l.invoice_id, SUM(l.patient_payable_amount) AS amount
-                FROM invoice_lines l JOIN documents d ON d.id=l.invoice_id
-                WHERE l.tenant_id=:tenant_id AND l.line_status='ACTIVE' GROUP BY l.invoice_id
-            ), adjustments AS (
-                SELECT a.invoice_id, SUM(a.patient_delta_irr) AS amount
-                FROM financial_adjustments a JOIN documents d ON d.id=a.invoice_id
-                WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
-            ), allocations AS (
-                SELECT a.invoice_id, SUM(CASE a.allocation_kind
-                    WHEN 'APPLY' THEN a.amount_irr WHEN 'REVERSE' THEN -a.amount_irr ELSE 0 END) AS amount
-                FROM receipt_allocations a JOIN documents d ON d.id=a.invoice_id
-                WHERE a.tenant_id=:tenant_id AND a.occurred_at_utc<:cutoff GROUP BY a.invoice_id
-            )
-            SELECT COALESCE(SUM(GREATEST(0, c.amount+COALESCE(x.amount,0)-COALESCE(a.amount,0))),0)::text
-            FROM charges c LEFT JOIN adjustments x ON x.invoice_id=c.invoice_id
-            LEFT JOIN allocations a ON a.invoice_id=c.invoice_id
+            SELECT COALESCE(SUM(amount),0)::text FROM ({balance_query}) balances
         """), params))
+
+    async def posted_receivables(
+        self, *, tenant_id: UUID, cutoff: datetime, department_ids: set[UUID] | None,
+        department_id: UUID | None, min_age_days: int, limit: int, offset: int,
+    ) -> dict:
+        params = {"tenant_id":tenant_id,"cutoff":cutoff,"department":department_id,
+                  "min_age":min_age_days,"limit":limit,"offset":offset}
+        balance_query = _posted_receivable_balances(department_ids,params)
+        result = (await self._session.execute(text(f"""
+            WITH balances AS ({balance_query}), aged AS MATERIALIZED (
+                SELECT b.id,b.invoice_number,b.posted_at_utc,d.department_name,b.amount,
+                  ((CAST(:cutoff AS timestamptz) - interval '1 microsecond') AT TIME ZONE 'Asia/Tehran')::date
+                     - (b.posted_at_utc AT TIME ZONE 'Asia/Tehran')::date AS age_days
+                FROM balances b LEFT JOIN departments d ON d.tenant_id=:tenant_id AND d.id=b.department_id
+                WHERE b.amount>0 AND (CAST(:department AS uuid) IS NULL OR b.department_id=:department)
+            ), selected AS MATERIALIZED (
+                SELECT * FROM aged WHERE age_days>=:min_age
+            ), page AS (
+                SELECT id,invoice_number,posted_at_utc,department_name,age_days,amount::text AS outstanding_irr
+                FROM selected ORDER BY posted_at_utc,id LIMIT :limit OFFSET :offset
+            )
+            SELECT (SELECT count(*) FROM selected) AS total,
+                   (SELECT COALESCE(SUM(amount),0)::text FROM selected) AS outstanding_irr,
+                   (SELECT COALESCE(SUM(amount) FILTER (WHERE age_days>=30),0)::text FROM selected) AS aged_30_irr,
+                   COALESCE(jsonb_agg(to_jsonb(page) ORDER BY page.posted_at_utc,page.id),'[]'::jsonb) AS items
+            FROM page
+        """),params)).mappings().one()
+        return dict(result)
 
     async def booked_charge_context(
         self, *, tenant_id: UUID, patient_id: UUID, appointment_ids: list[UUID],

@@ -121,4 +121,18 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await page.getByTestId("invoice-note-save").click();
   await expect(page.getByTestId("invoice-note-list")).toContainText(financialNote);
   await page.screenshot({path:test.info().outputPath("round3-invoice-note-share-adjustment.png")});
+  await page.goto("/finance");
+  const performance = page.getByTestId("performed-performance");
+  await performance.getByRole("button",{name:"عملکرد خدمات انجام‌شده",exact:true}).click();
+  const performed = performance.getByTestId("performed-performance-row").filter({hasText:marker});
+  await expect(performed).toContainText("2,250,000");
+  await performed.getByText("ریز مبالغ و اسناد").click();
+  await expect(performed).toContainText("2,000,000");
+  await page.screenshot({path:test.info().outputPath("round4-performed-performance.png")});
+  await performed.getByRole("link",{name:/^سند /}).click();
+  await expect(page.getByTestId("invoice-notes-toggle")).toBeVisible();
+  await page.goto("/finance?report=receivables");
+  const aged = page.getByTestId("finance-receivables");
+  await expect(aged.getByText(/ماندهٔ [0-9]+ صورتحساب/)).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("round4-receivables.png")});
 });

@@ -2115,6 +2115,62 @@ async def performance_report(
         start=start_at_utc, end=end_at_utc, dimension=dimension)
 
 
+@router.get("/receivables")
+async def receivables_report(
+    principal: Principal, uow: Uow, end_at_utc: datetime,
+    department_id: UUID | None = None,
+    min_age_days: Annotated[int, Query(ge=0, le=3650)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    export_all: bool = False,
+) -> dict:
+    scopes = await load_scopes(principal,uow,perm.FINANCE_SUMMARY)
+    departments = department_aggregate_scope(scopes)
+    if departments == set() or (departments is not None and department_id is not None and department_id not in departments):
+        raise Forbidden("Receivables require a complete department or tenant scope", code="permission_denied")
+    if end_at_utc.utcoffset() is None:
+        raise ValidationFailed("Invalid cutoff", code="invalid_time_range")
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    if export_all:
+        limit,offset = 10_000,0
+    result = await finance.posted_receivables(
+        tenant_id=principal.claims.tenant_id,cutoff=end_at_utc,department_ids=departments,
+        department_id=department_id,min_age_days=min_age_days,limit=limit,offset=offset,
+    )
+    if export_all and result["total"]>limit:
+        raise ValidationFailed("Narrow the report before exporting", code="finance_export_range_too_large")
+    return {**result,"has_more":offset+limit<result["total"]}
+
+
+@router.get("/performed-performance")
+async def performed_performance_report(
+    principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime,
+    staff_id: UUID | None = None, service_id: UUID | None = None, department_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1,le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0, export_all: bool = False,
+) -> dict:
+    from clinic_ecosystem.infrastructure.persistence.performed_finance import performed_finance
+
+    for permission in (perm.FINANCE_SUMMARY,perm.PRACTITIONER_SHARE_REPORT):
+        if department_aggregate_scope(await load_scopes(principal,uow,permission)) is not None:
+            raise Forbidden("Performed performance requires tenant-wide financial and share scopes",code="permission_denied")
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or not timedelta(0)<end_at_utc-start_at_utc<=timedelta(days=31)):
+        raise ValidationFailed("Invalid performance range",code="invalid_time_range")
+    await _require_ops(SqlFinanceOps(uow.session))
+    if export_all:
+        limit,offset = 10_000,0
+    items = await performed_finance(uow.session,tenant=principal.claims.tenant_id,start=start_at_utc,
+        end=end_at_utc,staff=staff_id,service=service_id,department=department_id,limit=limit,offset=offset)
+    total = items[0]["total"] if items else 0
+    if export_all and total>limit:
+        raise ValidationFailed("Narrow the report before exporting",code="finance_export_range_too_large")
+    for item in items:
+        del item["total"]
+    return {"items":items,"performed_count":total,"has_more":offset+limit<total}
+
+
 @router.get("/summary")
 async def finance_summary(
     principal: Principal,

@@ -108,6 +108,7 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
         <p>دریافت {formatToman(summary.finance.receipt_total_irr)} تومان</p><p>استرداد {formatToman(summary.finance.refund_total_irr)} تومان</p>
         {summary.finance.outstanding_irr != null ? <p data-testid="dashboard-outstanding">مانده مطالبات {BigInt(summary.finance.outstanding_irr).toLocaleString("en-US")} ریال</p> : null}
         <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
+        <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link>
       </section> : null}
       {shifts.data || shifts.error ? <section className="ds-card p-4 space-y-2">
         <h2 className="ds-section-title">صندوق‌ و مغایرت‌ها</h2>

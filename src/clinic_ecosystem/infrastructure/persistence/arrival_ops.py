@@ -203,6 +203,15 @@ class SqlArrivalOps:
         # The current stock schema is available in the disposable operations stack.
         # A deployed module requires the authoritative entitlement check first.
         if os.environ.get("CLINIC_OPS_SCHEMA_MODE") == "disposable":
+            await self._session.execute(text("""
+                INSERT INTO service_record_practitioners (
+                  id,tenant_id,service_record_id,practitioner_mapping_id,created_at_utc
+                )
+                SELECT gen_random_uuid(),a.tenant_id,:record,m.id,:now
+                FROM appointment_resource_allocations a JOIN staff_practitioner_resources m
+                  ON m.tenant_id=a.tenant_id AND m.bookable_resource_id=a.resource_id AND m.is_active
+                WHERE a.tenant_id=:tenant AND a.appointment_id=:appointment
+            """), {"record":record_id,"tenant":tenant_id,"appointment":appointment_id,"now":now})
             await consume_service_stock(
                 self._session, tenant_id=tenant_id, service_id=service_id, appointment_id=appointment_id,
                 service_record_id=record_id, operator_user_id=operator_user_id, now=now,
