@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -15,6 +15,7 @@ from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.permissions import appointment_scope_predicate
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal, get_authenticated_principal, get_uow
+from clinic_ecosystem.presentation.http.note_query import NoteQuery
 from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
@@ -75,8 +76,8 @@ async def appointments_with_notes(principal: Principal, uow: Uow, ids: list[UUID
 
 
 @router.get("/{appointment_id}/operational-notes")
-async def list_appointment_notes(appointment_id: UUID, principal: Principal, uow: Uow, report_only: bool=False) -> dict:
-    params = {**await _access(principal,uow,appointment_id),"report_only":report_only}
+async def list_appointment_notes(appointment_id: UUID, principal: Principal, uow: Uow, query: Annotated[NoteQuery, Query()]) -> dict:
+    params = {**await _access(principal,uow,appointment_id),**query.sql_params()}
     rows = (await uow.session.execute(text("""
         SELECT n.id,n.note_kind,n.show_in_report,n.author_user_id,n.created_at_utc,
           CASE WHEN r.id IS NULL OR :can_moderate THEN n.body END AS body,
@@ -91,9 +92,11 @@ async def list_appointment_notes(appointment_id: UUID, principal: Principal, uow
           ON r.tenant_id=n.tenant_id AND r.appointment_id=n.appointment_id AND r.retracts_note_id=n.id
         WHERE n.tenant_id=:tenant AND n.appointment_id=:appointment AND n.retracts_note_id IS NULL
           AND (NOT :report_only OR (r.id IS NULL AND n.show_in_report))
-        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 100
+          AND (:note_query='' OR (r.id IS NULL AND strpos(lower(n.body), lower(:note_query))>0))
+        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT :note_limit OFFSET :note_offset
     """), params)).mappings().all()
-    return {"items":[dict(row) for row in rows],"can_add":params["can_add"]}
+    items, has_more = query.read_page(rows)
+    return {"items":items,"has_more":has_more,"can_add":params["can_add"]}
 
 
 async def _write_note(appointment_id: UUID, principal: Principal, uow: Uow, key: str | None,

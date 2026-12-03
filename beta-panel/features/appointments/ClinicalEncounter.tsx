@@ -12,9 +12,11 @@ import { formatJalaliDateTime, formatJalaliFromTehranYmd } from "@/lib/format/ja
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { download,printReport } from "@/features/finance/FinancePerformance";
+import { useFullReportExport } from "@/features/finance/use-full-report-export";
+import { NotePages, NoteSearch, useNoteSearch } from "./NoteSearch";
 
 type Encounter = {
+  has_more: boolean;
   notes: {id:string;appointment_id:string;body:string|null;follow_up_date:string|null;created_at_utc:string;shared_course_id:string|null;
     can_retract:boolean;retracted_at_utc:string|null;retraction_reason:string|null}[];
   history: {appointment_id:string;service_name:string;occurred_at_utc:string}[];
@@ -44,7 +46,8 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
   const [sessionError,setSessionError] = useState<string>();
   const [recording,setRecording] = useState<string>();
   const url = `/api/v1/appointments/${appointmentId}/clinical-encounter`;
-  const query = useApiQuery<Encounter>(open ? url+(reportOnly?"?report_only=true":"") : null,"بارگذاری سوابق درمانی ناموفق بود");
+  const search = useNoteSearch(url,reportOnly);
+  const query = useApiQuery<Encounter>(open ? search.path : null,"بارگذاری سوابق درمانی ناموفق بود");
   const canWrite = can(P.practitionerClinicalWrite) && ["CHECKED_IN", "COMPLETED"].includes(status);
 
   async function save() {
@@ -78,18 +81,14 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
     } finally {setBusy(false);}
   }
 
-  function exportClinical(print: boolean) {
-    if (!reportOnly || query.loading || query.refreshing) return;
-    const headings = ["تاریخ ثبت","مخاطب","یادداشت","پیشنهاد مراجعهٔ بعدی"];
-    const rows = (query.data?.notes ?? []).map(item=>[
+  const reportExport = useFullReportExport<Encounter>(search.exportPath,{
+    headings:["تاریخ ثبت","مخاطب","یادداشت","پیشنهاد مراجعهٔ بعدی"],
+    output:data=>data.notes.map(item=>[
       formatJalaliDateTime(item.created_at_utc),item.shared_course_id?"تیم درمان":"خصوصی",item.body??"",
       item.follow_up_date ? formatJalaliFromTehranYmd(item.follow_up_date) : "",
-    ]);
-    if (print) {
-      if (!printReport([{title:"یادداشت‌های مجاز درمانی",headings,rows}],"","گزارش درمانی",""))
-        setError("مرورگر پنجرهٔ چاپ را مسدود کرد.");
-    } else download([headings,...rows],"clinical-notes.csv");
-  }
+    ]),
+    filename:"clinical-notes.csv",section:"یادداشت‌های مجاز درمانی",title:"گزارش درمانی",unit:"",
+  });
 
   async function recordSession(course:Encounter["courses"][number]) {
     if (!canWrite || status !== "COMPLETED" || recording || !course.can_record) return;
@@ -110,12 +109,13 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
     <Button size="sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)} data-testid="clinical-encounter-toggle">سوابق درمانی مرتبط</Button>
     {open ? <>
       <Button size="sm" variant="ghost" aria-pressed={reportOnly} disabled={busy}
-        onClick={()=>{setReportOnly(!reportOnly);setError(undefined);}}>
+        onClick={()=>{setReportOnly(!reportOnly);search.setOffset(0);setError(undefined);}}>
         {reportOnly ? "بازگشت به پروندهٔ مرتبط" : "یادداشت‌های بالینی قابل گزارش"}
       </Button>
-      {query.loading ? <p role="status" className="ds-hint">در حال دریافت سوابق مرتبط…</p> : null}
+      <NoteSearch search={search} disabled={busy || reportExport.busy} />
+      {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت سوابق مرتبط…</p> : null}
       {query.error ? <div className="space-y-2"><Alert>{query.error.message}</Alert><Button size="sm" variant="ghost" onClick={query.reload}>تلاش دوباره</Button></div> : null}
-      {query.data && !query.error ? <>
+      {query.data && !query.error && !query.refreshing ? <>
         <p className="ds-hint">سوابق نوبت‌های مرتبط، یادداشت‌های خصوصی شما و یادداشت‌های مشترک مجاز تیم درمان.</p>
         {query.data.history.length ? <ul className="space-y-1 text-sm" data-testid="clinical-service-history">{query.data.history.map(item =>
           <li key={item.appointment_id}>{item.service_name} · {formatJalaliDateTime(item.occurred_at_utc)}</li>)}</ul> : null}
@@ -152,12 +152,13 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
                 data-testid="clinical-note-confirm-retraction">تأیید پس‌گرفتن</Button>
               <Button variant="cancel" disabled={busy} onClick={()=>setRetraction(undefined)}>انصراف</Button>
             </form> : null}
-          </li>)}</ul> : <p className="ds-hint">یادداشتی ثبت نشده است.</p>}
+          </li>)}</ul> : <p className="ds-hint">{search.term ? "یادداشت منطبقی پیدا نشد." : "یادداشتی ثبت نشده است."}</p>}
+        <NotePages search={search} hasMore={query.data.has_more} disabled={reportExport.busy} />
         {reportOnly && !query.refreshing && query.data.notes.length ? <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="subtle" onClick={()=>exportClinical(false)}>CSV یادداشت‌های بالینی</Button>
-          <Button size="sm" variant="subtle" onClick={()=>exportClinical(true)}>چاپ یادداشت‌های بالینی</Button>
+          <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌های بالینی</Button>
+          <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌های بالینی</Button>
         </div> : null}
-        {error ? <Alert>{error}</Alert> : null}
+        {error || reportExport.error ? <Alert>{error || reportExport.error}</Alert> : null}
         {canWrite && !reportOnly ? <form className="grid gap-3" onSubmit={event=>{event.preventDefault();void save();}}>
           <label className="text-sm">یادداشت یا اقدام درمانی<textarea className="ds-input mt-1 min-h-20" maxLength={2000} value={note} onChange={event=>setNote(event.target.value)} disabled={busy} data-testid="clinical-note-body" /></label>
           <JalaliDateField label="پیشنهاد مراجعهٔ بعدی" value={date} onChange={setDate} disabled={busy} allowClear testId="clinical-note-follow-up" />

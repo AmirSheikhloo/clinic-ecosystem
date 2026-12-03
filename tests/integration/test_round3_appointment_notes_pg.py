@@ -65,11 +65,16 @@ def test_appointment_note_authorization_report_marker_and_immutable_retraction(o
     assert client.post(route,headers={**calendar_only,"Idempotency-Key":str(uuid4())},json=payload).status_code == 403
     report = client.get(route,headers=owner,params={"report_only":"true"})
     assert [row["id"] for row in report.json()["items"]] == [note_id]
+    search = {"q":"  SYNTHETIC deLay " }
+    assert client.get(route,headers=calendar_only,params=search).status_code == 403
+    assert [row["id"] for row in client.get(route,headers=owner,params=search).json()["items"]] == [note_id]
+    assert client.get(route,headers=owner,params={"q":"%"}).json()["items"] == []
     reason = {"reason":"Synthetic retraction for an input error"}
     retracted = client.post(route+f"/{note_id}/retract",headers={**owner,"Idempotency-Key":str(uuid4())},json=reason)
     assert retracted.status_code == 200,retracted.text
     assert not calendar(owner)["has_operational_notes"]
     assert client.get(route,headers=owner,params={"report_only":"true"}).json()["items"] == []
+    assert client.get(route,headers=owner,params=search).json()["items"] == []
     events = ops.admin_query("""
         SELECT note_kind,body,retracts_note_id FROM appointment_operational_notes
         WHERE appointment_id=$1 ORDER BY created_at_utc,id

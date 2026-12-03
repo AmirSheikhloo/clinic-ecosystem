@@ -10,7 +10,7 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
-import { apiJson,buildQuery } from "@/lib/api";
+import { buildQuery } from "@/lib/api";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
@@ -19,6 +19,7 @@ import { useApiQuery } from "@/lib/use-api-query";
 import { customFinancePeriodBounds, financePeriodBounds } from "./finance-period";
 import { download, printReport } from "./FinancePerformance";
 import { RealizationMovements } from "./RealizationMovements";
+import { useFullReportExport } from "./use-full-report-export";
 
 type ShareRow = {staff_profile_id:string;staff_name:string;service_id:string|null;service_name:string|null;
   department_id:string|null;department_name:string|null;gross_share_irr:string;adjustment_irr:string;net_share_irr:string};
@@ -44,8 +45,6 @@ export function PractitionerShareReport() {
   const [end,setEnd] = useState(today);
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
-  const [exporting,setExporting] = useState(false);
-  const [exportError,setExportError] = useState("");
   const bounds = days === "custom" ? customFinancePeriodBounds(start,end) : financePeriodBounds(end,Number(days) as 1|7|30);
   const filters = {
     start_at_utc:bounds?.start,end_at_utc:bounds?.end,staff_id:manager ? staff || undefined : undefined,
@@ -56,6 +55,12 @@ export function PractitionerShareReport() {
   const staffQuery = useApiQuery<{items:{staff_profile_id:string;first_name:string;last_name:string;staff_kind:string}[]}>(manager && can(P.staffView) ? "/api/v1/staff?limit=100" : null,"بارگذاری درمانگران ناموفق بود");
   const report = useApiQuery<{items:ShareRow[];has_more:boolean}>(status === "ready" && allowed && bounds
     ? "/api/v1/finance/practitioner-shares/recorded"+buildQuery({...filters,limit:LIMIT,offset}) : null,"بارگذاری گزارش سهم ناموفق بود");
+  const period = bounds ? `${formatJalaliFromTehranYmd(bounds.firstDay)} تا ${formatJalaliFromTehranYmd(end)}` : "";
+  const fullExport = useFullReportExport<{items:ShareRow[]}>(
+    "/api/v1/finance/practitioner-shares/recorded"+buildQuery({...filters,export_all:true}),
+    {headings:HEADINGS,output:data=>data.items.map(outputRow),filename:"practitioner-shares-range-irr.csv",
+      section:"تمام ردیف‌های بازه",title:"گزارش سهم درمانگران",period},
+  );
   if (status === "loading") return <PageSkeleton/>;
   if (!allowed) return <AccessDenied what="گزارش سهم درمانگران"/>;
 
@@ -65,17 +70,6 @@ export function PractitionerShareReport() {
   const rows = report.data?.items ?? [];
   const output = rows.map(outputRow);
 
-  async function exportRange() {
-    if (exporting) return;
-    setExporting(true);
-    setExportError("");
-    try {
-      const result = await apiJson<{items:ShareRow[]}>("/api/v1/finance/practitioner-shares/recorded"+
-        buildQuery({...filters,export_all:true}),{fallbackMessage:"دریافت خروجی کامل سهم ناموفق بود"});
-      if (!result.ok) {setExportError(result.message);return;}
-      download([HEADINGS,...result.data.items.map(outputRow)],"practitioner-shares-range-irr.csv");
-    } finally {setExporting(false);}
-  }
 
   return <main className="space-y-4" data-testid="practitioner-share-report">
     <PageHeader title={manager ? "گزارش سهم درمانگران" : "سهم ثبت‌شدهٔ من"} description="مبالغ به ریال بر اساس تاریخ تحقق و تعدیل سهم. تعدیلات سهم‌های قدیمی تا پایان بازه اعمال می‌شوند." />
@@ -106,15 +100,17 @@ export function PractitionerShareReport() {
         </table></div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="subtle" onClick={()=>download([HEADINGS,...output],"practitioner-shares-irr.csv")}>CSV صفحه</Button>
-          <Button size="sm" variant="subtle" loading={exporting} disabled={exporting}
-            onClick={()=>void exportRange()}>CSV کل بازه</Button>
+          <Button size="sm" variant="subtle" disabled={fullExport.busy}
+            onClick={()=>void fullExport.run(false)}>CSV کل بازه</Button>
           <Button size="sm" variant="subtle" onClick={()=>setPrintError(!printReport(
             [{title:"سهم‌های این صفحه",headings:HEADINGS,rows:output}],
-            `${formatJalaliFromTehranYmd(bounds.firstDay)} تا ${formatJalaliFromTehranYmd(end)}`,"گزارش سهم درمانگران"))}>چاپ صفحه</Button>
+            period,"گزارش سهم درمانگران"))}>چاپ صفحه</Button>
+          <Button size="sm" variant="subtle" disabled={fullExport.busy}
+            onClick={()=>void fullExport.run(true)}>چاپ کل بازه</Button>
         </div>
       </> : <p className="ds-hint">سهمی برای فیلترهای انتخابی ثبت نشده است.</p>}
       {printError ? <Alert>مرورگر پنجرهٔ چاپ را مسدود کرد.</Alert> : null}
-      {exportError ? <Alert>{exportError}</Alert> : null}
+      {fullExport.error ? <Alert>{fullExport.error}</Alert> : null}
       {offset || report.data.has_more ? <div className="flex gap-2">
         <Button size="sm" variant="ghost" disabled={!offset} onClick={()=>setOffset(offset-LIMIT)}>صفحهٔ قبل</Button>
         <Button size="sm" variant="ghost" disabled={!report.data.has_more} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>

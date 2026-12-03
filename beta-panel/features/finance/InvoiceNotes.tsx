@@ -9,7 +9,8 @@ import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { download, printReport } from "./FinancePerformance";
+import { NotePages, NoteSearch, useNoteSearch } from "@/features/appointments/NoteSearch";
+import { useFullReportExport } from "./use-full-report-export";
 
 type Source = { kind: string; id: string; occurred_at_utc: string };
 type Note = { id: string; source_kind: string; source_id: string | null; body: string | null;
@@ -32,7 +33,8 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
   const toast = useToast();
   const intent = useIdempotencyKey();
   const url = `/api/v1/finance/invoices/${invoiceId}/operational-notes`;
-  const query = useApiQuery<{items:Note[];sources:Source[];can_write:boolean}>(open ? url+(report?"?report_only=true":"") : null,
+  const search = useNoteSearch(url,report);
+  const query = useApiQuery<{items:Note[];sources:Source[];can_write:boolean;has_more:boolean}>(open ? search.path : null,
     "بارگذاری یادداشت‌های مالی ناموفق بود");
   const ready = query.data && !query.loading && !query.refreshing && !query.error;
   const rows = ready ? query.data?.items ?? [] : [];
@@ -58,26 +60,24 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
     } finally {setBusy(false);}
   }
 
-  function output(print: boolean) {
-    const headings = ["عملیات مرتبط","شناسهٔ عملیات","یادداشت","نویسنده","تاریخ"];
-    const reportRows = rows.map(row=>[labels[row.source_kind],row.source_id??invoiceId,row.body??"",row.author_name,
-      formatJalaliDateTime(row.created_at_utc)]);
-    if (print) {
-      if (!printReport([{title:"یادداشت‌های مجاز",headings,rows:reportRows}],"","گزارش یادداشت‌های مالی",""))
-        setError("مرورگر پنجرهٔ چاپ را مسدود کرد.");
-    } else download([headings,...reportRows],"invoice-notes.csv");
-  }
+  const reportExport = useFullReportExport<{items:Note[]}>(search.exportPath,{
+    headings:["عملیات مرتبط","شناسهٔ عملیات","یادداشت","نویسنده","تاریخ"],
+    output:data=>data.items.map(row=>[labels[row.source_kind],row.source_id??invoiceId,row.body??"",row.author_name,
+      formatJalaliDateTime(row.created_at_utc)]),
+    filename:"invoice-notes.csv",section:"یادداشت‌های مجاز",title:"گزارش یادداشت‌های مالی",unit:"",
+  });
 
   return <section className="space-y-3 border-t border-[var(--ds-border)] pt-3" data-testid="invoice-notes">
     <Button size="sm" variant="subtle" icon="edit" aria-expanded={open} onClick={()=>setOpen(!open)}
       data-testid="invoice-notes-toggle">یادداشت مالی</Button>
     {open ? <>
-      <Button size="sm" variant="ghost" aria-pressed={report} disabled={busy} onClick={()=>{setReport(!report);setError("");}}>
+      <Button size="sm" variant="ghost" aria-pressed={report} disabled={busy} onClick={()=>{setReport(!report);search.setOffset(0);setError("");}}>
         {report ? "همهٔ یادداشت‌های مالی" : "یادداشت‌های مالی قابل گزارش"}
       </Button>
+      <NoteSearch search={search} disabled={busy || reportExport.busy} />
       {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت یادداشت‌ها…</p> : null}
-      {query.error || error ? <Alert>{query.error?.message ?? error}</Alert> : null}
-      {ready && !rows.length ? <p className="ds-hint">یادداشت مالی ثبت نشده است.</p> : null}
+      {query.error || error || reportExport.error ? <Alert>{query.error?.message ?? (error || reportExport.error)}</Alert> : null}
+      {ready && !rows.length ? <p className="ds-hint">{search.term ? "یادداشت منطبقی پیدا نشد." : "یادداشت مالی ثبت نشده است."}</p> : null}
       {rows.length ? <ul className="divide-y divide-[var(--ds-border)]" data-testid="invoice-note-list">
         {rows.map(row=><li key={row.id} className="space-y-2 py-2 text-sm">
           <p className="ds-hint">{labels[row.source_kind]}{row.source_id ? ` · ${row.source_id.slice(0,8)}` : ""}
@@ -96,9 +96,10 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
           </form> : null}
         </li>)}
       </ul> : null}
+      <NotePages search={search} hasMore={query.data?.has_more} disabled={!ready || reportExport.busy} />
       {report && rows.length ? <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="subtle" onClick={()=>output(false)}>CSV یادداشت‌های مالی</Button>
-        <Button size="sm" variant="subtle" onClick={()=>output(true)}>چاپ یادداشت‌های مالی</Button>
+        <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌های مالی</Button>
+        <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌های مالی</Button>
       </div> : null}
       {!report && ready && query.data?.can_write ? <form className="grid gap-3"
         onSubmit={event=>{event.preventDefault();void save();}}>

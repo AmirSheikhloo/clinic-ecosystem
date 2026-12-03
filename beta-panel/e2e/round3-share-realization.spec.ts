@@ -86,6 +86,24 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const rangeFile = await rangeWait;
   expect(rangeFile.suggestedFilename()).toBe("practitioner-shares-range-irr.csv");
   expect(await readFile(await rangeFile.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  await page.evaluate(()=>{
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {popup.document.documentElement.dataset.printInvoked = "true";};
+      return popup;
+    };
+  });
+  const popupWait = page.waitForEvent("popup");
+  await page.getByRole("button",{name:"چاپ کل بازه",exact:true}).click();
+  const printed = await popupWait;
+  await expect(printed.locator("html")).toHaveAttribute("data-print-invoked","true");
+  await expect(printed.getByRole("heading",{name:"تمام ردیف‌های بازه"})).toBeVisible();
+  const printedCells = printed.getByRole("row").filter({hasText:marker}).getByRole("cell");
+  await expect(printedCells.nth(4)).toHaveAttribute("dir","ltr");
+  expect((await printedCells.allTextContents()).slice(-3)).toEqual(["3000000","-750000","2250000"]);
+  await printed.screenshot({path:test.info().outputPath("round4-share-full-print.png")});
+  await printed.close();
   await page.getByTestId("share-realizations-toggle").click();
   const reversal = page.getByTestId("share-realization-event").filter({hasText:"برگشت تخصیص"});
   await expect(reversal).toContainText("2,250,000");

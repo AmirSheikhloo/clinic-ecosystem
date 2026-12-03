@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -16,6 +16,7 @@ from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.permissions import appointment_scope_predicate
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal, get_authenticated_principal, get_uow
+from clinic_ecosystem.presentation.http.note_query import NoteQuery
 from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
@@ -124,7 +125,7 @@ async def assigned_course_progress(principal: Principal, uow: Uow) -> dict:
 
 
 @router.get("/{appointment_id}/clinical-encounter")
-async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow, report_only: bool=False) -> dict:
+async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow: Uow, query: Annotated[NoteQuery, Query()]) -> dict:
     context = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
     own = _own_appointments(context)
     notes = (await uow.session.execute(text(f"""
@@ -150,10 +151,12 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
           )
         ) AND (retracted.id IS NULL OR n.author_account_id=:author)
           AND (NOT :report_only OR (retracted.id IS NULL AND n.show_in_report))
-        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 25
-    """), {**context,"report_only":report_only})).mappings().all()
-    if report_only:
-        return {"notes":[dict(row) for row in notes],"history":[],"courses":[]}
+          AND (:note_query='' OR (retracted.id IS NULL AND strpos(lower(n.body), lower(:note_query))>0))
+        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT :note_limit OFFSET :note_offset
+    """), {**context,**query.sql_params()})).mappings().all()
+    items, has_more = query.read_page(notes)
+    if query.report_only:
+        return {"notes":items,"has_more":has_more,"history":[],"courses":[]}
     history = (await uow.session.execute(text(f"""
         SELECT sr.appointment_id,s.service_name,sr.occurred_at_utc
         FROM service_records sr JOIN ({own}) own ON own.id=sr.appointment_id
@@ -191,7 +194,7 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
             SELECT 1 FROM current_treatment_course_team team WHERE team.tenant_id=c.tenant_id AND team.course_id=c.id)))
         ORDER BY s.service_name,c.id LIMIT 25
     """), context)).mappings().all()
-    return {"notes": [dict(row) for row in notes], "history": [dict(row) for row in history],
+    return {"notes": items, "has_more": has_more, "history": [dict(row) for row in history],
             "courses": [dict(row) for row in courses]}
 
 

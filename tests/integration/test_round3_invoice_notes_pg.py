@@ -68,8 +68,15 @@ def test_invoice_notes_attach_only_to_same_invoice_and_preserve_retractions(ops)
     assert [row["body"] for row in client.get(route,headers=owner,params={"report_only":"true"}).json()["items"]]==[
         "Synthetic refund explanation",
     ]
+    other_note = post(route,{"body":"Second reportable note","show_in_report":True})
+    page = client.get(route,headers=owner,params={"report_only":True,"limit":1}).json()
+    assert page["has_more"] and len(page["items"]) == 1
+    exported = client.get(route,headers=owner,params={
+        "report_only":True,"export_all":True,"limit":1,"offset":99,
+    }).json()
+    assert not exported["has_more"] and {row["id"] for row in exported["items"]} == {added["id"],other_note["id"]}
     post(route+f"/{added['id']}/retract",{"reason":"Synthetic correction"})
-    assert client.get(route,headers=owner,params={"report_only":"true"}).json()["items"]==[]
+    assert client.get(route,headers=owner,params={"report_only":True,"q":"refund"}).json()["items"]==[]
     assert ops.admin_query("""
         SELECT count(*) FROM invoice_operational_notes WHERE invoice_id=$1
-    """, UUID(invoice_id))[0]["count"]==3
+    """, UUID(invoice_id))[0]["count"]==4

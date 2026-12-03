@@ -34,8 +34,7 @@ export function download(rows: string[][], name: string) {
 }
 
 export function printReport(sections: {title:string; headings:string[]; rows:string[][]}[], period: string,
-                            reportTitle = "گزارش عملکرد مالی", unit = "ریال") {
-  const view = window.open("", "_blank");
+                            reportTitle = "گزارش عملکرد مالی", unit = "ریال", view = window.open("", "_blank")) {
   if (!view) return false;
   view.opener = null;
   const doc = view.document;
@@ -43,13 +42,13 @@ export function printReport(sections: {title:string; headings:string[]; rows:str
   doc.documentElement.dir = "rtl";
   doc.title = reportTitle;
   const style = doc.createElement("style");
-  style.textContent = "body{font:14px sans-serif;margin:20px}table{width:100%;border-collapse:collapse}th,td{padding:7px;border:1px solid #ccd3de;text-align:start}thead{display:table-header-group}tr{break-inside:avoid}";
+  style.textContent = "body{font:14px sans-serif;margin:20px}table{width:100%;border-collapse:collapse}th,td{padding:7px;border:1px solid #ccd3de;text-align:start;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}h2{break-after:avoid}";
   doc.head.append(style);
   const title = doc.createElement("h1");
   title.textContent = unit ? `${reportTitle} · ${unit}` : reportTitle;
   const range = doc.createElement("p");
   range.textContent = period;
-  doc.body.append(title,range);
+  doc.body.replaceChildren(title,range);
   for (const section of sections) {
     const heading = doc.createElement("h2");
     heading.textContent = section.title;
@@ -63,7 +62,14 @@ export function printReport(sections: {title:string; headings:string[]; rows:str
     const body = table.createTBody();
     for (const row of section.rows) {
       const line = body.insertRow();
-      for (const value of row) line.insertCell().textContent = value;
+      for (const value of row) {
+        const cell = line.insertCell();
+        if (/^-?\d+(?:,\d{3})*$/.test(value)) {
+          cell.dir = "ltr";
+          cell.style.textAlign = "right";
+        }
+        cell.textContent = value;
+      }
     }
     doc.body.append(heading,table);
   }

@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
-import { apiJson,buildQuery } from "@/lib/api";
+import { buildQuery } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { shareInputValue,type ShareKind } from "@/features/staff/practitioner-share-values";
 import { download,printReport } from "./FinancePerformance";
+import { useFullReportExport } from "./use-full-report-export";
 
 type Movement = {
   id:string; staff_name:string; service_name:string; department_name:string|null;
@@ -36,8 +37,6 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
   const [open,setOpen] = useState(false);
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
-  const [exporting,setExporting] = useState(false);
-  const [exportError,setExportError] = useState("");
   const report = useApiQuery<{items:Movement[];has_more:boolean}>(open
     ? PATH+buildQuery({...filters,limit:LIMIT,offset}) : null,
     "بارگذاری رویدادهای سهم ناموفق بود");
@@ -49,17 +48,11 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
     else download([headings,...rows],"practitioner-share-events-irr.csv");
   }
 
-  async function exportRange() {
-    if (exporting) return;
-    setExporting(true);
-    setExportError("");
-    try {
-      const result = await apiJson<{items:Movement[]}>(PATH+buildQuery({...filters,export_all:true}),
-        {fallbackMessage:"دریافت خروجی کامل رویدادها ناموفق بود"});
-      if (!result.ok) {setExportError(result.message);return;}
-      download([headings,...result.data.items.map(movementOutput)],"practitioner-share-events-range-irr.csv");
-    } finally {setExporting(false);}
-  }
+  const fullExport = useFullReportExport<{items:Movement[]}>(
+    PATH+buildQuery({...filters,export_all:true}),
+    {headings,output:data=>data.items.map(movementOutput),filename:"practitioner-share-events-range-irr.csv",
+      section:"تمام رویدادهای بازه",title:"ریز محاسبه و ثبت سهم",period},
+  );
 
   return <section className="ds-card space-y-3 p-4" data-testid="share-realization-events">
     <Button size="sm" variant="subtle" aria-expanded={open} data-testid="share-realizations-toggle"
@@ -95,12 +88,14 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
       </ul> : null}
       {items.length ? <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="subtle" onClick={()=>exportPage(false)}>CSV رویدادهای صفحه</Button>
-        <Button size="sm" variant="subtle" loading={exporting} disabled={exporting}
-          onClick={()=>void exportRange()}>CSV رویدادهای کل بازه</Button>
+        <Button size="sm" variant="subtle" disabled={fullExport.busy}
+          onClick={()=>void fullExport.run(false)}>CSV رویدادهای کل بازه</Button>
         <Button size="sm" variant="subtle" onClick={()=>exportPage(true)}>چاپ رویدادهای صفحه</Button>
+        <Button size="sm" variant="subtle" disabled={fullExport.busy}
+          onClick={()=>void fullExport.run(true)}>چاپ رویدادهای کل بازه</Button>
       </div> : null}
       {printError ? <Alert>مرورگر پنجرهٔ چاپ را مسدود کرد.</Alert> : null}
-      {exportError ? <Alert>{exportError}</Alert> : null}
+      {fullExport.error ? <Alert>{fullExport.error}</Alert> : null}
       {offset || report.data?.has_more ? <div className="flex gap-2">
         <Button size="sm" variant="ghost" disabled={!offset||report.loading||report.refreshing} onClick={()=>setOffset(offset-LIMIT)}>صفحهٔ قبل</Button>
         <Button size="sm" variant="ghost" disabled={!report.data?.has_more||report.loading||report.refreshing} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>

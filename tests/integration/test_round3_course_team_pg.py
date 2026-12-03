@@ -107,10 +107,13 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
     request("PUT",team+"/"+second,body={"expected_version":1,"is_active":True,"can_share_notes":True})
     assert [row["body"] for row in request("GET",second_encounter,second_headers)["notes"]] == ["Shared synthetic care"]
     assert [row["id"] for row in request("GET",second_encounter+"?report_only=true",second_headers)["notes"]]==[shared]
+    assert request("GET",second_encounter+"?q=private",second_headers)["notes"] == []
+    assert [row["id"] for row in request("GET",first_encounter+"?q=SHARED",first_headers)["notes"]] == [shared]
     retract = f"/notes/{shared}/retract"
     request("POST",second_encounter+retract,second_headers,{"reason":"Not the author"},code=403)
     request("POST",first_encounter+retract,first_headers,{"reason":"Synthetic clinical correction"})
     assert request("GET",second_encounter+"?report_only=true",second_headers)["notes"]==[]
+    assert request("GET",first_encounter+"?q=shared",first_headers)["notes"]==[]
     history = request("GET",first_encounter,first_headers)["notes"]
     assert next(item for item in history if item["id"]==shared)["retraction_reason"]=="Synthetic clinical correction"
     record = ops.admin_query("SELECT body FROM encounter_clinical_notes WHERE id=$1",UUID(shared))

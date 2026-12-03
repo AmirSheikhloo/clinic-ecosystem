@@ -135,6 +135,8 @@ const ERROR_FA: Record<string, string> = {
   missing_item: "برای ردیف کالا باید قلم قابل‌صورتحساب مشخص شود",
   discount_exceeds_gross: "تخفیف از مبلغ ناخالص بیشتر است",
   share_financial_review_required: "محاسبهٔ سهم این خدمت به بررسی مالی مجاز نیاز دارد.",
+  report_export_too_large: "برای خروجی کامل یادداشت‌ها، جست‌وجو را محدودتر کنید.",
+  report_not_selected: "برای خروجی، یادداشت‌های قابل گزارش را انتخاب کنید.",
   share_export_range_too_large: "برای خروجی کامل، بازه یا فیلترهای محدودتری انتخاب کنید.",
   appointment_note_required: "متن یادداشت یا دلیل پس‌گرفتن را وارد کنید.",
   appointment_note_retracted: "این یادداشت قبلاً پس گرفته شده است.",

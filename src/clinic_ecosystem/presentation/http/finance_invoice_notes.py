@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -15,6 +15,7 @@ from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOp
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal,get_authenticated_principal,get_uow
+from clinic_ecosystem.presentation.http.note_query import NoteQuery
 from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes, require_object_scope
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
@@ -84,8 +85,8 @@ async def _context(principal: Principal,uow: Uow,invoice_id: UUID) -> dict:
 
 
 @router.get("/{invoice_id}/operational-notes")
-async def invoice_notes(invoice_id: UUID,principal: Principal,uow: Uow,report_only: bool=False) -> dict:
-    params = {**await _context(principal,uow,invoice_id),"report_only":report_only}
+async def invoice_notes(invoice_id: UUID,principal: Principal,uow: Uow,query: Annotated[NoteQuery, Query()]) -> dict:
+    params = {**await _context(principal,uow,invoice_id),**query.sql_params()}
     notes = (await uow.session.execute(text("""
         SELECT n.id,n.source_kind,n.source_id,n.created_at_utc,n.show_in_report,
           CASE WHEN r.id IS NULL OR :can_write THEN n.body END AS body,
@@ -99,15 +100,17 @@ async def invoice_notes(invoice_id: UUID,principal: Principal,uow: Uow,report_on
         WHERE n.tenant_id=:tenant AND n.invoice_id=:invoice AND n.retracts_note_id IS NULL
           AND (:can_share OR n.source_kind<>'SHARE')
           AND (NOT :report_only OR (r.id IS NULL AND n.show_in_report))
-        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT 100
+          AND (:note_query='' OR (r.id IS NULL AND strpos(lower(n.body), lower(:note_query))>0))
+        ORDER BY n.created_at_utc DESC,n.id DESC LIMIT :note_limit OFFSET :note_offset
     """),params)).mappings().all()
     options = []
-    if params["can_write"] and not report_only:
+    if params["can_write"] and not query.report_only:
         rows = (await uow.session.execute(text(f"""
             SELECT * FROM ({_SOURCES}) source ORDER BY occurred_at_utc DESC,id LIMIT 100
         """),params)).mappings().all()
         options = [dict(row) for row in rows]
-    return {"items":[dict(row) for row in notes],"sources":options,"can_write":params["can_write"]}
+    items, has_more = query.read_page(notes)
+    return {"items":items,"has_more":has_more,"sources":options,"can_write":params["can_write"]}
 
 
 async def _write(invoice_id: UUID,principal: Principal,uow: Uow,key: str | None,
