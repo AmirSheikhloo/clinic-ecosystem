@@ -21,6 +21,8 @@ import {
 } from "@floating-ui/react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
+const openPopovers: symbol[] = [];
+
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -76,7 +78,9 @@ export function Popover({
         // Avoid flip↔size thrash at viewport edges (unstable option clicks in Playwright).
         fallbackStrategy: "initialPlacement",
       }),
-      shift({ padding: 8 }),
+      // Keep the menu reachable when a sticky shell or a relayout moves the anchor
+      // to the edge of the visual viewport while the menu is open.
+      shift({ padding: 8, crossAxis: true }),
       size({
         padding: 8,
         apply({ availableHeight, availableWidth, elements, rects }) {
@@ -96,9 +100,29 @@ export function Popover({
     ],
   });
 
-  const dismiss = useDismiss(context, { outsidePress: true, escapeKey: true });
+  const dismiss = useDismiss(context, { outsidePress: true, escapeKey: false });
   const a11y = useRole(context, { role: role === "group" ? "dialog" : role });
   const { getFloatingProps } = useInteractions([dismiss, a11y]);
+
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const key = Symbol("popover");
+    openPopovers.push(key);
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || openPopovers.at(-1) !== key) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onCloseRef.current();
+    }
+    // A portaled listbox must consume Escape before the parent dialog can see it.
+    window.addEventListener("keydown", onEscape, true);
+    return () => {
+      openPopovers.splice(openPopovers.indexOf(key), 1);
+      window.removeEventListener("keydown", onEscape, true);
+    };
+  }, [open]);
 
   // Bind the external anchor as the Floating UI reference.
   useLayoutEffect(() => {

@@ -103,6 +103,11 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCount(0);
   await dialog.getByTestId("appointment-correct-status").click();
   await dialog.getByTestId("appointment-correct-target").getByRole("button").click();
+  await expect(page.getByTestId("appointment-correct-target-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("appointment-correct-target-panel")).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId("appointment-correct-target").getByRole("button").click();
   await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
   await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سابقهٔ انجام خدمت");
   await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سوابق ثبت‌شده حفظ می‌شوند");
