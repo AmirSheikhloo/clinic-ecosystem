@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from clinic_ecosystem.infrastructure.demo.acceptance import (
+    PAST_DAYS, build_acceptance_appointments, build_acceptance_catalog, build_acceptance_staff,
+)
+from clinic_ecosystem.infrastructure.demo.acceptance_ops import persist_acceptance_departments
 from clinic_ecosystem.infrastructure.demo.builders_appointments import (
     build_appointments,
     tehran_today,
@@ -24,6 +27,10 @@ from clinic_ecosystem.infrastructure.demo.persist import (
     persist_crypto,
     persist_identity_graph,
 )
+from clinic_ecosystem.infrastructure.demo.persist_ops import (
+    ops_schema_present,
+    persist_ops_demo,
+)
 from clinic_ecosystem.infrastructure.demo.profiles import (
     DEMO_SEED,
     DemoTargets,
@@ -32,7 +39,9 @@ from clinic_ecosystem.infrastructure.demo.profiles import (
     targets_as_dict,
 )
 
-TEHRAN = ZoneInfo("Asia/Tehran")
+from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+
+TEHRAN = require_tehran_zoneinfo()
 
 
 @dataclass(frozen=True)
@@ -69,30 +78,70 @@ async def load_demo_dataset(
     today = tehran_today(now)
 
     people = build_patients(targets)
-    staff_bundle = build_staff(targets)
-    catalog = build_catalog(targets, now=now)
-    appts = build_appointments(
-        targets,
-        patients=people.patients,
-        catalog=catalog,
-        staff=staff_bundle.staff,
-        receptionist_person_id=receptionist_person_id,
-        now_utc=now,
-    )
+    acceptance = profile_name == "acceptance"
+    if acceptance:
+        staff_bundle = build_acceptance_staff(targets)
+        catalog = build_acceptance_catalog(targets)
+        appts = build_acceptance_appointments(
+            targets, people, staff_bundle, catalog, receptionist_person_id, now,
+        )
+        for patient in people.patients:
+            if patient.exception_reason:
+                patient.exception_reason = "مدرک هویتی برای ثبت در پرونده ارائه نشده است."
+    else:
+        staff_bundle = build_staff(targets)
+        catalog = build_catalog(targets, now=now)
+        appts = build_appointments(
+            targets,
+            patients=people.patients,
+            catalog=catalog,
+            staff=staff_bundle.staff,
+            receptionist_person_id=receptionist_person_id,
+            now_utc=now,
+        )
     crypto = plan_crypto_rows(targets, tenant_id=tenant_id, patients=people.patients)
 
     await conn.execute("SET ROLE db_migrator")
     await conn.execute(
         "SELECT set_config('app.current_tenant_id', $1, false)", str(tenant_id)
     )
+    ops_present = await ops_schema_present(conn)
+    desired_statuses = {}
+    identity_at = now
+    if acceptance:
+        if not ops_present or receptionist_account_id is None:
+            raise ValueError("Acceptance fixtures require the disposable ops schema and an operator")
+        identity_at -= timedelta(days=PAST_DAYS + 7)
+        await persist_acceptance_departments(conn, tenant_id, targets.seed, identity_at)
     await persist_identity_graph(
-        conn, tenant_id=tenant_id, targets=targets, people=people, staff=staff_bundle, now=now
+        conn, tenant_id=tenant_id, targets=targets, people=people, staff=staff_bundle, now=identity_at
     )
     await persist_catalog(
-        conn, tenant_id=tenant_id, catalog=catalog, staff=staff_bundle, now=now
+        conn, tenant_id=tenant_id, catalog=catalog, staff=staff_bundle, now=identity_at
     )
-    await persist_crypto(conn, tenant_id=tenant_id, crypto=crypto, now=now)
+    await persist_crypto(conn, tenant_id=tenant_id, crypto=crypto, now=identity_at)
+    # Arrival/service-record guards require physical facts before these statuses.
+    if ops_present:
+        for appt in appts.appointments:
+            if appt.status in {"CHECKED_IN", "COMPLETED"}:
+                if acceptance:
+                    desired_statuses[appt.id] = appt.status
+                appt.status = appt.allocation_status = "CONFIRMED"
     await persist_appointments(conn, tenant_id=tenant_id, targets=targets, appts=appts)
+    ops_counts: dict[str, Any] = {"skipped": True, "reason": "no_operator_account"}
+    if receptionist_account_id is not None:
+        ops_counts = await persist_ops_demo(
+            conn,
+            tenant_id=tenant_id,
+            targets=targets,
+            people=people,
+            staff=staff_bundle,
+            catalog=catalog,
+            appts=appts,
+            operator_account_id=receptionist_account_id,
+            now=now,
+            acceptance_statuses=desired_statuses if acceptance else None,
+        )
     audit_count = await persist_audit(
         conn,
         tenant_id=tenant_id,
@@ -136,6 +185,7 @@ async def load_demo_dataset(
         "staff": len(staff_bundle.staff),
         "services": len(catalog.services),
         "rooms": len(catalog.rooms),
+        **({"devices": len(catalog.devices)} if acceptance else {}),
         "appointments": len(appts.appointments),
         "appointments_today": today_count,
         "appointments_tomorrow": tomorrow_count,
@@ -144,6 +194,7 @@ async def load_demo_dataset(
         "checked_in_waiting_today": appts.checked_in_waiting_today,
         "multi_service_groups": appts.multi_service_group_count,
         "audit_entries": audit_count,
+        "ops": ops_counts,
         "tehran_today": today.isoformat(),
     }
     manifest = {
@@ -158,10 +209,15 @@ async def load_demo_dataset(
         "notes": [
             "Synthetic data only; National IDs/phones are not real persons.",
             "Dates anchored to Asia/Tehran calendar day at generation time.",
-            "No finance/inventory rows (tp0001–tp0007 only).",
+            "Ops finance/waitlist/inventory rows require disposable ACR-D0.11 schema.",
             "RLS left enabled; inserts run as db_migrator with tenant GUC.",
+            "Canonical patient merge remains disabled.",
         ],
     }
+    if acceptance:
+        from clinic_ecosystem.infrastructure.demo.acceptance_guide import build_scenario_index
+
+        manifest["acceptance_cases"] = build_scenario_index(appts, people, staff_bundle, catalog, now, targets.seed)
     return DemoLoadResult(
         profile=profile_name,
         tenant_id=tenant_id,

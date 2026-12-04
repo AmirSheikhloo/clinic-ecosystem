@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { lockPageScroll } from "@/lib/scroll-lock";
 import { Icon } from "./Icon";
 
@@ -11,22 +12,36 @@ type Props = {
   children: ReactNode;
   testId?: string;
   size?: "md" | "lg";
-  /** "center" modal, "drawer" slides from the inline-end edge (left in RTL), "drawer-start" from the right. */
+  /** "center" modal; "drawer" from inline-end (LEFT in RTL); "drawer-start" from inline-start (RIGHT in RTL). */
   placement?: "center" | "drawer" | "drawer-start";
   description?: string;
   footer?: ReactNode;
+  headerActions?: ReactNode;
+  closeTone?: "default" | "danger";
 };
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Open dialogs, innermost last: only the top one handles Escape and focus trapping. */
-const openStack: symbol[] = [];
+type OpenDialog = { panel: HTMLElement | null; lastFocused: HTMLElement | null; toastSlot: HTMLDivElement | null };
+const openStack: OpenDialog[] = [];
+const dialogListeners = new Set<() => void>();
+function subscribeToDialogs(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => { dialogListeners.delete(listener); };
+}
+function dialogToastSlot() { return openStack.at(-1)?.toastSlot ?? null; }
+function notifyDialogListeners() { dialogListeners.forEach((listener) => listener()); }
+export function useDialogToastSlot() {
+  return useSyncExternalStore(subscribeToDialogs, dialogToastSlot, () => null);
+}
 
-export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer }: Props) {
+export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer, headerActions, closeTone = "default" }: Props) {
   const descriptionId = useId();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const toastSlot = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -34,25 +49,38 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
 
   useEffect(() => {
     if (!open) return;
-    const self = Symbol("dialog");
-    openStack.push(self);
-    const unlockScroll = lockPageScroll();
-    const previous = document.activeElement as HTMLElement | null;
+    const parent = openStack.at(-1);
     const panel = panelRef.current;
+    const self: OpenDialog = { panel, lastFocused: null, toastSlot: toastSlot.current };
+    const activeBeforeOpen = document.activeElement as HTMLElement | null;
+    const previous = parent && !parent.panel?.contains(activeBeforeOpen)
+      ? parent.lastFocused ?? parent.panel
+      : activeBeforeOpen;
+    openStack.push(self);
+    notifyDialogListeners();
+    const unlockScroll = lockPageScroll();
+
+    function rememberFocus(event: FocusEvent) {
+      if (event.target instanceof HTMLElement && panel?.contains(event.target)) {
+        self.lastFocused = event.target;
+      }
+    }
+    document.addEventListener("focusin", rememberFocus);
     const first =
       panel?.querySelector<HTMLElement>("[data-autofocus]") ??
       panel?.querySelector<HTMLElement>(".ds-dialog-body")?.querySelector<HTMLElement>(FOCUSABLE) ??
       panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? panel)?.focus();
+    (first ?? panel)?.focus({ preventScroll: true });
 
     function onKeyDown(event: KeyboardEvent) {
       if (openStack[openStack.length - 1] !== self) return;
       if (event.key === "Escape") {
+        if (event.defaultPrevented || panel?.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) return;
         onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !panel) return;
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => node.getClientRects().length > 0);
       if (!nodes.length) {
         event.preventDefault();
         return;
@@ -71,14 +99,16 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", rememberFocus);
       unlockScroll();
       const index = openStack.indexOf(self);
       if (index >= 0) openStack.splice(index, 1);
-      previous?.focus?.();
+      notifyDialogListeners();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
   const drawer = placement !== "center";
   const overlayClass = `ds-overlay ${drawer ? "ds-overlay-drawer" : ""} ${placement === "drawer-start" ? "ds-overlay-drawer-start" : ""}`.trim();
   const panelClass = [
@@ -89,7 +119,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
   ]
     .filter(Boolean)
     .join(" ");
-  return (
+  return createPortal(
     <div
       className={overlayClass}
       onMouseDown={(event) => {
@@ -117,18 +147,23 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
               </p>
             ) : null}
           </div>
+          <div className="ds-dialog-header-actions">
+          {headerActions}
           <button
             type="button"
-            className="ds-btn ds-btn-subtle ds-btn-sm ds-btn-icon !text-[var(--ds-text-muted)]"
+            className={`ds-btn ds-btn-subtle ds-btn-sm ds-btn-icon ${closeTone === "danger" ? "!text-[var(--ds-danger)]" : "!text-[var(--ds-text-muted)]"}`}
             aria-label="بستن"
             onClick={onClose}
           >
             <Icon name="close" size="sm" />
           </button>
+          </div>
         </div>
+        <div className="ds-dialog-toast-slot" ref={toastSlot} />
         <div className="ds-dialog-body">{children}</div>
-        {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--ds-border)] px-5 py-3">{footer}</div> : null}
+        {footer ? <div className="ds-dialog-footer">{footer}</div> : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

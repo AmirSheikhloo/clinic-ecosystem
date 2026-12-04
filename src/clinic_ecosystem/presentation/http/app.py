@@ -21,17 +21,32 @@ from clinic_ecosystem.infrastructure.auth.settings import (
 )
 from clinic_ecosystem.presentation.http import access as access_routes
 from clinic_ecosystem.presentation.http import appointment_admin as appointment_admin_routes
+from clinic_ecosystem.presentation.http import appointment_notes as appointment_note_routes
 from clinic_ecosystem.presentation.http import appointments as appointment_routes
 from clinic_ecosystem.presentation.http import audit as audit_routes
 from clinic_ecosystem.presentation.http import auth as auth_routes
 from clinic_ecosystem.presentation.http import catalog as catalog_routes
 from clinic_ecosystem.presentation.http import catalog_admin as catalog_admin_routes
+from clinic_ecosystem.presentation.http import cashier_shifts as cashier_shift_routes
+from clinic_ecosystem.presentation.http import finance as finance_routes
+from clinic_ecosystem.presentation.http import finance_invoice_notes as invoice_note_routes
+from clinic_ecosystem.presentation.http import practitioner_shares as practitioner_share_routes
+from clinic_ecosystem.presentation.http import historical as historical_routes
+from clinic_ecosystem.presentation.http import ops_management as ops_management_routes
+from clinic_ecosystem.presentation.http import working_hours as working_hours_routes
+from clinic_ecosystem.presentation.http import clinical_encounters as clinical_encounter_routes
+from clinic_ecosystem.presentation.http import access_scopes as access_scopes_routes
+from clinic_ecosystem.presentation.http import notifications as notifications_routes
 from clinic_ecosystem.presentation.http import overview as overview_routes
+from clinic_ecosystem.presentation.http import patient_ops as patient_ops_routes
 from clinic_ecosystem.presentation.http import patient_registry as patient_registry_routes
+from clinic_ecosystem.presentation.http import patient_insurance as patient_insurance_routes
 from clinic_ecosystem.presentation.http import patients as patient_routes
 from clinic_ecosystem.presentation.http.common import install_problem_handlers
 from clinic_ecosystem.presentation.http import resources as resource_routes
 from clinic_ecosystem.presentation.http import staff as staff_routes
+from clinic_ecosystem.presentation.http import treatment_courses as treatment_courses_routes
+from clinic_ecosystem.presentation.http import waitlist as waitlist_routes
 
 logger = logging.getLogger("clinic_ecosystem.http")
 
@@ -122,10 +137,25 @@ def create_app(
     app.include_router(resource_routes.router)
     app.include_router(patient_routes.router)
     app.include_router(patient_registry_routes.router)
+    app.include_router(patient_insurance_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(access_routes.router)
+    app.include_router(access_scopes_routes.router)
     app.include_router(audit_routes.router)
     app.include_router(overview_routes.router)
+    app.include_router(notifications_routes.router)
     app.include_router(appointment_routes.router)
     app.include_router(appointment_admin_routes.router)
+    app.include_router(appointment_note_routes.router)
+    app.include_router(finance_routes.router)
+    app.include_router(invoice_note_routes.router)
+    app.include_router(practitioner_share_routes.router)
+    app.include_router(cashier_shift_routes.router)
+    app.include_router(waitlist_routes.router)
+    app.include_router(ops_management_routes.router)
+    app.include_router(working_hours_routes.router)
+    app.include_router(clinical_encounter_routes.router)
+    app.include_router(patient_ops_routes.router)
+    app.include_router(historical_routes.router)
+    app.include_router(treatment_courses_routes.router)
     return app

@@ -164,13 +164,17 @@
   }
 
   .ds-btn-subtle {
-    background: transparent;
+    background: var(--ds-primary-soft);
     color: var(--ds-link);
   }
 
-  .ds-btn-subtle:hover:not(:disabled) {
-    background: var(--ds-primary-soft);
-  }
+  .ds-btn-subtle:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-primary) 19%, var(--ds-surface)); }
+  .ds-btn-cancel { background: var(--ds-action-cancel-bg); color: var(--ds-action-cancel-fg); }
+  .ds-btn-cancel:hover:not(:disabled) { background: var(--ds-action-cancel-hover); }
+  .ds-btn-navigation { background: var(--ds-action-navigation-bg); color: var(--ds-action-navigation-fg); }
+  .ds-btn-navigation:hover:not(:disabled) { background: var(--ds-action-navigation-hover); }
+  .ds-btn-warning { background: var(--ds-action-warning-bg); color: var(--ds-action-warning-fg); }
+  .ds-btn-warning:hover:not(:disabled) { background: var(--ds-action-warning-hover); }
 
   .ds-btn-danger {
     border-color: color-mix(in srgb, var(--ds-danger) 55%, transparent);
@@ -183,8 +187,46 @@
   }
 
   .ds-btn-danger-solid {
-    background: var(--ds-danger);
+    background: var(--ds-action-destructive-bg);
     color: #fff;
+  }
+  /* PO-approved palette 2, orange correction. Scoped to appointment actions. */
+  .ds-appointment-finance-action.ds-btn-primary {
+    background: #0e7490;
+    border-color: #0e7490;
+    color: #fff;
+  }
+  .ds-appointment-finance-action.ds-btn-primary:hover:not(:disabled) {
+    background: #155e75;
+    border-color: #155e75;
+  }
+  .ds-appointment-complete-action.ds-btn-primary {
+    background: #047857;
+    border-color: #047857;
+    color: #fff;
+  }
+  .ds-appointment-complete-action.ds-btn-primary:hover:not(:disabled) {
+    background: #065f46;
+    border-color: #065f46;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid {
+    background: var(--ds-action-destructive-bg);
+    border-color: var(--ds-action-destructive-bg);
+    color: #fff;
+  }
+  .ds-appointment-cancel-action.ds-btn-danger-solid:hover:not(:disabled) {
+    background: var(--ds-action-destructive-hover);
+    border-color: var(--ds-action-destructive-hover);
+  }
+  .ds-appointment-correct-action.ds-btn-primary {
+    background: var(--ds-action-warning-bg);
+    border-color: var(--ds-action-warning-bg);
+    color: var(--ds-action-warning-fg);
+  }
+  .ds-appointment-correct-action.ds-btn-primary:hover:not(:disabled) {
+    background: var(--ds-action-warning-hover);
+    border-color: var(--ds-action-warning-hover);
+    color: var(--ds-action-warning-fg);
   }
 
   .ds-spinner {
@@ -240,6 +282,444 @@
   .ds-table-wrap[data-busy="true"] {
     opacity: 0.6;
   }
+
+  /* Background refresh must not fade or skeleton the table. */
+  .ds-table-wrap[data-refreshing="true"] {
+    opacity: 1;
+  }
+
+  .ds-cell-center {
+    text-align: center;
+    vertical-align: middle;
+  }
+  /* Schedule table: headers and cells stay centered (beats .ds-table th { text-align: right }). */
+  .ds-schedule-table { position: relative; }
+  .ds-table-empty-row { height: 8rem; }
+  .ds-schedule-table[data-stale="true"] tbody[inert] { opacity: .28; }
+  .ds-table-refresh-label {
+    position: absolute;
+    inset-block-start: 3rem;
+    inset-inline-start: .75rem;
+    padding: .35rem .6rem;
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-surface);
+    color: var(--ds-text);
+    box-shadow: var(--ds-shadow);
+    font-size: var(--ds-font-size-sm);
+  }
+  .ds-schedule-table .ds-table th,
+  .ds-schedule-table .ds-table td {
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .ds-cell-stack {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    width: 100%;
+  }
+
+  .ds-channel-chip {
+    display: inline-grid;
+    place-items: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 0.35rem;
+    background: var(--ds-channel-bg);
+    color: var(--ds-channel-fg);
+    flex: none;
+  }
+
+  .ds-ops-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .ds-ops-badge-waiting { background: var(--ds-ops-waiting-bg); color: var(--ds-ops-waiting-fg); }
+  .ds-ops-badge-completed { background: var(--ds-ops-completed-bg); color: var(--ds-ops-completed-fg); }
+  .ds-ops-badge-needs_status { background: var(--ds-ops-needs-bg); color: var(--ds-ops-needs-fg); }
+  .ds-ops-badge-cancelled { background: var(--ds-ops-cancelled-bg); color: var(--ds-ops-cancelled-fg); }
+  .ds-ops-badge-not_performed { background: var(--ds-ops-not-performed-bg); color: var(--ds-ops-not-performed-fg); }
+  .ds-ops-badge.is-pulse {
+    animation: ds-ops-pulse 0.8s ease-in-out 2;
+  }
+  @keyframes ds-ops-pulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.12); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-ops-badge.is-pulse { animation: none; }
+  }
+
+  .ds-finance-status-controls {
+    display: inline-flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: .25rem;
+    max-width: 100%;
+  }
+  .ds-finance-review-trigger {
+    order: -1;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    border-radius: 50%;
+    color: var(--ds-finance-review-fg);
+    cursor: pointer;
+  }
+  .ds-finance-review-trigger:hover,
+  .ds-finance-review-trigger:focus-visible {
+    background: var(--ds-finance-review-badge);
+    outline: 1px solid currentColor;
+  }
+  .ds-finance-review-tooltip {
+    z-index: var(--ds-z-tooltip);
+    max-width: min(18rem, calc(100vw - 1rem));
+    background: var(--ds-surface);
+    color: var(--ds-text);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-sm);
+    padding: .5rem .75rem;
+    box-shadow: var(--ds-shadow);
+    font-size: .8125rem;
+  }
+  .ds-finance-cell {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .25rem;
+    line-height: 1.35;
+    text-wrap: pretty;
+  }
+  .ds-finance-cell-btn {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    color: inherit;
+    padding: 0;
+  }
+  [data-finance-tone] { --finance-bg: var(--ds-finance-neutral-bg); --finance-badge: var(--ds-finance-neutral-badge); --finance-fg: var(--ds-finance-neutral-fg); }
+  [data-finance-tone="paid"] { --finance-bg: var(--ds-finance-paid-bg); --finance-badge: var(--ds-finance-paid-badge); --finance-fg: var(--ds-finance-paid-fg); }
+  [data-finance-tone="partial"] { --finance-bg: var(--ds-finance-partial-bg); --finance-badge: var(--ds-finance-partial-badge); --finance-fg: var(--ds-finance-partial-fg); }
+  [data-finance-tone="unpaid"] { --finance-bg: var(--ds-finance-unpaid-bg); --finance-badge: var(--ds-finance-unpaid-badge); --finance-fg: var(--ds-finance-unpaid-fg); }
+  [data-finance-tone="refund"] { --finance-bg: var(--ds-finance-refund-bg); --finance-badge: var(--ds-finance-refund-badge); --finance-fg: var(--ds-finance-refund-fg); }
+  [data-finance-tone="review"] { --finance-bg: var(--ds-finance-review-bg); --finance-badge: var(--ds-finance-review-badge); --finance-fg: var(--ds-finance-review-fg); }
+  .ds-finance-status-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    padding-inline: .25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: .8125rem;
+    background: var(--finance-badge);
+    color: var(--finance-fg);
+    white-space: nowrap;
+  }
+  .ds-finance-status-text,
+  .ds-finance-status-label > .ds-finance-cell-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    min-height: 1.75rem;
+    padding: .125rem .375rem;
+    border-radius: 999px;
+    white-space: inherit;
+  }
+  .ds-finance-status-label svg { flex-shrink: 0; }
+  .ds-finance-summary { background: var(--finance-bg); border-color: color-mix(in srgb, var(--finance-fg) 23%, var(--ds-border)); }
+  .ds-finance-summary-balance { color: var(--finance-fg); }
+  .ds-finance-accounting {
+    border-block-end: 1px solid var(--ds-border);
+    padding-block: .25rem .5rem;
+  }
+  .ds-finance-accounting summary:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: 2px;
+  }
+  .ds-finance-pay-actions {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .4rem;
+  }
+  .ds-finance-pay-actions .ds-btn { padding-inline: .35rem; font-size: var(--ds-font-size-xs); height: 100%; }
+  [data-flow="out"] { color: var(--ds-danger); }
+  [data-flow="in"] { color: var(--ds-success); }
+  .ds-drawer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-items: stretch; }
+  .ds-drawer-actions > :only-child { grid-column: 1 / -1; }
+  .ds-drawer-actions > .ds-btn { width: 100%; height: 100%; min-height: var(--ds-control-height); }
+  .ds-finance-method, .ds-finance-outstanding { font-size: 0.7rem; color: var(--ds-text-muted); }
+
+  .ds-schedule-section {
+    padding-block-start: 0.75rem;
+    display: grid;
+    gap: 1.75rem;
+  }
+  .ds-schedule-filter-group .ds-adv-filters.is-open {
+    margin-block-start: 1.75rem;
+  }
+  .ds-schedule-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem 0.85rem;
+  }
+  .ds-schedule-title {
+    margin: 0;
+    min-width: 0;
+  }
+  .ds-schedule-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.45rem;
+  }
+  .ds-day-search {
+    width: min(100%, 17rem);
+    min-width: 0;
+    flex: 1 1 12rem;
+    height: var(--ds-control-height);
+  }
+  .ds-day-search::placeholder { font-size: 0.8125rem; }
+  .ds-schedule-toolbar-actions .ds-dashboard-clear,
+  .ds-schedule-toolbar-actions .ds-dashboard-manage {
+    height: var(--ds-control-height);
+    min-height: var(--ds-control-height);
+  }
+  .ds-schedule-toolbar-actions .ds-dashboard-manage {
+    background: color-mix(in srgb, var(--ds-primary) 10%, var(--ds-surface));
+    border: 1px solid var(--ds-border-strong);
+  }
+  .ds-schedule-toolbar-actions .ds-dashboard-manage:hover {
+    background: color-mix(in srgb, var(--ds-primary) 16%, var(--ds-surface));
+  }
+  .ds-btn-danger-soft {
+    background: color-mix(in srgb, var(--ds-danger) 12%, var(--ds-surface));
+    color: var(--ds-danger);
+    border: 1px solid color-mix(in srgb, var(--ds-danger) 28%, var(--ds-border));
+  }
+  .ds-btn-danger-soft:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ds-danger) 18%, var(--ds-surface));
+  }
+  .ds-filter-trigger {
+    position: relative;
+    height: var(--ds-control-height);
+    width: var(--ds-control-height);
+    padding: 0;
+    border: 1px solid var(--ds-border-strong);
+    background: color-mix(in srgb, var(--ds-primary) 10%, var(--ds-surface));
+    color: var(--ds-primary-strong);
+    border-radius: var(--ds-radius-md);
+  }
+  .ds-filter-trigger:hover {
+    background: color-mix(in srgb, var(--ds-primary) 16%, var(--ds-surface));
+  }
+  .ds-filter-trigger[data-active] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-danger) 35%, transparent);
+  }
+  .ds-filter-dot {
+    position: absolute;
+    inset-block-start: 0.35rem;
+    inset-inline-end: 0.35rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: #dc2626;
+  }
+  .ds-adv-filters {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    overflow: hidden;
+    /* Pull closed panel out of layout flow without leaving a residual measured box. */
+    margin-block-end: 0;
+    transition: grid-template-rows 260ms ease, opacity 220ms ease, margin-block-start 260ms ease;
+  }
+  .ds-adv-filters[aria-hidden="true"] { pointer-events: none; }
+  .ds-adv-filters.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .ds-adv-filters-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-adv-filters { transition: none; }
+  }
+  .ds-adv-filters-grid {
+    background: var(--ds-filter-surface);
+    border-radius: var(--ds-radius-md);
+    border: 1px solid var(--ds-filter-surface-border);
+    padding: 0.95rem;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  @media (max-width: 72rem) {
+    .ds-adv-filters-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 48rem) {
+    .ds-adv-filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 30rem) {
+    .ds-adv-filters-grid { grid-template-columns: 1fr; }
+  }
+  .ds-time-range-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+  .ds-time-segments {
+    display: flex; align-items: center; justify-content: center; gap: 0.15rem;
+    margin-block-start: 0.3rem; min-height: var(--ds-control-height);
+    border: 1px solid var(--ds-border-strong); border-radius: var(--ds-radius-md);
+    background: var(--ds-surface); color: var(--ds-heading);
+  }
+  .ds-time-segments:focus-within { outline: 2px solid var(--ds-primary); outline-offset: 1px; }
+  .ds-time-segment {
+    width: 2.4ch; min-width: 0; border: 0; padding: 0.25rem 0;
+    background: transparent; color: inherit; text-align: center;
+    font: inherit; font-variant-numeric: tabular-nums;
+  }
+  .ds-time-segment:focus { outline: none; }
+  .ds-time-segment::placeholder { color: var(--ds-text-muted); }
+  .ds-menu-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.8rem; height: 1.8rem; flex: none; border-radius: 0.5rem;
+    color: var(--ds-heading); background: var(--ds-surface-muted);
+  }
+  .ds-menu-icon[data-tone="green"] { color: #047857; background: #d1fae5; }
+  .ds-menu-icon[data-tone="amber"] { color: #a16207; background: #fef3c7; }
+  .ds-menu-icon[data-tone="red"] { color: #b91c1c; background: #fee2e2; }
+  .ds-menu-icon[data-tone="blue"] { color: #1d4ed8; background: #dbeafe; }
+  .ds-menu-icon[data-tone="purple"] { color: #6d28d9; background: #ede9fe; }
+  .ds-menu-icon[data-tone="teal"] { color: #0e7490; background: #cffafe; }
+  .ds-menu-icon .ds-icon { stroke-width: 2; }
+  .ds-pagination-footer {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 0.5rem;
+  }
+  @media (max-width: 40rem) {
+    .ds-pagination-footer {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      text-align: center;
+    }
+    .ds-pagination-range,
+    .ds-pagination-size {
+      justify-self: center;
+    }
+  }
+  .ds-pagination-range { justify-self: start; font-size: 0.8125rem; color: var(--ds-text-muted); }
+  .ds-pagination-pages {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem;
+  }
+  .ds-pagination-size {
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .ds-pagination-size-select {
+    width: auto;
+    min-width: 4.5rem;
+    height: var(--ds-control-height-sm);
+  }
+  .ds-chip-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    border: 1px solid var(--ds-border-strong);
+    background: var(--ds-surface);
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  .ds-notify {
+    position: relative;
+  }
+  .ds-notify-trigger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--ds-radius-md);
+    border: 0;
+    background: color-mix(in srgb, var(--ds-notify-gold) 14%, transparent);
+    color: var(--ds-notify-gold-strong);
+    cursor: pointer;
+  }
+  .ds-notify-trigger:hover,
+  .ds-notify-trigger:focus-visible {
+    background: color-mix(in srgb, var(--ds-notify-gold) 22%, transparent);
+    color: var(--ds-notify-gold-strong);
+  }
+  .ds-notify-badge {
+    position: absolute;
+    inset-block-start: 0.15rem;
+    inset-inline-end: 0.1rem;
+    min-width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #fff;
+    font-size: 0.6rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+    padding: 0 0.18rem;
+  }
+  .ds-notify-panel {
+    position: absolute;
+    inset-block-start: calc(100% + 0.35rem);
+    inset-inline-end: 0;
+    z-index: var(--ds-z-popover);
+    width: min(22rem, 80vw);
+    max-height: 20rem;
+    overflow: auto;
+    border-radius: var(--ds-radius-md);
+    border: 1px solid var(--ds-border-strong);
+    background: var(--ds-surface);
+    box-shadow: var(--ds-shadow);
+  }
+  .ds-notify-item {
+    display: block;
+    width: 100%;
+    text-align: start;
+    padding: 0.65rem 0.85rem;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .ds-notify-item:hover { background: var(--ds-surface-muted); }
+  .ds-notify-list .is-unread .ds-notify-item { font-weight: 600; }
 
   .ds-table {
     width: 100%;
@@ -362,6 +842,8 @@
 
   .ds-segmented {
     display: inline-flex;
+    max-width: 100%;
+    flex-wrap: wrap;
     border: 1px solid var(--ds-border-strong);
     border-radius: var(--ds-radius-md);
     background: var(--ds-surface-muted);
@@ -369,6 +851,8 @@
   }
 
   .ds-segmented > button {
+    flex: 1 1 auto;
+    min-width: 0;
     min-height: calc(var(--ds-control-height-sm) - 2px);
     border-radius: calc(var(--ds-radius-md) - 2px);
     padding: 0.15rem 0.85rem;
@@ -681,6 +1165,27 @@
     border-bottom: 1px solid var(--ds-border);
   }
 
+  .ds-day-now {
+    position: absolute;
+    z-index: 2;
+    inset-inline: 0;
+    height: 0;
+    border-top: 2px solid var(--ds-danger);
+    pointer-events: none;
+  }
+
+  .ds-day-now::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -0.2rem;
+    inset-block-start: -0.35rem;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--ds-danger);
+  }
+
+
   .ds-day-event {
     position: absolute;
     display: flex;
@@ -725,3 +1230,147 @@
     color: var(--ds-text-muted);
   }
 }
+
+  .ds-select { position: relative; }
+  .ds-select-trigger {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    min-height: var(--ds-control-height);
+    border: 1px solid var(--ds-border-strong);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface);
+    padding: 0.35rem 0.65rem;
+    cursor: pointer;
+  }
+  .ds-select-trigger:hover { border-color: var(--ds-primary); }
+  .ds-select-panel {
+    /* Positioning comes from Floating UI (fixed + viewport clamp). */
+    min-width: 0;
+    padding: 0;
+  }
+  .ds-select-option:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: -2px;
+  }
+  .ds-floating-overlay {
+    overscroll-behavior: contain;
+  }
+  .ds-select-search { margin: 0.45rem; width: calc(100% - 0.9rem); }
+  .ds-select-options { list-style: none; margin: 0; padding: 0.25rem; }
+  .ds-select-option {
+    display: block;
+    width: 100%;
+    text-align: start;
+    border: 0;
+    background: transparent;
+    border-radius: var(--ds-radius-sm);
+    padding: 0.45rem 0.55rem;
+    cursor: pointer;
+  }
+  .ds-select-option.is-selected { background: color-mix(in srgb, var(--ds-primary) 12%, transparent); font-weight: 600; }
+  @media (hover: hover) {
+    .ds-select-option:hover:not(.is-selected) { background: color-mix(in srgb, var(--ds-primary) 5%, transparent); }
+  }
+  .ds-select-empty { padding: 0.55rem; color: var(--ds-text-muted); font-size: 0.8125rem; }
+
+  .ds-digit-counter-wrap {
+    position: relative;
+    display: block;
+  }
+  .ds-digit-counter-input { padding-inline-end: 2.4rem; }
+  .ds-digit-counter-badge {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0.45rem;
+    translate: 0 -50%;
+    width: 1.4rem;
+    height: 1.4rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    font-size: 0.7rem;
+    font-weight: 600;
+    background: var(--ds-surface-muted);
+    color: var(--ds-text-muted);
+  }
+  .ds-digit-counter-wrap.is-valid .ds-digit-counter-badge {
+    background: var(--ds-finance-paid-badge);
+    color: var(--ds-finance-paid-fg);
+  }
+  .ds-digit-counter-wrap.is-invalid .ds-digit-counter-badge {
+    background: color-mix(in srgb, var(--ds-danger) 16%, transparent);
+    color: var(--ds-danger);
+  }
+
+  .ds-finance-popover,
+  .ds-ops-menu { position: relative; display: inline-flex; justify-content: center; }
+  .ds-ops-menu-trigger,
+  .ds-finance-cell-btn {
+    border: 0;
+    background: transparent;
+    cursor: default;
+    padding: 0.15rem 0.25rem;
+    border-radius: var(--ds-radius-sm);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    color: inherit;
+  }
+  .ds-ops-menu-trigger.is-editable,
+  .ds-finance-cell-btn.is-editable {
+    cursor: pointer;
+  }
+  .ds-ops-menu-trigger.is-editable:hover .ds-ops-badge,
+  .ds-finance-cell-btn.is-editable:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .ds-ops-menu-trigger.is-editable:focus-visible,
+  .ds-finance-cell-btn.is-editable:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: 2px;
+  }
+  .ds-ops-chevron,
+  .ds-finance-chevron {
+    color: var(--ds-text-muted);
+    flex-shrink: 0;
+  }
+  .ds-ops-readonly,
+  .ds-finance-readonly {
+    display: inline-flex;
+    cursor: default;
+  }
+  .ds-finance-popover-panel,
+  .ds-ops-menu-panel {
+    width: min(16rem, 80vw);
+    padding: 0.65rem;
+  }
+  .ds-ops-submenu {
+    margin-block-start: 0.25rem;
+    padding-inline-start: 0.35rem;
+    border-inline-start: 2px solid var(--ds-border);
+  }
+  .ds-finance-quick-option,
+  .ds-ops-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    text-align: start;
+    border: 0;
+    background: transparent;
+    border-radius: var(--ds-radius-sm);
+    padding: 0.45rem 0.55rem;
+    cursor: pointer;
+    font-size: 0.8125rem;
+  }
+  .ds-finance-quick-option:hover,
+  .ds-ops-menu-item:hover { background: var(--ds-surface-muted); }
+  .ds-finance-quick-option.is-disabled,
+  .ds-finance-quick-option:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }

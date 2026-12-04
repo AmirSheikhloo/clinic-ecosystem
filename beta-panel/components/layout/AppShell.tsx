@@ -2,6 +2,8 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { Alert } from "@/components/feedback/Alert";
+import { Button } from "@/components/ui/Button";
 import { usePreferences } from "@/components/feedback/ThemeProvider";
 import { SessionProvider, useSession } from "@/components/session/SessionProvider";
 import { NAV_ITEMS, visibleNav } from "@/lib/permissions";
@@ -11,7 +13,7 @@ import { TopBar } from "./TopBar";
 
 function ShellFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { permissions, status } = useSession();
+  const { permissions, reload, status } = useSession();
   const { preferences, setPreference } = usePreferences();
   const [navOpen, setNavOpen] = useState(false);
   const collapsed = preferences.sidebar === "collapsed";
@@ -30,6 +32,10 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
       <div className="ds-main">
         <TopBar pathname={pathname} onOpenNav={() => setNavOpen(true)} />
         <div className="ds-page" data-testid="page-frame">
+          {status === "error" ? <Alert tone="warn" testId="session-recheck"
+            action={<Button size="sm" variant="subtle" onClick={reload}>بررسی دوباره</Button>}>
+            بررسی دسترسی در حال حاضر ممکن نیست.
+          </Alert> : null}
           {children}
         </div>
       </div>

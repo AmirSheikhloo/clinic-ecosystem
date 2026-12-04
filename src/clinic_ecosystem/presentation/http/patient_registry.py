@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -19,6 +19,7 @@ from clinic_ecosystem.infrastructure.persistence.patient_registry import (
     PatientProfileRow,
     SqlPatientRegistry,
 )
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.presentation.http.common import (
     actor_of,
@@ -31,6 +32,8 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_authenticated_principal,
     get_uow,
 )
+from clinic_ecosystem.presentation.http.patient_insurance import require_coverage_schema
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 
 router = APIRouter(prefix="/api/v1/patients", tags=["patient-registry"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
@@ -127,17 +130,25 @@ async def list_directory(
     status: Annotated[str, Query(pattern="^(active|inactive|all)$")] = "active",
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    coverage_status: Literal["RECORDED", "UNINSURED", "UNKNOWN"] | None = None,
+    insurer_id: UUID | None = None,
 ) -> PatientPage:
     granted = await load_granted(principal, uow)
     require(granted, perm.PATIENTS_SEARCH)
-    if status != "active":
+    require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_SEARCH))
+    if status != "active" or coverage_status or insurer_id:
         require(granted, perm.PATIENTS_VIEW_PROFILE)
+        require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
+    if coverage_status or insurer_id:
+        await require_coverage_schema(uow)
     rows, total = await SqlPatientRegistry(uow.session).list_page(
         tenant_id=principal.claims.tenant_id,
         q=(q or "").strip() or None,
         is_active={"active": True, "inactive": False, "all": None}[status],
         limit=limit,
         offset=offset,
+        coverage_status=coverage_status,
+        insurer_id=insurer_id,
     )
     return PatientPage(
         items=[to_profile(r) for r in rows], total=total, limit=limit, offset=offset
@@ -149,6 +160,7 @@ async def get_patient(
     patient_profile_id: UUID, principal: Principal, uow: Uow, response: Response
 ) -> PatientProfile:
     require(await load_granted(principal, uow), perm.PATIENTS_VIEW_PROFILE)
+    require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
     row = await PatientRegistryService(uow).require(actor_of(principal), patient_profile_id)
     set_etag(response, row.aggregate_version)
     return await to_profile_with_masks(
@@ -169,6 +181,11 @@ async def patch_patient(
 ) -> PatientProfile:
     granted = await load_granted(principal, uow)
     require(granted, perm.PATIENTS_VIEW_PROFILE)
+    require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
+    if body.model_fields_set & {"first_name", "last_name", "birth_date", "dossier_number"}:
+        require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_UPDATE))
+    if "is_active" in body.model_fields_set:
+        require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_SET_ACTIVE))
     expected = parse_if_match(if_match)
     changes = PatientChanges(
         fields_set=frozenset(body.model_fields_set),
@@ -205,12 +222,15 @@ async def patient_history(
 ) -> HistoryPage:
     require(await load_granted(principal, uow), perm.PATIENTS_VIEW_HISTORY)
     actor = actor_of(principal)
-    await PatientRegistryService(uow).require(actor, patient_profile_id)
+    scopes = await load_scopes(principal, uow, perm.PATIENTS_VIEW_HISTORY)
+    if SqlPermissionService(uow.session).is_unrestricted(scopes):
+        await PatientRegistryService(uow).require(actor, patient_profile_id)
     rows, total = await SqlPatientRegistry(uow.session).appointment_history(
         tenant_id=actor.tenant_id,
         patient_profile_id=patient_profile_id,
         limit=limit,
         offset=offset,
+        scopes=scopes,
     )
     return HistoryPage(
         items=[

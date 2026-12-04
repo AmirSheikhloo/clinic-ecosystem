@@ -88,7 +88,7 @@ function GovernanceDialog({ target, roles, onClose, onSaved }: { target: Target;
 }
 
 export function GovernanceTab() {
-  const { can } = useSession();
+  const { can, reload: reloadSession } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [target, setTarget] = useState<Target | null>(null);
@@ -96,7 +96,11 @@ export function GovernanceTab() {
   const canManage = can(P.governanceManage);
   const list = useApiQuery<{ items: GovernanceRow[] }>("/api/v1/access/governance", "بارگذاری نقش‌های حاکمیتی ناموفق بود", refresh);
   const catalog = useApiQuery<{ governance_roles: string[] }>(can(P.rolesView) ? "/api/v1/access/permissions" : null);
-  const accounts = useApiQuery<Page<AccountRow>>(canManage && can(P.accountsView) ? "/api/v1/access/accounts?limit=100" : null);
+  const accounts = useApiQuery<Page<AccountRow>>(
+    canManage && can(P.accountsView) ? "/api/v1/access/accounts?limit=100" : null,
+    "بارگذاری حساب‌ها ناموفق بود",
+    refresh,
+  );
   const roles = catalog.data?.governance_roles ?? ["CLINIC_OWNER", "CLINIC_MANAGER", "DEPUTY_ADMIN", "RECEPTIONIST"];
 
   return (
@@ -118,6 +122,7 @@ export function GovernanceTab() {
           <Button
             variant="ghost"
             disabled={!pick}
+            title={!pick ? "ابتدا کاربر را انتخاب کنید" : undefined}
             onClick={() => {
               const account = accounts.data?.items.find((a) => a.person_id === pick);
               if (account) setTarget({ person_id: account.person_id, name: accountDisplayName(account), roles: account.governance_roles });
@@ -156,7 +161,7 @@ export function GovernanceTab() {
           target={target}
           roles={roles}
           onClose={() => setTarget(null)}
-          onSaved={() => { setTarget(null); setPick(""); toast.success("نقش‌های حاکمیتی به‌روزرسانی شد"); setRefresh((v) => v + 1); }}
+          onSaved={() => { setTarget(null); setPick(""); toast.success("نقش‌های حاکمیتی به‌روزرسانی شد"); setRefresh((v) => v + 1); reloadSession(); }}
         />
       )}
     </div>

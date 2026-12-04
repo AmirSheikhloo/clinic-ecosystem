@@ -34,6 +34,15 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
   const unchanged = startLocal === utcIsoToTehranLocal(appointment.scheduled_start_at_utc)
     && minutes === durationMinutes(appointment.scheduled_start_at_utc, appointment.scheduled_end_at_utc);
   const canSubmit = !busy && !!startLocal && minutes >= 1 && !unchanged;
+  const submitDisabledTitle = busy
+    ? undefined
+    : !startLocal
+      ? "زمان شروع جدید را انتخاب کنید"
+      : minutes < 1
+        ? "مدت نوبت باید حداقل 1 دقیقه باشد"
+        : unchanged
+          ? "زمان یا مدت را نسبت به نوبت فعلی تغییر دهید"
+          : undefined;
 
   async function submit(acknowledge: boolean) {
     if (busy || !startLocal || minutes < 1) return;
@@ -84,7 +93,13 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button loading={busy} disabled={!canSubmit} onClick={() => void submit(false)} data-testid="reschedule-submit">
+        <Button
+          loading={busy}
+          disabled={!canSubmit}
+          title={submitDisabledTitle}
+          onClick={() => void submit(false)}
+          data-testid="reschedule-submit"
+        >
           {busy ? "در حال جابه‌جایی…" : "ثبت زمان جدید"}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>انصراف</Button>

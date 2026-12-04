@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from hashlib import sha256
 from datetime import date, datetime, time, timezone
 from typing import Annotated, Any
 from uuid import UUID
@@ -9,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from clinic_ecosystem.application.scheduling.exceptions import (
@@ -19,6 +22,12 @@ from clinic_ecosystem.application.scheduling.exceptions import (
     ServiceRequirementsNotMet,
     UnauthorizedScheduling,
 )
+from clinic_ecosystem.application.scheduling.handler import ScheduleAppointmentHandler, ScheduleAppointmentGroupResult
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.domain.scheduling.exceptions import (
     CapacityConflictException,
     InvalidAppointmentSchedule,
@@ -27,12 +36,14 @@ from clinic_ecosystem.infrastructure.auth.settings import (
     APPOINTMENTS_LIST,
     APPOINTMENTS_SCHEDULE_MANUAL,
 )
+from clinic_ecosystem.infrastructure.persistence.appointment_admin import SqlAppointmentAdmin
 from clinic_ecosystem.infrastructure.persistence.appointment_queries import (
     SqlAppointmentQueryRepository,
 )
 from clinic_ecosystem.infrastructure.persistence.compose import build_handler_for_session
 from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.infrastructure.persistence.working_hours import require_open_hours
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -41,6 +52,8 @@ from clinic_ecosystem.presentation.http.dependencies import (
     require_permission,
 )
 from clinic_ecosystem.presentation.http.schedule_validation import (
+    require_department_eligibility,
+    require_schedule_scope,
     validate_schedule_catalog,
 )
 from clinic_ecosystem.presentation.scheduling import (
@@ -58,6 +71,7 @@ TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 class ScheduleAppointmentRequest(BaseModel):
     beneficiary_patient_id: UUID
     service_id: UUID
+    department_id: UUID | None = None
     resource_ids: list[UUID] = Field(min_length=1, max_length=20)
     start_at_utc: datetime
     end_at_utc: datetime
@@ -68,6 +82,8 @@ class ScheduleAppointmentRequest(BaseModel):
     booking_channel: str = "MANUAL_STAFF"
     capacity_pool: str = "MANUAL"
     immediate_check_in: bool = False
+    waitlist_entry_id: UUID | None = None
+    acknowledge_preferred_window: bool = False
 
 
 class ScheduleAppointmentResponse(BaseModel):
@@ -79,6 +95,7 @@ class ScheduleAppointmentResponse(BaseModel):
 class GroupScheduleLineRequest(BaseModel):
     client_line_id: str = Field(min_length=1, max_length=128)
     service_id: UUID
+    department_id: UUID | None = None
     resource_ids: list[UUID] = Field(min_length=1, max_length=20)
     start_at_utc: datetime
     end_at_utc: datetime
@@ -228,6 +245,16 @@ def _list_item_response(item: Any) -> AppointmentListItemResponse:
     )
 
 
+async def require_conflict_visibility(principal, uow, appointment_ids) -> None:
+    scopes = await load_scopes(principal, uow, APPOINTMENTS_LIST)
+    admin = SqlAppointmentAdmin(uow.session)
+    for appointment_id in set(appointment_ids):
+        if not await admin.has_appointment_scope(
+            tenant_id=principal.claims.tenant_id, appointment_id=appointment_id, scopes=scopes,
+        ):
+            raise Conflict("An overlapping appointment is outside your access", code="overlap_outside_scope")
+
+
 @router.post("/group", response_model=GroupScheduleResponse)
 async def schedule_appointment_group(
     body: GroupScheduleRequest,
@@ -284,13 +311,24 @@ async def schedule_appointment_group(
             detail={"error": "patient_not_found", "message": "Patient not found"},
         )
 
+    peer_ids = {ScheduleAppointmentHandler.peer_conflict_id(line.client_line_id) for line in body.lines}
+    requirements = [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else [])
+    practitioners_by_line = {}
     for line in body.lines:
-        await validate_schedule_catalog(
+        practitioners = await validate_schedule_catalog(
             uow=uow,
             tenant_id=principal.claims.tenant_id,
             service_id=line.service_id,
             resource_ids=list(line.resource_ids),
         )
+        practitioners_by_line[line.client_line_id] = practitioners
+        for permission in requirements:
+            await require_schedule_scope(
+                principal, uow, permission, department_id=line.department_id, service_id=line.service_id,
+                practitioner_ids=practitioners,
+            )
+        if line.acknowledge_overlap and line.acknowledged_conflict_ids:
+            await require_conflict_visibility(principal, uow, set(line.acknowledged_conflict_ids) - peer_ids)
 
     payload = {
         "beneficiary_patient_id": str(body.beneficiary_patient_id),
@@ -302,6 +340,7 @@ async def schedule_appointment_group(
             {
                 "client_line_id": line.client_line_id,
                 "service_id": str(line.service_id),
+                "department_id": str(line.department_id) if line.department_id else None,
                 "resource_ids": [str(rid) for rid in line.resource_ids],
                 "start_at_utc": line.start_at_utc.isoformat(),
                 "end_at_utc": line.end_at_utc.isoformat(),
@@ -325,10 +364,49 @@ async def schedule_appointment_group(
 
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     session = factory()
+
+    async def finish_group(result: ScheduleAppointmentGroupResult) -> None:
+        tenant = principal.claims.tenant_id
+        booking_uow = SqlAlchemyUnitOfWork(session, owns_session=False)
+        group_id = new_uuid7()
+        appointments = {line.client_line_id: line.appointment_id for line in result.lines}
+        group_table_ready = await session.scalar(text("SELECT to_regclass('public.reception_group_appointments') IS NOT NULL"))
+        if group_table_ready:
+            await session.execute(text("""
+                INSERT INTO reception_groups (id,tenant_id,patient_id,created_by_user_id,correlation_id,created_at_utc)
+                VALUES (:id,:tenant,:patient,:actor,:correlation,now())
+            """), {"id":group_id, "tenant":tenant, "patient":body.beneficiary_patient_id,
+                   "actor":principal.account.id, "correlation":command.correlation_id})
+        for line_no, line in enumerate(body.lines, start=1):
+            practitioners = practitioners_by_line[line.client_line_id]
+            for permission in requirements:
+                await require_schedule_scope(principal, booking_uow, permission, department_id=line.department_id,
+                    service_id=line.service_id, practitioner_ids=practitioners)
+            await require_open_hours(session, tenant, line.department_id, list(line.resource_ids),
+                                     line.start_at_utc, line.end_at_utc)
+            if line.department_id is not None:
+                await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=line.department_id,
+                    service_id=line.service_id, practitioner_ids=practitioners)
+                await session.execute(text("""
+                    UPDATE appointments SET department_id=:dept WHERE tenant_id=:tenant AND id=:appointment
+                """), {"dept": line.department_id, "tenant": tenant, "appointment": appointments[line.client_line_id]})
+            if group_table_ready:
+                await session.execute(text("""
+                    INSERT INTO reception_group_appointments (id,tenant_id,group_id,patient_id,
+                        appointment_id,line_key,line_no,created_at_utc)
+                    VALUES (:id,:tenant,:group,:patient,:appointment,:key,:line_no,now())
+                """), {"id":new_uuid7(), "tenant":tenant, "group":group_id, "patient":body.beneficiary_patient_id,
+                       "appointment":appointments[line.client_line_id],"key":line.client_line_id,"line_no":line_no})
+
     try:
         handler = build_handler_for_session(session)
-        result = await handler.handle_group(command)
+        result = await handler.handle_group(command, after_book=finish_group)
     except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, GroupManualOverlapAcknowledgementRequired):
+            await require_conflict_visibility(principal, uow, (
+                conflict.appointment_id for row in exc.conflicts_by_line.values() for conflict in row
+                if conflict.appointment_id not in peer_ids
+            ))
         _raise_schedule_http(exc)
         raise  # pragma: no cover
     finally:
@@ -370,6 +448,7 @@ async def list_waiting_room(
         start_at_utc=start,
         end_at_utc=end,
         limit=limit,
+        scopes=await load_scopes(principal, uow, APPOINTMENTS_LIST),
     )
     return AppointmentListResponse(items=[_list_item_response(item) for item in rows])
 
@@ -424,7 +503,7 @@ async def schedule_appointment(
             detail={"error": "patient_not_found", "message": "Patient not found"},
         )
 
-    await validate_schedule_catalog(
+    practitioners = await validate_schedule_catalog(
         uow=uow,
         tenant_id=principal.claims.tenant_id,
         service_id=body.service_id,
@@ -456,13 +535,95 @@ async def schedule_appointment(
         correlation_id=new_uuid7(),
     )
 
+    entry_sql = """
+        SELECT patient_id,service_id,department_id,preferred_resource_id,
+               preferred_start_utc,preferred_end_utc,status
+        FROM appointment_waitlist_entries WHERE tenant_id=:tenant AND id=:entry
+    """
+
+    async def scoped_waitlist(session_uow, *, lock=False):
+        params = {"tenant": principal.claims.tenant_id, "entry": body.waitlist_entry_id}
+        row = (await session_uow.session.execute(
+            text(entry_sql + (" FOR UPDATE" if lock else "")), params)).mappings().one_or_none()
+        if row is None:
+            raise NotFound("Waitlist entry not found", code="waitlist_conflict")
+        require_object_scope(await load_scopes(principal, session_uow, perm.WAITLIST_CONVERT),
+            department_id=row["department_id"], service_id=row["service_id"],
+            provider_resource_id=row["preferred_resource_id"])
+        return row
+
+    entry_id = body.waitlist_entry_id
+    department_id = body.department_id
+    if entry_id is not None:
+        await require_permission(perm.WAITLIST_CONVERT, principal=principal, uow=uow)
+        if not await SqlWaitlistOps(uow.session).schema_ready():
+            raise Conflict("Waitlist schema unavailable", code="ops_schema_unavailable")
+        entry = await scoped_waitlist(uow)
+        if department_id is not None and department_id != entry["department_id"]:
+            raise Conflict("Booking department must match the waitlist entry", code="waitlist_conflict")
+        department_id = entry["department_id"]
+        command = replace(command, operation_scope="waitlist.convert",
+            request_fingerprint=sha256(
+                f"{command.request_fingerprint}:{entry_id}:{body.acknowledge_preferred_window}".encode()
+            ).hexdigest())
+    if department_id is not None:
+        command = replace(command, request_fingerprint=sha256(
+            f"{command.request_fingerprint}:{department_id}".encode()
+        ).hexdigest())
+    permissions = [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else [])
+    for permission in permissions:
+        await require_schedule_scope(principal, uow, permission, department_id=department_id,
+                                     service_id=body.service_id, practitioner_ids=practitioners)
+    if body.acknowledge_overlap and body.acknowledged_conflict_ids:
+        await require_conflict_visibility(principal, uow, body.acknowledged_conflict_ids)
+
+    async def finish_booking(result):
+        # Department eligibility and waitlist conversion share the booking transaction.
+        tenant = principal.claims.tenant_id
+        booking_uow = SqlAlchemyUnitOfWork(session, owns_session=False)
+        for permission in permissions:
+            await require_schedule_scope(principal, booking_uow, permission, department_id=department_id,
+                                         service_id=body.service_id, practitioner_ids=practitioners)
+        await require_open_hours(session, tenant, department_id, list(body.resource_ids), start, end)
+        if department_id is not None:
+            await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=department_id,
+                                                 service_id=body.service_id, practitioner_ids=practitioners)
+            await session.execute(text("""
+                UPDATE appointments SET department_id=:dept WHERE tenant_id=:tenant AND id=:appointment
+            """), {"dept": department_id, "tenant": tenant, "appointment": result.appointment_id})
+        if entry_id is None:
+            return
+        params = {"tenant": tenant, "entry": entry_id}
+        row = await scoped_waitlist(booking_uow, lock=True)
+        if (row["status"] not in {"OPEN", "CONTACTED"} or row["patient_id"] != body.beneficiary_patient_id
+                or row["service_id"] != body.service_id or row["department_id"] != department_id):
+            raise Conflict("Waitlist entry changed or mismatched", code="waitlist_conflict")
+        if row["preferred_resource_id"] and row["preferred_resource_id"] not in body.resource_ids:
+            raise Conflict("Preferred practitioner must be included", code="waitlist_preferred_resource")
+        if not body.acknowledge_preferred_window and (
+            (row["preferred_start_utc"] is not None and start < row["preferred_start_utc"]) or
+            (row["preferred_end_utc"] is not None and end > row["preferred_end_utc"])
+        ):
+            raise Conflict("Confirm booking outside preferred window", code="waitlist_preferred_window")
+        await session.execute(text("""
+            UPDATE appointment_waitlist_entries SET status='CONVERTED', converted_appointment_id=:appointment,
+                updated_at_utc=now(), updated_by_user_id=:user, aggregate_version=aggregate_version+1
+            WHERE tenant_id=:tenant AND id=:entry
+        """), {**params, "appointment": result.appointment_id, "user": principal.account.id})
+        await SqlAuditStore(session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="waitlist.converted", target_type="waitlist_entry",
+            target_id=entry_id, details={"appointment_id": str(result.appointment_id),
+                "preferred_window_override": body.acknowledge_preferred_window})
+
     # Separate transactional unit owned by the scheduling handler (existing design).
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     session = factory()
     try:
         handler = build_handler_for_session(session)
-        result = await handler.handle(command)
+        result = await handler.handle(command, after_book=finish_booking)
     except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, ManualOverlapAcknowledgementRequired):
+            await require_conflict_visibility(principal, uow, (row.appointment_id for row in exc.conflicts))
         _raise_schedule_http(exc)
         raise  # pragma: no cover
     finally:
@@ -509,5 +670,6 @@ async def list_appointments(
         start_at_utc=start,
         end_at_utc=end,
         limit=limit,
+        scopes=await load_scopes(principal, uow, APPOINTMENTS_LIST),
     )
     return AppointmentListResponse(items=[_list_item_response(item) for item in rows])

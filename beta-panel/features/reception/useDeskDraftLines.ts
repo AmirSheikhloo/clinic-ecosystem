@@ -6,6 +6,7 @@ import type { DraftServiceLine, Service } from "./types";
 
 type BuildArgs = {
   serviceId: string;
+  departmentId?: string;
   services: Service[];
   resourceIds: string[];
   resourceNames: string[];
@@ -15,8 +16,13 @@ type BuildArgs = {
 };
 
 /** Queued multi-service lines for one reception group (independent appointment IDs on submit). */
-export function useDeskDraftLines() {
+export function useDeskDraftLines(patientId: string | null = null) {
   const [draftLines, setDraftLines] = useState<DraftServiceLine[]>([]);
+  const [seenPatientId, setSeenPatientId] = useState(patientId);
+  if (seenPatientId !== patientId) {
+    setSeenPatientId(patientId);
+    setDraftLines([]);
+  }
 
   function buildLine(args: BuildArgs, keyPrefix: string): DraftServiceLine | null {
     if (!args.serviceId || !args.localStart || !args.selectionOk) return null;
@@ -26,6 +32,7 @@ export function useDeskDraftLines() {
       key: `${keyPrefix}-${args.serviceId}-${args.localStart}-${args.resourceIds.join(",")}`,
       serviceId: args.serviceId,
       serviceName: service.service_name,
+      departmentId: args.departmentId,
       resourceIds: [...args.resourceIds],
       resourceNames: [...args.resourceNames],
       localStart: args.localStart,
@@ -37,7 +44,7 @@ export function useDeskDraftLines() {
   function addDraftLine(args: BuildArgs): boolean {
     const line = buildLine(args, "line");
     if (!line) return false;
-    setDraftLines((prev) => [...prev, { ...line, key: `${line.key}-${prev.length}-${Date.now()}` }]);
+    setDraftLines((prev) => [...prev, { ...line, key: crypto.randomUUID() }]);
     return true;
   }
 
@@ -47,6 +54,16 @@ export function useDeskDraftLines() {
 
   function clearDraftLines() {
     setDraftLines([]);
+  }
+
+  /** Replace the queue (e.g. group book → booked-* cashier lines). */
+  function replaceDraftLines(lines: DraftServiceLine[]) {
+    setDraftLines(lines);
+  }
+
+  /** Queue an explicit booked line for cashier without clearing the live form. */
+  function ensureDraftLine(line: DraftServiceLine) {
+    setDraftLines((prev) => (prev.some((item) => item.key === line.key) ? prev : [...prev, line]));
   }
 
   function liveDraftLine(args: BuildArgs): DraftServiceLine | null {
@@ -60,8 +77,10 @@ export function useDeskDraftLines() {
   return {
     draftLines,
     addDraftLine,
+    ensureDraftLine,
     removeDraftLine,
     clearDraftLines,
+    replaceDraftLines,
     liveDraftLine,
     setWalkInNow,
     canSubmitGroup: draftLines.length > 0,

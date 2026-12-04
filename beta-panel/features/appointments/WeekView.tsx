@@ -1,8 +1,10 @@
 import { EmptyState } from "@/components/feedback/EmptyState";
+import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { WEEKDAYS_SAT_FIRST, jalaliParts, JALALI_MONTHS } from "@/lib/calendar/jalali-grid";
 import { formatTehranTime } from "@/lib/format/jalali";
 import { appointmentStatusLabel, appointmentStatusTone } from "@/lib/format/status";
+import { layoutDay } from "./day-layout";
 import type { CalendarItem } from "./types";
 
 type Props = {
@@ -21,6 +23,7 @@ export function WeekView({ days, groups, todayYmd, onOpen }: Props) {
         {days.map((ymd, index) => {
           const { jd, jm } = jalaliParts(ymd);
           const items = groups.get(ymd) ?? [];
+          const placements = layoutDay(items);
           return (
             <section
               key={ymd}
@@ -33,26 +36,37 @@ export function WeekView({ days, groups, todayYmd, onOpen }: Props) {
               </h4>
               {items.length === 0 && <p className="text-xs text-[var(--ds-text-muted)]">—</p>}
               <ul className="ds-week-list space-y-1">
-                {items.map((item) => (
-                  <li key={item.appointment_id} data-testid="week-item">
-                    <button
-                      type="button"
-                      disabled={!onOpen}
-                      onClick={() => onOpen?.(item)}
-                      title={`${item.patient_first_name} ${item.patient_last_name} — ${item.service_name}`}
-                      className="block w-full min-w-0 space-y-1 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] px-2 py-1.5 text-start text-xs transition-colors hover:border-[var(--ds-primary)] hover:bg-[var(--ds-surface-muted)] disabled:cursor-default"
-                    >
-                      <span className="flex min-w-0 gap-1.5">
-                        <span className="flex-none tabular-nums font-medium">{formatTehranTime(item.scheduled_start_at_utc)}</span>
-                        <span className="truncate">
-                          {item.patient_first_name} {item.patient_last_name}
+                {items.map((item) => {
+                  const place = placements.get(item.appointment_id);
+                  const label = `${item.patient_first_name} ${item.patient_last_name}`;
+                  const overlapHint =
+                    place && place.lanes > 1 ? `، هم‌پوشانی مسیر ${place.lane + 1} از ${place.lanes}` : "";
+                  const aria = `${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}${item.has_operational_notes ? "، یادداشت نوبت دارد" : ""}`;
+                  return (
+                    <li key={item.appointment_id} data-testid="week-item" data-lanes={place?.lanes ?? 1}>
+                      <button
+                        type="button"
+                        disabled={!onOpen}
+                        onClick={() => onOpen?.(item)}
+                        aria-label={aria}
+                        title={`${label} — ${item.service_name}${overlapHint}`}
+                        className="block w-full min-w-0 space-y-1 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] px-2 py-1.5 text-start text-xs transition-colors hover:border-[var(--ds-primary)] hover:bg-[var(--ds-surface-muted)] disabled:cursor-default"
+                      >
+                        <span className="flex min-w-0 gap-1.5">
+                          <span className="flex-none tabular-nums font-medium">
+                            {formatTehranTime(item.scheduled_start_at_utc)}
+                          </span>
+                          <span className="truncate">{label}</span>
+                          {item.has_operational_notes ? <AppointmentNoteMarker /> : null}
                         </span>
-                      </span>
-                      <span className="block truncate text-[var(--ds-text-muted)]">{item.service_name}</span>
-                      <StatusBadge tone={appointmentStatusTone(item.status)}>{appointmentStatusLabel(item.status)}</StatusBadge>
-                    </button>
-                  </li>
-                ))}
+                        <span className="block truncate text-[var(--ds-text-muted)]">{item.service_name}</span>
+                        <StatusBadge tone={appointmentStatusTone(item.status)}>
+                          {appointmentStatusLabel(item.status)}
+                        </StatusBadge>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 
 from clinic_ecosystem.application.shared.actor import Actor
-from clinic_ecosystem.application.shared.errors import AppError
+from clinic_ecosystem.application.shared.errors import AppError, Conflict
 from clinic_ecosystem.application.shared.preconditions import etag
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
@@ -39,6 +40,14 @@ def require(granted: set[str], code: str) -> None:
         )
 
 
+def require_any(granted: set[str], *codes: str) -> None:
+    if not any(code in granted for code in codes):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": "permission_denied", "message": "Permission denied"},
+        )
+
+
 def set_etag(response: Response, version: int) -> None:
     response.headers["ETag"] = etag(version)
 
@@ -63,3 +72,12 @@ def install_problem_handlers(app: FastAPI) -> None:
             status_code=exc.status,
             media_type="application/problem+json",
         )
+
+    @app.exception_handler(DBAPIError)
+    async def _handle_review_required(request: Request, exc: DBAPIError) -> JSONResponse:
+        if getattr(exc.orig, "sqlstate", None) != "CE301":
+            raise exc
+        return await _handle(request, Conflict(
+            "The practitioner share requires an approved financial review",
+            code="share_financial_review_required",
+        ))

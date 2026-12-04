@@ -48,6 +48,14 @@ export function EffectivePermissionsDialog({ account, onClose }: Props) {
             columns={[
               { key: "perm", header: "مجوز", cell: (r) => <span title={r.permission_code}>{labels.get(r.permission_code) ?? "مجوز ناشناخته"}</span> },
               { key: "category", header: "بخش", cell: (r) => categories.get(r.permission_code) ?? "—" },
+              { key: "scope", header: "محدودهٔ مؤثر", cell: (r) => {
+                if (!r.scopes?.length) return <StatusBadge tone="neutral">غیرفعال</StatusBadge>;
+                if (r.scopes.some(scope => scope.scope_mode === "ALL")) return <StatusBadge tone="ok">همهٔ کلینیک</StatusBadge>;
+                const dimensions = new Set(r.scopes.flatMap(scope => [
+                  scope.department_id ? "بخش" : "", scope.service_id ? "خدمت" : "", scope.provider_resource_id ? "درمانگر" : "",
+                ]).filter(Boolean));
+                return <StatusBadge tone="info">محدود · {[...dimensions].join("، ")}</StatusBadge>;
+              }},
               { key: "via", header: "از طریق نقش", cell: (r) => <span className="flex flex-wrap gap-1">{r.via_roles.map((code) => <StatusBadge key={code}>{roleNames.get(code) ?? code}</StatusBadge>)}</span> },
             ]}
           />

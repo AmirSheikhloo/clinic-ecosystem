@@ -83,6 +83,20 @@ class AccessService:
 
     # -- roles ---------------------------------------------------------------
 
+    async def _guard_delegation(self, actor: Actor, role_ids: list[UUID], codes: set[str] | None = None) -> None:
+        by_permission = {}
+        for target in await self._admin.delegated_role_scopes(tenant_id=actor.tenant_id,role_ids=role_ids):
+            code = target["permission_code"]
+            if codes is not None and code not in codes:
+                continue
+            if code not in by_permission:
+                by_permission[code] = await self._perms.permission_scopes(
+                    tenant_id=actor.tenant_id,principal_id=actor.account_id,permission_code=code,
+                )
+            if not self._perms.allows(by_permission[code],department_id=target["department_id"],
+                    service_id=target["service_id"],provider_resource_id=target["provider_resource_id"]):
+                raise _escalation({code})
+
     async def create_role(
         self, actor: Actor, granted: set[str], code: str, name: str, permissions: list[str]
     ) -> UUID:
@@ -146,6 +160,7 @@ class AccessService:
         if missing:
             raise _escalation(missing)
         if add or remove:
+            await self._guard_delegation(actor,[role_id],remove)
             await self._admin.replace_role_permissions(
                 tenant_id=actor.tenant_id, role_id=role_id, add=add, remove=remove,
                 now=datetime.now(timezone.utc),
@@ -160,6 +175,7 @@ class AccessService:
         role = await self._mutable_role(actor, role_id)
         if await self._admin.role_member_count(tenant_id=actor.tenant_id, role_id=role_id):
             raise Conflict("Role is still assigned to accounts", code="role_in_use")
+        await self._guard_delegation(actor,[role_id])
         await self._admin.delete_role(tenant_id=actor.tenant_id, role_id=role_id)
         await self._audit_entry(
             actor, "role.deleted", "tenant_role", role_id, {"role_code": role["role_code"]}
@@ -191,6 +207,7 @@ class AccessService:
             missing = rules.ungrantable(granted, touched)
             if missing:
                 raise _escalation(missing)
+            await self._guard_delegation(actor,sorted(add | remove))
             await self._admin.replace_account_roles(
                 tenant_id=actor.tenant_id, account_id=account_id, add=add, remove=remove,
                 now=datetime.now(timezone.utc),

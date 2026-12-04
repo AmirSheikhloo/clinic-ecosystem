@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import asyncpg
@@ -71,18 +71,47 @@ async def persist_identity_graph(
             for p in people.patients
         ],
     )
-    await copy_rows(
-        conn,
-        "staff_profiles",
-        [
-            "id", "tenant_id", "person_id", "staff_kind", "medical_council_code",
-            "is_active", "created_at_utc",
-        ],
-        [
-            (s.id, tenant_id, s.person_id, s.staff_kind, s.medical_council_code, s.is_active, now)
-            for s in staff.staff
-        ],
+    has_job_title = await conn.fetchval(
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='staff_profiles'
+            AND column_name='job_title'
+        )
+        """
     )
+    if has_job_title:
+        await copy_rows(
+            conn,
+            "staff_profiles",
+            [
+                "id", "tenant_id", "person_id", "staff_kind", "medical_council_code",
+                "is_active", "created_at_utc", "job_title",
+            ],
+            [
+                (
+                    s.id, tenant_id, s.person_id, s.staff_kind, s.medical_council_code,
+                    s.is_active, now, s.job_title,
+                )
+                for s in staff.staff
+            ],
+        )
+    else:
+        await copy_rows(
+            conn,
+            "staff_profiles",
+            [
+                "id", "tenant_id", "person_id", "staff_kind", "medical_council_code",
+                "is_active", "created_at_utc",
+            ],
+            [
+                (
+                    s.id, tenant_id, s.person_id, s.staff_kind, s.medical_council_code,
+                    s.is_active, now,
+                )
+                for s in staff.staff
+            ],
+        )
     pwd = hash_password(DEMO_RECV_PASSWORD)
     login_rows = []
     for staff_index, s in enumerate(staff.staff):
@@ -140,12 +169,12 @@ async def persist_catalog(
         ],
     )
     resource_rows = [
-        (r.id, tenant_id, r.resource_type, r.name, r.is_active, now) for r in catalog.rooms
+        (r.id, tenant_id, r.resource_type, r.name, r.is_active, now) for r in (catalog.rooms + catalog.devices)
     ]
     for s in staff.staff:
         if s.resource_id and s.resource_name:
             resource_rows.append(
-                (s.resource_id, tenant_id, "PRACTITIONER", s.resource_name, True, now)
+                (s.resource_id, tenant_id, "PRACTITIONER", s.resource_name, s.is_active, now)
             )
     await copy_rows(
         conn,
@@ -230,28 +259,49 @@ async def persist_appointments(
 ) -> None:
     appt_rows = []
     alloc_params = []
-    for i, a in enumerate(appts.appointments):
+    has_departments = any(a.department_id is not None for a in appts.appointments)
+    alloc_seq = 0
+    for a in appts.appointments:
+        updated_at = a.created_at
+        if has_departments:
+            if a.status == "NO_SHOW":
+                updated_at = a.end_utc
+            elif a.status == "CANCELLED":
+                updated_at = a.start_utc - timedelta(hours=2)
         appt_rows.append(
             (
                 a.id, tenant_id, a.patient_id, a.booker_person_id, a.note, a.service_id,
                 a.status, a.booking_channel, a.capacity_pool, a.start_utc, a.end_utc,
-                None, 1, a.created_at, a.created_at,
-            )
+                None, 1, a.created_at, updated_at,
+            ) + ((a.department_id,) if has_departments else ())
         )
-        alloc_params.append(
-            (
-                demo_uuid(targets.seed, "allocation", i),
-                tenant_id,
-                a.id,
-                a.resource_id,
-                a.booking_channel,
-                a.capacity_pool,
-                a.allocation_status,
-                a.start_utc,
-                a.end_utc,
-                a.created_at,
-            )
+        # Legacy profiles omit practitioner allocations on online bookings with a room.
+        add_practitioner = (
+            a.practitioner_resource_id is not None
+            and a.practitioner_resource_id != a.resource_id
+            and (has_departments or a.capacity_pool == "MANUAL" or a.resource_id is None)
         )
+        resources = [a.resource_id, a.device_resource_id]
+        if add_practitioner:
+            resources.append(a.practitioner_resource_id)
+        if not any(resources):
+            raise ValueError(f"demo appointment {a.id} has no resource allocation")
+        for resource_id in filter(None, resources):
+            alloc_params.append(
+                (
+                    demo_uuid(targets.seed, "allocation", alloc_seq),
+                    tenant_id,
+                    a.id,
+                    resource_id,
+                    a.booking_channel,
+                    a.capacity_pool,
+                    a.allocation_status,
+                    a.start_utc,
+                    a.end_utc,
+                    a.created_at,
+                )
+            )
+            alloc_seq += 1
     await copy_rows(
         conn,
         "appointments",
@@ -260,7 +310,7 @@ async def persist_appointments(
             "patient_booking_note", "service_id", "status", "booking_channel",
             "capacity_pool", "scheduled_start_at_utc", "scheduled_end_at_utc",
             "hold_expires_at_utc", "aggregate_version", "created_at_utc", "updated_at_utc",
-        ],
+        ] + (["department_id"] if has_departments else []),
         appt_rows,
     )
     for i in range(0, len(alloc_params), BATCH):

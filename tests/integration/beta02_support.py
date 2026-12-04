@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from clinic_ecosystem.infrastructure.auth.settings import load_auth_settings
+from clinic_ecosystem.infrastructure.ops_schema import apply_ops_schema
 from clinic_ecosystem.presentation.http.app import create_app
 from tests.integration.alembic_runner import upgrade_tenant_plane_async
 from tests.integration.beta02_seed import (
@@ -73,7 +74,7 @@ def _app_url(topology) -> str:
     return f"postgresql+asyncpg://{quote_plus('tp_app_login')}:{quote_plus(pwd)}@{ep.host}:{ep.port}/tenant_app"
 
 
-def make_ops_stack(plane_topology) -> Iterator[OpsStack]:
+def make_ops_stack(plane_topology, *, disposable_ops: bool = False) -> Iterator[OpsStack]:
     if not DOCKER_AVAILABLE:
         pytest.skip(SKIP_REASON)
 
@@ -81,6 +82,9 @@ def make_ops_stack(plane_topology) -> Iterator[OpsStack]:
         await upgrade_tenant_plane_async(plane_topology.cloud_tenant.sqlalchemy_async_url())
         conn = await asyncpg.connect(plane_topology.cloud_tenant.asyncpg_dsn())
         try:
+            if disposable_ops:
+                await conn.execute("SET ROLE db_migrator")
+                await apply_ops_schema(conn, explicit=True)
             return await seed_beta02_operations(conn)
         finally:
             await conn.close()

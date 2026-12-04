@@ -34,9 +34,11 @@ export function StaffFormDialog({ staff, canProvisionLogin, onClose, onSaved }: 
   const [failure, setFailure] = useState<ApiFail | null>(null);
   const idem = useIdempotencyKey();
 
+  const namesReady = Boolean(firstName.trim() && lastName.trim());
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !namesReady) return;
     setBusy(true);
     setFailure(null);
     const fields = {
@@ -110,7 +112,13 @@ export function StaffFormDialog({ staff, canProvisionLogin, onClose, onSaved }: 
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>انصراف</Button>
-          <Button type="submit" loading={busy} data-testid="staff-submit">
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={!namesReady}
+            title={!namesReady ? "نام و نام خانوادگی الزامی است" : undefined}
+            data-testid="staff-submit"
+          >
             {busy ? "در حال ذخیره…" : editing ? "ذخیره" : "ثبت عضو"}
           </Button>
         </div>

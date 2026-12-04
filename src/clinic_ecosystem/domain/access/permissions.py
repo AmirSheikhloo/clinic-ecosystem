@@ -46,8 +46,39 @@ APPOINTMENTS_RESCHEDULE = "BETA02_APPOINTMENTS_RESCHEDULE"
 APPOINTMENTS_CHECK_IN = "BETA02_APPOINTMENTS_CHECK_IN"
 APPOINTMENTS_COMPLETE = "BETA02_APPOINTMENTS_COMPLETE"
 APPOINTMENTS_MARK_NO_SHOW = "BETA02_APPOINTMENTS_MARK_NO_SHOW"
+APPOINTMENTS_CORRECT_STATUS = "BETA02_APPOINTMENTS_CORRECT_STATUS"
 
 AUDIT_VIEW = "BETA02_AUDIT_VIEW"
+
+# Task 34 / ACR-D0.11 provisional ops permissions (synthetic; non-production).
+FINANCE_INVOICE_VIEW = "BETA02_FINANCE_INVOICE_VIEW"
+FINANCE_INVOICE_DRAFT = "BETA02_FINANCE_INVOICE_DRAFT"
+FINANCE_INVOICE_POST = "BETA02_FINANCE_INVOICE_POST"
+FINANCE_RECEIPT_RECORD = "BETA02_FINANCE_RECEIPT_RECORD"
+FINANCE_REFUND = "BETA02_FINANCE_REFUND"
+FINANCE_DISCOUNT = "BETA02_FINANCE_DISCOUNT"
+FINANCE_ADJUSTMENT = "BETA02_FINANCE_ADJUSTMENT"
+FINANCE_SUMMARY = "BETA02_FINANCE_SUMMARY"
+PRACTITIONER_SHARE_CONFIGURE = "BETA02_PRACTITIONER_SHARE_CONFIGURE"
+PRACTITIONER_SHARE_REPORT = "BETA02_PRACTITIONER_SHARE_REPORT"
+PRACTITIONER_SHARE_VIEW_OWN = "BETA02_PRACTITIONER_SHARE_VIEW_OWN"
+PRACTITIONER_CLINICAL_VIEW = "BETA02_PRACTITIONER_CLINICAL_VIEW"
+PRACTITIONER_CLINICAL_WRITE = "BETA02_PRACTITIONER_CLINICAL_WRITE"
+WAITLIST_VIEW = "BETA02_WAITLIST_VIEW"
+WAITLIST_CONVERT = "BETA02_WAITLIST_CONVERT"
+WAITLIST_MANAGE = "BETA02_WAITLIST_MANAGE"
+INVENTORY_VIEW = "BETA02_INVENTORY_VIEW"
+INVENTORY_ADJUST = "BETA02_INVENTORY_ADJUST"
+DEPARTMENTS_VIEW = "BETA02_DEPARTMENTS_VIEW"
+DEPARTMENTS_MANAGE = "BETA02_DEPARTMENTS_MANAGE"
+WORKING_HOURS_MANAGE = "BETA02_WORKING_HOURS_MANAGE"
+ELIGIBILITY_MANAGE = "BETA02_ELIGIBILITY_MANAGE"
+ONLINE_CLOSURE_MANAGE = "BETA02_ONLINE_CLOSURE_MANAGE"
+CASHIER_SHIFT_MANAGE = "BETA02_CASHIER_SHIFT_MANAGE"
+HEAD_RECEPTIONIST = "BETA02_HEAD_RECEPTIONIST"
+# Task 34 R2 §9 — treatment courses / rolling recall (synthetic disposable).
+COURSES_VIEW = "BETA02_COURSES_VIEW"
+COURSES_MANAGE = "BETA02_COURSES_MANAGE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,10 +122,48 @@ _DEFS: tuple[PermissionDefinition, ...] = (
         APPOINTMENTS_MARK_NO_SHOW, "appointments", "ثبت عدم حضور", "Mark a confirmed appointment as no-show"
     ),
     PermissionDefinition(
+        APPOINTMENTS_CORRECT_STATUS,
+        "appointments",
+        "اصلاح وضعیت نوبت",
+        "Correct a mistaken outcome back to confirmed (distinct from cancel/complete/no-show)",
+    ),
+    PermissionDefinition(
         AUDIT_VIEW,
         "governance",
         "مشاهده گزارش حسابرسی",
         "List append-only audit_entries for supervisory review (no mutation)",
+    ),
+    PermissionDefinition(FINANCE_INVOICE_VIEW, "finance", "مشاهده صورتحساب", "View invoices and lines"),
+    PermissionDefinition(FINANCE_INVOICE_DRAFT, "finance", "پیش‌نویس صورتحساب", "Create draft invoices"),
+    PermissionDefinition(FINANCE_INVOICE_POST, "finance", "ثبت صورتحساب", "Post draft invoices"),
+    PermissionDefinition(FINANCE_RECEIPT_RECORD, "finance", "ثبت رسید پرداخت", "Record verified CASH/POS receipts"),
+    PermissionDefinition(FINANCE_REFUND, "finance", "استرداد", "Record partial/full refunds"),
+    PermissionDefinition(FINANCE_DISCOUNT, "finance", "تخفیف", "Apply draft discounts"),
+    PermissionDefinition(FINANCE_ADJUSTMENT, "finance", "تعدیل مالی", "Post-payment immutable adjustments"),
+    PermissionDefinition(FINANCE_SUMMARY, "finance", "خلاصه مالی", "Authorized financial dashboard summaries"),
+    PermissionDefinition(PRACTITIONER_SHARE_CONFIGURE, "finance", "تنظیم سهم درمانگران", "Configure versioned practitioner share rules"),
+    PermissionDefinition(PRACTITIONER_SHARE_REPORT, "finance", "گزارش سهم درمانگران", "Report recorded practitioner shares"),
+    PermissionDefinition(PRACTITIONER_SHARE_VIEW_OWN, "finance", "مشاهدهٔ سهم شخصی", "View recorded shares for the authenticated practitioner's profile"),
+    PermissionDefinition(PRACTITIONER_CLINICAL_VIEW, "courses", "مشاهدهٔ پروندهٔ مرتبط درمانگر", "View own assigned clinical encounters"),
+    PermissionDefinition(PRACTITIONER_CLINICAL_WRITE, "courses", "ثبت یادداشت و پیگیری درمانگر", "Append notes for assigned encounters"),
+    PermissionDefinition(WAITLIST_VIEW, "waitlist", "مشاهده لیست انتظار", "View physical wait and future waitlist"),
+    PermissionDefinition(WAITLIST_CONVERT, "waitlist", "تبدیل درخواست به نوبت", "Book from an open waitlist entry"),
+    PermissionDefinition(WAITLIST_MANAGE, "waitlist", "مدیریت لیست انتظار", "Create/update waitlist entries"),
+    PermissionDefinition(INVENTORY_VIEW, "inventory", "مشاهده انبار", "View inventory lots and movements"),
+    PermissionDefinition(INVENTORY_ADJUST, "inventory", "تعدیل انبار", "Consume/return/write-off/quarantine"),
+    PermissionDefinition(DEPARTMENTS_VIEW, "ops", "مشاهده بخش‌ها", "View departments"),
+    PermissionDefinition(DEPARTMENTS_MANAGE, "ops", "مدیریت بخش‌ها", "Manage departments and links"),
+    PermissionDefinition(WORKING_HOURS_MANAGE, "ops", "مدیریت ساعات کاری", "Manage clinic, department and practitioner working hours"),
+    PermissionDefinition(ELIGIBILITY_MANAGE, "ops", "صلاحیت خدمات", "Staff-to-service eligibility"),
+    PermissionDefinition(ONLINE_CLOSURE_MANAGE, "ops", "بستن ظرفیت آنلاین", "Temporary online closures"),
+    PermissionDefinition(CASHIER_SHIFT_MANAGE, "finance", "شیفت صندوق", "Open/configure cashier shifts"),
+    PermissionDefinition(HEAD_RECEPTIONIST, "ops", "سرپرست پذیرش", "Explicit head receptionist privileges"),
+    PermissionDefinition(COURSES_VIEW, "courses", "مشاهده دوره‌های درمان", "View patient treatment courses"),
+    PermissionDefinition(
+        COURSES_MANAGE,
+        "courses",
+        "مدیریت دوره‌های درمان",
+        "Enroll/complete/pause pay-per-session treatment courses (prepaid disabled)",
     ),
 )
 

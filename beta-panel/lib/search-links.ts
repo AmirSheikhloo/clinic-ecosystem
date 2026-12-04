@@ -1,4 +1,4 @@
-export type SearchKind = "patient" | "staff" | "service";
+export type SearchKind = "patient" | "staff" | "service" | "resource";
 
 export type SearchHit = { kind: SearchKind; id: string; title: string; subtitle: string | null };
 
@@ -6,6 +6,7 @@ export const SEARCH_KIND_LABEL: Record<SearchKind, string> = {
   patient: "بیمار",
   staff: "کارکنان",
   service: "خدمت",
+  resource: "منبع",
 };
 
 export const SEARCH_MIN_LENGTH = 2;
@@ -14,6 +15,7 @@ export const SEARCH_MIN_LENGTH = 2;
 export function searchHitHref(hit: SearchHit): string {
   if (hit.kind === "patient") return `/patients/${encodeURIComponent(hit.id)}`;
   if (hit.kind === "staff") return `/staff?q=${encodeURIComponent(hit.title)}`;
+  // Services and bookable resources share the catalog workspace filter.
   return `/catalog?q=${encodeURIComponent(hit.title)}`;
 }
 

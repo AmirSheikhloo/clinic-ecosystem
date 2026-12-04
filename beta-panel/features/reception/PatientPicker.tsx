@@ -43,16 +43,16 @@ function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () =
         <p className="truncate font-semibold text-[var(--ds-heading)]">
           {patient.first_name} {patient.last_name}
         </p>
-        <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">تاریخ تولد: {birthDateLabel(patient.birth_date)}</p>
+        {patient.person_id ? <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">تاریخ تولد: {birthDateLabel(patient.birth_date)}</p> : null}
       </div>
       <div className="flex items-center gap-1">
-        <Link
+        {patient.person_id ? <Link
           href={`/patients/${patient.patient_profile_id}`}
           className="ds-btn ds-btn-ghost ds-btn-sm"
           data-testid="selected-patient-profile"
         >
           پرونده
-        </Link>
+        </Link> : null}
         <Button variant="subtle" size="sm" icon="close" onClick={onClear} data-testid="selected-patient-clear">
           تغییر بیمار
         </Button>
@@ -162,9 +162,9 @@ export function PatientPicker({
                 <span className="block truncate font-medium">
                   {patient.first_name} {patient.last_name}
                 </span>
-                <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
+                {patient.person_id ? <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
                   تاریخ تولد: {birthDateLabel(patient.birth_date)}
-                </span>
+                </span> : null}
               </span>
               <span className="text-xs text-[var(--ds-primary)]">انتخاب</span>
             </li>

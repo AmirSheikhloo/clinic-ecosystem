@@ -73,7 +73,17 @@ export function PatientEditForm({ patient, canUpdate, onSaved, onStale }: Props)
           </div>
         )}
         {canUpdate ? (
-          <Button type="submit" loading={busy} data-testid="patient-save">
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={!firstName.trim() || !lastName.trim()}
+            title={
+              !firstName.trim() || !lastName.trim()
+                ? "نام و نام خانوادگی الزامی است"
+                : undefined
+            }
+            data-testid="patient-save"
+          >
             {busy ? "در حال ذخیره…" : "ذخیره تغییرات"}
           </Button>
         ) : (

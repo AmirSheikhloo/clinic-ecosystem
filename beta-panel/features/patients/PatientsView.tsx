@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { apiJson } from "@/lib/api";
+import { normalizePhoneInput } from "@/lib/phone";
 import { P } from "@/lib/permissions";
 import { PatientDirectory } from "./PatientDirectory";
 import { PatientRegisterForm, type IdentityType } from "./PatientRegisterForm";
@@ -22,9 +23,9 @@ type Registered = Pick<PatientRow, "patient_profile_id" | "first_name" | "last_n
 export function PatientsView() {
   const { status, can } = useSession();
   const toast = useToast();
-  const [registered, setRegistered] = useState<Registered | null>(null);
+  const router = useRouter();
   const params = useSearchParams();
-  const [formOpen, setFormOpen] = useState(() => params.get("register") === "1");
+  const [registered, setRegistered] = useState<Registered | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [birthDate, setBirthDate] = useState("");
@@ -35,6 +36,29 @@ export function PatientsView() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
+  const registerParam = params.get("register") === "1";
+  const [formOpen, setFormOpen] = useState(registerParam);
+  const [seenRegisterParam, setSeenRegisterParam] = useState(registerParam);
+  if (seenRegisterParam !== registerParam) {
+    setSeenRegisterParam(registerParam);
+    if (registerParam) {
+      setError(null);
+      setFormOpen(true);
+    } else if (!busy) {
+      setFormOpen(false);
+    }
+  }
+
+  function setRegisterOpen(open: boolean) {
+    if (busy && !open) return;
+    setError(null);
+    setFormOpen(open);
+    const next = new URLSearchParams(params.toString());
+    if (open) next.set("register", "1");
+    else next.delete("register");
+    const qs = next.toString();
+    router.replace(qs ? `/patients?${qs}` : "/patients");
+  }
 
   async function register(event: FormEvent) {
     event.preventDefault();
@@ -49,7 +73,7 @@ export function PatientsView() {
         birth_date: birthDate || null,
         identity_type: identityType,
         national_id: identityType === "EXCEPTION" ? null : nationalId.trim() || null,
-        phone: phone.trim() || null,
+        phone: normalizePhoneInput(phone) || null,
         identity_exception_reason: identityType === "EXCEPTION" ? identityExceptionReason.trim() || null : null,
       },
       fallbackMessage: "ثبت بیمار ناموفق بود",
@@ -69,7 +93,7 @@ export function PatientsView() {
     setPhone("");
     setIdentityType("IR_NATIONAL_ID");
     setIdentityExceptionReason("");
-    setFormOpen(false);
+    setRegisterOpen(false);
     setRefreshToken((value) => value + 1);
   }
 
@@ -84,7 +108,7 @@ export function PatientsView() {
         description="فهرست، جستجو، ثبت و پروندهٔ اداری بیماران. اطلاعات بالینی در این بخش نگهداری نمی‌شود."
         actions={
           can(P.patientsRegister) ? (
-            <Button icon="plus" onClick={() => { setError(null); setFormOpen(true); }} data-testid="patients-new">
+            <Button icon="plus" onClick={() => setRegisterOpen(true)} data-testid="patients-new">
               بیمار جدید
             </Button>
           ) : null
@@ -109,7 +133,7 @@ export function PatientsView() {
 
       {can(P.patientsSearch) ? <PatientDirectory refreshToken={refreshToken} /> : <AccessDenied what="مشاهدهٔ فهرست بیماران" />}
 
-      <Dialog open={formOpen} placement="drawer" title="ثبت بیمار جدید" description="اطلاعات هویتی اولیهٔ بیمار را وارد کنید." onClose={() => !busy && setFormOpen(false)} testId="patients-register-dialog">
+      <Dialog open={formOpen} placement="drawer" title="ثبت بیمار جدید" description="اطلاعات هویتی اولیهٔ بیمار را وارد کنید." onClose={() => setRegisterOpen(false)} testId="patients-register-dialog">
         {error ? <div className="mb-3"><Alert testId="patients-error">{error}</Alert></div> : null}
         <PatientRegisterForm
           firstName={firstName}
@@ -123,12 +147,12 @@ export function PatientsView() {
           onLastNameChange={setLastName}
           onBirthDateChange={setBirthDate}
           onNationalIdChange={setNationalId}
-          onPhoneChange={setPhone}
+          onPhoneChange={(value) => setPhone(normalizePhoneInput(value))}
           onIdentityTypeChange={setIdentityType}
           onIdentityExceptionReasonChange={setIdentityExceptionReason}
           busy={busy}
           onRegister={register}
-          onCancel={() => setFormOpen(false)}
+          onCancel={() => setRegisterOpen(false)}
         />
       </Dialog>
     </main>
