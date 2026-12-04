@@ -31,7 +31,7 @@ export function FinanceStatusContent({
         {menu ? <Icon name="chevronDown" size="sm" /> : null}
       </span>
       {balance ? (
-        <span className="ds-finance-outstanding" data-testid="dashboard-outstanding">
+        <span className="ds-finance-outstanding" data-testid="finance-cell-outstanding">
           مانده <bdi dir="ltr">{formatToman(outstandingIrr)}</bdi> تومان
         </span>
       ) : method ? <span className="ds-finance-method">{method}</span> : null}
