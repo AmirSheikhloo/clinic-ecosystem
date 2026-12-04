@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { SelectField } from "@/components/forms/SelectField";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Alert } from "@/components/feedback/Alert";
 import { apiJson } from "@/lib/api";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
@@ -42,9 +42,10 @@ export function ReceiptMethodEditor({receipt,disabled,onBusy,onChanged}: {
     {!open ? <Button variant="subtle" size="sm" disabled={disabled} onClick={()=>{setOpen(true);setError(null);}} data-testid="receipt-method-edit">اصلاح روش دریافت</Button> :
       <div className="space-y-2 rounded-lg border border-[var(--ds-border)] p-3">
         <p className="ds-hint">روش کل رسید اصلاح می‌شود؛ مبلغ و تخصیص‌ها ثابت می‌مانند.</p>
-        <SelectField label="روش صحیح دریافت" value={method} disabled={disabled} onChange={(e)=>setMethod(e.target.value as StaffPaymentMethod | "")} data-testid="receipt-method-target">
-          <option value="">انتخاب کنید</option>{STAFF_PAYMENT_METHODS.filter(m=>m!==receipt.payment_method).map(m=><option key={m} value={m}>{paymentMethodFa(m)}</option>)}
-        </SelectField>
+        <SelectMenu label="روش صحیح دریافت" value={method} disabled={disabled}
+          onChange={(value) => setMethod(value as StaffPaymentMethod)} testId="receipt-method-target"
+          options={STAFF_PAYMENT_METHODS.filter((value) => value !== receipt.payment_method)
+            .map((value) => ({ value, label: paymentMethodFa(value) }))} />
         <label className="block text-sm">دلیل اصلاح<input className="ds-input mt-1" maxLength={500} value={reason} disabled={disabled} onChange={(e)=>setReason(e.target.value)} data-testid="receipt-method-reason"/></label>
         {error ? <Alert testId="receipt-method-error">{error}</Alert> : null}
         <div className="ds-drawer-actions"><Button variant="primary" loading={saving} disabled={disabled || !method || !reason.trim()} onClick={()=>void submit()} data-testid="receipt-method-submit">ثبت اصلاح</Button><Button variant="cancel" disabled={disabled} onClick={()=>{setOpen(false);setError(null);setMethod("");setReason("");}}>انصراف</Button></div>

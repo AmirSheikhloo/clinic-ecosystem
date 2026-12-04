@@ -725,7 +725,7 @@ class SqlFinanceOps:
         if payment_method not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
             raise Conflict("Unsupported staff payment method", code="payment_method_unsupported")
         manual_card = payment_method == "MANUAL_CARD_TRANSFER"
-        if not manual_card and shift_id is None:
+        if shift_id is None:
             raise Conflict("Open cashier shift required", code="cashier_shift_required")
         if manual_card:
             ready = await self._session.execute(text("SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL AS ok"))
@@ -1056,7 +1056,7 @@ class SqlFinanceOps:
         if not appointment_ids:
             return {}
         rows = (await self._session.execute(text("""
-            SELECT a.id, a.department_id, a.service_id, ARRAY(
+            SELECT a.id, a.department_id, a.service_id, a.status, a.scheduled_start_at_utc, ARRAY(
                 SELECT ar.resource_id FROM appointment_resource_allocations ar
                 JOIN bookable_resources r ON r.tenant_id=ar.tenant_id AND r.id=ar.resource_id
                 WHERE ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id AND r.resource_type='PRACTITIONER'
@@ -1068,6 +1068,28 @@ class SqlFinanceOps:
         """), {"tenant_id": tenant_id, "patient_id": patient_id,
                 "appointment_ids": appointment_ids})).mappings().all()
         return {row["id"]: dict(row) for row in rows}
+
+    async def has_active_appointment_invoice(
+        self, *, tenant_id: UUID, appointment_ids: list[UUID],
+    ) -> bool:
+        if not appointment_ids:
+            return False
+        return bool(await self._session.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM invoice_lines l
+                JOIN invoice_documents d ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
+                WHERE l.tenant_id=:tenant AND l.appointment_id=ANY(:appointments)
+                    AND l.line_status='ACTIVE' AND d.status IN ('DRAFT','POSTED')
+            )
+        """), {"tenant": tenant_id, "appointments": appointment_ids}))
+
+    async def in_reception_group(self, *, tenant_id: UUID, appointment_id: UUID) -> bool:
+        return bool(await self._session.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM reception_group_appointments
+                WHERE tenant_id=:tenant AND appointment_id=:appointment
+            )
+        """), {"tenant": tenant_id, "appointment": appointment_id}))
 
     async def has_shared_checkout(self, *, tenant_id: UUID, appointment_ids: list[UUID]) -> bool:
         if not appointment_ids:

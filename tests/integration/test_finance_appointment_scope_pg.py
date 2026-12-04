@@ -80,6 +80,11 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             user_id,
             now,
         )
+        await conn.execute("""
+            INSERT INTO clinic_payment_instruments
+                (id,tenant_id,instrument_kind,instrument_label,external_reference,is_active,created_at_utc)
+            VALUES ($1,$2,'POS_TERMINAL','کارت‌خوان آزمایشی','synthetic-appointment-pos',TRUE,$3)
+        """, new_uuid7(), tenant_id, now)
         for appt_id, offset_min in ((appt_a, 60), (appt_b, 120), (appt_cancelled_empty, 180)):
             start = now + timedelta(minutes=offset_min)
             end = start + timedelta(minutes=30)
@@ -139,7 +144,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
                     "line_kind": "SERVICE",
                     "description": "خدمت الف",
                     "code": "SVC-A",
-                    "unit_price_irr": 100_000,
+                    "unit_price_irr": 380_000,
                     "appointment_id": appt_a,
                     "service_id": service_id,
                 },
@@ -168,13 +173,13 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
         await finance.record_cash_or_pos_receipt(
             tenant_id=tenant_id,
             patient_id=patient_id,
-            amount_irr=100_000,
-            payment_method="CASH",
+            amount_irr=380_000,
+            payment_method="POS",
             department_id=dept_id,
             shift_id=shift_id,
             user_id=user_id,
             invoice_id=invoice_id,
-            allocations=[{"invoice_line_id": line_a["id"], "amount_irr": 100_000}],
+            allocations=[{"invoice_line_id": line_a["id"], "amount_irr": 380_000}],
             now=now,
         )
         await session.commit()
@@ -216,16 +221,22 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
         await finance.quick_refund_for_appointment(
             tenant_id=tenant_id, appointment_id=appt_a, patient_id=patient_id,
             user_id=user_id, reason_code="PATIENT_REQUEST", note=None, now=now,
-            amount_irr=30_000,
+            amount_irr=100_000,
         )
         partial = await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_a)
         assert partial is not None
-        assert partial["allocated_total"] == 70_000
-        assert partial["outstanding"] == 30_000
+        assert partial["financial_status"] == "PARTIAL_REFUND"
+        assert partial["received_attributed_total"] == 380_000
+        assert partial["refunded_total"] == 100_000
+        assert partial["received_attributed_total"] - partial["refunded_total"] == 280_000
+        assert partial["allocated_total"] == 280_000
+        assert partial["pending_refund_irr"] == 0
+        assert partial["payment_method"] == "POS"
+        assert partial["outstanding"] == 100_000
         partial_lines = await finance.appointment_line_outstandings(
             tenant_id=tenant_id, appointment_id=appt_a,
         )
-        assert sum(line["outstanding"] for line in partial_lines) == 30_000
+        assert sum(line["outstanding"] for line in partial_lines) == 100_000
 
         refunded = await finance.quick_refund_for_appointment(
             tenant_id=tenant_id,
@@ -236,7 +247,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             note=None,
             now=now,
         )
-        assert int(refunded["amount_irr"]) == 70_000
+        assert int(refunded["amount_irr"]) == 280_000
         await session.commit()
         await session.execute(
             text("SELECT set_config('app.current_tenant_id', :t, true)"),
@@ -251,7 +262,7 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             tenant_id=tenant_id, appointment_id=appt_a
         )
         assert bal_a_after is not None
-        assert bal_a_after["outstanding"] == 100_000
+        assert bal_a_after["outstanding"] == 380_000
         assert bal_a_after["allocated_total"] == 0
 
         manual_id = await finance.record_cash_or_pos_receipt(

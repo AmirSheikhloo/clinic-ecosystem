@@ -8,6 +8,8 @@ describe("exact rial/toman presentation",()=>{
     assert.equal(formatToman(490001),"49,000.1");
     assert.equal(formatToman(-1),"-0.1");
     assert.equal(formatToman(Number.MAX_SAFE_INTEGER),"900,719,925,474,099.1");
+    assert.equal(formatToman("900719925474099311"),"90,071,992,547,409,931.1");
+    assert.equal(formatToman(BigInt(-1)), "-0.1");
   });
   it("parses grouped Latin and Persian input exactly",()=>{
     assert.deepEqual(parseTomanInput("۴۹٬۰۰۰٫۱"),{irr:490001,text:"49,000.1"});

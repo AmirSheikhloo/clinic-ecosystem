@@ -6,6 +6,7 @@ import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Button } from "@/components/ui/Button";
 import { buildQuery } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
+import { formatToman } from "@/lib/format/money";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useFullReportExport } from "./use-full-report-export";
 
@@ -21,7 +22,7 @@ const rowOutput = (row:Receivable) => [
   row.invoice_number,formatJalaliDateTime(row.posted_at_utc),row.department_name??"عمومی یا چندبخشی",
   String(row.age_days),row.outstanding_irr,
 ];
-const amount = (irr:string) => BigInt(irr).toLocaleString("en-US");
+
 
 export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;refresh:number;initialOpen:boolean}) {
   const [open,setOpen] = useState(initialOpen);
@@ -53,15 +54,15 @@ export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;
       {query.error || fullExport.error ? <Alert>{query.error?.message ?? fullExport.error}</Alert> : null}
       {!cutoff ? <p className="ds-hint">بازهٔ مالی معتبر را انتخاب کنید.</p> : null}
       {report ? <>
-        <p className="text-sm">ماندهٔ {report.total} صورتحساب <bdi>{amount(report.outstanding_irr)}</bdi> ریال
-          {age==="0" ? <> · بدهی 30 روز به بالا <bdi>{amount(report.aged_30_irr)}</bdi> ریال</> : null}
+        <p className="text-sm">ماندهٔ {report.total} صورتحساب <bdi dir="ltr">{formatToman(report.outstanding_irr)}</bdi> تومان
+          {age==="0" ? <> · بدهی 30 روز به بالا <bdi dir="ltr">{formatToman(report.aged_30_irr)}</bdi> تومان</> : null}
         </p>
         {report.items.length ? <>
           <div className="overflow-x-auto"><table className="w-full text-start text-sm">
-            <thead><tr>{headings.map(label=><th className="p-2 text-start" key={label}>{label}</th>)}</tr></thead>
+            <thead><tr>{headings.map((label, index)=><th className="p-2 text-start" key={label}>{index === 4 ? "مانده (تومان)" : label}</th>)}</tr></thead>
             <tbody>{report.items.map(row=><tr className="border-t border-[var(--ds-border)]" key={row.id}>
               {rowOutput(row).map((value,index)=><td key={index} className="p-2">
-                {index===4 ? <bdi>{amount(value)}</bdi> : value}
+                {index===4 ? <bdi dir="ltr">{formatToman(value)}</bdi> : value}
               </td>)}
             </tr>)}</tbody>
           </table></div>

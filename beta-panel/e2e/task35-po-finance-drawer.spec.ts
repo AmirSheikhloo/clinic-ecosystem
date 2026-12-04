@@ -109,7 +109,8 @@ test("manual card transfer records a real receipt from the dashboard", async ({p
   await page.getByTestId("finance-quick-MORE").click();
   const editor = page.getByTestId("receipt-method-editor").first();
   await editor.getByTestId("receipt-method-edit").click();
-  await editor.getByTestId("receipt-method-target").selectOption("CASH");
+  await editor.getByTestId("receipt-method-target").getByRole("button").click();
+  await page.getByTestId("receipt-method-target-panel").getByRole("option", { name: "نقدی", exact: true }).click();
   await editor.getByTestId("receipt-method-reason").fill("اصلاح روش دریافت آزمایشی");
   await editor.getByTestId("receipt-method-submit").click();
   await expect(editor).toContainText("اصلاح شماره 1");

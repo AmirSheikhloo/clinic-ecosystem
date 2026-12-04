@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { bff, loginAs, receptionistCreds } from "./ops-helpers";
+import { bff, credsFromEnv, loginAs, receptionistCreds } from "./ops-helpers";
 
 async function seededAppointment(id: string) {
   const file = path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "demo_dataset_manifest.json");
@@ -45,26 +45,42 @@ test("actual 750,000 IRR receipt reconciles through dashboard, invoice and drawe
   });
   const drawer = await openFinancialDrawer(page,"FIN-12");
   for (const [label, amount] of Object.entries({
-    received:"75,000", refunded:"5,700", "net-received":"69,300", allocated:"0",
-    outstanding:"75,000", pending:"69,300",
+    refunded:"5,700", outstanding:"75,000", pending:"69,300",
   })) {
     await expect(drawer.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
+  }
+  const accounting = drawer.getByTestId("finance-drawer-accounting");
+  await expect(accounting).not.toHaveAttribute("open", "");
+  for (const [label, amount] of Object.entries({ received:"75,000", "net-received":"69,300", allocated:"0" })) {
+    await expect(accounting.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
   }
   await expect(drawer.getByTestId("finance-drawer-refund")).toHaveText("ثبت بازپرداخت باقی‌مانده");
   await drawer.getByTestId("finance-drawer-pending").scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath("after-refund-reconciliation.png")});
+  await accounting.locator("summary").click();
+  await expect(accounting.getByTestId("finance-drawer-net-received")).toBeVisible();
+  await page.screenshot({path:info.outputPath("advanced-accounting.png")});
+  await expect(drawer.getByTestId("finance-timeline-amount").filter({hasText:"-5,700"})).toBeVisible();
+  await drawer.getByTestId("finance-drawer-payments").scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("transaction-timeline.png")});
 });
 
 test("refund presentation distinguishes full, partial and a no-charge service", async ({ page }, info) => {
   await loginAs(page,receptionistCreds());
   for (const [id,label,shot] of [
     ["FIN-07","بازپرداخت جزئی","partial-refund"],
+    ["FIN-03","پرداخت‌شده","paid"],
+    ["FIN-01","پرداخت ناقص","partially-paid"],
     ["FIN-13","بازپرداخت کامل","full-refund"],
     ["FIN-14","بدون هزینه","no-charge"],
   ]) {
     const drawer = await openFinancialDrawer(page,id);
     await expect(drawer.getByTestId("finance-drawer-status")).toHaveText(label);
-    if (id === "FIN-13") await expect(drawer.getByTestId("finance-drawer-net-received")).toHaveText("0 تومان");
+    if (id === "FIN-13") {
+      await expect(drawer.getByTestId("finance-drawer-pending")).toHaveText("0 تومان");
+      await expect(drawer.getByTestId("finance-drawer-net-received")).toHaveText("0 تومان");
+    }
+    if (id === "FIN-14") await expect(drawer.getByTestId("finance-drawer-payments")).toHaveCount(0);
     await drawer.getByTestId("finance-drawer-status").scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath(`${shot}.png`)});
   }
@@ -78,7 +94,7 @@ test.describe("financial warning input modes", () => {
     await page.goto("/dashboard");
     const schedule = page.getByTestId("today-schedule");
     await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
-    await page.getByRole("option", {name:"50",exact:true}).click();
+    await page.getByRole("option", {name:"50",exact:true}).click({ timeout: 8000 });
     const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
     const warning = row.getByTestId("finance-review-warn");
     const quick = row.getByTestId("dashboard-open-finance");
@@ -132,7 +148,7 @@ test.describe("compact UNKNOWN finance badge", () => {
     }).filter({ has: page.getByTestId("finance-review-warn") }).first();
     const size = page.getByTestId("dashboard-day-page-size-select");
     await size.getByRole("button").click();
-    await page.getByRole("option", { name: "50", exact: true }).click();
+    await page.getByRole("option", { name: "50", exact: true }).click({ timeout: 8000 });
     const cell = row.getByTestId("finance-status-cell");
     const badge = cell.locator(".ds-finance-status-label");
     const warning = badge.getByTestId("finance-review-warn");
@@ -173,4 +189,44 @@ test.describe("compact UNKNOWN finance badge", () => {
     await expect(listRow.locator(".ds-finance-status-label").getByTestId("finance-review-warn")).toBeVisible();
     await expect(listRow.getByTestId("finance-review-warn")).toHaveCount(1);
   });
+});
+
+
+test("a missing draft is resolved once for a future appointment, while historical prices stay protected", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const historical = await openFinancialDrawer(page, "FIN-UNKNOWN");
+  await expect(historical.getByText("مبلغ مورد توافق", { exact: false })).toBeVisible();
+  await expect(historical.getByTestId("finance-drawer-create-draft")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("historical-missing-invoice.png") });
+
+  const entry = await seededAppointment("FIN-FUTURE-DRAFT");
+  const drawer = await openFinancialDrawer(page, "FIN-FUTURE-DRAFT");
+  const create = drawer.getByTestId("finance-drawer-create-draft");
+  await expect(create).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("future-invoice-quote.png") });
+  const creation = page.waitForResponse((response) => response.url().endsWith(`/finance/appointments/${entry.appointment}/draft`));
+  await create.click();
+  const created = await creation;
+  expect(created.ok()).toBe(true);
+  const invoice = await created.json() as { id: string };
+  const draftHeaders = await created.request().allHeaders();
+  const draftBody = created.request().postDataJSON();
+  const path = `/api/v1/finance/appointments/${entry.appointment}/draft`;
+  const replay = await bff(page, "POST", path, { body: draftBody, headers: { "idempotency-key": draftHeaders["idempotency-key"] } });
+  expect(replay.body).toMatchObject({ id: invoice.id, replayed: true });
+  const duplicate = await bff(page, "POST", path, { body: draftBody, headers: { "idempotency-key": "duplicate-draft-" + entry.appointment } });
+  expect(duplicate.status).toBe(409);
+
+  await expect(drawer.getByTestId("finance-drawer-pay-card-transfer")).toHaveCount(0);
+  await drawer.getByTestId("finance-drawer-post").click();
+  const payment = drawer.getByTestId("finance-drawer-pay-card-transfer");
+  await expect(payment).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("future-invoice-posted.png") });
+  await payment.click();
+  await expect(drawer.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
+  await expect(drawer.getByTestId("finance-drawer-outstanding")).toHaveText("0 تومان");
+  await expect(drawer.getByTestId("toast-item").filter({ hasText: "ثبت شد" }).last()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("finance-drawer-payment-toast.png") });
+  const read = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
+  expect(read.body?.items).toEqual([expect.objectContaining({ id: invoice.id, status: "POSTED", outstanding: 0 })]);
 });

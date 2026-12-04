@@ -1849,6 +1849,310 @@ async def create_adjustment(
     return out
 
 
+class AppointmentInvoiceDraftIn(BaseModel):
+    patient_id: UUID
+    expected_price_irr: int = Field(ge=0)
+
+
+async def _standalone_invoice_quote(
+    principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
+) -> dict:
+    grants = await load_granted(principal, uow)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
+        require(grants, permission)
+    tenant = principal.claims.tenant_id
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    rows = await finance.booked_charge_context(
+        tenant_id=tenant, patient_id=patient_id, appointment_ids=[appointment_id],
+    )
+    row = rows.get(appointment_id)
+    if row is None:
+        raise NotFound("Appointment not found", code="appointment_not_found")
+    line = DeskCheckoutLineIn(service_id=row["service_id"], appointment_id=appointment_id)
+    department = row["department_id"] or await finance.default_department(tenant_id=tenant)
+    view_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    _require_charge_line_scope(view_scopes, department, line, rows)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_DRAFT):
+        _require_charge_line_scope(await load_scopes(principal, uow, permission), department, line, rows)
+    # A restricted read cannot establish the absence of a document that spans other scopes.
+    if not SqlPermissionService(uow.session).is_unrestricted(view_scopes):
+        return {"state": "REFER_TO_FINANCE"}
+
+    # Existing invoices must be resolved through the scoped invoice read. Do not return
+    # their identity (or the reason for their absence from that read) from this endpoint.
+    if await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=[appointment_id]):
+        return {"state": "REFER_TO_FINANCE"}
+    if row["status"] == "CANCELLED":
+        return {"state": "CANCELLED"}
+    if row["status"] != "CONFIRMED" or row["scheduled_start_at_utc"] <= datetime.now(timezone.utc):
+        return {"state": "HISTORICAL_PRICE_REQUIRED"}
+    if await finance.in_reception_group(tenant_id=tenant, appointment_id=appointment_id):
+        return {"state": "RECEPTION_GROUP"}
+    service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=row["service_id"])
+    if service is None or not service.is_active or service.default_price_irr is None:
+        return {"state": "TARIFF_UNAVAILABLE"}
+    return {"state": "AVAILABLE", "price_irr": int(service.default_price_irr), "service_id": row["service_id"]}
+
+
+@router.get("/appointments/{appointment_id}/draft-quote")
+async def appointment_draft_quote(
+    principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
+) -> dict:
+    return await _standalone_invoice_quote(principal, uow, appointment_id, patient_id)
+
+
+@router.post("/appointments/{appointment_id}/draft")
+async def draft_appointment_invoice(
+    principal: Principal, uow: Uow, appointment_id: UUID, body: AppointmentInvoiceDraftIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+
+    async def _action() -> dict:
+        quote = await _standalone_invoice_quote(principal, uow, appointment_id, body.patient_id)
+        if quote["state"] != "AVAILABLE":
+            raise Conflict("Appointment cannot be invoiced from this workflow", code="appointment_invoice_unavailable")
+        if quote["price_irr"] != body.expected_price_irr:
+            raise Conflict("Service tariff has changed", code="price_mismatch")
+        # The appointment row remains locked through pricing, draft creation and audit.
+        return await _create_checkout_invoice(
+            principal, uow, DeskCheckoutIn(
+                patient_id=body.patient_id, post=False,
+                lines=[DeskCheckoutLineIn(
+                    service_id=quote["service_id"], appointment_id=appointment_id,
+                    unit_price_irr=body.expected_price_irr,
+                )],
+            ), key,
+        )
+
+    grants = await load_granted(principal, uow)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
+        require(grants, permission)
+    result, replayed = await run_idempotent(
+        uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
+        scope="finance.appointment_invoice_draft", key=key,
+        request_payload={"appointment_id": str(appointment_id), **body.model_dump(mode="json")}, action=_action,
+    )
+    return {**result, "replayed": replayed}
+
+
+async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: str) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_DRAFT)
+    if body.post:
+        require(granted, perm.FINANCE_INVOICE_POST)
+    if body.payment_method is not None:
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        if body.payment_amount_irr is None or body.payment_amount_irr <= 0:
+            raise ValidationFailed(
+                "payment_amount_irr required", code="missing_payment_amount"
+            )
+    has_fixed = any(int(ln.discount_amount or 0) > 0 for ln in body.lines)
+    has_bps = any(ln.discount_percent_bps for ln in body.lines)
+    if has_fixed or has_bps:
+        require(granted, perm.FINANCE_DISCOUNT)
+    if has_fixed and has_bps:
+        raise ValidationFailed(
+            "Cannot combine FIXED_IRR and PERCENT_BPS discounts on one checkout",
+            code="discount_types_combined",
+        )
+
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    catalog = SqlServicesCatalogRepository(uow.session)
+    now = datetime.now(timezone.utc)
+    tenant = principal.claims.tenant_id
+    dept, contexts, shared = await _booked_charge_scope(finance, tenant, body.patient_id, body.lines, allow_shared=True)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
+    receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
+    post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
+    discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
+    group = None
+    if shared:
+        for operation_scopes in (scopes, receipt_scopes, post_scopes, discount_scopes):
+            if operation_scopes is not None:
+                require_object_scope(operation_scopes)
+        group = await finance.require_shared_checkout_group(
+            tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
+        )
+    draft_lines = []
+    for ln in body.lines:
+        svc = await catalog.get_by_id(
+            tenant_id=principal.claims.tenant_id, service_id=ln.service_id
+        )
+        if svc is None or not svc.is_active:
+            raise NotFound("Service not found", code="service_not_found")
+        _require_charge_line_scope(scopes, dept, ln, contexts)
+        for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
+            if required_scopes is not None:
+                _require_charge_line_scope(required_scopes, dept, ln, contexts)
+        server_price = int(svc.default_price_irr)
+        if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
+            raise ValidationFailed(
+                "Client price does not match server tariff",
+                code="price_mismatch",
+                extra={
+                    "service_id": str(ln.service_id),
+                    "server_price_irr": server_price,
+                    "client_price_irr": ln.unit_price_irr,
+                },
+            )
+        if ln.appointment_id is None:
+            reason = (ln.charge_without_service_reason or "").strip()
+            if not reason:
+                raise ValidationFailed(
+                    "SERVICE lines need appointment_id or explicit charge_without_service_reason",
+                    code="missing_charge_authority",
+                    extra={"service_id": str(ln.service_id)},
+                )
+        else:
+            reason = None
+        discount = int(ln.discount_amount or 0)
+        if ln.discount_percent_bps:
+            discount = (server_price * int(ln.discount_percent_bps)) // 10_000
+        if discount > server_price:
+            raise ValidationFailed(
+                "Discount exceeds line gross",
+                code="discount_exceeds_gross",
+                extra={
+                    "service_id": str(ln.service_id),
+                    "gross_irr": server_price,
+                    "discount_irr": discount,
+                },
+            )
+        draft_lines.append(
+            {
+                "line_kind": "SERVICE",
+                "description": svc.service_name[:200],
+                "code": (svc.service_code or str(svc.id)[:8])[:64],
+                "unit_price_irr": server_price,
+                "quantity_scaled": 1,
+                "quantity_scale": 0,
+                "unit_code": "EA",
+                "discount_amount": discount,
+                "service_id": ln.service_id,
+                "appointment_id": ln.appointment_id,
+                "department_id": contexts[ln.appointment_id]["department_id"] if group else dept,
+                "charge_without_service_reason": reason,
+            }
+        )
+    if not shared and await finance.has_shared_checkout(tenant_id=tenant, appointment_ids=list(contexts)):
+        raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
+    if not shared and await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=list(contexts)):
+        raise Conflict("Appointment already has an active invoice", code="appointment_already_invoiced")
+    invoice_id = await finance.create_draft_invoice(
+        tenant_id=principal.claims.tenant_id,
+        patient_id=body.patient_id,
+        department_id=dept,
+        reception_group_id=group,
+        lines=draft_lines,
+        now=now,
+    )
+    invoice_number = None
+    receipt_id = None
+    received_irr = 0
+    applied_irr = 0
+    unapplied_credit_irr = 0
+    if body.post:
+        invoice_number = await finance.post_invoice(
+            tenant_id=principal.claims.tenant_id,
+            invoice_id=invoice_id,
+            user_id=principal.account.id,
+            now=now,
+            expected_version=1,
+        )
+        if body.payment_method and body.payment_amount_irr:
+            lines = await finance.list_lines(
+                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+            )
+            active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
+            if not active:
+                raise Conflict("Posted invoice has no lines", code="empty_invoice")
+            bal = await finance.invoice_balance(
+                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+            )
+            outstanding = int(bal["outstanding"])
+            received_irr = int(body.payment_amount_irr)
+            if received_irr > outstanding and not body.accept_unapplied_credit:
+                raise ValidationFailed(
+                    "Payment exceeds outstanding; set accept_unapplied_credit",
+                    code="payment_exceeds_outstanding",
+                    extra={
+                        "outstanding_irr": outstanding,
+                        "payment_amount_irr": received_irr,
+                    },
+                )
+            applied_irr = min(received_irr, outstanding)
+            unapplied_credit_irr = received_irr - applied_irr
+            if applied_irr <= 0 and received_irr > 0:
+                raise ValidationFailed("Nothing outstanding to pay", code="nothing_due")
+            allocations = []
+            remaining = applied_irr
+            for ln in active:
+                if remaining <= 0:
+                    break
+                slice_amt = min(remaining, int(ln["patient_payable_amount"]))
+                if slice_amt <= 0:
+                    continue
+                allocations.append(
+                    {"invoice_line_id": ln["id"], "amount_irr": slice_amt}
+                )
+                remaining -= slice_amt
+            if applied_irr > 0 and not allocations:
+                raise ValidationFailed("Could not allocate payment", code="alloc_failed")
+            shift = await finance.current_shift(
+                tenant_id=principal.claims.tenant_id, department_id=dept,
+                required=group is not None and body.payment_method in {"CASH", "POS"},
+            )
+            # Receipt records the full amount received; allocations cover applied only.
+            # Unapplied remainder is patient credit (allocations < receipt amount).
+            receipt_id = await finance.record_cash_or_pos_receipt(
+                tenant_id=principal.claims.tenant_id,
+                patient_id=body.patient_id,
+                amount_irr=received_irr,
+                payment_method=body.payment_method,
+                department_id=dept,
+                shift_id=shift,
+                user_id=principal.account.id,
+                invoice_id=invoice_id,
+                allocations=allocations,
+                now=now,
+            )
+
+    await SqlAuditStore(uow.session).append(
+        tenant_id=principal.claims.tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.desk_checkout",
+        target_type="invoice",
+        target_id=invoice_id,
+        details={
+            "posted": body.post,
+            "payment_method": body.payment_method,
+            "line_count": len(body.lines),
+            "reception_group_id": str(group) if group else None,
+            "received_irr": received_irr,
+            "applied_irr": applied_irr,
+            "unapplied_credit_irr": unapplied_credit_irr,
+        },
+    )
+    bal = await finance.invoice_balance(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    return {
+        "id": str(invoice_id),
+        "invoice_number": invoice_number,
+        "status": "POSTED" if body.post else "DRAFT",
+        "receipt_id": str(receipt_id) if receipt_id else None,
+        "received_irr": received_irr,
+        "applied_irr": applied_irr,
+        "unapplied_credit_irr": unapplied_credit_irr,
+        "replayed": False,
+        **bal,
+    }
+
+
 @router.post("/desk-checkout")
 async def desk_checkout(
     principal: Principal,
@@ -1860,217 +2164,7 @@ async def desk_checkout(
     key = validate_key(idempotency_key)
 
     async def _action() -> dict:
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_INVOICE_DRAFT)
-        if body.post:
-            require(granted, perm.FINANCE_INVOICE_POST)
-        if body.payment_method is not None:
-            require(granted, perm.FINANCE_RECEIPT_RECORD)
-            if body.payment_amount_irr is None or body.payment_amount_irr <= 0:
-                raise ValidationFailed(
-                    "payment_amount_irr required", code="missing_payment_amount"
-                )
-        has_fixed = any(int(ln.discount_amount or 0) > 0 for ln in body.lines)
-        has_bps = any(ln.discount_percent_bps for ln in body.lines)
-        if has_fixed or has_bps:
-            require(granted, perm.FINANCE_DISCOUNT)
-        if has_fixed and has_bps:
-            raise ValidationFailed(
-                "Cannot combine FIXED_IRR and PERCENT_BPS discounts on one checkout",
-                code="discount_types_combined",
-            )
-
-        finance = SqlFinanceOps(uow.session)
-        await _require_ops(finance)
-        catalog = SqlServicesCatalogRepository(uow.session)
-        now = datetime.now(timezone.utc)
-        tenant = principal.claims.tenant_id
-        dept, contexts, shared = await _booked_charge_scope(finance, tenant, body.patient_id, body.lines, allow_shared=True)
-        scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
-        receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
-        post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
-        discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
-        group = None
-        if shared:
-            for operation_scopes in (scopes, receipt_scopes, post_scopes, discount_scopes):
-                if operation_scopes is not None:
-                    require_object_scope(operation_scopes)
-            group = await finance.require_shared_checkout_group(
-                tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
-            )
-        draft_lines = []
-        for ln in body.lines:
-            svc = await catalog.get_by_id(
-                tenant_id=principal.claims.tenant_id, service_id=ln.service_id
-            )
-            if svc is None or not svc.is_active:
-                raise NotFound("Service not found", code="service_not_found")
-            _require_charge_line_scope(scopes, dept, ln, contexts)
-            for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
-                if required_scopes is not None:
-                    _require_charge_line_scope(required_scopes, dept, ln, contexts)
-            server_price = int(svc.default_price_irr)
-            if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
-                raise ValidationFailed(
-                    "Client price does not match server tariff",
-                    code="price_mismatch",
-                    extra={
-                        "service_id": str(ln.service_id),
-                        "server_price_irr": server_price,
-                        "client_price_irr": ln.unit_price_irr,
-                    },
-                )
-            if ln.appointment_id is None:
-                reason = (ln.charge_without_service_reason or "").strip()
-                if not reason:
-                    raise ValidationFailed(
-                        "SERVICE lines need appointment_id or explicit charge_without_service_reason",
-                        code="missing_charge_authority",
-                        extra={"service_id": str(ln.service_id)},
-                    )
-            else:
-                reason = None
-            discount = int(ln.discount_amount or 0)
-            if ln.discount_percent_bps:
-                discount = (server_price * int(ln.discount_percent_bps)) // 10_000
-            if discount > server_price:
-                raise ValidationFailed(
-                    "Discount exceeds line gross",
-                    code="discount_exceeds_gross",
-                    extra={
-                        "service_id": str(ln.service_id),
-                        "gross_irr": server_price,
-                        "discount_irr": discount,
-                    },
-                )
-            draft_lines.append(
-                {
-                    "line_kind": "SERVICE",
-                    "description": svc.service_name[:200],
-                    "code": (svc.service_code or str(svc.id)[:8])[:64],
-                    "unit_price_irr": server_price,
-                    "quantity_scaled": 1,
-                    "quantity_scale": 0,
-                    "unit_code": "EA",
-                    "discount_amount": discount,
-                    "service_id": ln.service_id,
-                    "appointment_id": ln.appointment_id,
-                    "department_id": contexts[ln.appointment_id]["department_id"] if group else dept,
-                    "charge_without_service_reason": reason,
-                }
-            )
-        if not shared and await finance.has_shared_checkout(tenant_id=tenant, appointment_ids=list(contexts)):
-            raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
-        invoice_id = await finance.create_draft_invoice(
-            tenant_id=principal.claims.tenant_id,
-            patient_id=body.patient_id,
-            department_id=dept,
-            reception_group_id=group,
-            lines=draft_lines,
-            now=now,
-        )
-        invoice_number = None
-        receipt_id = None
-        received_irr = 0
-        applied_irr = 0
-        unapplied_credit_irr = 0
-        if body.post:
-            invoice_number = await finance.post_invoice(
-                tenant_id=principal.claims.tenant_id,
-                invoice_id=invoice_id,
-                user_id=principal.account.id,
-                now=now,
-                expected_version=1,
-            )
-            if body.payment_method and body.payment_amount_irr:
-                lines = await finance.list_lines(
-                    tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
-                )
-                active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
-                if not active:
-                    raise Conflict("Posted invoice has no lines", code="empty_invoice")
-                bal = await finance.invoice_balance(
-                    tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
-                )
-                outstanding = int(bal["outstanding"])
-                received_irr = int(body.payment_amount_irr)
-                if received_irr > outstanding and not body.accept_unapplied_credit:
-                    raise ValidationFailed(
-                        "Payment exceeds outstanding; set accept_unapplied_credit",
-                        code="payment_exceeds_outstanding",
-                        extra={
-                            "outstanding_irr": outstanding,
-                            "payment_amount_irr": received_irr,
-                        },
-                    )
-                applied_irr = min(received_irr, outstanding)
-                unapplied_credit_irr = received_irr - applied_irr
-                if applied_irr <= 0 and received_irr > 0:
-                    raise ValidationFailed("Nothing outstanding to pay", code="nothing_due")
-                allocations = []
-                remaining = applied_irr
-                for ln in active:
-                    if remaining <= 0:
-                        break
-                    slice_amt = min(remaining, int(ln["patient_payable_amount"]))
-                    if slice_amt <= 0:
-                        continue
-                    allocations.append(
-                        {"invoice_line_id": ln["id"], "amount_irr": slice_amt}
-                    )
-                    remaining -= slice_amt
-                if applied_irr > 0 and not allocations:
-                    raise ValidationFailed("Could not allocate payment", code="alloc_failed")
-                shift = await finance.current_shift(
-                    tenant_id=principal.claims.tenant_id, department_id=dept,
-                    required=group is not None and body.payment_method in {"CASH", "POS"},
-                )
-                # Receipt records the full amount received; allocations cover applied only.
-                # Unapplied remainder is patient credit (allocations < receipt amount).
-                receipt_id = await finance.record_cash_or_pos_receipt(
-                    tenant_id=principal.claims.tenant_id,
-                    patient_id=body.patient_id,
-                    amount_irr=received_irr,
-                    payment_method=body.payment_method,
-                    department_id=dept,
-                    shift_id=shift,
-                    user_id=principal.account.id,
-                    invoice_id=invoice_id,
-                    allocations=allocations,
-                    now=now,
-                )
-
-        await SqlAuditStore(uow.session).append(
-            tenant_id=principal.claims.tenant_id,
-            actor_type="USER_ACCOUNT",
-            actor_id=principal.account.id,
-            operation="finance.desk_checkout",
-            target_type="invoice",
-            target_id=invoice_id,
-            details={
-                "posted": body.post,
-                "payment_method": body.payment_method,
-                "line_count": len(body.lines),
-                "reception_group_id": str(group) if group else None,
-                "received_irr": received_irr,
-                "applied_irr": applied_irr,
-                "unapplied_credit_irr": unapplied_credit_irr,
-            },
-        )
-        bal = await finance.invoice_balance(
-            tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
-        )
-        return {
-            "id": str(invoice_id),
-            "invoice_number": invoice_number,
-            "status": "POSTED" if body.post else "DRAFT",
-            "receipt_id": str(receipt_id) if receipt_id else None,
-            "received_irr": received_irr,
-            "applied_irr": applied_irr,
-            "unapplied_credit_irr": unapplied_credit_irr,
-            "replayed": False,
-            **bal,
-        }
+        return await _create_checkout_invoice(principal, uow, body, key)
 
     result, replayed = await run_idempotent(
         uow,

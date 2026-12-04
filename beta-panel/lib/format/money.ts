@@ -3,11 +3,14 @@ import { toLatinDigits } from "./digits";
 /** IRR remains the integer persistence/API unit. Toman is presentation/input only.
  * One rial is exactly 0.1 toman; do not round away historical sub-toman values.
  */
-export function formatToman(irr: number): string {
-  if (!Number.isSafeInteger(irr)) return "—";
-  const abs = Math.abs(irr);
-  const whole = Math.floor(abs / 10).toLocaleString("en-US");
-  return (irr < 0 ? "-" : "") + whole + (abs % 10 ? "." + abs % 10 : "");
+export function formatToman(irr: number | bigint | string): string {
+  if (typeof irr === "number" && !Number.isSafeInteger(irr)) return "—";
+  if (typeof irr === "string" && !/^-?\d+$/.test(irr)) return "—";
+  const integer = BigInt(irr);
+  const abs = integer < BigInt(0) ? -integer : integer;
+  const whole = (abs / BigInt(10)).toLocaleString("en-US");
+  const fraction = abs % BigInt(10);
+  return (integer < BigInt(0) ? "-" : "") + whole + (fraction ? "." + fraction : "");
 }
 
 export function parseTomanInput(raw: string, minIrr = 0, maxIrr = Number.MAX_SAFE_INTEGER): { irr: number | ""; text: string } | null {

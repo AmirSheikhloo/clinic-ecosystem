@@ -85,6 +85,9 @@ export const ICON_PATHS = {
     "M15 13h.01",
     "M9 17h6",
   ],
+  banknote: ["M2 6h20v12H2z", "M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z", "M5 12h1", "M18 12h1"],
+  transfer: ["M4 8h16", "m16 4 4 4-4 4", "M20 16H4", "m8 12-4 4 4 4"],
+  percent: ["M5 19 19 5", "M9 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0z", "M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"],
   paymentCard: ["M3 5h18v14H3z", "M3 10h18", "M6 15h4"],
   wallet: [
     "M2 7h18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7z",

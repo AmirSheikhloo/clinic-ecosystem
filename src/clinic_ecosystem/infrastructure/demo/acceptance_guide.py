@@ -81,7 +81,7 @@ def build_scenario_index(
                 "سند ثبت قطعی شده و خدمت انجام شده است.",
                 "در امور مالی تاریخ شمسی و بیمار را فیلتر کنید. جزئیات فاکتور، دریافت و استرداد را باز کنید. همان خدمت و تاریخ را در سهم درمانگران بررسی کنید.",
                 expected, appointment=appointment,
-                target="" if key == "FIN-07" else f"{FINANCE}?invoice={demo_uuid(seed, 'invoice', int(key[-2:]))}")
+                target="" if key in {"FIN-01", "FIN-03", "FIN-07"} else f"{FINANCE}?invoice={demo_uuid(seed, 'invoice', int(key[-2:]))}")
         elif key.startswith("FIN-TODAY-"):
             gross = service[appointment.service_id].price_irr
             paid = (0, gross // 2, gross, 0)[int(key[-1])]
@@ -89,7 +89,7 @@ def build_scenario_index(
                 f"داشبورد ({DASHBOARD}) یا مدیریت نوبت‌ها ({APPOINTMENTS}) ← مدیریت مالی",
                 "فاکتور ثبت قطعی دارد و ممکن است نوبت هنوز انجام نشده باشد.",
                 "ردیف را از روی بیمار و ساعت پیدا کنید؛ نشان مالی و مبلغ داخل مدیریت مالی را مقایسه کنید.",
-                f"تعرفه {gross:,}، دریافت {paid:,} و مانده {gross - paid:,} ریال.", appointment=appointment, target=DASHBOARD)
+                f"تعرفه {gross:,}، دریافت {paid:,} و مانده {gross - paid:,} ریال.", appointment=appointment)
         elif key == "STOCK-APPOINTMENT":
             add(key, "مصرف اعشاری با انجام خدمت", "receptionist / stock",
                 f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← انجام خدمت، سپس پیکربندی عملیات ({INVENTORY}) ← انبار",
@@ -162,6 +162,22 @@ def build_scenario_index(
     add("STK-04", "هشدار کمبود و ورود کالا", "stock", f"پیکربندی عملیات ({INVENTORY}) ← انبار و موجودی",
         "2 عدد گاز استریل در برابر نقطه سفارش 5.", "ابتدا هشدار را ببینید. در نسخهٔ تازه 6 عدد با مشخصات بچ و تاریخ معتبر دریافت کنید.",
         "موجودی 8 و هشدار کمبود برطرف می‌شود.", record="گاز استریل")
+    future_draft = next(a for a in schedule.appointments if a.case_key is None and a.status == "CONFIRMED"
+        and a.start_utc.astimezone(TEHRAN).date() > now.astimezone(TEHRAN).date())
+    add("FIN-FUTURE-DRAFT", "ایجاد پیش‌نویس صورتحساب نوبت آینده", "cashier",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
+        "نوبت تأییدشدهٔ آینده بدون صورتحساب.",
+        "تعرفه را بررسی کنید. پیش‌نویس را ایجاد و در صورت داشتن مجوز آن را ثبت نهایی کنید.",
+        "فقط یک صورتحساب ساخته می‌شود. دریافت پس از ثبت نهایی و مطابق مجوز و صندوق قابل انجام است.",
+        appointment=future_draft)
+    unknown = next(a for a in schedule.appointments
+        if a.case_key is None and a.status == "COMPLETED" and a.start_utc.astimezone(TEHRAN).date() < now.astimezone(TEHRAN).date())
+    add("FIN-UNKNOWN", "بررسی نوبت انجام‌شده بدون ردیف مالی", "receptionist",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
+        "نوبت انجام شده است و ردیف صورتحساب مرتبط ندارد.",
+        "روی آیکون هشدار نشان مالی مکث کنید. جزئیات مالی را باز کنید.",
+        "علت هشدار در دسترس است. برای صورتحساب گذشته بدون مبلغ تاریخی تأییدشده، دریافت و ایجاد خودکار غیرفعال است.",
+        appointment=unknown)
     completed = next(a for a in schedule.appointments if a.case_key == "FIN-04")
     add("COR-01", "محافظت از سابقهٔ انجام‌شده", "owner",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← اصلاح وضعیت",

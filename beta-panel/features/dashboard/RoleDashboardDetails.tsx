@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useSession } from "@/components/session/SessionProvider";
+import { Icon } from "@/components/ui/Icon";
 import { Alert } from "@/components/feedback/Alert";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { P } from "@/lib/permissions";
@@ -52,7 +53,9 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
     }) : null,"بارگذاری سهم ثبت‌شده ناموفق بود",refresh);
   const low = inventory.data?.items.filter(item=>item.low_stock) ?? [];
   const active = shifts.data?.items.filter(s=>!s.closed_at_utc) ?? [];
-  const variance = shifts.data?.items.filter(s=>s.closed_at_utc && s.variance_irr !== null && Number(s.variance_irr)!==0).slice(0,3) ?? [];
+  const recentClosedVariance = shifts.data?.items.filter(s => s.closed_at_utc !== null && s.variance_irr !== null && BigInt(s.variance_irr) !== BigInt(0)) ?? [];
+  const showOperations = Boolean(summary?.new_patients != null && management || summary?.future_waitlist ||
+    summary?.finance || shifts.data || shifts.error || canSeeInventory || showShareTotal || showPersonalShare || summary?.departments?.length);
   return <div className="space-y-4" data-testid="dashboard-role-details">
     {schedule?.assigned ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-practitioner-schedule">
       <h2 className="ds-section-title">برنامه کاری من</h2>
@@ -93,32 +96,60 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
           href={`/appointments?view=day&date=${course.appointment_date}&open=${course.appointment_id}`}>نوبت مرتبط</Link> : null}
       </div>)}
     </section> : null}
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    {showOperations ? <section className="space-y-3" aria-label="خلاصه عملیات امروز">
+    <h2 className="ds-section-title">خلاصه عملیات امروز</h2>
+    <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
       {management && summary?.new_patients != null ? <section className="ds-card p-4">
         <h2 className="ds-section-title">بیماران جدید امروز</h2>
         <p className="mt-2 text-xl font-bold tabular-nums">{formatCount(summary.new_patients)}</p>
       </section> : null}
       {summary?.future_waitlist ? <section className="ds-card p-4">
-        <h2 className="ds-section-title">درخواست‌های باز لیست انتظار</h2>
-        <div className="mt-2 flex items-center justify-between gap-2"><b>{formatCount(summary.future_waitlist.open_count)}</b><Link href="/waitlist" className="ds-btn ds-btn-ghost ds-btn-sm">لیست انتظار</Link></div>
+        <div className="flex items-center gap-3">
+          <span className="ds-menu-icon shrink-0" data-tone="blue"><Icon name="calendarClock" size="sm" /></span>
+          <div className="min-w-0 flex-1">
+            <h3 className="ds-section-title">درخواست‌های باز لیست انتظار</h3>
+            <p className="text-lg font-bold tabular-nums">{formatCount(summary.future_waitlist.open_count)}</p>
+          </div>
+          {(can(P.waitlistView) || can(P.waitlistManage)) ? <Link href="/waitlist" className="ds-btn ds-btn-ghost ds-btn-sm">لیست انتظار</Link> : null}
+        </div>
       </section> : null}
-      {summary?.finance ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-financial-today">
-        <h2 className="ds-section-title">گردش مالی امروز</h2>
-        {summary.finance.department_scoped ? <p className="ds-hint">در بخش‌های مجاز شما</p> : null}
-        <p>دریافت {formatToman(summary.finance.receipt_total_irr)} تومان</p><p>استرداد {formatToman(summary.finance.refund_total_irr)} تومان</p>
-        {summary.finance.outstanding_irr != null ? <p data-testid="dashboard-outstanding">مانده مطالبات {BigInt(summary.finance.outstanding_irr).toLocaleString("en-US")} ریال</p> : null}
+      {summary?.finance ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-financial-today">
+        <div>
+          <h3 className="ds-section-title">گردش مالی امروز</h3>
+          {summary.finance.department_scoped ? <p className="ds-hint">در بخش‌های مجاز شما</p> : null}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          {([
+            ["دریافت امروز", summary.finance.receipt_total_irr],
+            ["بازپرداخت امروز", summary.finance.refund_total_irr],
+            ["خالص دریافت امروز", summary.finance.net_collected_irr],
+          ] satisfies [string, number][]).map(([label, amount]) => (
+            <div key={label}><dt className="ds-hint">{label}</dt>
+              <dd className="font-semibold tabular-nums"><bdi dir="ltr">{formatToman(amount)}</bdi> تومان</dd>
+            </div>
+          ))}
+          {summary.finance.outstanding_irr != null ? <div data-testid="dashboard-outstanding">
+            <dt className="ds-hint">مانده کل مطالبات</dt>
+            <dd className="font-semibold tabular-nums"><bdi dir="ltr">{formatToman(summary.finance.outstanding_irr)}</bdi> تومان</dd>
+          </div> : null}
+        </dl>
         {summary.finance.aged_30_irr && BigInt(summary.finance.aged_30_irr)>0 ? <p className="ds-hint" data-testid="dashboard-aged-receivables">
-          ماندهٔ صورتحساب‌های ثبت‌شده از 30 روز پیش و بیشتر <bdi>{BigInt(summary.finance.aged_30_irr).toLocaleString("en-US")}</bdi> ریال
+          ماندهٔ صورتحساب‌های ثبت‌شده از 30 روز پیش و بیشتر <bdi dir="ltr">{formatToman(summary.finance.aged_30_irr)}</bdi> تومان
         </p> : null}
-        <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
-        <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
+          <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link>
+        </div>
       </section> : null}
       {shifts.data || shifts.error ? <section className="ds-card p-4 space-y-2">
-        <h2 className="ds-section-title">صندوق‌ و مغایرت‌ها</h2>
+        <h3 className="ds-section-title">شیفت‌های صندوق</h3>
         {shifts.error ? <Alert>{shifts.error.message}</Alert> : <>
-          <p>شیفت فعال · {formatCount(active.length)}</p>
-          {active.map(s=><p className="ds-hint" key={s.id}>{s.shift_label} · {s.department_name ?? "بدون بخش"}</p>)}
-          {variance.map(s=><p className="text-sm" key={s.id}>{s.shift_label} · مغایرت {formatToman(Number(s.variance_irr))} تومان</p>)}
+          <p><b className="text-lg tabular-nums">{formatCount(active.length)}</b> شیفت فعال</p>
+          {active.length || recentClosedVariance.length ? <details className="ds-finance-accounting">
+            <summary className="cursor-pointer text-sm">جزئیات شیفت‌های اخیر</summary>
+            {active.map(s => <p className="ds-hint mt-1" key={s.id}>{s.shift_label} · {s.department_name ?? "بدون بخش"}</p>)}
+            {recentClosedVariance.slice(0, 3).map(s => <p className="text-sm mt-1" key={s.id}>{s.shift_label} · مغایرت هنگام بستن <bdi dir="ltr">{formatToman(s.variance_irr ?? "0")}</bdi> تومان</p>)}
+          </details> : null}
           <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">مدیریت صندوق</Link>
         </>}
       </section> : null}
@@ -139,7 +170,7 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
         {shares.loading ? <p role="status" className="ds-hint">در حال دریافت سهم ثبت‌شده…</p> : null}
         {shares.error ? <Alert>{shares.error.message}</Alert> : null}
         {shares.data && !shares.error ? shares.data.items.length ?
-          <p>خالص سهم ثبت‌شده امروز · <b className="tabular-nums">{BigInt(shares.data.range_net_irr ?? "0").toLocaleString("en-US")} ریال</b></p>
+          <p>خالص سهم ثبت‌شده امروز · <b className="tabular-nums"><bdi dir="ltr">{formatToman(shares.data.range_net_irr ?? "0")}</bdi> تومان</b></p>
           : <p className="ds-hint">امروز سهمی ثبت نشده است.</p> : null}
         <Link href="/finance/shares" className="ds-btn ds-btn-ghost ds-btn-sm">گزارش سهم</Link>
       </section> : null}
@@ -149,9 +180,14 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
       <ul className="divide-y divide-[var(--ds-border)]">
         {summary.departments.map(department=><li key={department.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
           <span className="font-medium">{department.department_name}{department.is_active ? "" : " · غیرفعال"}</span>
-          <span className="tabular-nums">{formatCount(department.scheduled)} نوبت · {formatCount(department.waiting)} پذیرش‌شده · {formatCount(department.completed)} انجام‌شده</span>
+          <span className="flex flex-wrap gap-x-3 tabular-nums">
+            <span>{formatCount(department.scheduled)} نوبت</span>
+            <span className="text-[var(--ds-text-muted)]">{formatCount(department.waiting)} پذیرش‌شده</span>
+            <span className="text-[var(--ds-success)]">{formatCount(department.completed)} انجام‌شده</span>
+          </span>
         </li>)}
       </ul>
+    </section> : null}
     </section> : null}
     {management && summary?.finance && !summary.finance.department_scoped ? <div className="space-y-3">
       <SelectMenu label="بازه عملکرد" value={String(days)} onChange={v=>setDays(Number(v) as 1|7|30)}

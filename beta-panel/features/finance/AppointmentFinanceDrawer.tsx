@@ -4,21 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
-import { SelectField } from "@/components/forms/SelectField";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { useSession } from "@/components/session/SessionProvider";
 import { useToast } from "@/components/feedback/Toast";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
-import { financeTone, financeStatusIcon } from "@/lib/format/finance-presentation";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
-import { formatToman } from "@/lib/format/money";
 import { formatTehran } from "@/lib/client";
 import {
   financialStatusFa,
-  invoiceLifecycleFa,
   paymentMethodFa,
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
@@ -29,7 +26,9 @@ import { refundableForApply } from "./receipt-allocation";
 import { LineSettlementForm } from "./LineSettlementForm";
 import { readSettlementState } from "./line-settlement";
 import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
-import { REFUND_REASONS } from "./finance-reasons";
+import { ADJUSTMENT_REASONS, DISCOUNT_REASONS, REFUND_REASONS } from "./finance-reasons";
+import { AppointmentFinanceSummary, Toman, type FinanceFact } from "./AppointmentFinanceSummary";
+import { AppointmentFinanceTimeline, type FinanceTimelineEvent } from "./AppointmentFinanceTimeline";
 
 export type FinanceDrawerTarget = {
   appointmentId: string;
@@ -94,6 +93,7 @@ type InvoiceDetail = {
     receipt_number?: string;
     occurred_at_utc?: string;
   }>;
+  adjustments?: Array<{ id: string; invoice_line_id: string; adjustment_kind: string; patient_delta_irr: number; reason_code: string; occurred_at_utc: string }>;
   refunds?: Array<{ id: string; invoice_line_id: string; refund_number: string; amount_irr: number; refund_method: string; reason_code: string; occurred_at_utc: string }>;
 };
 
@@ -135,6 +135,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     opOverride !== undefined ? opOverride : intentRefund ? "refund" : null;
 
   const allowed = can(P.financeInvoiceView);
+  const canQuote = can(P.financeInvoiceDraft) && can(P.appointmentsDetails);
   const invoices = useApiQuery<{ items: InvoiceRow[] }>(
     status === "ready" && allowed && target
       ? `/api/v1/finance/invoices${buildQuery({ patient_id: target.patientId, appointment_id: target.appointmentId, limit: 100 })}`
@@ -149,6 +150,40 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     "بارگذاری جزئیات صورتحساب ناموفق بود",
     refresh,
   );
+
+  const quotePath = target && status === "ready" && allowed && canQuote && invoices.data &&
+    !invoices.refreshing && !invoices.error && !linked.length
+    ? `/api/v1/finance/appointments/${target.appointmentId}` : null;
+  const quote = useApiQuery<{state: string; price_irr?: number}>(
+    quotePath && target ? `${quotePath}/draft-quote${buildQuery({ patient_id: target.patientId })}` : null,
+    "بررسی امکان ایجاد صورتحساب ناموفق بود", refresh,
+  );
+
+  async function createDraft() {
+    if (!target || !quotePath || quote.data?.state !== "AVAILABLE" || quote.data.price_irr === undefined ||
+        quote.loading || quote.refreshing || busy) return;
+    setBusy(true);
+    setError(null);
+    const body = { patient_id: target.patientId, expected_price_irr: quote.data.price_irr };
+    try {
+      const result = await apiJson(quotePath + "/draft", {
+        method: "POST", body, idempotencyKey: idem.keyFor({ appointment: target.appointmentId, body }),
+        fallbackMessage: "ایجاد پیش‌نویس ناموفق بود. صورتحساب و تعرفه را دوباره بررسی کنید.",
+      });
+      if (!result.ok) {
+        setError(result.message);
+        invoices.reload();
+        quote.reload();
+        return;
+      }
+      idem.reset();
+      setRefresh((value) => value + 1);
+      onChanged?.();
+      toast.success("پیش‌نویس صورتحساب ایجاد شد");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const detailMatches = !!target && !!detail.data && detail.data.id === invoiceId && detail.data.patient_id === target.patientId;
   const detailReady = detailMatches && !detail.loading && !detail.refreshing && !detail.error && !invoices.refreshing;
@@ -177,9 +212,107 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     "بارگذاری اعتبار بیمار ناموفق بود", refresh,
   );
   const freeCredit = creditSources.data && !creditSources.data.has_more && !creditSources.error
-    ? creditSources.data.items.reduce((sum, item) => sum + Number(item.available_irr), 0) : 0;
+    ? creditSources.data.items.reduce((sum, item) => sum + BigInt(item.available_irr), BigInt(0)) : BigInt(0);
   const blockRepayAfterRefund = pending > 0 || (refundedTotal > 0 && paid <= 0);
-  const methodLabel = (method: string) => paymentMethodFa(method);
+  const posted = detail.data?.status === "POSTED";
+  const sourceReceipts = history.filter((entry) => entry.allocation_kind === "APPLY");
+  const reversalEvents = history.filter((entry) => entry.allocation_kind === "REVERSE");
+  const hasCredit = sourceReceipts.some((entry) => entry.is_patient_credit);
+  const firstAllocationByReceipt = new Map([...sourceReceipts].reverse().map((item) => [item.receipt_id, item.id]));
+  const remaining: FinanceFact = ["outstanding", "مانده قابل پرداخت", outstanding];
+  const allocated: FinanceFact = ["allocated", "تخصیص خالص به این ردیف", paid];
+  const payableFact: FinanceFact = ["payable", "مبلغ نهایی قابل پرداخت", payable];
+  const receivedFact: FinanceFact = ["received", "دریافت منتسب به این ردیف", received];
+  const refundedFact: FinanceFact = ["refunded", "بازپرداخت انجام‌شده", refundedTotal];
+  let primary: FinanceFact | undefined;
+  let secondary: FinanceFact[] = [];
+  if (reconciled && paymentStatus !== "UNKNOWN") {
+    if (!posted) {
+      primary = ["proposed", "مبلغ پیش‌نویس صورتحساب", payable];
+    } else {
+      switch (paymentStatus) {
+        case "PAID":
+          primary = ["settled", !hasCredit && received === paid ? "مبلغ پرداخت‌شده" : "مبلغ تسویه‌شده", paid];
+          secondary = [remaining];
+          break;
+        case "PARTIAL":
+          primary = remaining;
+          secondary = [payableFact, ["settled", "مبلغ تسویه‌شده", paid]];
+          break;
+        case "UNPAID":
+          primary = remaining;
+          break;
+        case "REFUND_PENDING":
+          primary = ["pending", "مبلغ نیازمند بازپرداخت", pending];
+          secondary = [
+            ...(refundedTotal > 0 ? [refundedFact] : []),
+            ...(outstanding > 0 ? [remaining] : []),
+          ];
+          break;
+        case "PARTIAL_REFUND":
+          primary = ["net-received", "خالص دریافت منتسب پس از بازپرداخت", netReceived];
+          secondary = [receivedFact, refundedFact, ...(outstanding > 0 ? [remaining] : [])];
+          break;
+        case "FULL_REFUND":
+          primary = refundedFact;
+          secondary = [["pending", "ماندهٔ بازپرداخت", 0], ...(outstanding ? [remaining] : [])];
+          break;
+      }
+    }
+  }
+  const shown = new Set([primary?.[0], ...secondary.map(([key]) => key)]);
+  const accounting: FinanceFact[] = [
+    ["gross", "مبلغ اولیه ردیف", serviceLine?.gross_service_amount],
+    ["discount", "تخفیف اولیه", serviceLine?.discount_amount ? -serviceLine.discount_amount : undefined],
+    ["adjustment", "تعدیل ثبت‌شده", serviceLine?.adjustment_delta_irr || undefined],
+    payableFact,
+    ["received", receivedFact[1], reconciled && received > 0 ? received : undefined],
+    ["refunded", refundedFact[1], reconciled && refundedTotal > 0 ? refundedTotal : undefined],
+    ["net-received", "خالص دریافت منتسب پس از بازپرداخت", reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
+    ["allocated", allocated[1], reconciled && (received > 0 || paid > 0) ? paid : undefined],
+    ["reversed", "برگشت تخصیص", reversalEvents.length ? reversalEvents.reduce((sum, item) => sum + item.amount_irr, 0) : undefined],
+    ["credit", "اعتبار تخصیص‌نیافتهٔ بیمار", freeCredit > 0 ? freeCredit : undefined],
+  ];
+  const visibleAccounting = accounting.filter(([key]) => !shown.has(key));
+  const timeline: FinanceTimelineEvent[] = [
+    ...sourceReceipts.map((entry): FinanceTimelineEvent => ({
+      id: entry.id,
+      at: entry.occurred_at_utc,
+      title: entry.is_patient_credit ? "تخصیص اعتبار بیمار" : `دریافت منتسب · ${paymentMethodFa(entry.payment_method)}`,
+      reference: entry.receipt_number,
+      icon: entry.is_patient_credit ? "wallet"
+        : entry.payment_method === "CASH" ? "banknote"
+          : entry.payment_method === "POS" ? "paymentCard" : "transfer",
+      amount: entry.amount_irr,
+      flow: entry.is_patient_credit ? undefined : "in",
+      action: detailReady && can(P.financeReceiptRecord) && firstAllocationByReceipt.get(entry.receipt_id) === entry.id
+        ? <ReceiptMethodEditor key={`${entry.receipt_id}:${entry.method_revision ?? 0}`} receipt={entry} disabled={busy || !!op}
+            onBusy={setBusy} onChanged={() => { setRefresh((value) => value + 1); onChanged?.(); toast.success("روش دریافت اصلاح شد"); }} />
+        : undefined,
+    })),
+    ...refundHistory.map((entry): FinanceTimelineEvent => ({
+      id: entry.id,
+      at: entry.occurred_at_utc,
+      title: `بازپرداخت · ${paymentMethodFa(entry.refund_method)}`,
+      detail: REFUND_REASONS.find((reason) => reason.code === entry.reason_code)?.labelFa
+        ?? (entry.reason_code === "PATIENT_REQUEST" ? "درخواست بیمار" : "بازپرداخت ثبت‌شده"),
+      reference: entry.refund_number,
+      icon: "refresh",
+      amount: -entry.amount_irr,
+      flow: "out",
+    })),
+    ...(detail.data?.adjustments ?? []).filter((entry) => entry.invoice_line_id === serviceLine?.id).map((entry): FinanceTimelineEvent => ({
+      id: entry.id,
+      at: entry.occurred_at_utc,
+      title: entry.adjustment_kind === "POST_PAYMENT_DISCOUNT" ? "تخفیف ثبت‌شده" : "تعدیل صورتحساب",
+      detail: [...ADJUSTMENT_REASONS, ...DISCOUNT_REASONS].find((reason) => reason.code === entry.reason_code)?.labelFa,
+      icon: entry.adjustment_kind === "POST_PAYMENT_DISCOUNT" ? "percent" : "list",
+      amount: entry.patient_delta_irr,
+    })),
+  ];
+  if (serviceLine?.discount_amount) {
+    timeline.push({ id: `discount-${serviceLine.id}`, title: "تخفیف اولیه", icon: "percent", amount: -serviceLine.discount_amount });
+  }
 
   function resetOp() {
     setOpOverride(null);
@@ -195,6 +328,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     detail.data?.status === "POSTED" &&
     !!target &&
     !blockRepayAfterRefund;
+
+  const showPost = detailReady && can(P.financeInvoicePost) && detail.data?.status === "DRAFT";
+  const showDraftDiscount = detailReady && can(P.financeDiscount) && detail.data?.status === "DRAFT";
+  const showRefund = detailReady && can(P.financeRefund) && refundEligible > 0;
+  const showAdjustment = detailReady && settlement && settlement.payable_irr > 0 && settlement.pending_irr === 0
+    && can(P.financeAdjustment) && posted && !(outstanding === 0 && showRefund);
+  const hasActions = showPay || showPost || showDraftDiscount || showRefund || showAdjustment;
 
   async function postDraftInvoice() {
     if (!detailReady || !detail.data || !serviceLine || busy || !can(P.financeInvoicePost) || detail.data.status !== "DRAFT") return;
@@ -279,38 +419,35 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
               <div className="space-y-2" data-testid="finance-drawer-empty">
                 {target?.financialStatusCode === "NO_PAYMENT" && !invoices.refreshing ? <StatusBadge tone="neutral">بدون پرداخت</StatusBadge> : null}
-                <section className="rounded-xl border border-[var(--ds-border)] p-4 space-y-3">
-                  <h3 className="ds-section-title">صورتحساب نوبت</h3>
-                  <p className="text-sm">صورتحساب مرتبطی در اطلاعات قابل مشاهده ثبت نشده است.</p>
-                  <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                    <div><dt className="ds-hint">مبلغ خدمت</dt><dd>مشخص نشده</dd></div>
-                    <div><dt className="ds-hint">پرداخت ثبت‌شده</dt><dd>سابقه قابل مشاهده ندارد</dd></div>
-                  </dl>
-                  <p className="ds-hint">برای ثبت دریافت ابتدا صورتحساب مرتبط لازم است. نبود صورتحساب به معنای تسویه نیست.</p>
-                </section>
-                <section className="rounded-xl border border-[var(--ds-border)] p-4 space-y-2" aria-label="سوابق مالی">
-                  <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
-                  <p className="ds-hint">رسید قابل مشاهده یا قابل استردادی برای این نوبت یافت نشد.</p>
-                </section>
+                <p className="ds-hint">صورتحساب مرتبطی در محدودهٔ دسترسی شما یافت نشد. برای دریافت، مبلغ و ردیف معتبر صورتحساب لازم است.</p>
+                {quote.loading || quote.refreshing ? <p className="ds-hint" role="status">در حال بررسی امکان ایجاد صورتحساب…</p> : null}
+                {quote.error ? <Alert tone="warn" action={<Button size="sm" variant="ghost" onClick={quote.reload}>بررسی دوباره</Button>}>
+                  امکان ایجاد صورتحساب در این محدوده تأیید نشد.
+                </Alert> : null}
+                {quote.data?.state === "HISTORICAL_PRICE_REQUIRED" ? <p className="ds-hint">
+                  برای این نوبت مبلغ مورد توافق در زمان ارائهٔ خدمت باید از سند معتبر تأیید شود. برای تطبیق و ثبت مبلغ با مسئول مالی هماهنگ کنید.
+                </p> : null}
+                {quote.data?.state === "CANCELLED" ? <p className="ds-hint">از این مسیر برای نوبت لغوشده صورتحساب صادر نمی‌شود.</p> : null}
+                {quote.data?.state === "RECEPTION_GROUP" ? <p className="ds-hint">صورتحساب این نوبت باید در گردش پرداخت گروه پذیرش بررسی شود.</p> : null}
+                {quote.data?.state === "TARIFF_UNAVAILABLE" ? <p className="ds-hint">تعرفهٔ فعال این خدمت در دسترس نیست. پیکربندی خدمت را با مسئول مالی بررسی کنید.</p> : null}
+                {(!canQuote || quote.data?.state === "REFER_TO_FINANCE") ? <p className="ds-hint">
+                  ایجاد صورتحساب از این مسیر برای محدودهٔ دسترسی شما تأیید نشد. از مسئول مالی بخواهید صورتحساب نوبت را بررسی کند.
+                </p> : null}
+                {quote.data?.state === "AVAILABLE" && quote.data.price_irr !== undefined && !quote.refreshing ? (
+                  <div className="space-y-2" data-testid="finance-draft-quote">
+                    <p>تعرفهٔ قابل تأیید برای این پیش‌نویس · <Toman value={quote.data.price_irr} /></p>
+                    <Button icon="plus" loading={busy} disabled={busy} onClick={() => void createDraft()}
+                      data-testid="finance-drawer-create-draft">ایجاد پیش‌نویس صورتحساب</Button>
+                  </div>
+                ) : null}
               </div>
             ) : linked.length > 1 ? (
-              <label className="block text-sm">
-                صورتحساب مرتبط
-                <select
-                  className="ds-input mt-1"
-                  value={invoiceId ?? ""} disabled={busy}
-                  onChange={(e) => { resetOp(); setSelectedId(e.target.value); }}
-                  data-testid="finance-drawer-invoice-select"
-                >
-                  {linked.map((inv, index) => (
-                    <option key={inv.id} value={inv.id}>
-                      {(inv.invoice_number
-                        ? `شماره ${inv.invoice_number}`
-                        : `صورتحساب ${formatCount(index + 1)}`) + ` — ${financialStatusFa(inv.financial_status)}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SelectMenu label="صورتحساب مرتبط" value={invoiceId ?? ""} disabled={busy}
+                onChange={(id) => { resetOp(); setSelectedId(id); }} testId="finance-drawer-invoice-select"
+                options={linked.map((invoice, index) => ({
+                  value: invoice.id,
+                  label: `${invoice.invoice_number ? `شماره ${invoice.invoice_number}` : `صورتحساب ${formatCount(index + 1)}`} · ${financialStatusFa(invoice.financial_status)}`,
+                }))} />
             ) : null}
 
             {detail.loading ? <p>در حال دریافت صورتحساب…</p> : null}
@@ -319,77 +456,27 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {detail.data && !serviceLine ? <p className="ds-hint" data-testid="finance-drawer-no-line">ردیف فعالی برای این نوبت در صورتحساب انتخاب‌شده یافت نشد.</p> : null}
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1" data-finance-tone={financeTone(paymentStatus)} data-testid="finance-drawer-status"><Icon name={financeStatusIcon(paymentStatus)} size="sm" />{financialStatusFa(paymentStatus)}</span>
-                  <span className="text-xs text-[var(--ds-text-muted)]">صورتحساب: {invoiceLifecycleFa(detail.data.status)}</span>
-                </div>
                 {appointmentLines.length > 1 ? (
-                  <SelectField label="ردیف خدمت" disabled={busy} value={serviceLine.id} onChange={(e) => { resetOp(); setSelectedLine(e.target.value); }}>
-                    {appointmentLines.map((line) => <option key={line.id} value={line.id}>{line.description}</option>)}
-                  </SelectField>
+                  <SelectMenu label="ردیف خدمت" disabled={busy} value={serviceLine.id}
+                    onChange={(id) => { resetOp(); setSelectedLine(id); }}
+                    options={appointmentLines.map((line) => ({ value: line.id, label: line.description }))} />
                 ) : null}
-                <div>
-                  <h4 className="ds-section-title">خلاصه مالی خدمت</h4>
-                  <p className="ds-hint">{serviceLine.description}</p>
-                </div>
-                <dl data-finance-tone={financeTone(paymentStatus)} className="ds-finance-summary space-y-2 rounded-xl border p-3 text-sm">
-                  {[
-                    ["gross", "مبلغ این ردیف صورتحساب", serviceLine.gross_service_amount],
-                    ["discount", "تخفیف اولیه", serviceLine.discount_amount || undefined],
-                    ["adjustment", "تعدیل ثبت‌شده", serviceLine.adjustment_delta_irr || undefined],
-                    ["payable", "مبلغ نهایی قابل پرداخت", serviceLine.patient_payable_amount + (serviceLine.adjustment_delta_irr ?? 0)],
-                    ["received", "دریافت منتسب به این ردیف", reconciled && received > 0 ? received : undefined],
-                    ["refunded", "بازپرداخت واقعی", reconciled && refundedTotal > 0 ? refundedTotal : undefined],
-                    ["net-received", "خالص وجه پس از بازپرداخت", reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
-                    ["allocated", "تخصیص خالص به این ردیف", reconciled && (received !== paid || refundedTotal > 0) ? paid : undefined],
-                    ["credit", "اعتبار تخصیص‌نیافتهٔ بیمار", freeCredit > 0 && Number.isSafeInteger(freeCredit) ? freeCredit : undefined],
-                    ["outstanding", "ماندهٔ بدهی صورتحساب", reconciled && detail.data.status === "POSTED" && outstanding > 0 ? outstanding : undefined],
-                    ["pending", "مبلغ نیازمند بازپرداخت", reconciled && pending > 0 ? pending : undefined],
-                  ].map(([key, title, value]) => typeof value === "number" ? (
-                    <div className="flex justify-between gap-2" key={key}>
-                      <dt>{title}</dt>
-                      <dd className="font-semibold tabular-nums" data-testid={`finance-drawer-${key}`}><bdi dir="ltr">{formatToman(value)}</bdi> تومان</dd>
-                    </div>
-                  ) : null)}
-                </dl>
+                <AppointmentFinanceSummary description={serviceLine.description} status={posted ? paymentStatus : "UNKNOWN"}
+                  lifecycle={detail.data.status} primary={primary} secondary={secondary} accounting={visibleAccounting}
+                  reference={detail.data.invoice_number}>
+                  {reversalEvents.length ? <ul className="mt-3 space-y-1">
+                    {reversalEvents.map((entry) => <li className="ds-hint" key={entry.id}>
+                      برگشت تخصیص{entry.receipt_number ? <> · رسید <bdi dir="ltr">{entry.receipt_number}</bdi></> : null}
+                      {entry.occurred_at_utc ? ` · ${formatTehran(entry.occurred_at_utc)}` : null}
+                    </li>)}
+                  </ul> : null}
+                </AppointmentFinanceSummary>
                 {!reconciled ? <Alert tone="warn">اطلاعات تخصیص ناقص است و ماندهٔ قطعی از این صفحه قابل تشخیص نیست.</Alert> : null}
                 {reconciled && pending > 0 && outstanding > 0 ? (
                   <p className="ds-hint">برگشت تخصیص ماندهٔ صورتحساب را تغییر داده است. مبلغ نیازمند بازپرداخت هنوز به بیمار پرداخت نشده و جدا از بدهی صورتحساب ثبت می‌شود.</p>
                 ) : null}
-                <div>
-                  <h4 className="ds-section-title mb-2">تراکنش‌های این نوبت</h4>
-                  {history.length === 0 ? (
-                    <p className="ds-hint">پرداخت ثبت‌شده‌ای نیست.</p>
-                  ) : (
-                    <ul className="space-y-1 text-sm" data-testid="finance-drawer-payments">
-                      {history.map((a) => (
-                        <li key={a.id} className="rounded-lg border border-[var(--ds-border)] p-3 space-y-1">
-                          <div className="flex justify-between gap-2">
-                            <span className="font-medium">{a.allocation_kind === "REVERSE" ? "برگشت تخصیص" : a.is_patient_credit ? "تخصیص اعتبار بیمار" : "دریافت منتسب"} · {methodLabel(a.payment_method)}</span>
-                            <span className={a.allocation_kind === "REVERSE" ? "tabular-nums text-amber-700" : "tabular-nums text-emerald-700"}>{formatToman(a.amount_irr)} تومان</span>
-                          </div>
-                          {a.occurred_at_utc ? <p className="ds-hint">{formatTehran(a.occurred_at_utc)}</p> : null}
-
-                          {detailReady && can(P.financeReceiptRecord) && a.allocation_kind === "APPLY" && history.find(item => item.receipt_id === a.receipt_id && item.allocation_kind === "APPLY")?.id === a.id ? <ReceiptMethodEditor key={`${a.receipt_id}:${a.method_revision ?? 0}`} receipt={a} disabled={busy || !!op} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);onChanged?.();toast.success("روش دریافت اصلاح شد");}} /> : null}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <section className="space-y-2" aria-label="سوابق استرداد">
-                  <h4 className="ds-hint">بازپرداخت وجه</h4>
-                  {detail.data.refunds === undefined ? <p className="ds-hint">اطلاعات استرداد از سرور دریافت نشده است.</p> : refundHistory.length === 0 ? <p className="ds-hint">استردادی برای این ردیف ثبت نشده است.</p> : (
-                    <ul className="space-y-2" data-testid="finance-drawer-refund-history">
-                      {refundHistory.map((r) => <li key={r.id} className="rounded-lg border border-[var(--ds-border)] p-3 text-sm space-y-1">
-                        <div className="flex justify-between gap-2 font-semibold"><span>استرداد · {methodLabel(r.refund_method)}</span><span className="text-[var(--ds-danger)] tabular-nums">{formatToman(r.amount_irr)} تومان</span></div>
-                        <p>دلیل: {REFUND_REASONS.find((reason) => reason.code === r.reason_code)?.labelFa ?? (r.reason_code === "PATIENT_REQUEST" ? "درخواست بیمار" : "دلیل ثبت‌شده: " + r.reason_code)}</p>
-                        <p className="ds-hint">{formatTehran(r.occurred_at_utc)}</p>
-
-                      </li>)}
-                    </ul>
-                  )}
-                </section>
+                {detail.data.refunds === undefined ? <p className="ds-hint">سوابق بازپرداخت از سرور دریافت نشده است.</p> : null}
+                <AppointmentFinanceTimeline events={timeline} refunds={refundHistory.length > 0} />
                 {target?.intent === "pay" && outstanding <= 0 ? (
                   <p className="ds-hint" data-testid="finance-drawer-pay-none">مانده‌ای برای دریافت وجود ندارد.</p>
                 ) : null}
@@ -401,35 +488,21 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 {op === "refund" && !refundEligible ? (
                   <p className="ds-hint" role="status" data-testid="finance-drawer-no-refundable">برای این خدمت رسید قابل استردادی در اطلاعات فعلی وجود ندارد.</p>
                 ) : null}
-                {!op || (op === "refund" && !refundEligible) ? (
+                {!op || (op === "refund" && !refundEligible) ? hasActions ? (
                   <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
                     <h4 className="ds-section-title">عملیات مالی</h4>
                     <div className="ds-drawer-actions">
                     {showPay ? (
-                      <>
-                        <Button
-                          icon="wallet"
-                          loading={busy}
-                          disabled={busy}
-                          onClick={() => void recordPayment("CASH")}
-                          data-testid="finance-drawer-pay-cash"
-                        >
-                          دریافت نقدی
-                        </Button>
-                        <Button
-                          variant="subtle"
-                          icon="wallet"
-                          loading={busy}
-                          disabled={busy}
-                          onClick={() => void recordPayment("POS")}
-                          data-testid="finance-drawer-pay-pos"
-                        >
-                          دریافت کارتخوان
-                        </Button>
-                        <Button variant="subtle" icon="wallet" loading={busy} disabled={busy} onClick={() => void recordPayment("MANUAL_CARD_TRANSFER")} data-testid="finance-drawer-pay-card-transfer">دریافت کارت‌به‌کارت</Button>
-                      </>
+                      <div className="ds-finance-pay-actions">
+                        <Button variant="subtle" icon="paymentCard" loading={busy} disabled={busy}
+                          onClick={() => void recordPayment("POS")} data-testid="finance-drawer-pay-pos">دریافت کارت‌خوان</Button>
+                        <Button variant="subtle" icon="banknote" loading={busy} disabled={busy}
+                          onClick={() => void recordPayment("CASH")} data-testid="finance-drawer-pay-cash">دریافت نقدی</Button>
+                        <Button variant="subtle" icon="transfer" loading={busy} disabled={busy}
+                          onClick={() => void recordPayment("MANUAL_CARD_TRANSFER")} data-testid="finance-drawer-pay-card-transfer">دریافت کارت‌به‌کارت</Button>
+                      </div>
                     ) : null}
-                    {detailReady && can(P.financeInvoicePost) && detail.data.status === "DRAFT" ? (
+                    {showPost ? (
                       <Button
                         icon="check"
                         loading={busy}
@@ -440,29 +513,29 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         ثبت نهایی صورتحساب
                       </Button>
                     ) : null}
-                    {detailReady && can(P.financeDiscount) && detail.data.status === "DRAFT" ? (
+                    {showDraftDiscount ? (
                       <Button
-                        variant="subtle" icon="edit"
+                        variant="subtle" icon="percent"
                         onClick={() => {
                           setOpOverride("discount");
                         }}
                         data-testid="finance-drawer-discount"
                       >
-                        تخفیف پیش‌نویس
+                        اعمال تخفیف پیش‌نویس
                       </Button>
                     ) : null}
-                    {detailReady && settlement && settlement.payable_irr > 0 && settlement.pending_irr === 0 && can(P.financeAdjustment) && detail.data.status === "POSTED" && !(outstanding === 0 && refundEligible > 0 && can(P.financeRefund)) ? (
+                    {showAdjustment ? (
                       <Button
-                        variant="subtle" icon="edit"
+                        variant="subtle" icon="percent"
                         onClick={() => {
                           setOpOverride("adjust");
                         }}
                         data-testid="finance-drawer-adjust"
                       >
-                        تخفیف
+                        اعمال تخفیف
                       </Button>
                     ) : null}
-                    {detailReady && can(P.financeRefund) && refundEligible > 0 ? (
+                    {showRefund ? (
                       <Button
                         variant="warning" icon="refresh"
                         onClick={() => {
@@ -470,12 +543,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                         }}
                         data-testid="finance-drawer-refund"
                       >
-                        {settlement?.pending_irr ? "ثبت بازپرداخت باقی‌مانده" : outstanding === 0 && can(P.financeAdjustment) ? "استرداد / تخفیف پس از پرداخت" : "استرداد"}
+                        {settlement?.pending_irr ? "ثبت بازپرداخت باقی‌مانده" : outstanding === 0 && can(P.financeAdjustment) ? "بازپرداخت یا تخفیف پس از پرداخت" : "بازپرداخت وجه"}
                       </Button>
                     ) : null}
                     </div>
                   </div>
-                ) : (
+                ) : null : (
                   settlement ? <LineSettlementForm key={`${detail.data.id}:${serviceLine.id}:${op}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={serviceLine.id} state={settlement} initialOperation={op === "refund" ? "REFUND" : "DISCOUNT"} draft={detail.data.status === "DRAFT"} canDiscount={detail.data.status === "DRAFT" ? can(P.financeDiscount) : can(P.financeAdjustment)} canRefund={can(P.financeRefund)} allowPos={history.filter(a => refundableForApply(a)>0).every(a => (a.original_payment_method ?? a.payment_method) === "POS")} disabled={busy || !detailReady} onBusy={setBusy} onDone={message=>{toast.success(message);resetOp();setRefresh(v=>v+1);onChanged?.();}} onCancel={resetOp} /> : <Alert tone="danger" action={<Button variant="cancel" onClick={resetOp}>انصراف</Button>}>اطلاعات مالی کامل نیست؛ ابتدا به‌روزرسانی کنید.</Alert>
                 )}
               </section>
