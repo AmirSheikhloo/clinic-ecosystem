@@ -354,13 +354,13 @@
     max-width: 100%;
   }
   .ds-finance-review-trigger {
+    order: -1;
     display: inline-grid;
     place-items: center;
     flex: none;
     min-width: 1.5rem;
     min-height: 1.5rem;
-    margin-block-start: .2rem;
-    border-radius: var(--ds-radius-sm);
+    border-radius: 50%;
     color: var(--ds-finance-review-fg);
     cursor: pointer;
   }
@@ -401,7 +401,29 @@
   [data-finance-tone="unpaid"] { --finance-bg: var(--ds-finance-unpaid-bg); --finance-badge: var(--ds-finance-unpaid-badge); --finance-fg: var(--ds-finance-unpaid-fg); }
   [data-finance-tone="refund"] { --finance-bg: var(--ds-finance-refund-bg); --finance-badge: var(--ds-finance-refund-badge); --finance-fg: var(--ds-finance-refund-fg); }
   [data-finance-tone="review"] { --finance-bg: var(--ds-finance-review-bg); --finance-badge: var(--ds-finance-review-badge); --finance-fg: var(--ds-finance-review-fg); }
-  .ds-finance-status-label { font-weight: 600; font-size: 0.8125rem; background: var(--finance-badge); color: var(--finance-fg); }
+  .ds-finance-status-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    padding-inline: .25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: .8125rem;
+    background: var(--finance-badge);
+    color: var(--finance-fg);
+    white-space: nowrap;
+  }
+  .ds-finance-status-text,
+  .ds-finance-status-label > .ds-finance-cell-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    min-height: 1.75rem;
+    padding: .125rem .375rem;
+    border-radius: 999px;
+    white-space: inherit;
+  }
+  .ds-finance-status-label svg { flex-shrink: 0; }
   .ds-finance-summary { background: var(--finance-bg); border-color: color-mix(in srgb, var(--finance-fg) 23%, var(--ds-border)); }
   .ds-finance-summary-balance { color: var(--finance-fg); }
   .ds-drawer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-items: stretch; }
@@ -1272,7 +1294,7 @@
     cursor: pointer;
   }
   .ds-ops-menu-trigger.is-editable:hover .ds-ops-badge,
-  .ds-finance-cell-btn.is-editable:hover .ds-finance-status-label {
+  .ds-finance-cell-btn.is-editable:hover {
     box-shadow: inset 0 0 0 1px currentColor;
   }
   .ds-ops-menu-trigger.is-editable:focus-visible,

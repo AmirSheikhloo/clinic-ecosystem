@@ -310,6 +310,8 @@ async def management_list(
             item.update(
                 financial_status_code=code,
                 outstanding_irr=outstanding,
+                pending_refund_irr=balance["pending_refund_irr"] if balance else None,
+                finance_review_reason="ردیف مالی فعالی برای این نوبت یافت نشد." if code == "UNKNOWN" and not balance else None,
                 payment_method=balance["payment_method"] if balance else None,
                 finance_review_required=(
                     (item["status"] == "COMPLETED" and code in {"UNPAID", "UNKNOWN"})

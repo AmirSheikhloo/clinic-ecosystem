@@ -122,3 +122,55 @@ test("completed and cancelled rows use one icon and keep details reachable", asy
   await page.locator('[data-presentation="cancelled"]').first().scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath("terminal-statuses.png")});
 });
+
+test.describe("compact UNKNOWN finance badge", () => {
+  test.use({ hasTouch: true });
+  test("shows one warning inside the badge and keeps the financial workflow accessible", async ({ page }, info) => {
+    await loginAs(page, receptionistCreds());
+    const row = page.getByTestId("dashboard-row").filter({
+      has: page.getByRole("button", { name: "وضعیت مالی نامشخص", exact: true }),
+    }).filter({ has: page.getByTestId("finance-review-warn") }).first();
+    const size = page.getByTestId("dashboard-day-page-size-select");
+    await size.getByRole("button").click();
+    await page.getByRole("option", { name: "50", exact: true }).click();
+    const cell = row.getByTestId("finance-status-cell");
+    const badge = cell.locator(".ds-finance-status-label");
+    const warning = badge.getByTestId("finance-review-warn");
+    const quick = badge.getByTestId("dashboard-open-finance");
+    const tip = page.getByTestId("finance-review-tooltip");
+    await expect(row.getByTestId("finance-review-warn")).toHaveCount(1);
+    await expect(badge.locator("svg")).toHaveCount(2);
+    await expect(badge).toHaveCSS("white-space", "nowrap");
+    expect(await badge.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await badge.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(34);
+    await warning.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("unknown-badge.png") });
+    await badge.screenshot({ path: info.outputPath("unknown-badge-close-up.png") });
+
+    await warning.hover();
+    await expect(tip).toContainText("ردیف مالی فعالی برای این نوبت یافت نشد.");
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await quick.focus();
+    await page.keyboard.press("Tab");
+    await expect(warning).toBeFocused();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await warning.tap();
+    await expect(tip).toBeVisible();
+    await page.screenshot({ path: info.outputPath("unknown-badge-explanation.png") });
+    await page.keyboard.press("Escape");
+    await quick.click();
+    await page.getByTestId("finance-quick-MORE").click();
+    await expect(page.getByTestId("appointment-finance-drawer")).toBeVisible();
+
+    const id = await row.getAttribute("data-row-key");
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });
+    const parts = day.formatToParts(new Date());
+    const date = parts.filter(({ type }) => type !== "literal").map(({ value }) => value).join("-");
+    await page.goto(`/appointments?view=list&date=${date}`);
+    const listRow = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${id}"]`));
+    await expect(listRow.locator(".ds-finance-status-label").getByTestId("finance-review-warn")).toBeVisible();
+    await expect(listRow.getByTestId("finance-review-warn")).toHaveCount(1);
+  });
+});

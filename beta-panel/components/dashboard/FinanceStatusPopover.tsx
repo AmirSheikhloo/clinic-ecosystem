@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
-import { FinancialStatusCell, FinanceStatusContent, FinanceReviewWarning } from "./FinancialStatusCell";
+import { FinancialStatusCell, FinanceStatusContent } from "./FinancialStatusCell";
 import { apiJson } from "@/lib/api";
 
 export type FinanceQuickMethod = "CASH" | "POS" | "CARD_TO_CARD" | "REFUND" | "MORE";
@@ -16,6 +16,8 @@ type Props = {
   outstandingIrr?: number | null;
   paymentMethodLabel?: string | null;
   financeReviewRequired?: boolean;
+  financeReviewReason?: string | null;
+  pendingRefundIrr?: number | null;
   canEdit?: boolean;
   canRecordReceipt?: boolean;
   canRefund?: boolean;
@@ -36,6 +38,8 @@ export function FinanceStatusPopover({
   outstandingIrr,
   paymentMethodLabel,
   financeReviewRequired,
+  financeReviewReason,
+  pendingRefundIrr,
   canEdit,
   canRecordReceipt = true,
   canRefund = true,
@@ -83,28 +87,23 @@ export function FinanceStatusPopover({
     onChanged?.();
   }
 
-  const financial = { code, label, outstandingIrr, paymentMethodLabel };
+  const financial = { code, label, outstandingIrr, paymentMethodLabel, financeReviewRequired, financeReviewReason, pendingRefundIrr };
   if (!canEdit) {
-    return <FinancialStatusCell {...financial} financeReviewRequired={financeReviewRequired} />;
+    return <FinancialStatusCell {...financial} />;
   }
 
   return (
     <div className="ds-finance-popover ds-finance-status-controls" data-testid="finance-status-popover">
       <div ref={triggerWrapRef}>
-        <button
-          ref={triggerRef}
-          type="button"
-          className="ds-finance-cell-btn is-editable"
-          aria-expanded={open}
-          aria-controls={panelId}
-          aria-haspopup="menu"
-          data-testid="dashboard-open-finance"
-          onClick={() => setOpen((v) => !v)}
-        >
-          <FinanceStatusContent {...financial} menu />
-        </button>
+        <FinanceStatusContent {...financial} menu button={{
+          ref: triggerRef,
+          "aria-expanded": open,
+          "aria-controls": panelId,
+          "aria-haspopup": "menu",
+          "data-testid": "dashboard-open-finance",
+          onClick: () => setOpen((value) => !value),
+        }} />
       </div>
-      {financeReviewRequired ? <FinanceReviewWarning code={code} /> : null}
       <Popover
         open={open}
         onClose={() => {

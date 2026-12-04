@@ -279,6 +279,8 @@ export function TodaySchedule({
                   code={row.financial_status_code}
                   label={row.financial_status_label}
                   outstandingIrr={row.outstanding_irr}
+                  pendingRefundIrr={row.pending_refund_irr}
+                  financeReviewReason={row.finance_review_reason}
                   paymentMethodLabel={row.payment_method_label}
                   financeReviewRequired={
                     row.finance_review_required ||

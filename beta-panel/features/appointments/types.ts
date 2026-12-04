@@ -28,6 +28,8 @@ export type CalendarItem = AppointmentItem & {
   payment_method?: string | null;
   payment_method_label?: string | null;
   finance_review_required?: boolean;
+  finance_review_reason?: string | null;
+  pending_refund_irr?: number | null;
   created_at_utc?: string | null;
   online_reviewed?: boolean;
 };

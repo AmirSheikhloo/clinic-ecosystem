@@ -472,10 +472,12 @@ function AppointmentListContent({
                 },
                 { key: "channel", header: "کانال", width: "7rem", cell: (row) => bookingChannelLabel(row.booking_channel) },
                 ...(canFinance && displayItems.some(row => row.financial_status_code) ? [{
-                  key: "finance", header: "وضعیت مالی", width: "10rem", className: "text-center",
+                  key: "finance", header: "وضعیت مالی", width: "12rem", className: "text-center",
                   cell: (row: CalendarItem) => (
                     <FinancialStatusCell code={row.financial_status_code} outstandingIrr={row.outstanding_irr}
                       paymentMethodLabel={row.payment_method ? paymentMethodFa(row.payment_method) : undefined}
+                      pendingRefundIrr={row.pending_refund_irr}
+                      financeReviewReason={row.finance_review_reason}
                       financeReviewRequired={row.finance_review_required} />
                   ),
                 }] : []),

@@ -22,6 +22,8 @@ export type DayEnrichment = {
   outstanding_irr?: number | null;
   payment_method_label?: string | null;
   finance_review_required?: boolean;
+  finance_review_reason?: string | null;
+  pending_refund_irr?: number | null;
   booking_channel?: string | null;
   created_at_utc?: string | null;
   online_reviewed?: boolean;

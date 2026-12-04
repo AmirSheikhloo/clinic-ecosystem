@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentPropsWithRef } from "react";
 import {
   autoUpdate, flip, FloatingPortal, offset, shift, useClick, useDismiss, useFloating,
   useHover, useInteractions, useRole,
@@ -15,22 +15,39 @@ type StatusProps = {
   label?: string | null;
   outstandingIrr?: number | null;
   paymentMethodLabel?: string | null;
+  pendingRefundIrr?: number | null;
+  financeReviewRequired?: boolean;
+  financeReviewReason?: string | null;
 };
 
 export function FinanceStatusContent({
-  code, label, outstandingIrr, paymentMethodLabel, menu,
-}: StatusProps & { menu?: boolean }) {
-  const text = code ? financialStatusFa(code) : financialStatusFa(label);
+  code, label, outstandingIrr, paymentMethodLabel, pendingRefundIrr,
+  financeReviewRequired, financeReviewReason, menu, button,
+}: StatusProps & { menu?: boolean; button?: ComponentPropsWithRef<"button"> & { "data-testid": string } }) {
+  const status = code ?? label;
+  const text = financialStatusFa(status);
+  const refund = code === "REFUND_PENDING" && typeof pendingRefundIrr === "number" && pendingRefundIrr > 0;
   const balance = ![null, undefined, "UNKNOWN", "NONE", "REFUND_PENDING"].includes(code)
     && typeof outstandingIrr === "number" && outstandingIrr > 0;
   const method = code === "PAID" && !balance && paymentMethodLabel;
+  const showWarning = status === "UNKNOWN" || Boolean(financeReviewRequired);
+  const title = (
+    <>
+      {!showWarning ? <Icon name={financeStatusIcon(code)} size="sm" /> : null}
+      {text}
+      {menu ? <Icon name="chevronDown" size="sm" /> : null}
+    </>
+  );
   return (
     <span className="ds-finance-cell" data-testid="finance-status-cell">
-      <span data-finance-tone={financeTone(code)} className="ds-finance-status-label inline-flex items-center gap-1 rounded-full px-2 py-1">
-        <Icon name={financeStatusIcon(code)} size="sm" />{text}
-        {menu ? <Icon name="chevronDown" size="sm" /> : null}
+      <span data-finance-tone={financeTone(code)} className="ds-finance-status-label">
+        {button ? <button type="button" className="ds-finance-cell-btn is-editable" {...button}>{title}</button>
+          : <span className="ds-finance-status-text">{title}</span>}
+        {showWarning ? <FinanceReviewWarning code={code} reason={financeReviewReason} /> : null}
       </span>
-      {balance ? (
+      {refund ? (
+        <span className="ds-finance-outstanding">بازپرداخت <bdi dir="ltr">{formatToman(pendingRefundIrr)}</bdi> تومان</span>
+      ) : balance ? (
         <span className="ds-finance-outstanding" data-testid="finance-cell-outstanding">
           مانده <bdi dir="ltr">{formatToman(outstandingIrr)}</bdi> تومان
         </span>
@@ -39,7 +56,7 @@ export function FinanceStatusContent({
   );
 }
 
-export function FinanceReviewWarning({ code }: Pick<StatusProps, "code">) {
+function FinanceReviewWarning({ code, reason: detail }: Pick<StatusProps, "code"> & {reason?: string | null}) {
   const [open, setOpen] = useState(false);
   const { refs, floatingStyles, context } = useFloating({
     open, onOpenChange: setOpen, strategy: "fixed", whileElementsMounted: autoUpdate,
@@ -50,11 +67,11 @@ export function FinanceReviewWarning({ code }: Pick<StatusProps, "code">) {
   const dismiss = useDismiss(context);
   const role = useRole(context, { role: "tooltip" });
   const { getReferenceProps, getFloatingProps } = useInteractions([hover, click, dismiss, role]);
-  const reason = code === "UNPAID"
+  const reason = detail || (code === "UNPAID"
     ? "خدمت انجام شده و دریافت بابت این صورتحساب ثبت نشده است."
     : code === "REFUND_PENDING"
       ? "برای این نوبت هم ماندهٔ صورتحساب و هم مبلغ نیازمند بازپرداخت ثبت شده است. جزئیات مالی را بررسی کنید."
-      : "اطلاعات مالی این نوبت کامل نیست. پیش از ثبت دریافت، صورتحساب و تراکنش‌ها را بررسی کنید.";
+      : "اطلاعات مالی این نوبت کامل نیست. پیش از ثبت دریافت، صورتحساب و تراکنش‌ها را بررسی کنید.");
   return (
     <>
       <button type="button" className="ds-finance-review-trigger" data-testid="finance-review-warn"
@@ -76,17 +93,12 @@ export function FinanceReviewWarning({ code }: Pick<StatusProps, "code">) {
 }
 
 export function FinancialStatusCell({
-  financeReviewRequired, onOpen, canOpen, ...status
-}: StatusProps & { financeReviewRequired?: boolean; onOpen?: () => void; canOpen?: boolean }) {
-  const body = <FinanceStatusContent {...status} />;
+  onOpen, canOpen, ...status
+}: StatusProps & { onOpen?: () => void; canOpen?: boolean }) {
   return (
-    <span className="ds-finance-status-controls">
-      {canOpen && onOpen ? (
-        <button type="button" className="ds-finance-cell-btn is-editable" data-testid="dashboard-open-finance" onClick={onOpen}>
-          {body}
-        </button>
-      ) : body}
-      {financeReviewRequired ? <FinanceReviewWarning code={status.code} /> : null}
-    </span>
+    <FinanceStatusContent {...status} button={canOpen && onOpen ? {
+      "data-testid": "dashboard-open-finance",
+      onClick: onOpen,
+    } : undefined} />
   );
 }

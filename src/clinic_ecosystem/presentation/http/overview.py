@@ -490,12 +490,12 @@ async def dashboard_day(
     )
     finance_by_appt: dict[UUID, dict] = {}
     # This aggregate is tenant-wide and has no invoice-scope filter.
-    if can_view_finance and rows:
-        if await finance_ops.schema_ready():
-            finance_by_appt = await finance_ops.balances_for_appointments(
-                tenant_id=tenant_id,
-                appointment_ids=[r["appointment_id"] for r in rows],
-            )
+    finance_projected = bool(can_view_finance and rows and await finance_ops.schema_ready())
+    if finance_projected:
+        finance_by_appt = await finance_ops.balances_for_appointments(
+            tenant_id=tenant_id,
+            appointment_ids=[r["appointment_id"] for r in rows],
+        )
     no_payment_ids: set[UUID] = set()
     if allow_no_payment_projection:
         no_payment_ids = await finance_ops.cancelled_without_recorded_finance(
@@ -533,6 +533,7 @@ async def dashboard_day(
             item["financial_status_code"] = code
             item["financial_status_label"] = FINANCIAL_STATUS_FA.get(str(code), str(code))
             item["outstanding_irr"] = fin.get("outstanding")
+            item["pending_refund_irr"] = fin.get("pending_refund_irr")
             method = fin.get("payment_method")
             if method:
                 item["payment_method_label"] = PAYMENT_METHOD_FA.get(
@@ -551,6 +552,8 @@ async def dashboard_day(
             item["finance_review_required"] = True
             item["financial_status_code"] = "UNKNOWN"
             item["financial_status_label"] = FINANCIAL_STATUS_FA["UNKNOWN"]
+            if finance_projected:
+                item["finance_review_reason"] = "ردیف مالی فعالی برای این نوبت یافت نشد."
         items.append(item)
     return {
         "items": items,
