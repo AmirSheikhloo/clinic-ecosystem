@@ -188,6 +188,11 @@ test.describe("compact UNKNOWN finance badge", () => {
     const listRow = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${id}"]`));
     await expect(listRow.locator(".ds-finance-status-label").getByTestId("finance-review-warn")).toBeVisible();
     await expect(listRow.getByTestId("finance-review-warn")).toHaveCount(1);
+    const columns = listRow.getByRole("cell");
+    for (const column of [columns.nth(2), columns.nth(3)]) {
+      expect((await column.boundingBox())!.width).toBeGreaterThan(112);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 });
 

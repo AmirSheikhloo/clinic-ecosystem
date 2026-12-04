@@ -406,7 +406,7 @@ function AppointmentListContent({
               rowKey={(row) => row.appointment_id}
               rowTestId="appointment-row"
               busy={query.refreshing || query.stale}
-              minWidth="48rem"
+              minWidth={canFinance ? "60rem" : "49rem"}
               empty={
                 <EmptyState
                   icon="calendar"
@@ -419,7 +419,7 @@ function AppointmentListContent({
                 {
                   key: "select",
                   header: "انتخاب",
-                  width: "3.5rem",
+                  width: "3.25rem",
                   cell: (row) => {
                     const terminal = isTerminalAppointmentStatus(row.status);
                     return (
@@ -447,7 +447,7 @@ function AppointmentListContent({
                   },
                 },
                 {
-                  key: "time", header: "زمان", width: "9.5rem", className: "tabular-nums whitespace-nowrap",
+                  key: "time", header: "زمان", width: "7.25rem", className: "tabular-nums whitespace-nowrap",
                   cell: (row) => (
                     <span title={formatTehran(row.scheduled_start_at_utc)}>
                       {formatTehranTime(row.scheduled_start_at_utc)} – {formatTehranTime(row.scheduled_end_at_utc)}
@@ -470,9 +470,9 @@ function AppointmentListContent({
                     <OperationalStatusBadge appointmentId={row.appointment_id} status={row.status} />
                   ),
                 },
-                { key: "channel", header: "کانال", width: "7rem", cell: (row) => bookingChannelLabel(row.booking_channel) },
+                { key: "channel", header: "کانال", width: "6.5rem", cell: (row) => bookingChannelLabel(row.booking_channel) },
                 ...(canFinance && displayItems.some(row => row.financial_status_code) ? [{
-                  key: "finance", header: "وضعیت مالی", width: "12rem", className: "text-center",
+                  key: "finance", header: "وضعیت مالی", width: "10.5rem", className: "text-center",
                   cell: (row: CalendarItem) => (
                     <FinancialStatusCell code={row.financial_status_code} outstandingIrr={row.outstanding_irr}
                       paymentMethodLabel={row.payment_method ? paymentMethodFa(row.payment_method) : undefined}
@@ -482,7 +482,7 @@ function AppointmentListContent({
                   ),
                 }] : []),
                 {
-                  key: "open", header: "", width: "11rem", className: "text-end",
+                  key: "open", header: "", width: "8rem", className: "text-end",
                   cell: (row) => (
                     <span className="inline-flex flex-wrap justify-end gap-1">
                       {canFinance && onOpenFinance ? (

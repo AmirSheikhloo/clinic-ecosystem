@@ -1929,6 +1929,11 @@ async def draft_appointment_invoice(
     grants = await load_granted(principal, uow)
     for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
         require(grants, permission)
+    # Replays return the original invoice identifier, so require the current
+    # unrestricted view grant before looking up or returning that response.
+    view_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    if not SqlPermissionService(uow.session).is_unrestricted(view_scopes):
+        raise Forbidden("Appointment invoice cannot be resolved in this scope", code="permission_denied")
     result, replayed = await run_idempotent(
         uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
         scope="finance.appointment_invoice_draft", key=key,

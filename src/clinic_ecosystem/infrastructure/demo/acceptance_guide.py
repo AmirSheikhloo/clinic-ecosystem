@@ -164,7 +164,7 @@ def build_scenario_index(
         "موجودی 8 و هشدار کمبود برطرف می‌شود.", record="گاز استریل")
     future_draft = next(a for a in schedule.appointments if a.case_key is None and a.status == "CONFIRMED"
         and a.start_utc.astimezone(TEHRAN).date() > now.astimezone(TEHRAN).date())
-    add("FIN-FUTURE-DRAFT", "ایجاد پیش‌نویس صورتحساب نوبت آینده", "cashier",
+    add("FIN-FUTURE-DRAFT", "ایجاد پیش‌نویس صورتحساب نوبت آینده", "owner",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
         "نوبت تأییدشدهٔ آینده بدون صورتحساب.",
         "تعرفه را بررسی کنید. پیش‌نویس را ایجاد و در صورت داشتن مجوز آن را ثبت نهایی کنید.",
