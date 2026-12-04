@@ -16,6 +16,8 @@ dependencies = [
   "uuid6==2024.7.10",
   "rfc8785==0.1.4",
   "fastapi>=0.115",
+  # FastAPI 0.165 uses the logging API signature present in OpenTelemetry 1.45.
+  "opentelemetry-api>=1.45.3,<1.46",
   "uvicorn[standard]>=0.30",
   "argon2-cffi>=23.1",
   "PyJWT>=2.9",
