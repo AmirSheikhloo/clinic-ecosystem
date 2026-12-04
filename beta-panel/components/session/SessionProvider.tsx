@@ -1,19 +1,22 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/feedback/Toast";
 import { SESSION_EXPIRED_EVENT } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
 
 /** Authorization is re-read periodically and on return to the tab; it is never trusted indefinitely. */
 const REVALIDATE_INTERVAL_MS = 5 * 60_000;
 const REVALIDATE_AFTER_HIDDEN_MS = 60_000;
+const EXPIRY_WARNING_MS = 60_000;
 
 export type Me = {
   account_id: string;
   tenant_id: string;
   login_identifier: string;
   is_active: boolean;
+  access_expires_at_utc?: string;
   first_name: string;
   last_name: string;
   /** Optional descriptive job title — never an authorization source. */
@@ -44,6 +47,8 @@ const SessionContext = createContext<SessionValue>({
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const toast = useToast();
+  const warnedFor = useRef<string | null>(null);
   const query = useApiQuery<Me>("/api/auth/me", "نشست معتبر نیست");
 
   useEffect(() => {
@@ -64,11 +69,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible" && Date.now() - lastCheck > REVALIDATE_AFTER_HIDDEN_MS) revalidate();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", revalidate);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", revalidate);
     };
   }, [reload]);
+
+  const expiresAt = query.data?.access_expires_at_utc;
+  useEffect(() => {
+    if (!expiresAt || warnedFor.current === expiresAt) return;
+    const remaining = Date.parse(expiresAt) - Date.now();
+    if (!(remaining > 0)) return;
+    const timer = window.setTimeout(() => {
+      warnedFor.current = expiresAt;
+      toast.notify("warning", "زمان ورود رو به پایان است. تغییرات باز را ذخیره کنید.");
+    }, Math.max(0, remaining - EXPIRY_WARNING_MS));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, toast]);
 
   const value = useMemo<SessionValue>(() => {
     const permissions = new Set(query.data?.permissions ?? []);

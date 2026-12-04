@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -46,6 +47,7 @@ class MeResponse(BaseModel):
     tenant_id: str
     login_identifier: str
     is_active: bool
+    access_expires_at_utc: datetime
     first_name: str = ""
     last_name: str = ""
     job_title: str | None = None
@@ -148,4 +150,5 @@ async def me(
         tenant_id=str(principal.account.tenant_id),
         login_identifier=principal.account.login_identifier,
         is_active=principal.account.is_active,
+        access_expires_at_utc=principal.claims.expires_at,
     )
