@@ -176,13 +176,40 @@
   /* ---- Toasts ---- */
   .ds-toast-region {
     position: fixed;
-    inset-block-end: 1rem;
-    inset-inline-start: 1rem;
+    inset-block-start: calc(var(--ds-header-height) + var(--ds-header-search-row) + .75rem);
+    inset-inline-end: 1rem;
     z-index: var(--ds-z-toast);
     display: flex;
     max-width: min(26rem, calc(100vw - 2rem));
     flex-direction: column;
     gap: 0.5rem;
+  }
+
+  @media (min-width: 64rem) {
+    .ds-toast-region { inset-block-start: calc(var(--ds-header-height) + .75rem); }
+  }
+  .ds-dialog-toast-slot { flex: none; }
+  .ds-toast-region-in-dialog {
+    position: static;
+    max-width: none;
+    max-height: min(25dvh, 12rem);
+    overflow: auto;
+    align-items: flex-end;
+    padding: .5rem .75rem;
+  }
+  .ds-toast-region-in-dialog > .ds-toast { width: min(100%, 26rem); }
+  .ds-toast-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-text-muted);
+  }
+  .ds-toast-close:hover, .ds-toast-close:focus-visible {
+    color: var(--ds-text);
+    background: var(--ds-surface-muted);
   }
 
   .ds-toast {
@@ -213,6 +240,12 @@
 
   .ds-toast-info {
     border-inline-start-color: var(--ds-info);
+  }
+
+  .ds-toast-warning { border-inline-start-color: var(--ds-finance-review-fg); }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-toast, .ds-toast-leaving { animation: none; }
+    .ds-toast-leaving { visibility: hidden; }
   }
 
   /* ---- Expandable sections ---- */

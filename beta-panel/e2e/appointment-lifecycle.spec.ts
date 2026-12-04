@@ -69,7 +69,8 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-correct-panel")).toBeVisible();
   const targets = dialog.getByTestId("appointment-correct-target");
   if (Date.now() < Date.parse(slot + ":00+03:30")) {
-    await targets.selectOption("CONFIRMED");
+    await targets.getByRole("button").click();
+    await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "در انتظار", exact: true }).click();
     await dialog.getByTestId("appointment-correct-reason").fill("ثبت حضور اشتباهی");
     await dialog.getByTestId("appointment-correct-submit").click();
     await expectToast(page, "وضعیت نوبت اصلاح شد");
@@ -81,7 +82,10 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
     await expect(dialog).toHaveCount(0);
     await row.getByTestId("appointment-open").click();
   } else {
-    await expect(targets.locator('option[value="CONFIRMED"]')).toHaveCount(0);
+    await targets.getByRole("button").click();
+    await expect(page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "در انتظار", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "انصراف", exact: true }).click();
   }
   await expect(dialog.getByTestId("appointment-status")).toContainText("نیازمند تعیین وضعیت");
@@ -98,7 +102,8 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await expect(dialog.getByTestId("appointment-check-in")).toHaveCount(0);
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCount(0);
   await dialog.getByTestId("appointment-correct-status").click();
-  await dialog.getByTestId("appointment-correct-target").selectOption("CANCELLED");
+  await dialog.getByTestId("appointment-correct-target").getByRole("button").click();
+  await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
   await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سابقهٔ انجام خدمت");
   await expect(dialog.getByTestId("appointment-correction-impact")).toContainText("سوابق ثبت‌شده حفظ می‌شوند");
   await page.screenshot({path:test.info().outputPath("appointment-correction-impact.png")});
@@ -111,7 +116,8 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   await cancelledMgmt.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-status")).toContainText("لغوشده");
   await dialog.getByTestId("appointment-correct-status").click();
-  await dialog.getByTestId("appointment-correct-target").selectOption("COMPLETED");
+  await dialog.getByTestId("appointment-correct-target").getByRole("button").click();
+  await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "انجام‌شده", exact: true }).click();
   await dialog.getByTestId("appointment-correct-reason").fill("خدمت واقعاً انجام شد");
   await dialog.getByTestId("appointment-correct-submit").click();
   await expectToast(page, "وضعیت نوبت اصلاح شد");

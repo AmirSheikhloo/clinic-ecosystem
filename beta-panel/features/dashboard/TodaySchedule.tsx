@@ -8,7 +8,6 @@ import { FinanceStatusPopover } from "@/components/dashboard/FinanceStatusPopove
 import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
 import { PaginationFooter } from "@/components/dashboard/PaginationFooter";
 import { DataTable } from "@/components/tables/DataTable";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { Icon } from "@/components/ui/Icon";
 import { useState } from "react";
 import { useToast } from "@/components/feedback/Toast";
@@ -29,6 +28,8 @@ type DayQuery = {
   error: { message: string } | null;
   loading: boolean;
   refreshing: boolean;
+  stale: boolean;
+  reload: () => void;
 };
 
 type Props = {
@@ -43,7 +44,7 @@ type Props = {
   onPageSizeChange: (value: (typeof DAY_PAGE_SIZES)[number]) => void;
   offset: number;
   onOffsetChange: (value: number) => void;
-  total: number;
+  filtersPending: boolean;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
   onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule" | "cancel" | "outcome") => void;
   filtersOpen: boolean;
@@ -71,7 +72,7 @@ export function TodaySchedule({
   onPageSizeChange,
   offset,
   onOffsetChange,
-  total,
+  filtersPending,
   onOpenFinance,
   onOpenAppointment,
   filtersOpen,
@@ -90,7 +91,9 @@ export function TodaySchedule({
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const items = query.data?.items ?? [];
   const isOnline = filterKey === "online";
-  const initialLoad = query.loading && !query.data;
+  const transitioning = filtersPending || query.stale;
+  const total = query.data?.total ?? 0;
+  const initialLoad = query.loading || (transitioning && !items.length);
   const advCount = countAdvFilters(adv);
 
   async function markReviewed(appointmentId: string) {
@@ -172,33 +175,28 @@ export function TodaySchedule({
       />
       </div>
 
-      {query.error ? <Alert>{query.error.message}</Alert> : null}
-      {initialLoad ? <Skeleton className="h-40" /> : null}
-      {query.data ? (
-        <DataTable
+      <DataTable
           rows={items}
           rowKey={(row) => row.appointment_id}
           rowTestId="dashboard-row"
-          busy={false}
-          refreshing={query.refreshing}
+          keepEmptyTable
+          stale={transitioning}
+          refreshing={query.refreshing || transitioning || query.loading}
           minWidth="56rem"
           className="ds-schedule-table"
           empty={
+            initialLoad ? <p className="ds-hint p-6" role="status">در حال دریافت نوبت‌ها…</p> :
+            query.error ? <div className="space-y-2 p-4">
+              <Alert>{query.error.message}</Alert>
+              <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" onClick={query.reload}>تلاش دوباره</button>
+            </div> :
             <EmptyState
               icon="calendar"
-              title={total === 0 && !search ? "نوبتی برای این مجموعه ثبت نشده" : "هیچ نوبتی با این فیلتر نیست"}
-              description={
-                total === 0 && !search
-                  ? "از میز پذیرش می‌توانید نوبت دستی ثبت کنید."
-                  : "فیلتر یا جستجو را تغییر دهید."
-              }
-              action={
-                can(P.appointmentsSchedule) && total === 0 && !search ? (
-                  <Link href="/desk" className="ds-btn ds-btn-primary">
-                    نوبت‌دهی جدید
-                  </Link>
-                ) : undefined
-              }
+              title={hasActiveFilters ? "هیچ نوبتی مطابق فیلترها پیدا نشد." : "برای امروز نوبتی ثبت نشده است."}
+              description={hasActiveFilters ? "فیلتر یا جست‌وجو را تغییر دهید." : undefined}
+              action={!hasActiveFilters && can(P.appointmentsSchedule) ? (
+                <Link href="/desk" className="ds-btn ds-btn-primary">نوبت‌دهی جدید</Link>
+              ) : undefined}
             />
           }
           columns={[
@@ -350,18 +348,16 @@ export function TodaySchedule({
             },
           ]}
         />
-      ) : null}
 
-      {query.data ? (
         <PaginationFooter
           total={total}
           pageSize={pageSize}
           offset={offset}
           pageSizes={DAY_PAGE_SIZES}
+          pending={transitioning || query.loading}
           onPageSizeChange={(size) => onPageSizeChange(size as (typeof DAY_PAGE_SIZES)[number])}
           onOffsetChange={onOffsetChange}
         />
-      ) : null}
     </section>
   );
 }

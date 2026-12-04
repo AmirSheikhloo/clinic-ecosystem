@@ -8,7 +8,7 @@ import { useToast } from "@/components/feedback/Toast";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { SelectField } from "@/components/forms/SelectField";
+import { SelectMenu, type SelectOption } from "@/components/forms/SelectMenu";
 import { Dialog } from "@/components/ui/Dialog";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
 import { apiJson, buildQuery, type ApiFail } from "@/lib/api";
@@ -81,6 +81,8 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
 
 
 
+  const [draftDirty, setDraftDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
@@ -151,12 +153,16 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
   const canCorrect = !!(detail?.can_correct_outcome ?? detail?.can_correct_to_confirmed);
   const beforeStart = !!detail && now > 0 && now < Date.parse(detail.scheduled_start_at_utc);
-  const correctionOptions = [
-    { value: "COMPLETED", label: "انجام‌شده" },
-    { value: "CANCELLED", label: "لغوشده" },
-    ...(!beforeStart ? [{ value: "NO_SHOW", label: "عدم حضور" }] : []),
-    ...(beforeStart && detail?.can_correct_to_confirmed ? [{ value: "CONFIRMED", label: "در انتظار" }] : []),
-  ].filter((option) => option.value !== detail?.status && !(detail?.status === "CHECKED_IN" && ["COMPLETED", "CANCELLED"].includes(option.value)));
+  const statusOptions: SelectOption[] = [
+    { value: "COMPLETED", label: "انجام‌شده", icon: "check", tone: "green" },
+    { value: "CANCELLED", label: "لغوشده", icon: "close", tone: "red" },
+    { value: "NO_SHOW", label: "عدم حضور", icon: "alert", tone: "orange" },
+    { value: "CONFIRMED", label: "در انتظار", icon: "clock", tone: "blue" },
+  ];
+  const correctionOptions = statusOptions.filter(({ value }) => value !== detail?.status
+    && !(detail?.status === "CHECKED_IN" && ["COMPLETED", "CANCELLED"].includes(value))
+    && (value !== "NO_SHOW" || !beforeStart)
+    && (value !== "CONFIRMED" || (beforeStart && detail?.can_correct_to_confirmed)));
   const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
 
   async function runCorrection(acknowledge = false) {
@@ -188,15 +194,17 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   }
 
   return (
-    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={onClose} testId="appointment-dialog" headerActions={detail && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
+    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={() => { if (draftDirty) setConfirmDiscard(true); else onClose(); }} testId="appointment-dialog" headerActions={detail && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
       <QueryBoundary loading={query.loading} error={query.error} deniedWhat="مشاهدهٔ جزئیات نوبت" onRetry={query.reload}>
         {detail ? (
           <div className="space-y-3">
             <p className="text-lg font-semibold text-[var(--ds-heading)]">{detail.patient_first_name} {detail.patient_last_name}</p>
             <section className="space-y-2 rounded-xl border border-[var(--ds-border)] p-3" aria-label="اطلاعات نوبت">
             <h3 className="ds-section-title">اطلاعات نوبت</h3>
-            <div className="flex items-center justify-between gap-2 text-sm"><span>وضعیت نوبت:</span><span data-testid="appointment-status"><OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} /></span></div>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2" data-testid="appointment-detail">
+              <Row label="وضعیت نوبت">
+                <span data-testid="appointment-status"><OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} /></span>
+              </Row>
               <Row label="خدمت">{detail.service_name}</Row>
               <Row label="روش نوبت‌گیری">{bookingChannelLabel(detail.booking_channel)}</Row>
               {String(detail.booking_channel || "").startsWith("ONLINE") ? (
@@ -329,17 +337,23 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 ) : null}
               </section>
             ) : null}
-            {mode === "view" ? <AppointmentNotes appointmentId={detail.appointment_id} onChanged={onChanged} /> : null}
+            <div hidden={mode !== "view"}>
+              <AppointmentNotes appointmentId={detail.appointment_id} onChanged={onChanged} onDraftChange={setDraftDirty} />
+            </div>
+            <Dialog open={confirmDiscard} title="یادداشت ذخیره نشده است" onClose={() => setConfirmDiscard(false)}
+              footer={<>
+                <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
+                <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
+              </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} status={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
             {mode === "correct" && canCorrect ? (
               <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" data-testid="appointment-correct-panel" aria-label="اصلاح وضعیت نوبت">
                 <h3 className="ds-section-title">اصلاح وضعیت نوبت</h3>
-                <SelectField label="وضعیت جدید" value={correctTarget} disabled={correctBusy} onChange={(e) => { setCorrectTarget(e.target.value); setCorrectionConflicts(null); setFailure(null); }} data-testid="appointment-correct-target">
-                  <option value="">انتخاب وضعیت</option>
-                  {correctionOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </SelectField>
+                <SelectMenu label="وضعیت جدید" placeholder="انتخاب وضعیت" value={correctTarget} disabled={correctBusy}
+                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setCorrectionConflicts(null); setFailure(null); }}
+                  testId="appointment-correct-target" />
                 {impact.loading || impact.refreshing ? <p role="status" className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
                 {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
                   <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}

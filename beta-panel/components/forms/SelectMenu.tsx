@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icon-paths";
 import { Popover } from "@/components/ui/Popover";
 
-export type SelectOption = { value: string; label: string };
+export type SelectOption = { value: string; label: string; icon?: IconName; tone?: string };
 
 type Props = {
   label?: string;
@@ -118,6 +119,7 @@ export function SelectMenu({
           }}
           onKeyDown={onKeyDown}
         >
+          {selected?.icon ? <span className="ds-menu-icon" data-tone={selected.tone}><Icon name={selected.icon} size="sm" /></span> : null}
           <span className={`min-w-0 flex-1 truncate text-start${selected ? "" : " text-[var(--ds-text-muted)]"}`}>
             {selected?.label || placeholder}
           </span>
@@ -165,6 +167,7 @@ export function SelectMenu({
                   onClick={() => pick(opt.value)}
                   onFocus={() => setActive(idx)}
                 >
+                  {opt.icon ? <span className="ds-menu-icon" data-tone={opt.tone}><Icon name={opt.icon} size="sm" /></span> : null}
                   {opt.label}
                 </button>
               </li>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { useToast } from "@/components/feedback/Toast";
 import { SelectMenu } from "@/components/forms/SelectMenu";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
@@ -22,8 +23,17 @@ type Note = {id:string;note_kind:string;body:string|null;author_name:string;crea
   show_in_report:boolean;retracted_at_utc:string|null;retraction_reason:string|null;can_retract:boolean};
 const kindLabel = (kind: string) => kinds.find(option=>option.value===kind)?.label ?? "یادداشت";
 
-export function AppointmentNotes({appointmentId,onChanged}: {appointmentId:string;onChanged:()=>void}) {
+export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
+  appointmentId: string; onChanged: () => void; onDraftChange: (dirty: boolean) => void;
+}) {
   const [open,setOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const searchId = useId();
+  const editorId = useId();
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const noteInput = useRef<HTMLTextAreaElement>(null);
   const [report,setReport] = useState(false);
   const [kind,setKind] = useState("GENERAL");
   const [body,setBody] = useState("");
@@ -40,6 +50,33 @@ export function AppointmentNotes({appointmentId,onChanged}: {appointmentId:strin
     "بارگذاری یادداشت‌های نوبت ناموفق بود");
   const ready = query.data && !query.loading && !query.refreshing && !query.error;
   const rows = ready ? query.data?.items ?? [] : [];
+  const canAdd = query.data?.can_add === true;
+
+  useEffect(() => {
+    if (open && searchOpen) searchInput.current?.focus({ preventScroll: true });
+  }, [open, searchOpen]);
+  useEffect(() => {
+    if (open && creating && !report) noteInput.current?.focus({ preventScroll: true });
+  }, [open, creating, report]);
+  useEffect(() => { onDraftChange(Boolean(body.trim())); }, [body, onDraftChange]);
+
+  function setReportMode(next: boolean) {
+    setReport(next);
+    search.setOffset(0);
+    setError("");
+  }
+  function closeSearch() {
+    setSearchOpen(false);
+    search.clear();
+    searchButton.current?.focus();
+  }
+  function cancelEditor() {
+    setBody("");
+    setInclude(false);
+    setKind("GENERAL");
+    setError("");
+    setCreating(false);
+  }
 
   async function save(target?: string) {
     const payload = target ? {reason:reason.trim()} : {note_kind:kind,body:body.trim(),show_in_report:include};
@@ -53,7 +90,7 @@ export function AppointmentNotes({appointmentId,onChanged}: {appointmentId:strin
       if (!result.ok) {setError(result.message);return;}
       intent.reset();
       if (target) {setReason("");setRetract(undefined);}
-      else {setBody("");setInclude(false);}
+      else {cancelEditor();}
       toast.success(target ? "یادداشت پس گرفته شد" : "یادداشت نوبت ثبت شد");
       query.reload();
       onChanged();
@@ -67,13 +104,36 @@ export function AppointmentNotes({appointmentId,onChanged}: {appointmentId:strin
   });
 
   return <section className="space-y-3 border-t border-[var(--ds-border)] pt-3" data-testid="appointment-notes">
-    <Button size="sm" variant="subtle" icon="edit" aria-expanded={open} data-testid="appointment-notes-toggle"
-      onClick={()=>setOpen(!open)}>یادداشت نوبت</Button>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3>
+        <Button size="sm" variant="subtle" icon="list" aria-expanded={open} data-testid="appointment-notes-toggle"
+          onClick={() => { if (open && searchOpen) closeSearch(); setOpen(!open); }}>
+          یادداشت‌های نوبت
+        </Button>
+      </h3>
+      {open ? <Button ref={searchButton} size="sm" variant="ghost" icon="search"
+        aria-label="جست‌وجوی یادداشت‌ها" aria-expanded={searchOpen} aria-controls={searchId}
+        onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} /> : null}
+    </div>
     {open ? <>
-      <Button size="sm" variant="ghost" aria-pressed={report} disabled={busy} onClick={()=>{setReport(!report);search.setOffset(0);setError("");}}>
-        {report ? "همهٔ یادداشت‌ها" : "یادداشت‌های قابل گزارش"}
-      </Button>
-      <NoteSearch search={search} disabled={busy || reportExport.busy} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="نوع نمایش یادداشت‌ها">
+          <Button size="sm" variant={!report ? "subtle" : "ghost"} aria-pressed={!report}
+            disabled={busy} onClick={() => setReportMode(false)}>همه یادداشت‌ها</Button>
+          <Button size="sm" variant={report ? "subtle" : "ghost"} aria-pressed={report}
+            disabled={busy} onClick={() => setReportMode(true)}>قابل گزارش</Button>
+        </div>
+        {!report && canAdd ? <Button size="sm" variant="navigation" icon="plus" aria-expanded={creating}
+          aria-controls={editorId} data-testid="appointment-note-add"
+          disabled={busy} onClick={() => setCreating(!creating)}>افزودن یادداشت</Button> : null}
+      </div>
+      <div onKeyDown={(event) => {
+        if (searchOpen && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+      }}>
+        <Collapsible id={searchId} open={searchOpen} label="جست‌وجوی یادداشت‌ها">
+          <NoteSearch search={search} inputRef={searchInput} disabled={busy || reportExport.busy} />
+        </Collapsible>
+      </div>
       {query.loading || query.refreshing ? <p className="ds-hint" role="status">در حال دریافت یادداشت‌ها…</p> : null}
       {query.error || error || reportExport.error ? <Alert>{query.error?.message ?? (error || reportExport.error)}</Alert> : null}
       {ready && !rows.length ? <p className="ds-hint">{search.term ? "یادداشت منطبقی پیدا نشد." : "یادداشتی ثبت نشده است."}</p> : null}
@@ -100,16 +160,20 @@ export function AppointmentNotes({appointmentId,onChanged}: {appointmentId:strin
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌ها</Button>
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌ها</Button>
       </div> : null}
-      {!report && ready && query.data?.can_add ? <form className="grid gap-3"
-        onSubmit={event=>{event.preventDefault();void save();}}>
-        <SelectMenu label="نوع یادداشت نوبت" value={kind} onChange={setKind} options={kinds} disabled={busy} />
-        <label className="text-sm">متن یادداشت<textarea className="ds-input mt-1 min-h-20" maxLength={2000}
-          value={body} onChange={event=>setBody(event.target.value)} disabled={busy} data-testid="appointment-note-body" /></label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={include}
-          onChange={event=>setInclude(event.target.checked)} disabled={busy} /> نمایش در گزارش مجاز نوبت</label>
-        <Button type="submit" className="justify-self-start" loading={busy} disabled={!body.trim() || busy}
-          data-testid="appointment-note-save">ثبت یادداشت نوبت</Button>
-      </form> : null}
+      {!report ? <Collapsible id={editorId} open={creating} label="افزودن یادداشت">
+        <form className="grid gap-3 pt-2" onSubmit={event=>{event.preventDefault();void save();}}>
+          <SelectMenu label="نوع یادداشت نوبت" value={kind} onChange={setKind} options={kinds} disabled={busy} />
+          <label className="text-sm">متن یادداشت<textarea ref={noteInput} className="ds-input mt-1 min-h-20" maxLength={2000}
+            value={body} onChange={event=>setBody(event.target.value)} disabled={busy} data-testid="appointment-note-body" /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={include}
+            onChange={event=>setInclude(event.target.checked)} disabled={busy} /> نمایش در گزارش مجاز نوبت</label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={busy} disabled={!body.trim() || busy || !canAdd}
+              data-testid="appointment-note-save">ثبت یادداشت نوبت</Button>
+            <Button variant="cancel" disabled={busy} onClick={cancelEditor}>انصراف از یادداشت</Button>
+          </div>
+        </form>
+      </Collapsible> : null}
     </> : null}
   </section>;
 }

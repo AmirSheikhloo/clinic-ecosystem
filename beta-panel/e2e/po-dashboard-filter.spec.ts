@@ -1,0 +1,77 @@
+import { expect, test } from "@playwright/test";
+import { loginAs, receptionistCreds } from "./ops-helpers";
+
+test("dashboard holds the table and operational cards during superseded and empty searches", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  const table = page.getByTestId("today-schedule").getByRole("table");
+  const lower = page.getByTestId("dashboard-role-details");
+  const input = page.getByTestId("dashboard-day-search");
+  const container = table.locator("..");
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
+  const populated = await table.boundingBox();
+  const start = await lower.boundingBox();
+  expect(populated).toBeTruthy();
+  expect(start).toBeTruthy();
+
+  let releaseOld = () => {};
+  const oldGate = new Promise<void>((resolve) => { releaseOld = resolve; });
+  let releaseLatest = () => {};
+  const latestGate = new Promise<void>((resolve) => { releaseLatest = resolve; });
+  let oldRequested = false;
+  let latestRequested = false;
+  let failOnce = true;
+  await page.route("**/api/v1/dashboard/day?**", async (route) => {
+    const term = new URL(route.request().url()).searchParams.get("q");
+    if (term === "نتیجه قدیمی ساختگی") {
+      oldRequested = true;
+      await oldGate;
+    } else if (term === "جستجوی ناموجود آزمایشی") {
+      latestRequested = true;
+      await latestGate;
+    } else if (term === "خطای ساختگی آزمایش" && failOnce) {
+      failOnce = false;
+      await route.fulfill({ status: 503, json: { message: "خطای موقت آزمایشی" } });
+      return;
+    }
+    await route.continue().catch(() => { /* Browser cancels superseded requests. */ });
+  });
+
+  try {
+    await input.fill("نتیجه قدیمی ساختگی");
+    await expect.poll(() => oldRequested).toBe(true);
+    await input.fill("جستجوی ناموجود آزمایشی");
+    await expect.poll(() => latestRequested).toBe(true);
+    await expect(container).toHaveAttribute("data-stale", "true");
+    await expect(table.locator("tbody")).toHaveAttribute("inert", "");
+    expect((await table.boundingBox())?.height).toBeCloseTo(populated!.height, 0);
+    expect(Math.abs((await lower.boundingBox())!.y - start!.y)).toBeLessThan(4);
+
+    releaseLatest();
+    await expect(table.getByText("هیچ نوبتی مطابق فیلترها پیدا نشد.")).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "وضعیت مالی" })).toBeVisible();
+    await expect(page.getByTestId("pagination-footer")).toBeVisible();
+    releaseOld();
+    await expect(page.getByTestId("dashboard-row")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("dashboard-empty-filter.png") });
+
+    await page.getByTestId("clear-all-filters").click();
+    const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
+    await expect(toast).toBeVisible();
+    const box = await toast.boundingBox();
+    expect(box!.x).toBeLessThan(32);
+    expect(box!.y).toBeGreaterThan(56);
+    expect(box!.y).toBeLessThan(160);
+    await page.screenshot({ path: info.outputPath("dashboard-toast.png") });
+    await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
+    await toast.getByRole("button", { name: "بازگردانی" }).click();
+    await expect(table.getByText("هیچ نوبتی مطابق فیلترها پیدا نشد.")).toBeVisible();
+
+    await input.fill("خطای ساختگی آزمایش");
+    await expect(table.getByRole("button", { name: "تلاش دوباره" })).toBeVisible();
+    await table.getByRole("button", { name: "تلاش دوباره" }).click();
+    await expect(table.getByText("هیچ نوبتی مطابق فیلترها پیدا نشد.")).toBeVisible();
+  } finally {
+    releaseOld();
+    releaseLatest();
+  }
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
 import { buildQuery } from "@/lib/api";
 
@@ -20,13 +20,14 @@ export function useNoteSearch(url: string, reportOnly: boolean) {
   };
 }
 
-export function NoteSearch({search, disabled}: {
+export function NoteSearch({search, disabled, inputRef}: {
   search: ReturnType<typeof useNoteSearch>;
   disabled: boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   return <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();search.submit();}}>
     <label className="grid grow gap-1 text-sm">جست‌وجوی متن یادداشت
-      <input type="search" className="ds-input" value={search.draft}
+      <input ref={inputRef} type="search" className="ds-input" value={search.draft}
         onChange={event=>search.setDraft(event.target.value)} maxLength={120} />
     </label>
     <Button size="sm" type="submit" variant="subtle" disabled={disabled}>جست‌وجو</Button>

@@ -31,6 +31,9 @@ test("reception note persists, marks the calendar and exports only reportable te
   const href = `/appointments?view=day&date=${ymd}&open=${booking.body?.appointment_id}`;
   await page.goto(href);
   await page.getByTestId("appointment-notes-toggle").click();
+  await expect(page.getByRole("searchbox", { name: "جست‌وجوی متن یادداشت" })).toHaveCount(0);
+  await expect(page.getByTestId("appointment-note-body")).toBeHidden();
+  await page.getByTestId("appointment-note-add").click();
   const text = "تأخیر ساختگی برای آزمون یادداشت";
   await page.getByTestId("appointment-note-body").fill(text);
   await page.getByRole("checkbox",{name:"نمایش در گزارش مجاز نوبت"}).check();
@@ -39,13 +42,16 @@ test("reception note persists, marks the calendar and exports only reportable te
   await page.reload();
   await page.getByTestId("appointment-notes-toggle").click();
   await expect(page.getByTestId("appointment-note-list")).toContainText(text);
-  await page.getByRole("searchbox",{name:"جست‌وجوی متن یادداشت"}).fill("عبارت موجود نیست");
+  await page.getByRole("button", { name: "جست‌وجوی یادداشت‌ها" }).click();
+  const search = page.getByRole("searchbox", { name: "جست‌وجوی متن یادداشت" });
+  await expect(search).toBeFocused();
+  await search.fill("عبارت موجود نیست");
   await page.getByRole("button",{name:"جست‌وجو",exact:true}).click();
   await expect(page.getByText("یادداشت منطبقی پیدا نشد.")).toBeVisible();
   await page.getByRole("button",{name:"پاک‌کردن جست‌وجو"}).click();
   await expect(page.getByTestId("appointment-note-list")).toContainText(text);
   await page.screenshot({path:test.info().outputPath("round3-appointment-operational-note.png")});
-  await page.getByRole("button",{name:"یادداشت‌های قابل گزارش"}).click();
+  await page.getByRole("button",{name:"قابل گزارش"}).click();
   const downloadWait = page.waitForEvent("download");
   await page.getByRole("button",{name:"CSV یادداشت‌ها"}).click();
   expect(await readFile(await (await downloadWait).path(),"utf8")).toContain(text);

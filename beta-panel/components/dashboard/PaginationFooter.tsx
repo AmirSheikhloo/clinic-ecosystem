@@ -5,6 +5,7 @@ type Props = {
   pageSize: number;
   offset: number;
   pageSizes: readonly number[];
+  pending?: boolean;
   onPageSizeChange: (size: number) => void;
   onOffsetChange: (offset: number) => void;
 };
@@ -15,6 +16,7 @@ export function PaginationFooter({
   pageSize,
   offset,
   pageSizes,
+  pending = false,
   onPageSizeChange,
   onOffsetChange,
 }: Props) {
@@ -27,13 +29,13 @@ export function PaginationFooter({
   return (
     <div className="ds-pagination-footer" data-testid="pagination-footer">
       <p className="ds-pagination-range tabular-nums" data-testid="pagination-range">
-        {total === 0 ? "0 نتیجه" : `${from}–${to} از ${total}`}
+        {pending ? "در حال دریافت…" : total === 0 ? "0 نتیجه" : `${from}–${to} از ${total}`}
       </p>
       <nav className="ds-pagination-pages" aria-label="صفحه‌بندی">
         <button
           type="button"
           className="ds-btn ds-btn-ghost ds-btn-sm"
-          disabled={page <= 1}
+          disabled={pending || page <= 1}
           aria-label="صفحه اول"
           onClick={() => onOffsetChange(0)}
         >
@@ -42,7 +44,7 @@ export function PaginationFooter({
         <button
           type="button"
           className="ds-btn ds-btn-ghost ds-btn-sm"
-          disabled={page <= 1}
+          disabled={pending || page <= 1}
           aria-label="صفحه قبل"
           onClick={() => onOffsetChange(Math.max(0, (page - 2) * pageSize))}
         >
@@ -58,6 +60,7 @@ export function PaginationFooter({
               key={item}
               type="button"
               className={`ds-btn ds-btn-sm ${item === page ? "ds-btn-primary" : "ds-btn-ghost"}`}
+              disabled={pending}
               aria-current={item === page ? "page" : undefined}
               onClick={() => onOffsetChange((item - 1) * pageSize)}
             >
@@ -68,7 +71,7 @@ export function PaginationFooter({
         <button
           type="button"
           className="ds-btn ds-btn-ghost ds-btn-sm"
-          disabled={page >= pages}
+          disabled={pending || page >= pages}
           aria-label="صفحه بعد"
           onClick={() => onOffsetChange(page * pageSize)}
         >
@@ -77,7 +80,7 @@ export function PaginationFooter({
         <button
           type="button"
           className="ds-btn ds-btn-ghost ds-btn-sm"
-          disabled={page >= pages}
+          disabled={pending || page >= pages}
           aria-label="صفحه آخر"
           onClick={() => onOffsetChange((pages - 1) * pageSize)}
         >

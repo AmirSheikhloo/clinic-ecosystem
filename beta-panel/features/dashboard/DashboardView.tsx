@@ -134,6 +134,7 @@ export function DashboardView() {
     to: debouncedAdv.timeTo,
   });
   const searchReady = resolvedSearch.key === searchKey;
+  const filterDebouncing = search.trim() !== debouncedQ || adv !== debouncedAdv;
   const pageContextKey = `${activeFilter}|${searchKey}|${pageSize}|${onlineReview}|${JSON.stringify(debouncedAdv)}`;
   const [pageContextSeen, setPageContextSeen] = useState(pageContextKey);
   if (pageContextKey !== pageContextSeen) {
@@ -184,7 +185,7 @@ export function DashboardView() {
       : null,
     "بارگذاری نوبت‌های امروز ناموفق بود",
     refresh,
-    { keepPrevious: true },
+    { keepPrevious: true, waitingForInput: ready && can(P.appointmentsList) && !searchReady },
   );
 
   const bump = useCallback(() => setRefresh((value) => value + 1), []);
@@ -335,7 +336,7 @@ export function DashboardView() {
           today={today}
           query={
             searchReady && resolvedSearch.empty
-              ? { data: { items: [], total: 0 }, error: null, loading: false, refreshing: false }
+              ? { ...day, data: { items: [], total: 0 }, error: null, loading: false, refreshing: false, stale: false }
               : day
           }
           can={can}
@@ -347,7 +348,7 @@ export function DashboardView() {
           onPageSizeChange={(size) => setPageSize(size as (typeof DAY_PAGE_SIZES)[number])}
           offset={offset}
           onOffsetChange={setOffset}
-          total={day.data?.total ?? 0}
+          filtersPending={filterDebouncing || !searchReady}
           onOpenFinance={(target) => {
             setDetailAppointmentId(null);
             setFinanceTarget(target);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { lockPageScroll } from "@/lib/scroll-lock";
 import { Icon } from "./Icon";
@@ -24,13 +24,24 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Open dialogs, innermost last: only the top one handles Escape and focus trapping. */
-type OpenDialog = { panel: HTMLElement | null; lastFocused: HTMLElement | null };
+type OpenDialog = { panel: HTMLElement | null; lastFocused: HTMLElement | null; toastSlot: HTMLDivElement | null };
 const openStack: OpenDialog[] = [];
+const dialogListeners = new Set<() => void>();
+function subscribeToDialogs(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => { dialogListeners.delete(listener); };
+}
+function dialogToastSlot() { return openStack.at(-1)?.toastSlot ?? null; }
+function notifyDialogListeners() { dialogListeners.forEach((listener) => listener()); }
+export function useDialogToastSlot() {
+  return useSyncExternalStore(subscribeToDialogs, dialogToastSlot, () => null);
+}
 
 export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer, headerActions, closeTone = "default" }: Props) {
   const descriptionId = useId();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const toastSlot = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -40,12 +51,13 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
     if (!open) return;
     const parent = openStack.at(-1);
     const panel = panelRef.current;
-    const self: OpenDialog = { panel, lastFocused: null };
+    const self: OpenDialog = { panel, lastFocused: null, toastSlot: toastSlot.current };
     const activeBeforeOpen = document.activeElement as HTMLElement | null;
     const previous = parent && !parent.panel?.contains(activeBeforeOpen)
       ? parent.lastFocused ?? parent.panel
       : activeBeforeOpen;
     openStack.push(self);
+    notifyDialogListeners();
     const unlockScroll = lockPageScroll();
 
     function rememberFocus(event: FocusEvent) {
@@ -91,6 +103,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
       unlockScroll();
       const index = openStack.indexOf(self);
       if (index >= 0) openStack.splice(index, 1);
+      notifyDialogListeners();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open]);
@@ -146,6 +159,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
           </button>
           </div>
         </div>
+        <div className="ds-dialog-toast-slot" ref={toastSlot} />
         <div className="ds-dialog-body">{children}</div>
         {footer ? <div className="ds-dialog-footer">{footer}</div> : null}
       </div>

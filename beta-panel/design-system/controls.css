@@ -293,6 +293,20 @@
     vertical-align: middle;
   }
   /* Schedule table: headers and cells stay centered (beats .ds-table th { text-align: right }). */
+  .ds-schedule-table { position: relative; }
+  .ds-table-empty-row { height: 8rem; }
+  .ds-schedule-table[data-stale="true"] tbody[inert] { opacity: .28; }
+  .ds-table-refresh-label {
+    position: absolute;
+    inset-block-start: 3rem;
+    inset-inline-start: .75rem;
+    padding: .35rem .6rem;
+    border-radius: var(--ds-radius-sm);
+    background: var(--ds-surface);
+    color: var(--ds-text);
+    box-shadow: var(--ds-shadow);
+    font-size: var(--ds-font-size-sm);
+  }
   .ds-schedule-table .ds-table th,
   .ds-schedule-table .ds-table td {
     text-align: center;
