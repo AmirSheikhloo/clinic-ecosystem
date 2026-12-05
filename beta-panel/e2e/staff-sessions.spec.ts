@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bff, loginAs, receptionistCreds } from "./ops-helpers";
+import { bff, credsFromEnv, loginAs, receptionistCreds } from "./ops-helpers";
 
 test.skip(process.env.CLINIC_E2E_STAFF_SESSIONS !== "1", "Requires the isolated RS256 session profile.");
 
@@ -31,9 +31,49 @@ test("shift session renews across tabs, preserves idle expiry, rejects CSRF, and
   }
   expect((await context.cookies()).find(({ name }) => name === "ce_beta_refresh")?.value).not.toBe(refresh?.value);
 
-  const logout = await bff(page, "POST", "/api/auth/logout");
-  expect(logout.status).toBe(200);
-  await other.reload();
+  await page.getByTestId("logout-button").click();
   await expect(other).toHaveURL(/\/login/);
   expect((await context.cookies()).some(({ name }) => name === "ce_beta_refresh")).toBe(false);
+});
+
+test("warns before idle time and records intentional continuation", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const before = await bff(page, "GET", "/api/auth/me");
+  const originalIdle = Date.parse(String(before.body?.idle_expires_at_utc));
+  const deadline = new Date(Date.now() + 40_000).toISOString();
+  await page.route("**/api/auth/me", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), idle_expires_at_utc: deadline } });
+  }, { times: 1 });
+  await page.reload();
+  const notice = page.getByTestId("toast-item").filter({ hasText: "عدم فعالیت" });
+  await expect(notice).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("staff-idle-warning.png") });
+  await notice.getByRole("button", { name: "ادامه کار" }).click();
+  await expect.poll(async () => {
+    const current = await bff(page, "GET", "/api/auth/me");
+    return Date.parse(String(current.body?.idle_expires_at_utc));
+  }).toBeGreaterThan(originalIdle);
+  await expect(page.getByTestId("app-sidebar")).toBeVisible();
+});
+
+test("an owner ends another account's sessions while the account remains active", async ({ page, browser }) => {
+  const colleague = await browser.newContext();
+  try {
+    const staffPage = await colleague.newPage();
+    const staff = receptionistCreds();
+    await loginAs(staffPage, staff);
+    await loginAs(page, credsFromEnv("OWNER"));
+    await page.goto(`/access?tab=accounts&q=${encodeURIComponent(staff.login)}`);
+    const row = page.getByTestId("account-row").filter({ hasText: staff.login });
+    await row.getByTestId("account-revoke-sessions").click();
+    const dialog = page.getByTestId("account-revoke-sessions-dialog");
+    await dialog.getByRole("button", { name: "پایان نشست‌ها", exact: true }).click();
+    await expect(page.getByText("نشست‌های فعال کاربر پایان یافتند")).toBeVisible();
+    await staffPage.reload();
+    await expect(staffPage).toHaveURL(/expired=session_revoked/);
+    await loginAs(staffPage, staff);
+  } finally {
+    await colleague.close();
+  }
 });

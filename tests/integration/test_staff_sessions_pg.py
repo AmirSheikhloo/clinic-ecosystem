@@ -125,3 +125,51 @@ def test_administrator_can_end_sessions_without_suspending_account(ops):
     assert result.json()["revoked_sessions"] >= 1
     assert renew(ops, staff).status_code == 401
     assert ops.client.get(f"{AUTH}/me", headers=bearer(login(ops, receptionist=True))).status_code == 200
+
+
+def test_controlled_time_working_shift_preserves_idle_and_absolute_bounds(ops):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from clinic_ecosystem.application.auth.exceptions import SessionEnded
+    from clinic_ecosystem.application.auth.service import AuthService
+    from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+    from tests.integration.beta02_support import _app_url
+
+    start = datetime.now(timezone.utc) - timedelta(hours=12)
+    settings = ops.client.app.state.auth_settings
+
+    async def shift():
+        engine = create_async_engine(_app_url(ops.topology))
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        auth = AuthService(settings=settings)
+        try:
+            async with SqlAlchemyUnitOfWork(session_factory(), owns_session=True) as uow:
+                result = await auth.login(
+                    uow=uow, login_identifier=ops.seed.owner_login, password=OWNER_PASSWORD, now=start,
+                )
+            previous = result.staff_session
+            assert previous.absolute_expires_at - start == timedelta(hours=12)
+            assert previous.idle_expires_at - start == timedelta(minutes=15)
+            for interval in range(1, 60):
+                current = start + timedelta(minutes=12 * interval)
+                async with SqlAlchemyUnitOfWork(session_factory(), owns_session=True) as uow:
+                    await uow.bind_tenant(result.claims.tenant_id)
+                    active = await auth.mark_activity(uow=uow, claims=result.claims, now=current)
+                assert active.idle_expires_at == min(current + timedelta(minutes=15), previous.absolute_expires_at)
+                async with SqlAlchemyUnitOfWork(session_factory(), owns_session=True) as uow:
+                    renewed = await auth.renew(uow=uow, credential=result.refresh_credential, now=current)
+                assert renewed.staff_session.idle_expires_at == active.idle_expires_at
+                assert renewed.staff_session.absolute_expires_at == previous.absolute_expires_at
+                assert renewed.claims.expires_at <= previous.absolute_expires_at
+                result = renewed
+            async with SqlAlchemyUnitOfWork(session_factory(), owns_session=True) as uow:
+                with pytest.raises(SessionEnded, match="Staff session ended") as ended:
+                    await auth.renew(uow=uow, credential=result.refresh_credential, now=previous.absolute_expires_at)
+                assert ended.value.code == "absolute_expired"
+        finally:
+            await engine.dispose()
+
+    asyncio.run(shift())

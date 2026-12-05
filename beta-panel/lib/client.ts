@@ -79,7 +79,8 @@ export function extractOverlapConflicts(data: ApiErrorBody): OverlapConflict[] |
   return null;
 }
 
-const SESSION_LOCK = "clinic-staff-session";
+export const STAFF_SESSION_CHANNEL = "clinic-staff-session";
+const SESSION_LOCK = STAFF_SESSION_CHANNEL;
 const REFRESH_PATH = "/api/auth/session/refresh";
 
 async function send(
@@ -102,8 +103,17 @@ export async function apiFetch(
   path: string,
   init: RequestInit & { csrf?: boolean } = {},
 ): Promise<Response> {
-  if ((path === "/api/auth/logout" || path === "/api/auth/login") && navigator.locks) {
-    return navigator.locks.request(SESSION_LOCK, () => send(path, init));
+  if (path === "/api/auth/logout" || path === "/api/auth/login") {
+    const change = async () => {
+      const result = await send(path, init);
+      if (result.ok && typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel(STAFF_SESSION_CHANNEL);
+        channel.postMessage("session-changed");
+        channel.close();
+      }
+      return result;
+    };
+    return navigator.locks ? navigator.locks.request(SESSION_LOCK, change) : change();
   }
   const response = await send(path, init);
   if (response.status !== 401) return response;

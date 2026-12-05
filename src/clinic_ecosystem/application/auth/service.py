@@ -197,12 +197,12 @@ class AuthService:
         return session
 
     async def mark_activity(
-        self, *, uow: SqlAlchemyUnitOfWork, claims: AccessTokenClaims,
+        self, *, uow: SqlAlchemyUnitOfWork, claims: AccessTokenClaims, now: datetime | None = None,
     ) -> StaffSession:
         if claims.session_id is None:
             raise SessionEnded("session_unavailable")
         sessions = SqlStaffSessions(uow.session, claims.tenant_id)
-        session = await sessions.touch(claims.session_id, claims.principal_id, datetime.now(timezone.utc))
+        session = await sessions.touch(claims.session_id, claims.principal_id, now or datetime.now(timezone.utc))
         if session is None:
             await self.active_session(uow=uow, claims=claims)
             raise SessionEnded()

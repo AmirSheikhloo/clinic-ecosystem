@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, typ
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/feedback/Toast";
 import { apiJson, SESSION_EXPIRED_EVENT } from "@/lib/api";
-import { renewStaffSession } from "@/lib/client";
+import { renewStaffSession, STAFF_SESSION_CHANNEL } from "@/lib/client";
+import { clearQueryCache } from "@/lib/query-cache";
 import { useApiQuery } from "@/lib/use-api-query";
 
 /** Authorization is re-read periodically and on return to the tab; it is never trusted indefinitely. */
@@ -61,7 +62,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       router.replace(`/login?expired=${value}`);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(STAFF_SESSION_CHANNEL) : null;
+    if (channel) {
+      channel.onmessage = ({ data }) => {
+        if (data !== "session-changed") return;
+        clearQueryCache();
+        router.replace("/login");
+      };
+    }
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+      channel?.close();
+    };
   }, [router]);
 
   const reload = query.reload;

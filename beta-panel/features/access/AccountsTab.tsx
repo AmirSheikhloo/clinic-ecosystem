@@ -24,7 +24,7 @@ import { AccountRolesDialog } from "./AccountRolesDialog";
 import { EffectivePermissionsDialog } from "./EffectivePermissionsDialog";
 import { ACCOUNT_PAGE_SIZE, accountDisplayName, governanceLabel, type AccountRow, type RoleRow } from "./types";
 
-type Modal = { kind: "roles" | "effective" | "status"; account: AccountRow } | null;
+type Modal = { kind: "roles" | "effective" | "status" | "sessions"; account: AccountRow } | null;
 
 export function AccountsTab() {
   const { can, me, reload: reloadSession } = useSession();
@@ -93,6 +93,23 @@ export function AccountsTab() {
     setRefresh((v) => v + 1);
   }
 
+  async function revokeSessions(account: AccountRow) {
+    if (busy) return;
+    setBusy(true);
+    setStatusError(null);
+    const result = await apiJson<{ revoked_sessions: number }>(
+      `/api/v1/access/accounts/${account.account_id}/revoke-sessions`,
+      { method: "POST", fallbackMessage: "پایان دادن به نشست‌ها ناموفق بود" },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setStatusError(result.message);
+      return;
+    }
+    setModal(null);
+    toast.success(result.data.revoked_sessions ? "نشست‌های فعال کاربر پایان یافتند" : "کاربر نشست فعالی نداشت");
+  }
+
   function search(event: FormEvent) {
     event.preventDefault();
     setOffset(0);
@@ -123,6 +140,10 @@ export function AccountsTab() {
         <span className="inline-flex flex-wrap justify-end gap-1">
           {can(P.rolesView) ? <Button variant="subtle" size="sm" onClick={() => setModal({ kind: "effective", account: r })} data-testid="account-effective">دسترسی مؤثر</Button> : null}
           {can(P.userRolesAssign) ? <Button variant="subtle" size="sm" onClick={() => setModal({ kind: "roles", account: r })} data-testid="account-roles">نقش‌ها</Button> : null}
+          {can(P.accountsSetActive) && me?.absolute_expires_at_utc && r.is_active && r.account_id !== me.account_id ? (
+            <Button variant="warning" size="sm" onClick={() => { setStatusError(null); setModal({ kind: "sessions", account: r }); }}
+              data-testid="account-revoke-sessions">پایان نشست‌ها</Button>
+          ) : null}
           {can(P.accountsSetActive) && r.account_id !== me?.account_id ? (
             <Button variant={r.is_active ? "danger" : "ghost"} size="sm" onClick={() => { setStatusError(null); setModal({ kind: "status", account: r }); }} data-testid="account-status">
               {r.is_active ? "تعلیق" : "فعال‌سازی"}
@@ -177,6 +198,14 @@ export function AccountsTab() {
           }}
         />
       )}
+      {modal?.kind === "sessions" ? <ConfirmDialog
+        open tone="danger" title="پایان دادن به نشست‌ها" confirmLabel="پایان نشست‌ها" busy={busy}
+        testId="account-revoke-sessions-dialog" onCancel={() => setModal(null)}
+        onConfirm={() => void revokeSessions(modal.account)}
+      >
+        <p>نشست‌های جاری «{accountDisplayName(modal.account)}» پایان می‌یابند. کاربر می‌تواند دوباره وارد شود.</p>
+        {statusError ? <Alert>{statusError}</Alert> : null}
+      </ConfirmDialog> : null}
       {modal?.kind === "status" ? (
         <ConfirmDialog
           open
