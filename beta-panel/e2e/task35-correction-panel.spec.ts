@@ -13,7 +13,7 @@ test("Task 35: appointment correct-status panel opens when control is offered", 
 
   const openBtn = page.getByTestId("appointment-open").first();
   if (!(await openBtn.isVisible().catch(() => false))) {
-    // Fall back to CONFIRMED rows which also expose correction after check-in path.
+    // Fall back to CONFIRMED rows when ordinary operations are available.
     await page.goto("/appointments?view=list&status=CONFIRMED");
   }
 

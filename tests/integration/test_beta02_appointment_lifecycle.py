@@ -1,4 +1,4 @@
-"""BETA-02 lifecycle: check-in, complete, no-show and list/upcoming reads."""
+"""BETA-02 lifecycle: direct completion, cancellation and list/upcoming reads."""
 
 from __future__ import annotations
 
@@ -60,20 +60,18 @@ def _post(ops, headers, appt, action, version, key=None):
     )
 
 
-def test_check_in_then_complete_updates_allocations_and_audit(ops) -> None:
+def test_direct_completion_updates_allocations_and_audit(ops) -> None:
     rec = ops.receptionist()
     appt = _create(ops, rec)
     version = _version(ops, rec, appt)
 
-    checked = _post(ops, rec, appt, "check-in", version)
-    assert checked.status_code == 200, checked.text
-    assert checked.json()["status"] == "CHECKED_IN"
+    assert _post(ops, rec, appt, "check-in", version).status_code == 410
     detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
-    assert detail["status"] == "CHECKED_IN"
-    assert {a["allocation_status"] for a in detail["allocations"]} == {"CHECKED_IN"}
-    assert detail["can_complete"] and detail["can_cancel"] and not detail["can_check_in"]
+    assert detail["status"] == "CONFIRMED"
+    assert {a["allocation_status"] for a in detail["allocations"]} == {"CONFIRMED"}
+    assert detail["can_complete"] and detail["can_cancel"] and "can_check_in" not in detail
 
-    done = _post(ops, rec, appt, "complete", version + 1)
+    done = _post(ops, rec, appt, "complete", version)
     assert done.status_code == 200, done.text
     assert done.json()["status"] == "COMPLETED"
     after = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
@@ -88,7 +86,6 @@ def test_check_in_then_complete_updates_allocations_and_audit(ops) -> None:
         ["appointment.checked_in", "appointment.completed"],
     )
     assert [r["operation"] for r in audit] == [
-        "appointment.checked_in",
         "appointment.completed",
     ]
     outbox = ops.admin_query(
@@ -98,7 +95,6 @@ def test_check_in_then_complete_updates_allocations_and_audit(ops) -> None:
         ["appointment.checked_in", "appointment.completed"],
     )
     assert [r["message_type"] for r in outbox] == [
-        "appointment.checked_in",
         "appointment.completed",
     ]
 
@@ -128,10 +124,9 @@ def test_no_show_after_start_and_premature_rejected(ops) -> None:
     assert audit[0]["n"] == 1
 
 
-def test_cancel_from_checked_in_releases_capacity(ops) -> None:
+def test_cancel_from_confirmed_releases_capacity(ops) -> None:
     rec = ops.receptionist()
     appt = _create(ops, rec)
-    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
     cancelled = ops.client.post(
         f"/api/v1/appointments/{appt}/cancel",
         headers={
@@ -151,7 +146,7 @@ def test_lifecycle_unauthorized_is_forbidden(ops) -> None:
     rec = ops.receptionist()
     appt = _create(ops, rec)
     version = _version(ops, rec, appt)
-    for action in ("check-in", "complete", "no-show"):
+    for action in ("complete", "no-show"):
         assert _post(ops, ops.unauthorized(), appt, action, version).status_code == 403
         assert _post(ops, ops.deputy(), appt, action, version).status_code == 403
 
@@ -168,27 +163,9 @@ def _correct(ops, headers, appt, version, reason="mistaken outcome", key=None, t
     )
 
 
-def test_correct_checked_in_and_completed_back_to_confirmed(ops) -> None:
+def test_correct_completed_back_to_confirmed(ops) -> None:
     rec = ops.receptionist()
     appt = _create(ops, rec)
-    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
-    detail = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
-    assert detail["can_correct_to_confirmed"] is True
-    assert detail["can_check_in"] is False
-
-    corrected = _correct(ops, rec, appt, detail["aggregate_version"], reason="accidental check-in")
-    assert corrected.status_code == 200, corrected.text
-    body = corrected.json()
-    assert body["status"] == "CONFIRMED"
-    assert body["correction"] is True
-    assert body["from_status"] == "CHECKED_IN"
-
-    waiting = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
-    assert waiting["status"] == "CONFIRMED"
-    assert {a["allocation_status"] for a in waiting["allocations"]} == {"CONFIRMED"}
-    assert waiting["can_check_in"] and waiting["can_correct_to_confirmed"] is False
-
-    assert _post(ops, rec, appt, "check-in", waiting["aggregate_version"]).status_code == 200
     assert _post(ops, rec, appt, "complete", _version(ops, rec, appt)).status_code == 200
     after_complete = ops.client.get(f"/api/v1/appointments/{appt}", headers=rec).json()
     assert after_complete["status"] == "COMPLETED"
@@ -207,18 +184,14 @@ def test_correct_checked_in_and_completed_back_to_confirmed(ops) -> None:
         "AND operation = 'appointment.status_corrected' ORDER BY created_at_utc",
         uuid.UUID(appt),
     )
-    assert len(audit) == 2
+    assert len(audit) == 1
     import json as _json
 
-    d0 = audit[0]["details_json"]
-    d1 = audit[1]["details_json"]
-    if isinstance(d0, str):
-        d0 = _json.loads(d0)
-    if isinstance(d1, str):
-        d1 = _json.loads(d1)
-    assert d0["from_status"] == "CHECKED_IN"
-    assert d1["from_status"] == "COMPLETED"
-    assert d1["facts_preserved"] is True
+    change = audit[0]["details_json"]
+    if isinstance(change, str):
+        change = _json.loads(change)
+    assert change["from_status"] == "COMPLETED"
+    assert change["facts_preserved"] is True
 
 
 def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
@@ -242,7 +215,6 @@ def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
     assert no_show.status_code == 200, no_show.text
 
     cancelled_appt = _create(ops, rec)
-    assert _post(ops, rec, cancelled_appt, "check-in", _version(ops, rec, cancelled_appt)).status_code == 200
     cancel = ops.client.post(
         f"/api/v1/appointments/{cancelled_appt}/cancel",
         headers={
@@ -267,7 +239,7 @@ def test_correct_no_show_and_cancel_reclaim_capacity(ops) -> None:
 def test_correct_requires_reason_permission_and_version(ops) -> None:
     rec = ops.receptionist()
     appt = _create(ops, rec)
-    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
+    assert _post(ops, rec, appt, "complete", _version(ops, rec, appt)).status_code == 200
     version = _version(ops, rec, appt)
 
     missing_reason = ops.client.post(
@@ -284,7 +256,6 @@ def test_correct_requires_reason_permission_and_version(ops) -> None:
     assert stale.status_code == 412
 
     # Ordinary cancel must not be used as a substitute for correction from COMPLETED.
-    assert _post(ops, rec, appt, "complete", version).status_code == 200
     cancel = ops.client.post(
         f"/api/v1/appointments/{appt}/cancel",
         headers={
@@ -304,7 +275,6 @@ def test_management_list_and_upcoming(ops) -> None:
     past = _create(ops, rec, start=past_start, end=past_start + timedelta(minutes=20))
     future_start = datetime.now(timezone.utc) + timedelta(hours=1)
     future = _create(ops, rec, start=future_start, end=future_start + timedelta(minutes=30))
-    assert _post(ops, rec, future, "check-in", _version(ops, rec, future)).status_code == 200
 
     window_start = datetime.now(timezone.utc) - timedelta(days=1)
     window_end = datetime.now(timezone.utc) + timedelta(days=2)
@@ -348,7 +318,7 @@ def test_management_list_and_upcoming(ops) -> None:
     up_ids = [i["appointment_id"] for i in upcoming.json()["items"]]
     assert future in up_ids
     assert past not in up_ids  # end already passed
-    assert all(i["status"] in {"CONFIRMED", "CHECKED_IN"} for i in upcoming.json()["items"])
+    assert all(i["status"] == "CONFIRMED" for i in upcoming.json()["items"])
     assert ops.client.get(
         "/api/v1/appointments/upcoming", headers=ops.unauthorized()
     ).status_code == 403

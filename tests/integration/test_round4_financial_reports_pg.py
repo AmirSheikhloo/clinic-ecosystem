@@ -47,8 +47,7 @@ def test_performed_cohort_and_invoice_aging_reconcile_without_double_count(ops, 
         invoice = f"{FINANCE}/invoices/{draft}"
         post(invoice+"/post",{"expected_version":1})
         route = f"/api/v1/appointments/{appointment}"
-        checked = post(route+"/check-in",version=get(route)["aggregate_version"])
-        post(route+"/complete",version=checked["aggregate_version"])
+        post(route+"/complete",version=get(route)["aggregate_version"])
         return draft,get(invoice)["lines"][0]["id"]
 
     rules = f"{SHARES}/staff/{staff}/rules"

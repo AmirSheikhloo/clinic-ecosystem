@@ -17,7 +17,7 @@ TEHRAN = require_tehran_zoneinfo()
 # Final statuses we insert directly (valid CHECK / enum values).
 STATUS_WEIGHTS = (
     ("CONFIRMED", 45),
-    ("CHECKED_IN", 10),
+    ("CONFIRMED", 10),
     ("COMPLETED", 25),
     ("CANCELLED", 12),
     ("NO_SHOW", 8),
@@ -50,7 +50,6 @@ class AppointmentBundle:
     appointments: list[AppointmentRow] = field(default_factory=list)
     multi_service_group_count: int = 0
     manual_overlap_pairs: int = 0
-    checked_in_waiting_today: int = 0
 
 
 def tehran_today(now_utc: datetime | None = None) -> date:
@@ -158,7 +157,7 @@ def build_appointments(
         dur = duration or svc.duration_minutes
         start, end = tehran_day_window(day, hour, minute, dur)
         # Do not generate outcome evidence in the future merely from a fixture bucket.
-        if (start > now and status in {"CHECKED_IN", "NO_SHOW"}) or (end > now and status == "COMPLETED"):
+        if (start > now and status == "NO_SHOW") or (end > now and status == "COMPLETED"):
             status = "CONFIRMED"
         if channel is None:
             channel = "MANUAL_STAFF" if manual else "ONLINE_WEB"
@@ -196,19 +195,8 @@ def build_appointments(
         patient = active_patients[i % len(active_patients)]
         hour = 8 + (i % 10)
         minute = (i * 7) % 60
-        status = (
-            "CHECKED_IN"
-            if i < targets.checked_in_waiting_today
-            else _pick_status(i, day=today, today=today, hour=hour)
-        )
-        # The dedicated waiting-room fixtures must be reachable at any preview
-        # start time. Clamp only these synthetic slots to the current local minute,
-        # never manufacture an arrival for a future slot.
-        if i < targets.checked_in_waiting_today:
-            local_now = now.astimezone(TEHRAN)
-            if (hour, minute) > (local_now.hour, local_now.minute):
-                hour, minute = local_now.hour, local_now.minute
-        row = add(
+        status = _pick_status(i, day=today, today=today, hour=hour)
+        add(
             seq=seq,
             patient=patient,
             service_idx=i,
@@ -220,8 +208,6 @@ def build_appointments(
             note=None,
             manual=True,
         )
-        if row.status == "CHECKED_IN":
-            bundle.checked_in_waiting_today += 1
         seq += 1
 
     # Dedicated online bookings created today (CONFIRMED) for the online metric card

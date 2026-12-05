@@ -20,7 +20,7 @@ def test_today_all_eligible_appointments_precede_other_invoice_fixtures():
     now = datetime(2026, 11, 30, 8, tzinfo=timezone.utc)
     today = now.astimezone(require_tehran_zoneinfo()).date()
     completed = appointment("COMPLETED", now)
-    waiting = appointment("CHECKED_IN", now + timedelta(minutes=15))
+    waiting = appointment("CONFIRMED", now + timedelta(minutes=15))
     booked = appointment("CONFIRMED", now + timedelta(hours=1))
     cancelled = appointment("CANCELLED", now)
     absent = appointment("NO_SHOW", now)

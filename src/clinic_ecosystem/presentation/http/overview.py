@@ -276,13 +276,10 @@ async def dashboard_summary(
             now_utc=datetime.now(timezone.utc),
             scopes=appt_scopes,
         )
-        # Single scoped CHECKED_IN source — never diverge from waiting_room.
-        waiting_checked_in = int(by_status.get("CHECKED_IN", 0))
         appointments = {
             "total": ops_metrics["today"],
             "by_status": by_status,
             "unique_patients": unique_patients,
-            "waiting_checked_in": waiting_checked_in,
             "upcoming_count": ops_metrics["upcoming"],
             "needs_status_count": ops_metrics["needs_status"],
             "cancelled_count": ops_metrics["cancelled"],
@@ -308,20 +305,14 @@ async def dashboard_summary(
                     scopes=appt_scopes,
                 ),
             }
-    waiting_room = None
     future_waitlist = None
-    if perm.WAITLIST_VIEW in granted or perm.APPOINTMENTS_LIST in granted:
+    if perm.WAITLIST_VIEW in granted:
         wait_ops = SqlWaitlistOps(uow.session)
         if await wait_ops.schema_ready():
-            # Appointment permission controls checked-in counts; a waitlist grant alone
-            # never grants access to the appointment register.
-            if appointments is not None:
-                waiting_room = {"checked_in_count": appointments["waiting_checked_in"]}
-            if perm.WAITLIST_VIEW in granted:
-                future_waitlist = {
-                    "open_count": (await wait_ops.status_counts(tenant_id=tenant_id, q=None,
-                        scopes=await load_scopes(principal,uow,perm.WAITLIST_VIEW))).get("OPEN",0)
-                }
+            future_waitlist = {
+                "open_count": (await wait_ops.status_counts(tenant_id=tenant_id, q=None,
+                    scopes=await load_scopes(principal, uow, perm.WAITLIST_VIEW))).get("OPEN", 0)
+            }
     finance = None
     finance_departments = department_aggregate_scope(await load_scopes(principal, uow, perm.FINANCE_SUMMARY)) \
         if perm.FINANCE_SUMMARY in granted else set()
@@ -359,7 +350,6 @@ async def dashboard_summary(
         "departments": departments,
         "appointments": appointments,
         "tomorrow_appointments": tomorrow_appointments,
-        "waiting_room": waiting_room,
         "future_waitlist": future_waitlist,
         "finance": finance,
         "patients_active": await queries.active_patients(tenant_id)
@@ -513,7 +503,7 @@ async def dashboard_day(
             "patient_last_name": r["patient_last_name"],
             "service_id": str(r["service_id"]),
             "service_name": r["service_name"],
-            "status": r["status"],
+            "status": "CONFIRMED" if r["status"] == "CHECKED_IN" else r["status"],
             "scheduled_start_at_utc": r["scheduled_start_at_utc"].isoformat(),
             "scheduled_end_at_utc": r["scheduled_end_at_utc"].isoformat(),
             "created_at_utc": r["created_at_utc"].isoformat() if r.get("created_at_utc") else None,

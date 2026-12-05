@@ -23,7 +23,7 @@ from clinic_ecosystem.domain.scheduling.exceptions import DomainError
 
 # (from_status, to_status) -> action name
 ALLOWED_TRANSITIONS: dict[tuple[str, str], str] = {
-    ("CONFIRMED", "CHECKED_IN"): "check_in",
+    ("CONFIRMED", "COMPLETED"): "complete",
     ("CONFIRMED", "NO_SHOW"): "no_show",
     ("CONFIRMED", "CANCELLED"): "cancel",
     ("CHECKED_IN", "COMPLETED"): "complete",

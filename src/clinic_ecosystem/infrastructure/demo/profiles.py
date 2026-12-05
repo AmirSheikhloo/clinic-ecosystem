@@ -29,7 +29,6 @@ class DemoTargets:
     appointments_today: int
     appointments_tomorrow: int
     manual_overlap_pairs: int
-    checked_in_waiting_today: int
     multi_service_groups: int
     audit_entries: int
     # Task 34 ops targets (ACR-D0.11 disposable demo)
@@ -57,7 +56,6 @@ MINIMAL = DemoTargets(
     appointments_today=12,
     appointments_tomorrow=8,
     manual_overlap_pairs=3,
-    checked_in_waiting_today=2,
     multi_service_groups=5,
     audit_entries=100,
     future_waitlist_entries=5,
@@ -83,7 +81,6 @@ ACCEPTANCE = DemoTargets(
     appointments_today=50,
     appointments_tomorrow=0,  # Tomorrow is a working day unless it is Friday.
     manual_overlap_pairs=0,
-    checked_in_waiting_today=2,
     multi_service_groups=0,
     audit_entries=36,
     future_waitlist_entries=6,
@@ -111,7 +108,6 @@ DEMO = DemoTargets(
     appointments_tomorrow=110,
     manual_overlap_pairs=32,
     # Enough waiting-room volume for D05 floors without dominating the today mix.
-    checked_in_waiting_today=30,
     multi_service_groups=110,
     audit_entries=5_200,
     future_waitlist_entries=30,
@@ -138,7 +134,6 @@ PERFORMANCE = DemoTargets(
     appointments_today=400,
     appointments_tomorrow=200,
     manual_overlap_pairs=40,
-    checked_in_waiting_today=50,
     multi_service_groups=200,
     audit_entries=12_000,
     future_waitlist_entries=60,

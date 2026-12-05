@@ -101,10 +101,7 @@ test("performed appointment becomes a course session and advances the next visit
   const row = await findAppointmentRow(page, marker);
   await row.getByTestId("appointment-open").click();
   const appointmentDialog = page.getByTestId("appointment-dialog");
-  await appointmentDialog.getByTestId("appointment-check-in").click();
-  await expectToast(page, "حضور ثبت شد");
-  await expect(appointmentDialog).toHaveCount(0);
-  await row.getByTestId("appointment-open").click();
+  await expect(appointmentDialog.getByTestId("appointment-check-in")).toHaveCount(0);
   await appointmentDialog.getByTestId("appointment-complete").click();
   await expectToast(page, "نوبت تکمیل شد");
 

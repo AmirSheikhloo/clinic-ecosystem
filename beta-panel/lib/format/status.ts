@@ -3,11 +3,11 @@
 const STATUS_FA: Record<string, string> = {
   SCHEDULED: "زمان‌بندی‌شده",
   CONFIRMED: "تأییدشده",
-  CHECKED_IN: "نیازمند تعیین وضعیت",
+  CHECKED_IN: "در انتظار",
   IN_PROGRESS: "در حال انجام",
   COMPLETED: "انجام‌شده",
   CANCELLED: "لغوشده",
-  NO_SHOW: "عدم حضور",
+  NO_SHOW: "انجام‌نشده",
   HELD: "رزرو موقت",
   PENDING_PAYMENT_HOLD: "در انتظار پرداخت",
   EXPIRED_HOLD: "رزرو منقضی‌شده",
@@ -22,7 +22,7 @@ export type StatusTone = "neutral" | "ok" | "warn" | "danger" | "info";
 const STATUS_TONE: Record<string, StatusTone> = {
   SCHEDULED: "info",
   CONFIRMED: "ok",
-  CHECKED_IN: "warn",
+  CHECKED_IN: "neutral",
   IN_PROGRESS: "info",
   COMPLETED: "neutral",
   CANCELLED: "danger",

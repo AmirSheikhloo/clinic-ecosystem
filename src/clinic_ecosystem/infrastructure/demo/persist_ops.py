@@ -35,7 +35,7 @@ def demo_invoice_appointments(
     if invoice_budget <= 0:
         return []
     eligible = {a.id: a for a in appointments
-                if a.status in {"COMPLETED", "CHECKED_IN", "CONFIRMED"}}
+                if a.status in {"COMPLETED", "CONFIRMED"}}
     today_rows = sorted(
         (a for a in eligible.values() if a.start_utc.astimezone(TEHRAN).date() == today),
         key=lambda a: (a.start_utc, a.id),
@@ -379,150 +379,59 @@ async def persist_ops_demo(
         for a in appts.appointments
         if a.status == "CONFIRMED" and a.start_utc.astimezone(TEHRAN).date() < today
     ]
-    target_waiting = targets.checked_in_waiting_today
-    arrival_count = 0
     completed_count = 0
 
-    async def _check_in(i: int, appt: Any, *, complete_after: bool = False) -> None:
-        nonlocal arrival_count, completed_count
-        visit_id = demo_uuid(seed, "visit", i)
+    async def complete(i: int, appt: Any) -> None:
+        nonlocal completed_count
         async with conn.transaction():
             await conn.execute(
                 """
-                INSERT INTO clinic_visits (
-                  id, tenant_id, patient_id, admission_at_utc, arrived_at_utc,
-                  registered_by_user_id, aggregate_version, created_at_utc, updated_at_utc
-                ) VALUES ($1,$2,$3,$4,$4,$5,1,$4,$4)
+                INSERT INTO service_records (
+                  id, tenant_id, patient_id, service_id, appointment_id, visit_id,
+                  department_id, record_kind, occurred_at_utc, operator_user_id,
+                  created_at_utc
+                ) SELECT $1, $2, $3, $4, $5, va.visit_id, $6, 'PERFORMED', $7, $8, $7
+                  FROM (SELECT 1) AS seed
+                  LEFT JOIN visit_appointments va ON va.tenant_id = $2 AND va.appointment_id = $5
                 ON CONFLICT (tenant_id, id) DO NOTHING
                 """,
-                visit_id,
-                tenant_id,
-                appt.patient_id,
-                appt.start_utc,
-                operator_account_id,
-            )
-            await conn.execute(
-                """
-                INSERT INTO visit_appointments (
-                  id, tenant_id, visit_id, patient_id, appointment_id, created_at_utc
-                ) VALUES ($1,$2,$3,$4,$5,$6)
-                ON CONFLICT (tenant_id, appointment_id) DO NOTHING
-                """,
-                demo_uuid(seed, "visit_appt", i),
-                tenant_id,
-                visit_id,
-                appt.patient_id,
-                appt.id,
-                appt.start_utc,
-            )
-            await conn.execute(
-                """
-                INSERT INTO appointment_arrival_facts (
-                  id, tenant_id, visit_id, appointment_id, checked_in_at_utc,
-                  operator_user_id, created_at_utc
-                ) VALUES ($1,$2,$3,$4,$5,$6,$5)
-                ON CONFLICT (tenant_id, appointment_id) DO NOTHING
-                """,
-                demo_uuid(seed, "arrival", i),
-                tenant_id,
-                visit_id,
-                appt.id,
-                appt.start_utc,
-                operator_account_id,
+                demo_uuid(seed, "svc_rec", i), tenant_id, appt.patient_id, appt.service_id,
+                appt.id, appt.department_id or dept_id, appt.end_utc, operator_account_id,
             )
             await conn.execute(
                 """
                 UPDATE appointments
-                SET status = 'CHECKED_IN', updated_at_utc = $3,
+                SET status = 'COMPLETED', updated_at_utc = $3,
                     aggregate_version = aggregate_version + 1
                 WHERE tenant_id = $1 AND id = $2 AND status = 'CONFIRMED'
                 """,
-                tenant_id,
-                appt.id,
-                appt.start_utc,
+                tenant_id, appt.id, appt.end_utc,
             )
             await conn.execute(
                 """
-                UPDATE appointment_resource_allocations
-                SET allocation_status = 'CHECKED_IN'
-                WHERE tenant_id = $1 AND appointment_id = $2
+                UPDATE appointment_resource_allocations SET allocation_status = 'COMPLETED'
+                WHERE tenant_id = $1 AND appointment_id = $2 AND allocation_status = 'CONFIRMED'
                 """,
-                tenant_id,
-                appt.id,
+                tenant_id, appt.id,
             )
-            if complete_after:
-                sr_id = demo_uuid(seed, "svc_rec", i)
-                await conn.execute(
-                    """
-                    INSERT INTO service_records (
-                      id, tenant_id, patient_id, service_id, appointment_id, visit_id,
-                      department_id, record_kind, occurred_at_utc, operator_user_id,
-                      created_at_utc
-                    ) VALUES (
-                      $1,$2,$3,$4,$5,$6,$7,'PERFORMED',$8,$9,$8
-                    )
-                    ON CONFLICT (tenant_id, id) DO NOTHING
-                    """,
-                    sr_id,
-                    tenant_id,
-                    appt.patient_id,
-                    appt.service_id,
-                    appt.id,
-                    visit_id,
-                    appt.department_id or dept_id,
-                    appt.end_utc,
-                    operator_account_id,
-                )
-                await conn.execute(
-                    """
-                    UPDATE appointments
-                    SET status = 'COMPLETED', updated_at_utc = $3,
-                        aggregate_version = aggregate_version + 1
-                    WHERE tenant_id = $1 AND id = $2 AND status = 'CHECKED_IN'
-                    """,
-                    tenant_id,
-                    appt.id,
-                    appt.end_utc,
-                )
-                await conn.execute(
-                    """
-                    UPDATE appointment_resource_allocations
-                    SET allocation_status = 'COMPLETED'
-                    WHERE tenant_id = $1 AND appointment_id = $2
-                    """,
-                    tenant_id,
-                    appt.id,
-                )
-                appt.status = "COMPLETED"
-                appt.allocation_status = "COMPLETED"
-                completed_count += 1
-            else:
-                appt.status = "CHECKED_IN"
-                appt.allocation_status = "CHECKED_IN"
-            arrival_count += 1
+        appt.status = "COMPLETED"
+        appt.allocation_status = "COMPLETED"
+        completed_count += 1
 
     if acceptance:
         for i, appointment in enumerate(appts.appointments):
-            desired = acceptance_statuses.get(appointment.id)
-            if desired:
-                await _check_in(i, appointment, complete_after=desired == "COMPLETED")
+            if acceptance_statuses.get(appointment.id) == "COMPLETED":
+                await complete(i, appointment)
         await persist_acceptance_course(conn, tenant_id, seed, appts.appointments,
                                         pract_by_resource, operator_account_id, now)
     else:
-        for i, appt in enumerate(confirmed_today[:target_waiting]):
-            await _check_in(i, appt, complete_after=False)
+        elapsed = [a for a in confirmed_today if a.end_utc <= now]
+        for j, appt in enumerate(elapsed[:max(targets.appointments_today // 3, 4)]):
+            await complete(5_000 + j, appt)
 
-        # Complete a healthy slice of today's remaining CONFIRMED rows (past wall-clock)
-        # so the receptionist default view is not dominated by "needs status".
-        remaining_today = [a for a in confirmed_today[target_waiting:] if a.end_utc <= now]
-        today_complete_n = max(2, min(len(remaining_today), max(targets.appointments_today // 3, 4)))
-        for j, appt in enumerate(remaining_today[:today_complete_n]):
-            await _check_in(5_000 + j, appt, complete_after=True)
-
-        # Complete a slice of past CONFIRMED appointments with PERFORMED service records.
         complete_target = min(len(confirmed_past), max(targets.appointments // 5, 10))
         for j, appt in enumerate(confirmed_past[:complete_target]):
-            await _check_in(10_000 + j, appt, complete_after=True)
+            await complete(10_000 + j, appt)
 
     # Invoices: mix of unpaid / partial / paid / discounted / refunded
     invoice_plan = demo_invoice_appointments(appts.appointments, today=today, invoice_budget=targets.invoices)
@@ -1046,7 +955,6 @@ async def persist_ops_demo(
         "practitioner_mappings": len(pract_mappings),
         "billable_items": item_count,
         "waitlist_entries": waitlist_n,
-        "arrival_facts": arrival_count,
         "completed_via_service_records": completed_count,
         "invoices": invoice_n,
         "appointment_linked_invoices": len(invoice_plan),

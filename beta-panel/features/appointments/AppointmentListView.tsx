@@ -312,20 +312,6 @@ function AppointmentListContent({
           <option value="">همه وضعیت‌ها</option>
           {CALENDAR_STATUSES.map((s) => <option key={s} value={s}>{appointmentStatusLabel(s)}</option>)}
         </SelectField>
-        <Button
-          variant={status === "CHECKED_IN" ? "primary" : "subtle"}
-          size="sm"
-          data-testid="waiting-room-filter"
-          onClick={() => {
-            applyStatus("CHECKED_IN");
-            if (dateYmd !== today) {
-              setForceCustom(false);
-              onDateChange(today);
-            }
-          }}
-        >
-          اتاق انتظار
-        </Button>
         <SelectField
           label="کانال"
           value={bookingChannel}

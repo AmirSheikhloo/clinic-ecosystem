@@ -1,13 +1,12 @@
-"""Manual appointment scheduling, group booking, day listing, waiting room."""
+"""Manual appointment scheduling, group booking and day listing."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 from hashlib import sha256
-from datetime import date, datetime, time, timezone
-from typing import Annotated, Any
+from datetime import datetime, timezone
+from typing import Annotated, Any, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -65,7 +64,6 @@ from clinic_ecosystem.presentation.scheduling import (
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"])
-TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 
 
 class ScheduleAppointmentRequest(BaseModel):
@@ -81,7 +79,7 @@ class ScheduleAppointmentRequest(BaseModel):
     # Reception workflow is fixed to MANUAL_STAFF / MANUAL — not client-overridable.
     booking_channel: str = "MANUAL_STAFF"
     capacity_pool: str = "MANUAL"
-    immediate_check_in: bool = False
+    immediate_check_in: Literal[False] = False
     waitlist_entry_id: UUID | None = None
     acknowledge_preferred_window: bool = False
 
@@ -107,7 +105,7 @@ class GroupScheduleLineRequest(BaseModel):
 class GroupScheduleRequest(BaseModel):
     beneficiary_patient_id: UUID
     lines: list[GroupScheduleLineRequest] = Field(min_length=1, max_length=20)
-    immediate_check_in: bool = False
+    immediate_check_in: Literal[False] = False
     booking_channel: str = "MANUAL_STAFF"
     capacity_pool: str = "MANUAL"
 
@@ -151,16 +149,6 @@ def _ensure_aware_utc(value: datetime, *, field: str) -> datetime:
             },
         )
     return value.astimezone(timezone.utc)
-
-
-def _tehran_day_bounds(day: date) -> tuple[datetime, datetime]:
-    start_local = datetime.combine(day, time.min, tzinfo=TEHRAN_TZ)
-    end_local = datetime.combine(day, time.min, tzinfo=TEHRAN_TZ)
-    # Exclusive end = next calendar day 00:00 Tehran.
-    from datetime import timedelta
-
-    end_local = start_local + timedelta(days=1)
-    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
 
 
 def _raise_schedule_http(exc: BaseException) -> None:
@@ -237,7 +225,7 @@ def _list_item_response(item: Any) -> AppointmentListItemResponse:
         patient_last_name=item.patient_last_name,
         service_id=str(item.service_id),
         service_name=item.service_name,
-        status=item.status,
+        status="CONFIRMED" if item.status == "CHECKED_IN" else item.status,
         booking_channel=item.booking_channel,
         capacity_pool=item.capacity_pool,
         scheduled_start_at_utc=item.scheduled_start_at_utc,
@@ -312,7 +300,7 @@ async def schedule_appointment_group(
         )
 
     peer_ids = {ScheduleAppointmentHandler.peer_conflict_id(line.client_line_id) for line in body.lines}
-    requirements = [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else [])
+    requirements = [APPOINTMENTS_SCHEDULE_MANUAL]
     practitioners_by_line = {}
     for line in body.lines:
         practitioners = await validate_schedule_catalog(
@@ -423,34 +411,6 @@ async def schedule_appointment_group(
         ],
         replayed=result.replayed,
     )
-
-
-@router.get("/waiting-room", response_model=AppointmentListResponse)
-async def list_waiting_room(
-    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
-    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
-    date_ymd: Annotated[str, Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$")],
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
-) -> AppointmentListResponse:
-    """CHECKED_IN appointments for a Tehran calendar day (physical waiting room)."""
-    await require_permission(APPOINTMENTS_LIST, principal=principal, uow=uow)
-    try:
-        day = date.fromisoformat(date_ymd)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": "invalid_date", "message": "date must be YYYY-MM-DD"},
-        ) from exc
-    start, end = _tehran_day_bounds(day)
-    repo = SqlAppointmentQueryRepository(uow.session)
-    rows = await repo.list_waiting_room(
-        tenant_id=principal.claims.tenant_id,
-        start_at_utc=start,
-        end_at_utc=end,
-        limit=limit,
-        scopes=await load_scopes(principal, uow, APPOINTMENTS_LIST),
-    )
-    return AppointmentListResponse(items=[_list_item_response(item) for item in rows])
 
 
 @router.post("", response_model=ScheduleAppointmentResponse)
@@ -570,7 +530,7 @@ async def schedule_appointment(
         command = replace(command, request_fingerprint=sha256(
             f"{command.request_fingerprint}:{department_id}".encode()
         ).hexdigest())
-    permissions = [APPOINTMENTS_SCHEDULE_MANUAL] + ([perm.APPOINTMENTS_CHECK_IN] if body.immediate_check_in else [])
+    permissions = [APPOINTMENTS_SCHEDULE_MANUAL]
     for permission in permissions:
         await require_schedule_scope(principal, uow, permission, department_id=department_id,
                                      service_id=body.service_id, practitioner_ids=practitioners)

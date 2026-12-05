@@ -22,7 +22,7 @@ def test_course_sessions_expose_only_unassigned_real_evidence_and_replay_stably(
     seed = ops.seed.base
     start = datetime.now(timezone.utc) - timedelta(hours=2)
     appointment = _create(ops, owner, start=start, end=start + timedelta(minutes=30))
-    for action in ("check-in", "complete"):
+    for action in ("complete",):
         response = _post(ops, owner, appointment, action, _version(ops, owner, appointment))
         assert response.status_code == 200, response.text
 

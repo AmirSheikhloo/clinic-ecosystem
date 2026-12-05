@@ -35,8 +35,10 @@ class SqlOverviewQueries:
         appointment_sql = appointment_scope_predicate(appointment_scopes, params)
         rows = (await self._session.execute(text(f"""
             SELECT d.id, d.department_name, d.is_active, COUNT(a.id) AS scheduled,
-                   COUNT(*) FILTER (WHERE a.status='CHECKED_IN') AS waiting,
-                   COUNT(*) FILTER (WHERE a.status='COMPLETED') AS completed
+                   COUNT(*) FILTER (WHERE a.status IN ('CONFIRMED', 'CHECKED_IN')) AS scheduled_open,
+                   COUNT(*) FILTER (WHERE a.status='COMPLETED') AS completed,
+                   COUNT(*) FILTER (WHERE a.status='CANCELLED') AS cancelled,
+                   COUNT(*) FILTER (WHERE a.status='NO_SHOW') AS not_performed
             FROM departments d
             LEFT JOIN appointments a ON a.tenant_id=d.tenant_id AND a.department_id=d.id
                 AND a.scheduled_start_at_utc>=:start AND a.scheduled_start_at_utc<:end
@@ -63,16 +65,17 @@ class SqlOverviewQueries:
         result = await self._session.execute(
             text(
                 f"""
-                SELECT status, count(*) AS n FROM appointments a
+                SELECT CASE WHEN a.status = 'CHECKED_IN' THEN 'CONFIRMED' ELSE a.status END AS operational_status,
+                       count(*) AS n FROM appointments a
                 WHERE tenant_id = :t AND scheduled_start_at_utc >= :s
                   AND scheduled_start_at_utc < :e
                   AND ({scope_predicate})
-                GROUP BY status
+                GROUP BY operational_status
                 """
             ),
             params,
         )
-        return {row.status: int(row.n) for row in result}
+        return {row.operational_status: int(row.n) for row in result}
 
     async def operational_metric_counts(
         self,
@@ -87,7 +90,7 @@ class SqlOverviewQueries:
 
         - today: all appointments scheduled for the Tehran day (any status)
         - upcoming: CONFIRMED with start > now and still within the day
-        - needs_status: due for human resolution (CHECKED_IN, or CONFIRMED with end <= now)
+        - needs_status: open appointments whose scheduled service has ended
         - cancelled: status CANCELLED scheduled for the day
         - online_bookings_today: ONLINE_WEB/ONLINE_BOT CONFIRMED by created_at within day
           (excludes holds / expired holds)
@@ -106,11 +109,10 @@ class SqlOverviewQueries:
                 SELECT
                   count(*) FILTER (WHERE TRUE) AS today,
                   count(*) FILTER (
-                    WHERE status = 'CONFIRMED' AND scheduled_start_at_utc > :now
+                    WHERE status IN ('CONFIRMED', 'CHECKED_IN') AND scheduled_start_at_utc > :now
                   ) AS upcoming,
                   count(*) FILTER (
-                    WHERE status = 'CHECKED_IN'
-                       OR (status = 'CONFIRMED' AND scheduled_end_at_utc <= :now)
+                    WHERE status IN ('CONFIRMED', 'CHECKED_IN') AND scheduled_end_at_utc <= :now
                   ) AS needs_status,
                   count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled
                 FROM appointments a
@@ -213,10 +215,9 @@ class SqlOverviewQueries:
         is_online = metric == "online"
         metric_sql = {
             "today": "TRUE",
-            "upcoming": "a.status = 'CONFIRMED' AND a.scheduled_start_at_utc > :now",
+            "upcoming": "a.status IN ('CONFIRMED', 'CHECKED_IN') AND a.scheduled_start_at_utc > :now",
             "needs_status": (
-                "a.status = 'CHECKED_IN' OR "
-                "(a.status = 'CONFIRMED' AND a.scheduled_end_at_utc <= :now)"
+                "a.status IN ('CONFIRMED', 'CHECKED_IN') AND a.scheduled_end_at_utc <= :now"
             ),
             "cancelled": "a.status = 'CANCELLED'",
             "online": (
@@ -331,10 +332,11 @@ class SqlOverviewQueries:
             params["time_to"] = time_to
         if ops_status == "NEEDS_STATUS":
             extra_clause += (
-                " AND (a.status = 'CHECKED_IN' OR "
-                "(a.status = 'CONFIRMED' AND a.scheduled_end_at_utc <= :now))"
+                " AND a.status IN ('CONFIRMED', 'CHECKED_IN') AND a.scheduled_end_at_utc <= :now"
             )
-        elif ops_status in {"CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW", "CHECKED_IN"}:
+        elif ops_status == "CONFIRMED":
+            extra_clause += " AND a.status IN ('CONFIRMED', 'CHECKED_IN')"
+        elif ops_status in {"COMPLETED", "CANCELLED", "NO_SHOW"}:
             extra_clause += " AND a.status = :ops_status"
             params["ops_status"] = ops_status
         review_clause = ""

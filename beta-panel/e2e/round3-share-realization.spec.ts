@@ -56,7 +56,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   });
   await page.goto(`/finance/shares?staff=${staffId}`);
   await expect(page.getByText("سهمی برای فیلترهای انتخابی ثبت نشده است.")).toBeVisible();
-  for (const action of ["check-in","complete"]) {
+  for (const action of ["complete"]) {
     const state = await call("GET", appointment);
     const result = await bff(page,"POST",appointment+"/"+action,{headers:{
       "If-Match":String(state?.aggregate_version),"Idempotency-Key":crypto.randomUUID(),

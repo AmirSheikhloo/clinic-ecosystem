@@ -2,7 +2,6 @@ export type PeriodSummary = {
   total: number;
   by_status: Record<string, number>;
   unique_patients?: number;
-  waiting_checked_in?: number;
   upcoming_count?: number;
   needs_status_count?: number;
   cancelled_count?: number;
@@ -59,10 +58,9 @@ export type OwnSchedule = {
 
 export type Summary = {
   new_patients?: number | null;
-  departments?: {id:string;department_name:string;is_active:boolean;scheduled:number;waiting:number;completed:number}[] | null;
+  departments?: {id:string;department_name:string;is_active:boolean;scheduled:number;scheduled_open:number;completed:number;cancelled:number;not_performed:number}[] | null;
   appointments: PeriodSummary | null;
   tomorrow_appointments?: PeriodSummary | null;
-  waiting_room?: { checked_in_count: number } | null;
   future_waitlist?: { open_count: number } | null;
   finance?: FinanceSummary | null;
   patients_active: number | null;

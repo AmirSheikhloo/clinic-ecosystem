@@ -21,7 +21,7 @@ type Shift = {id:string;shift_label:string;department_name:string|null;closed_at
 type PatientHistory = {items:{appointment_id:string;status:string;service_name:string;scheduled_start_at_utc:string}[]};
 type AssignedCourse = {id:string;patient_name:string;service_name:string;planned_sessions:number;completed_sessions:number;
   status:string;next_suggested_date:string|null;appointment_id:string;appointment_date:string};
-const APPT_LABEL:Record<string,string> = {CONFIRMED:"در انتظار",CHECKED_IN:"پذیرش‌شده",COMPLETED:"انجام‌شده",CANCELLED:"لغوشده",NO_SHOW:"عدم حضور"};
+const APPT_LABEL:Record<string,string> = {CONFIRMED:"در انتظار",COMPLETED:"انجام‌شده",CANCELLED:"لغوشده",NO_SHOW:"انجام‌نشده"};
 
 export function RoleDashboardDetails({summary, management, schedule, today, refresh}: {
   summary:Summary|null;management:boolean;schedule:OwnSchedule|null;today:string;refresh:number;
@@ -186,7 +186,7 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
           <span className="font-medium">{department.department_name}{department.is_active ? "" : " · غیرفعال"}</span>
           <span className="flex flex-wrap gap-x-3 tabular-nums">
             <span>{formatCount(department.scheduled)} نوبت</span>
-            <span className="text-[var(--ds-text-muted)]">{formatCount(department.waiting)} پذیرش‌شده</span>
+            <span className="text-[var(--ds-text-muted)]">{formatCount(department.scheduled_open)} باز</span>
             <span className="text-[var(--ds-success)]">{formatCount(department.completed)} انجام‌شده</span>
           </span>
         </li>)}

@@ -248,10 +248,10 @@ export function DeskView() {
             پذیرش سه‌مرحله‌ای: شناسایی بیمار، انتخاب خدمت/منابع، بازبینی صورتحساب سرور.{" "}
             <a
               className="text-[var(--ds-primary)] underline-offset-2 hover:underline"
-              href="/appointments?view=list&status=CHECKED_IN&date=today"
-              data-testid="waiting-room-link"
+              href="/appointments?view=list&date=today"
+              data-testid="today-appointments-link"
             >
-              نوبت‌های با حضور ثبت‌شده (امروز)
+              نوبت‌های امروز
             </a>
           </>
         }

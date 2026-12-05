@@ -73,7 +73,6 @@ export type AppointmentDetails = CalendarItem & {
   }>;
   can_cancel: boolean;
   can_reschedule: boolean;
-  can_check_in: boolean;
   can_complete: boolean;
   can_mark_no_show: boolean;
   can_correct_to_confirmed?: boolean;
@@ -97,7 +96,6 @@ export type WorkspaceMode = "list" | "day" | "week" | "month";
 
 export const CALENDAR_STATUSES = [
   "CONFIRMED",
-  "CHECKED_IN",
   "COMPLETED",
   "CANCELLED",
   "NO_SHOW",

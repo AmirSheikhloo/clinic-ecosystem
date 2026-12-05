@@ -66,7 +66,7 @@ test("assigned practitioner records a first course session and a shared clinical
       start_at_utc:`${ymd}T23:15:00+03:30`,end_at_utc:`${ymd}T23:30:00+03:30`}});
   expect(booked.status,JSON.stringify(booked.body)).toBe(200);
   const appointment = `/api/v1/appointments/${booked.body?.appointment_id}`;
-  for (const action of ["check-in","complete"]) {
+  for (const action of ["complete"]) {
     const detail = await bff(page,"GET",appointment);
     const status = await bff(page,"POST",appointment+"/"+action,{headers:{"If-Match":String(detail.body?.aggregate_version),
       "Idempotency-Key":`clinical-${action}-${marker}`}});

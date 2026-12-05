@@ -211,7 +211,7 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
         await uow.session.execute(text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"), context)
         checked = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
         if checked["status"] not in {"CHECKED_IN", "COMPLETED"}:
-            raise Conflict("Clinical notes require an arrived or completed appointment", code="clinical_encounter_not_started")
+            raise Conflict("Clinical notes require a service encounter", code="clinical_encounter_not_started")
         if body.shared_course_id is not None:
             await _lock_course(uow, checked, body.shared_course_id)
             has_share_grant = await uow.session.scalar(text(f"""

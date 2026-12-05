@@ -31,7 +31,7 @@ from clinic_ecosystem.application.scheduling.ports import (
     UnitOfWork,
     validate_resource_set,
 )
-from clinic_ecosystem.domain.access.permissions import APPOINTMENTS_CHECK_IN
+from clinic_ecosystem.application.shared.errors import ValidationFailed
 from clinic_ecosystem.domain.scheduling.conflicts import OverlapConflictFact
 from clinic_ecosystem.domain.scheduling.exceptions import CapacityConflictException
 from clinic_ecosystem.domain.scheduling.model import (
@@ -212,7 +212,7 @@ class ScheduleAppointmentHandler:
         self, uow: UnitOfWork, command: ScheduleAppointmentGroupCommand
     ) -> ScheduleAppointmentGroupResult:
         if command.immediate_check_in:
-            await self._require_check_in_permission(command.tenant_id, command.principal_id)
+            raise ValidationFailed("Independent attendance tracking is disabled", code="attendance_tracking_disabled")
 
         # Clause 783: collect ALL resource IDs across lines, sort ASC, lock once.
         all_resource_ids = sorted({rid for line in command.lines for rid in line.resource_ids})
@@ -344,7 +344,7 @@ class ScheduleAppointmentHandler:
         self, uow: UnitOfWork, command: ScheduleAppointmentCommand
     ) -> ScheduleAppointmentResult:
         if command.immediate_check_in:
-            await self._require_check_in_permission(command.tenant_id, command.principal_id)
+            raise ValidationFailed("Independent attendance tracking is disabled", code="attendance_tracking_disabled")
 
         resource_ids = sorted(command.resource_ids)
         await self._appointments.lock_resources(command.tenant_id, list(resource_ids))
@@ -442,32 +442,6 @@ class ScheduleAppointmentHandler:
                 payload=event,
             )
 
-        if appointment.status == AppointmentStatus.CHECKED_IN:
-            await self._outbox.stage(
-                tenant_id=command.tenant_id,
-                message_type="appointment.checked_in",
-                payload={
-                    "event_type": "appointment.checked_in",
-                    "appointment_id": str(appointment.id),
-                    "aggregate_version": appointment.aggregate_version,
-                    "immediate_check_in": True,
-                },
-            )
-            await self._audit.append(
-                tenant_id=command.tenant_id,
-                actor_type=command.actor_type,
-                actor_id=command.principal_id,
-                operation="appointment.checked_in",
-                target_type="appointment",
-                target_id=appointment.id,
-                details={
-                    "correlation_id": str(command.correlation_id),
-                    "immediate_check_in": True,
-                    "from_status": AppointmentStatus.CONFIRMED.value,
-                    "to_status": AppointmentStatus.CHECKED_IN.value,
-                },
-            )
-
         if audit_conflict_snapshot is not None:
             await self._audit.append(
                 tenant_id=command.tenant_id,
@@ -494,23 +468,10 @@ class ScheduleAppointmentHandler:
     @staticmethod
     def _initial_status(command: ScheduleAppointmentCommand) -> AppointmentStatus:
         if command.capacity_pool == CapacityPool.MANUAL:
-            if command.immediate_check_in:
-                return AppointmentStatus.CHECKED_IN
             return AppointmentStatus.CONFIRMED
         if command.hold_expires_at_utc is not None:
             return AppointmentStatus.PENDING_PAYMENT_HOLD
         return AppointmentStatus.CONFIRMED
-
-    async def _require_check_in_permission(
-        self, tenant_id: UUID, principal_id: UUID
-    ) -> None:
-        allowed = await self._permissions.principal_has(
-            tenant_id=tenant_id,
-            principal_id=principal_id,
-            permission_code=APPOINTMENTS_CHECK_IN,
-        )
-        if not allowed:
-            raise UnauthorizedScheduling(APPOINTMENTS_CHECK_IN)
 
     async def _manual_overlap_gate(
         self, command: ScheduleAppointmentCommand, *, resource_ids: list[UUID]

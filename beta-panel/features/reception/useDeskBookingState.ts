@@ -32,7 +32,6 @@ export function useDeskBookingState() {
     string,
     OverlapConflict[]
   > | null>(null);
-  const [immediateCheckIn, setImmediateCheckIn] = useState(false);
   const [lastBooking, setLastBooking] = useState<BookedSummary | null>(null);
   const keyStore = useRef(new IdempotencyKeyStore());
 
@@ -66,13 +65,11 @@ export function useDeskBookingState() {
 
   function setLocalStart(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(false);
     clearPendingIntent();
   }
 
   function markWalkInNow(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(true);
     clearPendingIntent();
   }
 
@@ -82,7 +79,6 @@ export function useDeskBookingState() {
     localStart,
     setLocalStart,
     markWalkInNow,
-    immediateCheckIn,
     pendingConflicts,
     setPendingConflicts,
     pendingConflictLineId,

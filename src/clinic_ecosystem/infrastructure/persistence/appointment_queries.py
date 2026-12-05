@@ -53,7 +53,7 @@ class SqlAppointmentQueryRepository:
         }
         where.append(appointment_scope_predicate(scopes, params))
         if status is not None:
-            where.append("a.status = :status")
+            where.append("a.status IN ('CONFIRMED', 'CHECKED_IN')" if status == "CONFIRMED" else "a.status = :status")
             params["status"] = status
         result = await self._session.execute(
             text(
@@ -101,22 +101,3 @@ class SqlAppointmentQueryRepository:
                 )
             )
         return items
-
-    async def list_waiting_room(
-        self,
-        *,
-        tenant_id: UUID,
-        start_at_utc: datetime,
-        end_at_utc: datetime,
-        limit: int = 200,
-        scopes: list[PermissionScope] | None = None,
-    ) -> list[AppointmentListItem]:
-        """CHECKED_IN appointments whose scheduled start falls in the Tehran day window."""
-        return await self.list_in_range(
-            tenant_id=tenant_id,
-            start_at_utc=start_at_utc,
-            end_at_utc=end_at_utc,
-            limit=limit,
-            status="CHECKED_IN",
-            scopes=scopes,
-        )

@@ -90,7 +90,6 @@ export function useDeskSubmit({
     setPendingConflictLineId,
     pendingLineConflicts,
     setPendingLineConflicts,
-    immediateCheckIn,
     setLastBooking,
     keyStore,
   } = state;
@@ -170,8 +169,7 @@ export function useDeskSubmit({
       durationMinutes,
       acknowledgeOverlap: false,
       acknowledgedConflictIds: [],
-      immediateCheckIn,
-      waitlistEntryId,
+        waitlistEntryId,
       acknowledgePreferredWindow,
       ...overrides,
     };
@@ -184,8 +182,7 @@ export function useDeskSubmit({
     if (!selectedPatient || queued.length === 0) return null;
     return {
       patientId: selectedPatient.patient_profile_id,
-      immediateCheckIn,
-      lines: queued.map((line) => {
+        lines: queued.map((line) => {
         const lineConflicts = ackByLine?.[line.key];
         return {
           clientLineId: line.key,
@@ -282,9 +279,8 @@ export function useDeskSubmit({
       setPendingConflicts(null);
       setPendingConflictLineId(null);
       setPendingLineConflicts(null);
-      const statusNote = data.status === "CHECKED_IN" ? " — حضور ثبت شد" : "";
       setMessage(
-        `نوبت ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)}${statusNote} — ${formatTehran(startIso)}`,
+        `نوبت ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)} — ${formatTehran(startIso)}`,
       );
       const appointmentId = String(data.appointment_id);
       const queued = queueSingleBookForCashier(appointmentId, intent.startLocal);
@@ -468,11 +464,8 @@ export function useDeskSubmit({
       setPendingLineConflicts(null);
       const ids = (data.lines ?? []).map((line) => line.appointment_id);
       const bookedLinks = remapGroupLinesToCashier(data.lines ?? []);
-      const checkedIn = (data.lines ?? []).some((line) => line.status === "CHECKED_IN");
       setMessage(
-        `گروه پذیرش ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}${
-          checkedIn ? " — حضور ثبت شد" : ""
-        }`,
+        `گروه پذیرش ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}`,
       );
       const firstLine = data.lines?.[0];
       if (firstLine) {

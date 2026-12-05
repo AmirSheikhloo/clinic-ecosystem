@@ -197,18 +197,14 @@ def build_acceptance_appointments(
                 if end <= now:
                     if case is not None:
                         status = "COMPLETED"
-                    elif day == today and bundle.checked_in_waiting_today < targets.checked_in_waiting_today:
-                        status = "CHECKED_IN"
-                        bundle.checked_in_waiting_today += 1
+                    elif day == today and (wave, provider) == (0, 2):
+                        status = "CONFIRMED"
                     elif (day_index + wave + provider) % 9 == 0:
                         status = "CANCELLED"
                     elif (day_index + wave + provider) % 9 == 1:
                         status = "NO_SHOW"
                     else:
                         status = "COMPLETED"
-                elif day == today and start <= now and bundle.checked_in_waiting_today < targets.checked_in_waiting_today:
-                    status = "CHECKED_IN"
-                    bundle.checked_in_waiting_today += 1
                 channel = ("ONLINE_WEB", "ONLINE_BOT")[wave % 2] if case is None and provider == 8 else "MANUAL_STAFF"
                 room = catalog.rooms[provider if provider < 4 else 4].id if specialty < 3 else None
                 # Both nurses share one room but work different starts.
@@ -218,8 +214,8 @@ def build_acceptance_appointments(
                     case_key = f"FIN-TODAY-{wave * 2 + (provider == 8)}"
                     if status in {"CANCELLED", "NO_SHOW"}:
                         status = "CONFIRMED" if end > now else "COMPLETED"
-                if day == today and status == "CHECKED_IN" and not case_key:
-                    case_key = f"ARR-{bundle.checked_in_waiting_today}"
+                if day == today and (wave, provider) == (0, 2):
+                    case_key = "OUTCOME-01"
                 if course_slot:
                     case_key = "COURSE-NEXT"
                 if stock_slot:

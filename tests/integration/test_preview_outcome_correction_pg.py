@@ -1,4 +1,4 @@
-"""Verify direct outcome correction with real disposable PG15 arrival/service facts."""
+"""Verify direct outcome correction with real disposable PG15 immutable service facts and absence of fabricated arrivals."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -16,6 +16,32 @@ def preview_ops(plane_topology):
     # The legacy ops fixture only installs official migrations. Explicitly install
     # the proposed schema here; never weaken the application evidence requirement.
     yield from make_ops_stack(plane_topology, disposable_ops=True)
+
+
+def test_completion_is_idempotent_and_retired_routes_cannot_create_arrivals(preview_ops):
+    ops = preview_ops
+    rec = ops.receptionist()
+    start = datetime.now(timezone.utc) - timedelta(hours=6)
+    appt = _create(ops, rec, start=start, end=start + timedelta(minutes=30))
+    version = _version(ops, rec, appt)
+    assert ops.client.get("/api/v1/appointments/waiting-room", headers=rec).status_code == 410
+    assert _post(ops, rec, appt, "check-in", version).status_code == 410
+    key = str(uuid4())
+    for _ in range(2):
+        completed = _post(ops, rec, appt, "complete", version, key=key)
+        assert completed.status_code == 200, completed.text
+        assert completed.json()["aggregate_version"] == version + 1
+        assert completed.json()["status"] == "COMPLETED"
+    services = ops.admin_query(
+        "SELECT visit_id, record_kind FROM service_records WHERE appointment_id=$1", UUID(appt)
+    )
+    assert [tuple(row) for row in services] == [(None, "PERFORMED")]
+    assert not ops.admin_query(
+        "SELECT id FROM appointment_arrival_facts WHERE appointment_id=$1", UUID(appt)
+    )
+    assert not ops.admin_query(
+        "SELECT id FROM visit_appointments WHERE appointment_id=$1", UUID(appt)
+    )
 
 
 def test_direct_terminal_corrections_preserve_actual_service_facts(preview_ops):
@@ -46,7 +72,7 @@ def test_direct_terminal_corrections_preserve_actual_service_facts(preview_ops):
     arrivals = ops.admin_query(
         "SELECT id FROM appointment_arrival_facts WHERE appointment_id=$1", UUID(appt)
     )
-    assert len(arrivals) == 1
+    assert not arrivals
     for target in ("CANCELLED", "NO_SHOW", "COMPLETED"):
         corrected = _correct(ops, rec, appt, _version(ops, rec, appt), target_status=target)
         assert corrected.status_code == 200, corrected.text
@@ -58,7 +84,7 @@ def test_direct_terminal_corrections_preserve_actual_service_facts(preview_ops):
         UUID(appt),
     )
     assert [dict(row) for row in after] == [dict(row) for row in original]
-    assert len(ops.admin_query("SELECT id FROM appointment_arrival_facts WHERE appointment_id=$1", UUID(appt))) == 1
+    assert len(ops.admin_query("SELECT id FROM appointment_arrival_facts WHERE appointment_id=$1", UUID(appt))) == 0
     rejected = _correct(ops, rec, appt, _version(ops, rec, appt), target_status="CONFIRMED")
     assert rejected.status_code == 409, rejected.text
     assert rejected.json()["error"] == "correction_waiting_past"
@@ -69,7 +95,6 @@ def test_posted_service_charge_requires_review_before_changing_outcome(preview_o
     owner, rec = ops.owner(), ops.receptionist()
     start = datetime.now(timezone.utc) - timedelta(hours=4)
     appt = _create(ops, rec, start=start, end=start + timedelta(minutes=30))
-    assert _post(ops, rec, appt, "check-in", _version(ops, rec, appt)).status_code == 200
     assert _post(ops, rec, appt, "complete", _version(ops, rec, appt)).status_code == 200
     version = _version(ops, rec, appt)
     charge = ops.client.post("/api/v1/finance/desk-checkout",

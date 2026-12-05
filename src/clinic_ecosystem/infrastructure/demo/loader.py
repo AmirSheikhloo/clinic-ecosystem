@@ -123,7 +123,7 @@ async def load_demo_dataset(
     # Arrival/service-record guards require physical facts before these statuses.
     if ops_present:
         for appt in appts.appointments:
-            if appt.status in {"CHECKED_IN", "COMPLETED"}:
+            if appt.status == "COMPLETED":
                 if acceptance:
                     desired_statuses[appt.id] = appt.status
                 appt.status = appt.allocation_status = "CONFIRMED"
@@ -191,7 +191,6 @@ async def load_demo_dataset(
         "appointments_tomorrow": tomorrow_count,
         "appointments_by_status": status_counts,
         "manual_overlap_pairs": appts.manual_overlap_pairs,
-        "checked_in_waiting_today": appts.checked_in_waiting_today,
         "multi_service_groups": appts.multi_service_group_count,
         "audit_entries": audit_count,
         "ops": ops_counts,

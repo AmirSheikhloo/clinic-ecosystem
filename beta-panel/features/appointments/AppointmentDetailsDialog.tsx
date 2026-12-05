@@ -37,8 +37,8 @@ type Props = {
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
 };
 type Mode = "view" | "cancel" | "reschedule" | "correct" | "outcome";
-type LifecycleAction = "check-in" | "complete" | "no-show";
-type CorrectionFact = "arrival" | "performed" | "invoice" | "payment" | "refund" | "adjustment" | "course" | "stock" | "share";
+type LifecycleAction = "complete" | "no-show";
+type CorrectionFact = "performed" | "invoice" | "payment" | "refund" | "adjustment" | "course" | "stock" | "share";
 type CorrectionImpact = {
   aggregate_version: number;
   target_status: string;
@@ -49,15 +49,14 @@ type CorrectionImpact = {
   records_service: boolean;
 };
 const CORRECTION_FACT_LABELS: Record<CorrectionFact, string> = {
-  arrival: "ثبت حضور", performed: "سابقهٔ انجام خدمت", invoice: "سند مالی",
+  performed: "سابقهٔ انجام خدمت", invoice: "سند مالی",
   payment: "تخصیص وجه یا اعتبار", refund: "سابقهٔ استرداد", adjustment: "تعدیل مالی",
   course: "جلسهٔ درمانی تکمیل‌شده", stock: "مصرف انبار", share: "سهم ثبت‌شدهٔ درمانگر",
 };
 
 const LIFECYCLE_COPY: Record<LifecycleAction, { done: string; replayed: string; fallback: string }> = {
-  "check-in": { done: "حضور ثبت شد", replayed: "ثبت حضور قبلاً انجام شده بود", fallback: "ثبت حضور ناموفق بود" },
   complete: { done: "نوبت تکمیل شد", replayed: "تکمیل قبلاً ثبت شده بود", fallback: "تکمیل نوبت ناموفق بود" },
-  "no-show": { done: "عدم حضور ثبت شد", replayed: "عدم حضور قبلاً ثبت شده بود", fallback: "ثبت عدم حضور ناموفق بود" },
+  "no-show": { done: "انجام‌نشده ثبت شد", replayed: "انجام‌نشده قبلاً ثبت شده بود", fallback: "ثبت انجام‌نشده ناموفق بود" },
 };
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -149,18 +148,17 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     done(result.replayed ? copy.replayed : copy.done);
   }
 
-  const hasLifecycle = !!(detail?.can_check_in || detail?.can_complete || detail?.can_mark_no_show);
+  const hasLifecycle = !!(detail?.can_complete || detail?.can_mark_no_show);
   const hasEdit = !!(detail?.can_cancel || detail?.can_reschedule);
   const canCorrect = !!(detail?.can_correct_outcome ?? detail?.can_correct_to_confirmed);
   const beforeStart = !!detail && now > 0 && now < Date.parse(detail.scheduled_start_at_utc);
   const statusOptions: SelectOption[] = [
     { value: "COMPLETED", label: "انجام‌شده", icon: "check", tone: "green" },
     { value: "CANCELLED", label: "لغوشده", icon: "close", tone: "red" },
-    { value: "NO_SHOW", label: "عدم حضور", icon: "alert", tone: "orange" },
+    { value: "NO_SHOW", label: "انجام‌نشده", icon: "alert", tone: "orange" },
     { value: "CONFIRMED", label: "در انتظار", icon: "clock", tone: "blue" },
   ];
   const correctionOptions = statusOptions.filter(({ value }) => value !== detail?.status
-    && !(detail?.status === "CHECKED_IN" && ["COMPLETED", "CANCELLED"].includes(value))
     && (value !== "NO_SHOW" || !beforeStart)
     && (value !== "CONFIRMED" || (beforeStart && detail?.can_correct_to_confirmed)));
   const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
@@ -249,7 +247,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <h3 className="ds-section-title">مدیریت نوبت</h3>
                 {outcomeHint ? (
                   <Alert tone="warn" testId="appointment-outcome-hint">
-                    نتیجهٔ پذیرش را مشخص کنید: «عدم حضور» برای انجام‌نشده، یا سایر اقدامات مجاز.
+                    نتیجهٔ پذیرش را مشخص کنید: «انجام‌نشده» برای انجام‌نشده، یا سایر اقدامات مجاز.
                   </Alert>
                 ) : null}
                 <div className="ds-drawer-actions">
@@ -283,11 +281,6 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       بررسی شد
                     </Button>
                   ) : null}
-                  {detail.can_check_in ? (
-                    <Button icon="user" loading={busy === "check-in"} disabled={!!busy} onClick={() => void runLifecycle("check-in")} data-testid="appointment-check-in">
-                      ثبت حضور
-                    </Button>
-                  ) : null}
                   {detail.can_complete ? (
                     <Button className="ds-appointment-complete-action" icon="check" loading={busy === "complete"} disabled={!!busy} onClick={() => void runLifecycle("complete")} data-testid="appointment-complete">
                       انجام شد
@@ -295,7 +288,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   ) : null}
                   {detail.can_mark_no_show ? (
                     <Button variant="subtle" icon="alert" className="!text-amber-700" loading={busy === "no-show"} disabled={!!busy} onClick={() => { setOutcomeHint(false); void runLifecycle("no-show"); }} data-testid="appointment-no-show">
-                      عدم حضور
+                      انجام‌نشده
                     </Button>
                   ) : null}
                   {detail.can_reschedule ? (

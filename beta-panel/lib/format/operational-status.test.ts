@@ -30,7 +30,7 @@ describe("operational presentation", () => {
     assert.equal(needsOperationalStatus("CONFIRMED", end, now - 3600000), false);
     assert.equal(needsOperationalStatus("CHECKED_IN", end, now), true);
     assert.equal(needsOperationalStatus("CANCELLED", end, now), false);
-    assert.equal(operationalPresentation("CHECKED_IN"), "needs_status");
+    assert.equal(operationalPresentation("CHECKED_IN"), "waiting");
   });
 
   it("localizes financial codes and never returns raw UNPAID as the label", () => {

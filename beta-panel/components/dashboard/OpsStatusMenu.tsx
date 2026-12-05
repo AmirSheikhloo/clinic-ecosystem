@@ -12,7 +12,6 @@ type Props = {
   status: string;
   needsStatus?: boolean;
   canEdit?: boolean;
-  canCheckIn?: boolean;
   canComplete?: boolean;
   canCancel?: boolean;
   canReschedule?: boolean;
@@ -21,7 +20,7 @@ type Props = {
   onOpenDetail?: (mode?: "view" | "reschedule" | "cancel" | "outcome") => void;
 };
 
-type ActionId = "check-in" | "complete" | "not-performed" | "cancel" | "reschedule" | "other";
+type ActionId = "complete" | "not-performed" | "cancel" | "reschedule" | "other";
 
 /**
  * Editable operational badge with compact chevron + authorized context menu.
@@ -33,7 +32,6 @@ export function OpsStatusMenu({
   status,
   needsStatus,
   canEdit,
-  canCheckIn = false,
   canComplete = true,
   canCancel = true,
   canReschedule = true,
@@ -55,7 +53,7 @@ export function OpsStatusMenu({
     status === "EXPIRED_HOLD";
   // Terminal outcomes are read-only in the dashboard. Viewing details is a
   // separate capability, available from appointment management.
-  const editable = !terminal && (!!canEdit || !!canCheckIn || !!onOpenDetail);
+  const editable = !terminal && (!!canEdit || !!onOpenDetail);
 
   const badge = (
     <OperationalStatusBadge status={status} needsStatus={needsStatus} appointmentId={appointmentId} interactive={editable} />
@@ -89,27 +87,8 @@ export function OpsStatusMenu({
     onChanged?.();
   }
 
-  async function applyCheckIn() {
-    setBusy(true);
-    setError(null);
-    const result = await apiJson(`/api/v1/appointments/${appointmentId}/check-in`, {
-      method: "POST",
-      version: aggregateVersion,
-      idempotencyKey: `dash-ops-${appointmentId}-${aggregateVersion}-check-in`,
-      fallbackMessage: "ثبت حضور ناموفق بود",
-    });
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message || "ثبت حضور ناموفق بود");
-      return;
-    }
-    setOpen(false);
-    onChanged?.();
-  }
-
   function run(action: ActionId) {
-    if (action === "check-in" && canCheckIn) void applyCheckIn();
-    else if (action === "complete" && canComplete) void applyComplete();
+    if (action === "complete" && canComplete) void applyComplete();
     else if (action === "cancel" && canCancel) {
       // Route through CancelPanel for coded reasons (not a silent RECEPTION_DASHBOARD).
       setOpen(false);
@@ -157,18 +136,6 @@ export function OpsStatusMenu({
         className="ds-ops-menu-panel"
       >
         <div id={panelId}>
-          {canCheckIn && status === "CONFIRMED" ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="ds-ops-menu-item"
-              disabled={busy}
-              data-testid="ops-action-check-in"
-              onClick={() => run("check-in")}
-            >
-              <span className="ds-menu-icon" data-tone="teal"><Icon name="user" size="md" /></span> ثبت حضور
-            </button>
-          ) : null}
           {canComplete && status !== "COMPLETED" ? (
             <button
               type="button"

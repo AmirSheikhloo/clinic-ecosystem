@@ -1,5 +1,5 @@
 /**
- * Task 35 — waiting-room list filter + patient courses list (no AttributeError).
+ * Task 35 — operational status filter + patient courses list (no AttributeError).
  */
 import { expect, test } from "@playwright/test";
 import { assertRtlDocument, requireCreds } from "./helpers";
@@ -7,16 +7,18 @@ import { bff, credsFromEnv, gotoNav, loginAs } from "./ops-helpers";
 
 test.describe.configure({ mode: "serial" });
 
-test("Task 35: waiting-room filter sets CHECKED_IN for today", async ({ page }) => {
+test("Task 35: list offers scheduled status without attendance", async ({ page }) => {
   requireCreds();
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   await assertRtlDocument(page);
   await page.goto("/appointments?view=list");
   await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("appointments-list")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("waiting-room-filter").click();
-  await expect(page.getByTestId("filter-status")).toHaveValue("CHECKED_IN");
-  await expect(page).toHaveURL(/status=CHECKED_IN/);
+  await expect(page.getByTestId("waiting-room-filter")).toHaveCount(0);
+  await expect(page.getByTestId("filter-status").locator('option[value="CHECKED_IN"]')).toHaveCount(0);
+  await page.getByTestId("filter-status").selectOption("CONFIRMED");
+  await expect(page.getByTestId("filter-status")).toHaveValue("CONFIRMED");
+  await expect(page).toHaveURL(/status=CONFIRMED/);
   await page.getByTestId("filter-capacity-pool").selectOption("MANUAL");
   await expect(page).toHaveURL(/pool=MANUAL/);
   await page.getByTestId("filter-booking-channel").selectOption("MANUAL_STAFF");

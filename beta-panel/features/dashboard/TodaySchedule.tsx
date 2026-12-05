@@ -318,9 +318,8 @@ export function TodaySchedule({
                     aggregateVersion={row.aggregate_version}
                     status={row.status}
                     needsStatus={needsOperationalStatus(row.status, row.scheduled_end_at_utc, now)}
-                    canEdit={row.capacity_pool === "MANUAL" && ((row.status === "CONFIRMED" && can(P.appointmentsCheckIn)) || (row.status === "CHECKED_IN" && can(P.appointmentsComplete)) || (["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)))}
-                    canCheckIn={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsCheckIn)}
-                    canComplete={row.capacity_pool === "MANUAL" && row.status === "CHECKED_IN" && can(P.appointmentsComplete)}
+                    canEdit={row.capacity_pool === "MANUAL" && (["CONFIRMED", "CHECKED_IN"].includes(row.status) && (can(P.appointmentsComplete) || can(P.appointmentsCancel)))}
+                    canComplete={row.capacity_pool === "MANUAL" && ["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsComplete)}
                     canCancel={row.capacity_pool === "MANUAL" && ["CONFIRMED", "CHECKED_IN"].includes(row.status) && can(P.appointmentsCancel)}
                     canReschedule={row.capacity_pool === "MANUAL" && row.status === "CONFIRMED" && can(P.appointmentsDetails) && can(P.appointmentsReschedule)}
                     onChanged={onMutated}

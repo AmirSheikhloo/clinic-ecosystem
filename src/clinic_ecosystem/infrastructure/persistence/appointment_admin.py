@@ -136,7 +136,7 @@ class SqlAppointmentAdmin:
             where.append("a.service_id = :service_id")
             params["service_id"] = service_id
         if status:
-            where.append("a.status = :status")
+            where.append("a.status IN ('CONFIRMED', 'CHECKED_IN')" if status == "CONFIRMED" else "a.status = :status")
             params["status"] = status
         if patient_profile_id:
             where.append("a.beneficiary_patient_id = :patient_id")

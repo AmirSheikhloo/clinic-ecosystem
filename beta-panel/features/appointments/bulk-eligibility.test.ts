@@ -22,9 +22,9 @@ function row(partial: Partial<CalendarItem>): CalendarItem {
   };
 }
 
-test("bulk complete requires CHECKED_IN manual", () => {
+test("bulk complete allows confirmed manual without attendance", () => {
   assert.equal(isEligibleForBulkAction("complete", row({ status: "CHECKED_IN" })), true);
-  assert.equal(isEligibleForBulkAction("complete", row({ status: "CONFIRMED" })), false);
+  assert.equal(isEligibleForBulkAction("complete", row({ status: "CONFIRMED" })), true);
   assert.equal(
     isEligibleForBulkAction("complete", row({ status: "CHECKED_IN", booking_channel: "ONLINE_WEB", capacity_pool: "ONLINE" })),
     false,

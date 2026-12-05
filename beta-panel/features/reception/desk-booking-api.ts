@@ -40,7 +40,6 @@ export async function postManualAppointment(
       capacity_pool: "MANUAL",
       acknowledge_overlap: intent.acknowledgeOverlap,
       acknowledged_conflict_ids: intent.acknowledgedConflictIds,
-      immediate_check_in: !!intent.immediateCheckIn,
       waitlist_entry_id: intent.waitlistEntryId,
       acknowledge_preferred_window: intent.acknowledgePreferredWindow,
     }),
@@ -79,7 +78,6 @@ export async function postGroupAppointments(
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({
       beneficiary_patient_id: intent.patientId,
-      immediate_check_in: !!intent.immediateCheckIn,
       booking_channel: "MANUAL_STAFF",
       capacity_pool: "MANUAL",
       lines: lines.map(({ startIso: _s, ...rest }) => rest),

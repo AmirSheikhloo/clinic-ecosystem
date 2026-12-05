@@ -79,14 +79,12 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
     assert post(recipe_path, recipe_body).json()["error"] == "inventory_bom_stale"
     version = recipe.json()["bom_version"]
 
-    def checked_in(start):
+    def book(start):
         appointment = _create(ops, receptionist, start=start, end=start + timedelta(minutes=30))
-        check_in = _post(ops, receptionist, appointment, "check-in", _version(ops, receptionist, appointment))
-        assert check_in.status_code == 200, check_in.text
         return appointment
 
     start = datetime.now(timezone.utc) - timedelta(hours=2)
-    appointment = checked_in(start)
+    appointment = book(start)
     before_completion = _version(ops, receptionist, appointment)
     complete = _post(ops, receptionist, appointment, "complete", before_completion)
     assert complete.status_code == 200, complete.text
@@ -123,12 +121,12 @@ def test_stock_intake_fefo_return_and_rollback(ops, monkeypatch):
                             params={"item_id": item_id, "status": "QUARANTINE"}).json()["items"]
     assert len(quarantine) == 1 and quarantine[0]["quantity_on_hand_scaled"] == "25"
 
-    insufficient = checked_in(start + timedelta(hours=1))
+    insufficient = book(start + timedelta(hours=1))
     failed = _post(ops, receptionist, insufficient, "complete", _version(ops, receptionist, insufficient))
     assert failed.status_code == 409, failed.text
     assert failed.json()["error"] == "inventory_insufficient_stock"
     persisted = client.get(f"/api/v1/appointments/{insufficient}", headers=receptionist)
-    assert persisted.json()["status"] == "CHECKED_IN"
+    assert persisted.json()["status"] == "CONFIRMED"
     assert not ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1", UUID(insufficient))
     assert state()["quantity_on_hand_scaled"] == "125"
 

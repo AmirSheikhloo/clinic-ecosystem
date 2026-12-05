@@ -6,7 +6,7 @@ import { loginAsReceptionist, requireCreds } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
-test("Task 35: list status updates after check-in from details when CONFIRMED available", async ({ page }) => {
+test("Task 35: list status updates after direct completion from details when CONFIRMED available", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
 
@@ -20,24 +20,13 @@ test("Task 35: list status updates after check-in from details when CONFIRMED av
   const dialog = page.getByTestId("appointment-dialog").or(page.getByTestId("appointment-detail"));
   await expect(dialog).toBeVisible({ timeout: 15_000 });
 
-  const checkIn = page.getByTestId("appointment-check-in");
-  if (!(await checkIn.isVisible().catch(() => false))) {
-    await page.keyboard.press("Escape");
-    return;
-  }
-  if (await checkIn.isDisabled().catch(() => false)) {
-    await page.keyboard.press("Escape");
-    return;
-  }
+  await expect(dialog.getByTestId("appointment-check-in")).toHaveCount(0);
+  const complete = dialog.getByTestId("appointment-complete");
+  if (!(await complete.isVisible())) return;
 
-  await checkIn.click();
-  // Dialog may close or stay with updated status — either is honest success.
-  await expect
-    .poll(async () => {
-      const body = await page.locator("body").innerText();
-      return /حضور ثبت‌شده|CHECKED_IN|اتاق انتظار/.test(body);
-    }, { timeout: 20_000 })
-    .toBeTruthy();
+  await complete.click();
+  await expect(page.getByText("نوبت تکمیل شد", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 });
 
 test("Task 35: dashboard finance cell remains coherent after finance-quick cash when offered", async ({ page }) => {

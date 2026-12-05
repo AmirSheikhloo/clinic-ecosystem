@@ -38,7 +38,7 @@ Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
 
 MAX_CALENDAR_DAYS = 42
 CALENDAR_STATUSES = (
-    "PENDING_PAYMENT_HOLD", "CONFIRMED", "CHECKED_IN", "COMPLETED",
+    "PENDING_PAYMENT_HOLD", "CONFIRMED", "COMPLETED",
     "CANCELLED", "EXPIRED_HOLD", "NO_SHOW",
 )
 SORT_OPTIONS = ("time", "patient", "service")
@@ -84,7 +84,7 @@ def _item(r: dict[str, Any]) -> dict[str, Any]:
         "patient_last_name": r["patient_last_name"],
         "service_id": str(r["service_id"]),
         "service_name": r["service_name"],
-        "status": r["status"],
+        "status": "CONFIRMED" if r["status"] == "CHECKED_IN" else r["status"],
         "booking_channel": r["booking_channel"],
         "capacity_pool": r["capacity_pool"],
         "scheduled_start_at_utc": _iso(r["scheduled_start_at_utc"]),
@@ -162,6 +162,8 @@ def build_calendar_aggregates(
     by_day: dict[str, int] = {}
     for row in scoped:
         st = str(row.get("status") or "")
+        if st == "CHECKED_IN":
+            st = "CONFIRMED"
         by_status[st] = by_status.get(st, 0) + 1
         start = row.get("scheduled_start_at_utc")
         if start is not None:
@@ -358,43 +360,9 @@ async def upcoming(
     return {"items": [_item(r) for r in rows], "limit": limit}
 
 
-@router.get("/waiting-room")
-async def waiting_room(
-    principal: Principal,
-    uow: Uow,
-    start_at_utc: Annotated[datetime, Query()],
-    end_at_utc: Annotated[datetime, Query()],
-    limit: Annotated[int, Query(ge=1, le=200)] = 100,
-    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
-) -> dict:
-    """Physical waiting room: CHECKED_IN appointments in the Tehran-day window (read model)."""
-    require(await load_granted(principal, uow), perm.APPOINTMENTS_LIST)
-    scopes = await load_scopes(principal, uow, perm.APPOINTMENTS_LIST)
-    if not scopes:
-        return {"items": [], "total": 0, "limit": limit, "offset": offset}
-    start, end = _parse_range(start_at_utc, end_at_utc)
-    admin = SqlAppointmentAdmin(uow.session)
-    tenant_id = principal.claims.tenant_id
-    total = await admin.count_calendar(
-        tenant_id=tenant_id, start_at_utc=start, end_at_utc=end, status="CHECKED_IN", scopes=scopes,
-    )
-    page = await admin.list_calendar(
-        tenant_id=tenant_id,
-        start_at_utc=start,
-        end_at_utc=end,
-        status="CHECKED_IN",
-        sort="time",
-        limit=limit,
-        offset=offset,
-        scopes=scopes,
-    )
-    return {
-        "items": [_item(r) for r in page],
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-        "truncated": (offset + len(page)) < total,
-    }
+@router.get("/waiting-room", include_in_schema=False)
+async def retired_waiting_room(principal: Principal) -> Response:
+    return Response(status_code=410)
 
 
 @router.get("/{appointment_id}")
@@ -411,7 +379,7 @@ async def appointment_details(
         raise NotFound("Appointment not found", code="appointment_not_found")
     allocations = await admin.get_allocations(tenant_id=tenant_id, appointment_id=appointment_id)
     action_permissions = {
-        perm.APPOINTMENTS_CANCEL, perm.APPOINTMENTS_RESCHEDULE, perm.APPOINTMENTS_CHECK_IN,
+        perm.APPOINTMENTS_CANCEL, perm.APPOINTMENTS_RESCHEDULE,
         perm.APPOINTMENTS_COMPLETE, perm.APPOINTMENTS_MARK_NO_SHOW, perm.APPOINTMENTS_CORRECT_STATUS,
     }
     allowed_actions = {
@@ -477,7 +445,7 @@ async def appointment_details(
         "patient_last_name": row["patient_last_name"],
         "service_id": str(row["service_id"]),
         "service_name": row["service_name"],
-        "status": status_now,
+        "status": "CONFIRMED" if status_now == "CHECKED_IN" else status_now,
         "booking_channel": row["booking_channel"],
         "capacity_pool": row["capacity_pool"],
         "online_reviewed": online_reviewed,
@@ -505,9 +473,7 @@ async def appointment_details(
             and perm.APPOINTMENTS_CANCEL in allowed_actions,
         "can_reschedule": manual and status_now == "CONFIRMED"
             and perm.APPOINTMENTS_RESCHEDULE in allowed_actions,
-        "can_check_in": manual and status_now == "CONFIRMED"
-            and perm.APPOINTMENTS_CHECK_IN in allowed_actions,
-        "can_complete": manual and status_now == "CHECKED_IN"
+        "can_complete": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
             and perm.APPOINTMENTS_COMPLETE in allowed_actions,
         "can_mark_no_show": manual and status_now == "CONFIRMED"
             and perm.APPOINTMENTS_MARK_NO_SHOW in allowed_actions,
@@ -592,23 +558,9 @@ async def cancel_appointment(
     return result
 
 
-@router.post("/{appointment_id}/check-in")
-async def check_in_appointment(
-    appointment_id: UUID,
-    principal: Principal,
-    uow: Uow,
-    response: Response,
-    if_match: Annotated[str | None, Header()] = None,
-    idempotency_key: Annotated[str | None, Header()] = None,
-) -> dict:
-    service = AppointmentLifecycleService(uow)
-    return await _idempotent_lifecycle(
-        uow=uow, principal=principal, response=response,
-        appointment_id=appointment_id, if_match=if_match,
-        idempotency_key=idempotency_key, permission=perm.APPOINTMENTS_CHECK_IN,
-        scope=f"appointment.check_in:{appointment_id}",
-        action=lambda actor, expected: service.check_in(actor, appointment_id, expected),
-    )
+@router.post("/{appointment_id}/check-in", include_in_schema=False)
+async def retired_check_in(appointment_id: UUID, principal: Principal) -> Response:
+    return Response(status_code=410)
 
 
 @router.post("/{appointment_id}/complete")
@@ -662,7 +614,7 @@ async def appointment_correction_impact(
     impact = await AppointmentLifecycleService(uow).correction_impact(actor_of(principal),appointment_id,target_status,
         allow_manual_overbooking=perm.ALLOW_MANUAL_OVERBOOKING in granted)
     all_facts = impact.pop("facts")
-    visible = {name: all_facts[name] for name in ("arrival", "performed")}
+    visible = {"performed": all_facts["performed"]}
     for names, permission in (
         (("invoice","payment","refund","adjustment"),perm.FINANCE_INVOICE_VIEW),
         (("course",),perm.COURSES_VIEW), (("stock",),perm.INVENTORY_VIEW),

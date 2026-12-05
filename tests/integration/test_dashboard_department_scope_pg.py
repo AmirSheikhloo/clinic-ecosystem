@@ -73,7 +73,7 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
             await conn.execute("SET ROLE db_migrator")
             await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(seed.tenant_a_id))
             for permission in (perm.APPOINTMENTS_LIST, perm.APPOINTMENTS_VIEW_DETAILS,
-                               perm.APPOINTMENTS_CHECK_IN, perm.APPOINTMENTS_SCHEDULE_MANUAL):
+                               perm.APPOINTMENTS_COMPLETE, perm.APPOINTMENTS_SCHEDULE_MANUAL):
                 await replace_scope(conn, tenant=seed.tenant_a_id, role=seed.role_recv_id,
                     permission=permission, actor=ops.seed.owner_account_id, department=ids[0], service=seed.service_a_id)
         finally:
@@ -98,10 +98,11 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
     allowed = str(appointments[1])
     assert client.get(f"/api/v1/appointments/{forbidden}", headers=receptionist).status_code == 404
     assert client.get(f"/api/v1/appointments/{allowed}", headers=receptionist).status_code == 200
-    assert _post(ops, receptionist, forbidden, "check-in", _version(ops, owner, forbidden)).status_code == 403
-    assert _post(ops, receptionist, allowed, "check-in", _version(ops, owner, allowed)).status_code == 200
+    assert _post(ops, receptionist, forbidden, "complete", _version(ops, owner, forbidden)).status_code == 403
+    assert _post(ops, receptionist, allowed, "complete", _version(ops, owner, allowed)).status_code == 200
     waiting = client.get("/api/v1/dashboard/summary", headers=receptionist, params=period).json()
-    assert waiting["waiting_room"]["checked_in_count"] == waiting["appointments"]["waiting_checked_in"] == 1
+    assert waiting["appointments"]["by_status"]["COMPLETED"] == 1
+    assert "waiting_room" not in waiting and "waiting_checked_in" not in waiting["appointments"]
     assert book(receptionist, 12, ids[1]).status_code == 403
     assert book(receptionist, 12, None).status_code == 403
     booked = book(receptionist, 12, ids[0])
@@ -267,7 +268,6 @@ def test_practitioner_schedule_and_history_require_every_allocated_practitioner(
     note_headers = {**practitioner, "Idempotency-Key":str(uuid4())}
     assert client.post(own_encounter+"/notes", headers=note_headers, json=body).status_code == 409
     for appointment_id in booked:
-        assert _post(ops, owner, appointment_id, "check-in", _version(ops, owner, appointment_id)).status_code == 200
         assert _post(ops, owner, appointment_id, "complete", _version(ops, owner, appointment_id)).status_code == 200
     saved = client.post(own_encounter+"/notes", headers=note_headers, json=body)
     assert saved.status_code == 200, saved.text
@@ -302,7 +302,7 @@ def test_practitioner_schedule_and_history_require_every_allocated_practitioner(
     })
     assert next_booking.status_code == 200, next_booking.text
     next_id = next_booking.json()["appointment_id"]
-    for action in ("check-in","complete"):
+    for action in ("complete",):
         assert _post(ops,owner,next_id,action,_version(ops,owner,next_id)).status_code == 200
     next_route = f"/api/v1/appointments/{next_id}/clinical-encounter"
     candidate = client.get(next_route,headers=practitioner).json()["courses"][0]

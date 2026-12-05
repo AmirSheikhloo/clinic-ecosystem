@@ -71,7 +71,7 @@ def test_course_team_grants_initial_sessions_and_only_intentionally_shared_notes
             "start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat(),
         })
         appointment = f"/api/v1/appointments/{booking['appointment_id']}"
-        for action in ("check-in","complete"):
+        for action in ("complete",):
             version = request("GET",appointment)["aggregate_version"]
             request("POST",appointment+"/"+action,headers={**owner,"If-Match":str(version)})
         clinicians.append((mapping,appointment+"/clinical-encounter",ops.login(login,password)))

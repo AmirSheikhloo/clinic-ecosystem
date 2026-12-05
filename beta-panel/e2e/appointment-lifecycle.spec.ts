@@ -1,5 +1,5 @@
 /**
- * List-first appointment management: book → list → check-in → complete,
+ * List-first appointment management: book → list → complete,
  * plus dashboard upcoming rows. Synthetic data only.
  */
 import { expect, test } from "@playwright/test";
@@ -18,7 +18,7 @@ import {
 
 test.describe.configure({ mode: "serial" });
 
-test("manager: list workspace check-in and complete; dashboard upcoming stays live", async ({ page }) => {
+test("manager: list workspace completes without attendance; dashboard upcoming stays live", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   const first = "LifePat";
   // The numeric substring is a valid checksum when padded and must remain part of the name.
@@ -49,46 +49,14 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   const practitionerLabel = dialog.getByTestId("appointment-allocations").getByText("درمانگر:", { exact: true }).first();
   await expect(practitionerLabel).toBeVisible();
   await expect(practitionerLabel.locator("..")).toContainText(/درمانگر:\s*\S+/);
-  await dialog.getByTestId("appointment-check-in").click();
-  await expectToast(page, "حضور ثبت شد");
-  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
-
-  await row.getByTestId("appointment-open").click();
-  await expect(dialog.getByTestId("appointment-status")).toContainText("نیازمند تعیین وضعیت");
+  await expect(dialog.getByTestId("appointment-check-in")).toHaveCount(0);
   await page.mouse.move(0, 0);
   await expect(dialog.getByTestId("appointment-complete")).toHaveCSS("background-color", "rgb(4, 120, 87)");
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCSS("background-color", "rgb(220, 38, 38)");
-  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("background-color", "rgb(249, 115, 22)");
-  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("color", "rgb(255, 255, 255)");
   const financeAction = dialog.getByTestId("appointment-open-finance");
   if (await financeAction.isVisible()) {
     await expect(financeAction).toHaveCSS("background-color", "rgb(14, 116, 144)");
   }
-  // Accidental check-in correction path (distinct from cancel/complete).
-  await dialog.getByTestId("appointment-correct-status").click();
-  await expect(dialog.getByTestId("appointment-correct-panel")).toBeVisible();
-  const targets = dialog.getByTestId("appointment-correct-target");
-  if (Date.now() < Date.parse(slot + ":00+03:30")) {
-    await targets.getByRole("button").click();
-    await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "در انتظار", exact: true }).click();
-    await dialog.getByTestId("appointment-correct-reason").fill("ثبت حضور اشتباهی");
-    await dialog.getByTestId("appointment-correct-submit").click();
-    await expectToast(page, "وضعیت نوبت اصلاح شد");
-    await expect(dialog).toHaveCount(0);
-    await row.getByTestId("appointment-open").click();
-    await expect(dialog.getByTestId("appointment-status")).toContainText(/در انتظار|نیازمند تعیین وضعیت/);
-    await dialog.getByTestId("appointment-check-in").click();
-    await expectToast(page, "حضور ثبت شد");
-    await expect(dialog).toHaveCount(0);
-    await row.getByTestId("appointment-open").click();
-  } else {
-    await targets.getByRole("button").click();
-    await expect(page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "در انتظار", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "انصراف", exact: true }).click();
-  }
-  await expect(dialog.getByTestId("appointment-status")).toContainText("نیازمند تعیین وضعیت");
   await dialog.getByTestId("appointment-complete").click();
   await expectToast(page, "نوبت تکمیل شد");
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
@@ -98,6 +66,8 @@ test("manager: list workspace check-in and complete; dashboard upcoming stays li
   const completedMgmt = await findAppointmentRow(page, last);
   await completedMgmt.getByTestId("appointment-open").click();
   await expect(dialog.getByTestId("appointment-terminal-hint")).toBeVisible();
+  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("background-color", "rgb(249, 115, 22)");
+  await expect(dialog.getByTestId("appointment-correct-status")).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(dialog.getByTestId("appointment-correct-status")).toBeVisible();
   await expect(dialog.getByTestId("appointment-check-in")).toHaveCount(0);
   await expect(dialog.getByTestId("appointment-cancel")).toHaveCount(0);

@@ -1,5 +1,5 @@
 /**
- * Task 35 — dashboard ops check-in, finance drawer pay affordances, patient courses enroll.
+ * Task 35 — dashboard outcome menu without attendance, finance drawer pay affordances, patient courses enroll.
  * Empty datasets skip assertions; no fabricated credentials or mocked API success.
  */
 import { expect, test } from "@playwright/test";
@@ -13,7 +13,7 @@ import {
 
 test.describe.configure({ mode: "serial" });
 
-test("Task 35: dashboard ops check-in for CONFIRMED rows when present", async ({ page }) => {
+test("Task 35: dashboard outcome menu without attendance for CONFIRMED rows when present", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
   await assertRtlDocument(page);
@@ -45,20 +45,13 @@ test("Task 35: dashboard ops check-in for CONFIRMED rows when present", async ({
   const scan = Math.min(await waitingEditable.count(), 8);
   if (scan === 0) return;
 
-  let sawCheckIn = false;
   for (let i = 0; i < scan; i++) {
     await waitingEditable.nth(i).getByTestId("ops-status-trigger").click();
     await expect(page.getByTestId("ops-status-panel")).toBeVisible();
-    if ((await page.getByTestId("ops-action-check-in").count()) > 0) {
-      await expect(page.getByTestId("ops-action-check-in")).toBeVisible();
-      sawCheckIn = true;
-      break;
-    }
+    await expect(page.getByTestId("ops-action-check-in")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("ops-status-panel")).toHaveCount(0);
   }
-  // ONLINE / non-MANUAL CONFIRMED rows may open a menu without check-in — skip then.
-  void sawCheckIn;
 });
 
 test("Task 35: finance drawer pay-cash from dashboard when outstanding", async ({ page }) => {

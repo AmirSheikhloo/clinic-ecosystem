@@ -104,10 +104,9 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     before_service = receive(4_000_000)
     assert events() == []
     version_at_booking = client.get(appointment, headers=owner).json()["aggregate_version"]
-    checked_in = post(appointment+"/check-in", version=version_at_booking)
     completion_key = str(uuid4())
-    post(appointment+"/complete", version=checked_in["aggregate_version"], key=completion_key)
-    post(appointment+"/complete", version=checked_in["aggregate_version"], key=completion_key)
+    post(appointment+"/complete", version=version_at_booking, key=completion_key)
+    post(appointment+"/complete", version=version_at_booking, key=completion_key)
     assert [row["cumulative_irr"] for row in events()] == [contract // 2]
 
     changed = client.put(rule_url, headers=owner, json={**rule, "rule_value": 1,
@@ -230,8 +229,7 @@ def test_existing_patient_credit_realizes_only_once_and_is_not_new_cash(ops, cli
     assert ops.admin_query(events,UUID(line)) == []
     appointment = f"/api/v1/appointments/{appointment_id}"
     version = client.get(appointment,headers=owner).json()["aggregate_version"]
-    checked = post(appointment+"/check-in",version=version)
-    post(appointment+"/complete",version=checked["aggregate_version"])
+    post(appointment+"/complete",version=version)
     assert [row["cumulative_irr"] for row in ops.admin_query(events,UUID(line))] == [1_000]
 
     def apply(path, target):
@@ -291,11 +289,10 @@ def test_concurrent_allocations_and_zero_payable_basis(ops,clinic,gross,payable,
     post(invoice+"/post",{"expected_version":1})
     route=f"/api/v1/appointments/{appointment}"
     original=client.get(route,headers=owner).json()
-    checked=post(route+"/check-in",version=original["aggregate_version"])
-    result=post(route+"/complete",version=checked["aggregate_version"],code=expected)
+    result=post(route+"/complete",version=original["aggregate_version"],code=expected)
     if expected == 409:
         assert result["error"]=="share_financial_review_required"
-        assert client.get(route,headers=owner).json()["status"]=="CHECKED_IN"
+        assert client.get(route,headers=owner).json()["status"]=="CONFIRMED"
         assert not ops.admin_query(
             "SELECT id FROM service_records WHERE appointment_id=$1",UUID(appointment),
         )
@@ -377,8 +374,7 @@ def test_combined_ceiling_and_separate_clinic_funding(ops,clinic,with_second):
         "service_id":str(seed.service_no_req_id),"resource_ids":resources,"start_at_utc":slot.isoformat(),
         "end_at_utc":(slot+timedelta(minutes=30)).isoformat()})["appointment_id"]
     route=f"/api/v1/appointments/{appointment}"
-    checked=post(route+"/check-in",version=client.get(route,headers=owner).json()["aggregate_version"])
-    post(route+"/complete",version=checked["aggregate_version"])
+    post(route+"/complete",version=client.get(route,headers=owner).json()["aggregate_version"])
     invoice_id=post(FINANCE+"/invoices/draft",{"patient_id":str(seed.patient_a_id),"lines":[{
         "line_kind":"SERVICE","description":"Synthetic clinic funding","code":"FUND",
         "unit_price_irr":100,"discount_amount":20,"service_id":str(seed.service_no_req_id),

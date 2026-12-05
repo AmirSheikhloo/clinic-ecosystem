@@ -74,8 +74,8 @@ def test_disjoint_filter_scopes_isolate_rows_and_counts() -> None:
     agg_b = build_calendar_aggregates(b_rows, period="day")
     assert agg_a["total"] == 2 and agg_b["total"] == 2
     assert agg_a["total"] == len(a_rows)
-    assert agg_b["by_status"].get("CHECKED_IN") == 1
-    assert agg_a["by_status"].get("CHECKED_IN", 0) == 0
+    assert agg_b["by_status"] == {"CONFIRMED": 1, "COMPLETED": 1}
+    assert agg_a["by_status"] == {"CONFIRMED": 1, "CANCELLED": 1}
     # Pagination after scope: page of 1 from scoped A never leaks B.
     page = a_rows[0:1]
     assert page[0]["service_id"] == svc_a

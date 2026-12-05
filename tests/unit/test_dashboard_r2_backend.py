@@ -138,7 +138,7 @@ def test_today_demo_mix_includes_completed_cancelled_and_online() -> None:
     assert "CANCELLED" in statuses
     assert "CONFIRMED" in statuses
     assert channels & {"ONLINE_WEB", "ONLINE_BOT"}
-    assert appts.checked_in_waiting_today == MINIMAL.checked_in_waiting_today
+    assert all(a.status != "CHECKED_IN" for a in appts.appointments)
 
 
 def test_financial_persian_labels_code_and_label() -> None:
