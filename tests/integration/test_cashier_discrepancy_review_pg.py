@@ -75,3 +75,50 @@ def test_discrepancy_review_is_scoped_serialized_and_append_only(ops):
     assert all(resolved[key] == value for key, value in amounts.items())
     assert ops.admin_query("SELECT COUNT(*) AS count FROM cashier_shift_reviews WHERE shift_id=$1::text::uuid",
                            shift_id)[0]["count"] == 2
+
+
+def test_manager_review_scope_must_cover_the_shift_department(ops):
+    from clinic_ecosystem.domain.access import permissions as perm
+
+    owner = ops.owner()
+    manager = ops.manager()
+    manager_id = ops.client.get("/api/v1/auth/me", headers=manager).json()["account_id"]
+
+    def manage(method, path, body=None, expected=200):
+        response = ops.client.request(method, path, headers=owner, json=body)
+        assert response.status_code == expected, response.text
+        return response.json()
+
+    departments = [
+        manage("POST", "/api/v1/ops/departments", {
+            "department_code": f"REVIEW-SCOPE-{code}", "department_name": f"بخش بررسی {code}",
+        })["id"] for code in ("A", "B")
+    ]
+    role = manage("POST", "/api/v1/access/roles", {
+        "role_code": "SCOPED_CASH_REVIEW", "role_name": "بررسی مغایرت در یک بخش",
+        "permissions": [perm.CASHIER_SHIFT_MANAGE, perm.FINANCE_ADJUSTMENT],
+    }, expected=201)
+    path = f"/api/v1/access/roles/{role['role_id']}/permission-scopes"
+    for grant in manage("GET", path)["permissions"]:
+        scope = {"scope_mode": "ALL"} if grant["code"] == perm.CASHIER_SHIFT_MANAGE else {
+            "scope_mode": "FILTER", "department_id": departments[0],
+        }
+        manage("PUT", f"{path}/{grant['code']}", {"expected_revision": grant["revision"], "scopes": [scope]})
+    manage("PUT", f"/api/v1/access/accounts/{manager_id}/roles", {"role_ids": [role["role_id"]]})
+
+    for index, department_id in enumerate(departments):
+        created = post(ops, SHIFTS, owner, {
+            "department_id": department_id, "label": "صندوق آزمایشی بخش", "opening_cash_irr": 1000,
+        })
+        assert created.status_code == 200, created.text
+        shift = created.json()["id"]
+        closed = post(ops, f"{SHIFTS}/{shift}/close", owner, {"counted_cash_irr": 900})
+        assert closed.status_code == 200, closed.text
+        listing = ops.client.get(SHIFTS, headers=manager)
+        assert listing.status_code == 200, listing.text
+        listed = next(row for row in listing.json()["items"] if row["id"] == shift)
+        assert listed["can_review"] is (index == 0)
+        outcome = post(ops, f"{SHIFTS}/{shift}/reviews", manager, {
+            "status": "REVIEWED", "expected_revision": 0, "explanation": "تطبیق مدارک شیفت",
+        })
+        assert outcome.status_code == (200 if index == 0 else 403), outcome.text

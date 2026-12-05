@@ -5,7 +5,7 @@ test("an authorized owner can record and resolve a shift discrepancy without rep
   await loginAs(page, credsFromEnv("OWNER"));
   const label = "صندوق بررسی پذیرش مرورگر";
   const department = await bff(page, "POST", "/api/v1/ops/departments", {
-    body: { department_code: `CASH-REVIEW-${Date.now()}`, department_name: "بخش آزمایشی بررسی صندوق" },
+    body: { department_code: `ZZZ-CASH-REVIEW-${Date.now()}`, department_name: "بخش آزمایشی بررسی صندوق" },
   });
   expect(department.status).toBe(200);
   const open = await bff(page, "POST", "/api/v1/finance/shifts", {
@@ -40,4 +40,8 @@ test("an authorized owner can record and resolve a shift discrepancy without rep
   expect(final.status).toBe(200);
   const resolved = (final.body?.items as { id: string; variance_irr: string }[]).find(item => item.id === open.body?.id);
   expect(resolved?.variance_irr).toBe(initialVariance);
+  const inactive = await bff(page, "PATCH", `/api/v1/ops/departments/${department.body?.id}`, {
+    body: { expected_version: 1, is_active: false, reason: "پایان آزمون مغایرت صندوق" },
+  });
+  expect(inactive.status).toBe(200);
 });

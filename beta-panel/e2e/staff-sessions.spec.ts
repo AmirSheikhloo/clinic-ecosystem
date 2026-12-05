@@ -81,7 +81,7 @@ test("an owner ends another account's sessions while the account remains active"
 test("failed authentication renews the session without replaying a cashier write", async ({ page, context }) => {
   await loginAs(page, credsFromEnv("OWNER"));
   const department = await bff(page, "POST", "/api/v1/ops/departments", {
-    body: { department_code: `SESSION-${Date.now()}`, department_name: "بخش آزمایشی نشست صندوق" },
+    body: { department_code: `ZZZ-SESSION-${Date.now()}`, department_name: "بخش آزمایشی نشست صندوق" },
   });
   expect(department.status).toBe(200);
   await page.goto("/finance");
