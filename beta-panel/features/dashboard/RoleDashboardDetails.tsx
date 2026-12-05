@@ -36,7 +36,7 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
   const assignedCourses = useApiQuery<{items:AssignedCourse[]}>(showAssignedCourses
     ? "/api/v1/appointments/clinical-encounter/assigned-course-progress" : null,
     "بارگذاری پیشرفت دوره‌ها ناموفق بود",refresh);
-  const shifts = useApiQuery<{items:Shift[]}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
+  const shifts = useApiQuery<{items:Shift[];unresolved_discrepancies?:number}>(can(P.cashierShiftManage) ? "/api/v1/finance/shifts" : null,"بارگذاری شیفت ناموفق بود",refresh);
   const canSeeInventory = management && (can(P.inventoryView)||can(P.inventoryAdjust));
   const inventory = useApiQuery<{items:{id:string;item_name:string;low_stock:boolean}[]}>(
     canSeeInventory ? "/api/v1/ops/inventory/items" : null,
@@ -145,6 +145,10 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
         <h3 className="ds-section-title">شیفت‌های صندوق</h3>
         {shifts.error ? <Alert>{shifts.error.message}</Alert> : <>
           <p><b className="text-lg tabular-nums">{formatCount(active.length)}</b> شیفت فعال</p>
+          {shifts.data?.unresolved_discrepancies !== undefined && shifts.data.unresolved_discrepancies > 0
+            ? <p className="ds-hint" data-testid="dashboard-unresolved-shift-discrepancies">
+              {formatCount(shifts.data.unresolved_discrepancies)} مغایرت در دست پیگیری
+            </p> : null}
           {active.length || recentClosedVariance.length ? <details className="ds-finance-accounting">
             <summary className="cursor-pointer text-sm">جزئیات شیفت‌های اخیر</summary>
             {active.map(s => <p className="ds-hint mt-1" key={s.id}>{s.shift_label} · {s.department_name ?? "بدون بخش"}</p>)}

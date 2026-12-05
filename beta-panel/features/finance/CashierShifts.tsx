@@ -12,6 +12,7 @@ import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { ShiftDiscrepancyDialog, REVIEW_LABEL, type ReviewStatus } from "./ShiftDiscrepancyDialog";
 
 type Shift = {
   id: string;
@@ -23,6 +24,8 @@ type Shift = {
   expected_cash_irr: string | null;
   counted_cash_irr: string | null;
   variance_irr: string | null;
+  review_status: ReviewStatus | null;
+  can_review: boolean;
 };
 
 type ShiftList = {
@@ -45,6 +48,7 @@ function shiftCash(value: string | null): string {
 
 export function CashierShifts() {
   const [showClosed, setShowClosed] = useState(false);
+  const [reviewShift, setReviewShift] = useState<Shift | null>(null);
   const [posShift, setPosShift] = useState<Shift | null>(null);
   const [dialog, setDialog] = useState<"open" | Shift | null>(null);
   const [department, setDepartment] = useState("");
@@ -133,6 +137,9 @@ export function CashierShifts() {
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="break-words">{shift.shift_label}</strong>
                 <StatusBadge tone={shift.closed_at_utc ? "neutral" : "ok"}>{shift.closed_at_utc ? "بسته" : "باز"}</StatusBadge>
+                {shift.review_status ? <StatusBadge tone={shift.review_status === "RESOLVED" ? "ok" : "warn"}>
+                  {REVIEW_LABEL[shift.review_status]}
+                </StatusBadge> : null}
               </div>
               <p className="ds-hint">{shift.department_name ?? "بدون بخش"} · شروع {formatJalaliDateTime(shift.opened_at_utc)}</p>
               {shift.closed_at_utc ? <p className="ds-hint">پایان {formatJalaliDateTime(shift.closed_at_utc)}</p> : null}
@@ -147,12 +154,16 @@ export function CashierShifts() {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="ghost" onClick={() => setPosShift(shift)} data-testid="cashier-shift-pos">گردش کارت‌خوان</Button>
+              {shift.review_status ? <Button size="sm" variant="ghost" onClick={() => setReviewShift(shift)}
+                data-testid="cashier-discrepancy-open">پیگیری مغایرت</Button> : null}
               {!shift.closed_at_utc ? <Button size="sm" variant="warning" disabled={!ready} onClick={() => openForm(shift)}
                 data-testid="cashier-shift-close">بستن شیفت</Button> : null}
             </div>
           </li>
         ))}
       </ul>
+      {reviewShift ? <ShiftDiscrepancyDialog shift={reviewShift} onClose={() => setReviewShift(null)}
+        onSaved={() => { shifts.reload(); setMessage("پیگیری مغایرت ثبت شد."); }} /> : null}
       <Dialog open={posShift !== null} onClose={() => setPosShift(null)} title="گردش کارت‌خوان شیفت"
         description={posShift?.shift_label} testId="cashier-pos-dialog"
         footer={<Button variant="cancel" onClick={() => setPosShift(null)}>بستن</Button>}>

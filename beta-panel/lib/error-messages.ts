@@ -3,6 +3,8 @@ const ERROR_FA: Record<string, string> = {
   account_exists: "برای این فرد قبلاً حساب کاربری ساخته شده است",
   account_not_found: "حساب کاربری یافت نشد",
   appointment_not_found: "نوبت یافت نشد",
+  cashier_discrepancy_not_found: "مغایرتی برای این شیفت بسته ثبت نشده است",
+  cashier_discrepancy_stale: "وضعیت پیگیری در نشست دیگری تغییر کرده است. آخرین تاریخچه را بررسی کنید.",
   authentication_required: "برای ادامه باید وارد شوید",
   capacity_conflict: "ظرفیت این زمان تکمیل است",
   csrf_failed: "اعتبار درخواست تأیید نشد؛ صفحه را تازه کنید",

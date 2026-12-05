@@ -1,7 +1,7 @@
 """Scoped shift opening, cash reconciliation and shift history."""
 
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header
@@ -13,9 +13,11 @@ from clinic_ecosystem.application.shared.idempotent import run_idempotent, valid
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.presentation.http.common import load_granted, require
 from clinic_ecosystem.presentation.http.finance import Principal, Uow, _require_ops
 from clinic_ecosystem.presentation.http.scope_access import (
+    deny,
     filter_rows_by_scope,
     load_scopes,
     require_object_scope,
@@ -37,6 +39,22 @@ class CloseShiftIn(BaseModel):
     counted_cash_irr: RialInput
 
 
+class ShiftReviewIn(BaseModel):
+    status: Literal["REVIEWED", "RESOLVED"]
+    expected_revision: Literal[0, 1]
+    explanation: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    supporting_reference: str | None = Field(default=None, max_length=160)
+
+
+async def _review_scopes(principal: Principal, uow: Uow):
+    governance = await SqlPermissionService(uow.session).governance_roles(
+        tenant_id=principal.claims.tenant_id, person_id=principal.account.person_id,
+    )
+    if not governance.intersection({"CLINIC_OWNER", "CLINIC_MANAGER"}):
+        return []
+    return await load_scopes(principal, uow, perm.FINANCE_ADJUSTMENT)
+
+
 async def _shift_scopes(principal: Principal, uow: Uow):
     granted = await load_granted(principal, uow)
     require(granted, perm.CASHIER_SHIFT_MANAGE)
@@ -54,30 +72,124 @@ async def list_shifts(principal: Principal, uow: Uow) -> dict:
     """), {"tenant": tenant})).mappings().all()
     visible_departments = filter_rows_by_scope(scopes, [dict(row) for row in departments])
     allow_unassigned = bool(filter_rows_by_scope(scopes, [{"department_id": None}]))
+    params = {"tenant": tenant, "departments": [row["id"] for row in visible_departments],
+              "unassigned": allow_unassigned}
+    reviewer_scopes = await _review_scopes(principal, uow)
     shifts = (await uow.session.execute(text("""
         SELECT s.id, s.department_id, d.department_name, s.shift_label,
                s.opened_at_utc, s.closed_at_utc, s.opening_cash_irr::text,
-               s.expected_cash_irr::text, s.counted_cash_irr::text, s.variance_irr::text
+               s.expected_cash_irr::text, s.counted_cash_irr::text, s.variance_irr::text,
+               CASE WHEN s.variance_irr<>0 THEN COALESCE(r.review_status,'PENDING') END AS review_status
         FROM cashier_shifts s LEFT JOIN departments d
           ON d.tenant_id=s.tenant_id AND d.id=s.department_id
+        LEFT JOIN LATERAL (
+          SELECT review_status FROM cashier_shift_reviews
+          WHERE tenant_id=s.tenant_id AND shift_id=s.id ORDER BY revision DESC LIMIT 1
+        ) r ON s.variance_irr<>0
         WHERE s.tenant_id=:tenant AND
           (s.department_id=ANY(CAST(:departments AS uuid[]))
            OR (:unassigned AND s.department_id IS NULL))
         ORDER BY s.closed_at_utc IS NOT NULL, s.opened_at_utc DESC, s.id DESC
         LIMIT 50
-    """), {
-        "tenant": tenant,
-        "departments": [row["id"] for row in visible_departments],
-        "unassigned": allow_unassigned,
-    })).mappings().all()
+    """), params)).mappings().all()
+    unresolved = (await uow.session.execute(text("""
+        SELECT count(*) FROM cashier_shifts s
+        WHERE s.tenant_id=:tenant AND s.variance_irr<>0
+          AND (s.department_id=ANY(CAST(:departments AS uuid[]))
+               OR (:unassigned AND s.department_id IS NULL))
+          AND NOT EXISTS (
+            SELECT 1 FROM cashier_shift_reviews r
+            WHERE r.tenant_id=s.tenant_id AND r.shift_id=s.id AND r.revision=2
+          )
+    """), params)).scalar_one()
+    reviewable = {row["id"] for row in filter_rows_by_scope(reviewer_scopes, [dict(row) for row in shifts])}
     return {
-        "items": [dict(row) for row in shifts],
+        "items": [{**row, "can_review": row["id"] in reviewable} for row in shifts],
+        "unresolved_discrepancies": unresolved,
         "departments": [
             {"id": row["id"], "name": row["name"]}
             for row in visible_departments if row["is_active"]
         ],
         "can_open_unassigned": allow_unassigned,
     }
+
+
+async def _closed_discrepancy(shift_id: UUID, principal: Principal, uow: Uow, scopes, *, lock=False):
+    locking = "FOR UPDATE" if lock else ""
+    params = {"tenant": principal.claims.tenant_id, "shift": shift_id}
+    shift = (await uow.session.execute(text(f"""
+        SELECT department_id, variance_irr FROM cashier_shifts
+        WHERE tenant_id=:tenant AND id=:shift {locking}
+    """), params)).mappings().one_or_none()
+    if shift is None:
+        raise NotFound("Shift not found", code="cashier_shift_not_found")
+    require_object_scope(scopes, department_id=shift["department_id"])
+    if not shift["variance_irr"]:
+        raise Conflict("The shift has no closed discrepancy", code="cashier_discrepancy_not_found")
+    return shift
+
+
+@router.get("/{shift_id}/reviews")
+async def shift_reviews(shift_id: UUID, principal: Principal, uow: Uow) -> dict:
+    scopes = await _shift_scopes(principal, uow)
+    await _closed_discrepancy(shift_id, principal, uow, scopes)
+    rows = (await uow.session.execute(text("""
+        SELECT r.revision, r.review_status, r.explanation, r.supporting_reference, r.reviewed_at_utc,
+               r.reviewer_user_id, p.first_name, p.last_name
+        FROM cashier_shift_reviews r
+        JOIN user_accounts a ON a.tenant_id=r.tenant_id AND a.id=r.reviewer_user_id
+        JOIN tenant_persons p ON p.tenant_id=a.tenant_id AND p.id=a.person_id
+        WHERE r.tenant_id=:tenant AND r.shift_id=:shift ORDER BY r.revision
+    """), {"tenant": principal.claims.tenant_id, "shift": shift_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/{shift_id}/reviews")
+async def append_shift_review(
+    shift_id: UUID, principal: Principal, uow: Uow, body: ShiftReviewIn,
+    idempotency_key: IdempotencyHeader = None,
+) -> dict:
+    scopes = await _shift_scopes(principal, uow)
+    review_scopes = await _review_scopes(principal, uow)
+    if not review_scopes:
+        deny()
+    shift = await _closed_discrepancy(shift_id, principal, uow, scopes)
+    require_object_scope(review_scopes, department_id=shift["department_id"])
+    tenant = principal.claims.tenant_id
+    actor = principal.account.id
+    params = {"tenant": tenant, "shift": shift_id}
+
+    async def action() -> dict:
+        await _closed_discrepancy(shift_id, principal, uow, scopes, lock=True)
+        revision = (await uow.session.execute(text("""
+            SELECT COALESCE(max(revision),0) FROM cashier_shift_reviews
+            WHERE tenant_id=:tenant AND shift_id=:shift
+        """), params)).scalar_one()
+        wanted = "REVIEWED" if revision == 0 else "RESOLVED"
+        if revision != body.expected_revision or body.status != wanted or revision >= 2:
+            raise Conflict("The review state has changed", code="cashier_discrepancy_stale")
+        revision += 1
+        await uow.session.execute(text("""
+            INSERT INTO cashier_shift_reviews (
+                tenant_id, shift_id, revision, review_status, reviewer_user_id, reviewed_at_utc,
+                explanation, supporting_reference
+            ) VALUES (:tenant,:shift,:revision,:status,:actor,:now,:explanation,:reference)
+        """), {**params, "revision": revision, "status": body.status, "actor": actor,
+               "now": datetime.now(timezone.utc), "explanation": body.explanation.strip(),
+               "reference": (body.supporting_reference or "").strip() or None})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=actor,
+            operation="finance.shift_discrepancy_reviewed", target_type="cashier_shift", target_id=shift_id,
+            details={"revision": revision, "status": body.status},
+        )
+        return {"revision": revision, "status": body.status}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=tenant, principal_id=actor, scope="finance.shift_review",
+        key=validate_key(idempotency_key),
+        request_payload={"shift_id": str(shift_id), **body.model_dump(mode="json")}, action=action,
+    )
+    return {**result, "replayed": replayed}
 
 
 @router.get("/{shift_id}/pos")
