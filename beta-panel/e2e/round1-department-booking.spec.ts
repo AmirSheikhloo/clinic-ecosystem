@@ -55,8 +55,11 @@ test("manager configures a department and converts a waitlist request through re
 
   await page.setViewportSize({width:1440,height:1000});
   await page.goto("/dashboard");
-  const activity = page.getByTestId("dashboard-department-activity").getByRole("listitem").filter({hasText:departmentName});
-  await expect(activity).toContainText("1 نوبت");
+  const activity = page.getByRole("table", {name: "وضعیت امروز بخش‌ها"}).getByRole("row").filter({
+    has: page.getByRole("rowheader", {name: departmentName, exact: true}),
+  });
+  await expect(activity.getByRole("cell").nth(0)).toHaveText("1");
+  await expect(activity.getByRole("cell").nth(1)).toHaveText("1");
   await expect(page.getByTestId("dashboard-outstanding")).toBeVisible();
   await expect(page.getByTestId("dashboard-finance-comparison")).toBeVisible();
   await page.screenshot({fullPage:true,path:test.info().outputPath("management-dashboard-desktop.png")});
