@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/feedback/Toast";
 import { apiJson, SESSION_EXPIRED_EVENT } from "@/lib/api";
@@ -97,18 +97,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   const accessExpiry = query.data?.access_expires_at_utc;
-  const idleExpiry = query.data?.idle_expires_at_utc;
+  const reportedIdleExpiry = query.data?.idle_expires_at_utc;
   const absoluteExpiry = query.data?.absolute_expires_at_utc;
+  const [activityExpiry, setActivityExpiry] = useState<{
+    idle_expires_at_utc: string; absolute_expires_at_utc: string;
+  } | null>(null);
+  const idleExpiry = activityExpiry && reportedIdleExpiry &&
+    activityExpiry.absolute_expires_at_utc === absoluteExpiry &&
+    Date.parse(activityExpiry.idle_expires_at_utc) > Date.parse(reportedIdleExpiry)
+    ? activityExpiry.idle_expires_at_utc : reportedIdleExpiry;
   const lastActivity = useRef(0);
 
   const markActivity = useCallback(async (force = false) => {
     if (document.visibilityState !== "visible") return;
     if (!force && Date.now() - lastActivity.current < 45_000) return;
     lastActivity.current = Date.now();
-    const result = await apiJson("/api/auth/session/activity", { method: "POST" });
-    if (result.ok) reload();
+    const result = await apiJson<{ idle_expires_at_utc: string; absolute_expires_at_utc: string }>(
+      "/api/auth/session/activity", { method: "POST" },
+    );
+    if (result.ok) setActivityExpiry(result.data);
     else lastActivity.current = 0;
-  }, [reload]);
+  }, []);
 
   useEffect(() => {
     if (!idleExpiry) return;

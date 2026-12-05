@@ -62,7 +62,7 @@ def main() -> int:
         )
         command = ["npx", "playwright", "test", "--config=e2e/playwright.config.ts"]
         if env.get("CLINIC_E2E_STAFF_SESSIONS") == "1":
-            command.append("staff-sessions.spec.ts")
+            command.extend(["staff-sessions.spec.ts", "round2-clinical-encounter.spec.ts"])
         result = subprocess.run(
             command,
             cwd=str(PANEL_DIR),
