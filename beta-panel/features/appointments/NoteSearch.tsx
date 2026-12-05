@@ -6,14 +6,14 @@ import { buildQuery } from "@/lib/api";
 
 const LIMIT = 25;
 
-export function useNoteSearch(url: string, reportOnly: boolean) {
+export function useNoteSearch(url: string, reportOnly: boolean, limit = LIMIT) {
   const [draft, setDraft] = useState("");
   const [term, setTerm] = useState("");
   const [offset, setOffset] = useState(0);
   const filters = {q:term || undefined,report_only:reportOnly || undefined};
   return {
     draft, setDraft, term, offset, setOffset,
-    path: url+buildQuery({...filters,limit:LIMIT,offset}),
+    path: url+buildQuery({...filters,limit,offset}),
     exportPath: url+buildQuery({...filters,report_only:true,export_all:true}),
     submit() {setTerm(draft.trim());setOffset(0);},
     clear() {setDraft("");setTerm("");setOffset(0);},

@@ -30,8 +30,8 @@ test("Task 35: appointment correct-status panel opens when control is offered", 
     return;
   }
   await correct.click();
-  await expect(dialog.getByTestId("appointment-correct-panel")).toBeVisible({ timeout: 10_000 });
-  await expect(dialog.getByTestId("appointment-correct-reason")).toBeVisible();
-  await expect(dialog.getByTestId("appointment-correct-submit")).toBeVisible();
+  await expect(page.getByTestId("appointment-correct-panel")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("appointment-correct-reason")).toBeVisible();
+  await expect(page.getByTestId("appointment-correct-submit")).toBeVisible();
   await page.keyboard.press("Escape");
 });

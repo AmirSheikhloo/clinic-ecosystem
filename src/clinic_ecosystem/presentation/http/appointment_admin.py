@@ -468,6 +468,7 @@ async def appointment_details(
         "missing_required_resources": missing_required,
         "can_view_clinical_encounter": perm.PRACTITIONER_CLINICAL_VIEW in granted and
             await available_clinical_encounter(principal,uow,appointment_id),
+        "has_operational_notes": bool(await appointments_with_notes(principal, uow, [appointment_id])),
         "can_cancel": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
             and perm.APPOINTMENTS_CANCEL in allowed_actions,
         "can_reschedule": manual and status_now == "CONFIRMED"

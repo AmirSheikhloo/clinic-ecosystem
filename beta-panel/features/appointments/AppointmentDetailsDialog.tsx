@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { SelectMenu, type SelectOption } from "@/components/forms/SelectMenu";
 import { Dialog } from "@/components/ui/Dialog";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { OperationalStatusBadge } from "@/components/dashboard/OperationalStatusBadge";
 import { apiJson, buildQuery, type ApiFail } from "@/lib/api";
 import { extractOverlapConflicts, formatTehran, sortedConflictIds, type OverlapConflict } from "@/lib/client";
@@ -85,6 +86,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
+  const [impactExpanded, setImpactExpanded] = useState(true);
   const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const idem = useIdempotencyKey();
@@ -307,7 +309,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       className="ds-appointment-correct-action"
                       icon="refresh"
                       disabled={!!busy}
-                      onClick={() => { setMode("correct"); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
+                      onClick={() => { setMode("correct"); setImpactExpanded(true); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
                       data-testid="appointment-correct-status"
                     >
                       اصلاح وضعیت
@@ -331,39 +333,49 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               </section>
             ) : null}
             <div hidden={mode !== "view"}>
-              <AppointmentNotes appointmentId={detail.appointment_id} onChanged={onChanged} onDraftChange={setDraftDirty} />
+              <AppointmentNotes appointmentId={detail.appointment_id}
+                hasActiveNotes={detail.has_operational_notes}
+                onChanged={() => { query.reload(); onChanged(); }} onDraftChange={setDraftDirty} />
             </div>
             <Dialog open={confirmDiscard} title="یادداشت ذخیره نشده است" onClose={() => setConfirmDiscard(false)}
               footer={<>
                 <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
                 <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
               </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
-            {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} status={detail.status} /> : null}
+            {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
             {mode === "correct" && canCorrect ? (
-              <section className="space-y-3 border-t border-[var(--ds-border)] pt-4" data-testid="appointment-correct-panel" aria-label="اصلاح وضعیت نوبت">
-                <h3 className="ds-section-title">اصلاح وضعیت نوبت</h3>
+              <Dialog open title="اصلاح وضعیت نوبت" testId="appointment-correct-panel"
+                onClose={() => { if (!correctBusy) backToView(false); }}>
+              <div className="space-y-3">
                 <SelectMenu label="وضعیت جدید" placeholder="انتخاب وضعیت" value={correctTarget} disabled={correctBusy}
-                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setCorrectionConflicts(null); setFailure(null); }}
+                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setImpactExpanded(true); setCorrectionConflicts(null); setFailure(null); }}
                   testId="appointment-correct-target" />
                 {impact.loading || impact.refreshing ? <p role="status" className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
                 {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
                   <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}
-                {verifiedImpact && impact.data ? <div className="space-y-2" data-testid="appointment-correction-impact" aria-live="polite">
+                {verifiedImpact && impact.data ? <div data-testid="appointment-correction-impact">
+                  <Button variant="ghost" size="sm" icon={impactExpanded ? "chevronUp" : "chevronDown"}
+                    aria-expanded={impactExpanded} aria-controls="appointment-impact-details"
+                    onClick={() => setImpactExpanded(!impactExpanded)}>آثار اصلاح وضعیت</Button>
+                  <Collapsible open={impactExpanded} id="appointment-impact-details" label="آثار اصلاح وضعیت">
+                    <div className="space-y-2 border-s-2 border-[var(--ds-border)] ps-3">
                   {impact.data.records_service ? <Alert tone="warn">این اصلاح انجام واقعی خدمت را ثبت می‌کند. اقلام تعیین‌شده در دستور مصرف خدمت از انبار کسر می‌شوند.</Alert> : null}
                   {impact.data.restores_capacity ? <p className="ds-hint">ظرفیت نوبت دوباره رزرو می‌شود. تعارض منابع هنگام ثبت بررسی خواهد شد.</p> : null}
                   {impact.data.has_resource_conflicts ? <Alert tone="warn">منبع این نوبت رزرو دیگری دارد.
                     {impact.data.blocker ? " زمان یا منبع را با مسئول نوبت‌دهی بررسی کنید." : " ادامهٔ اصلاح به بررسی و تأیید تعارض نیاز دارد."}
                   </Alert> : null}
-                  <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند. اصلاح وضعیت، دریافت یا استرداد وجه انجام نمی‌دهد.</p>
-                  <ul className="flex flex-wrap gap-2">
-                    {(Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).filter(key => impact.data?.facts[key])
-                      .map(key => <li key={key} className="rounded-full bg-[var(--ds-bg)] px-3 py-1 text-sm">{CORRECTION_FACT_LABELS[key]}</li>)}
-                  </ul>
+                  <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند. پرداخت یا بازپرداخت در گردش مالی جداگانه ثبت می‌شود.</p>
+                  {(Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).some(key => impact.data?.facts[key]) ? (
+                    <p className="text-sm"><span className="font-medium">سوابق مرتبط</span> · {
+                      (Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).filter(key => impact.data?.facts[key])
+                        .map(key => CORRECTION_FACT_LABELS[key]).join("، ")
+                    }</p>
+                  ) : null}
                   {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
                   {impact.data.blocker === "correction_linked_facts_require_review" ? <div className="space-y-2">
-                    <p className="ds-hint">مدیر باید مدارک مربوط به خدمت، مصرف اقلام و جلسهٔ درمانی را با هم تطبیق دهد. هر اصلاح مالیِ مجاز جداگانه ثبت می‌شود.</p>
+                    <p className="ds-hint">سوابق مرتبط را در بخش مربوط بررسی کنید. ثبت بازپرداخت، اصلاح انبار یا تغییر دوره به مجوز همان عملیات و دلیل معتبر نیاز دارد.</p>
                     {onOpenFinance && can(P.financeInvoiceView) &&
                       (impact.data.facts.invoice || impact.data.facts.payment || impact.data.facts.refund || impact.data.facts.adjustment)
                       ? <Button size="sm" variant="subtle" icon="wallet" data-testid="correction-review-finance"
@@ -372,6 +384,8 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                           patientName: `${detail.patient_first_name} ${detail.patient_last_name}`, serviceName: detail.service_name,
                         })}>بررسی سوابق مالی نوبت</Button> : null}
                   </div> : null}
+                    </div>
+                  </Collapsible>
                 </div> : null}
                 <input
                   className="ds-input"
@@ -405,7 +419,8 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   </div>
                 ) : null}
                 {correctionConflicts ? <OverlapDialog conflicts={correctionConflicts} submitting={correctBusy} confirmLabel="تأیید تداخل و اصلاح وضعیت" onConfirm={() => void runCorrection(true)} onDismiss={() => { if (!correctBusy) setCorrectionConflicts(null); }} /> : null}
-              </section>
+              </div>
+              </Dialog>
             ) : null}
 
           </div>

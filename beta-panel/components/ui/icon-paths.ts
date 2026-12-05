@@ -46,6 +46,7 @@ export const ICON_PATHS = {
   chevronsLeft: ["m11 17-5-5 5-5", "m18 17-5-5 5-5"],
   chevronLeft: ["m15 18-6-6 6-6"],
   menu: ["M4 6h16", "M4 12h16", "M4 18h16"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
   sidebarCollapse: ["M3 5h18v14H3z", "M9 5v14", "m16 10-2 2 2 2"],
   sidebarExpand: ["M3 5h18v14H3z", "M9 5v14", "m14 10 2 2-2 2"],
   alert: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"],

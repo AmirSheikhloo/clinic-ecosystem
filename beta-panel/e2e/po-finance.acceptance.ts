@@ -234,11 +234,11 @@ test("linked financial facts open for review while exceptional appointment corre
   await page.goto(`${entry.list}&open=${entry.appointment}`);
   const details = page.getByTestId("appointment-dialog");
   await details.getByTestId("appointment-correct-status").click();
-  await details.getByTestId("appointment-correct-target").getByRole("button").click();
+  await page.getByTestId("appointment-correct-target").getByRole("button").click();
   await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
-  await details.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
-  await expect(details.getByTestId("appointment-correct-submit")).toBeDisabled();
-  await details.getByTestId("correction-review-finance").click();
+  await page.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
+  await expect(page.getByTestId("appointment-correct-submit")).toBeDisabled();
+  await page.getByTestId("correction-review-finance").click();
   const finance = page.getByTestId("appointment-finance-drawer");
   await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
   await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
@@ -267,4 +267,24 @@ test("the financial menu offers only ledger-backed refund sources", async ({ pag
     }
     await page.keyboard.press("Escape");
   }
+});
+
+test("the full invoice opens from the drawer with an exact copyable reference", async ({ page, context }, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await loginAs(page, receptionistCreds());
+  const drawer = await openFinancialDrawer(page, "FIN-12");
+  await drawer.getByTestId("finance-drawer-full-invoice").click();
+  const detail = page.getByTestId("finance-invoice-detail");
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("heading", { name: "جزئیات صورتحساب" })).toBeFocused();
+  const invoiceId = new URL(page.url()).searchParams.get("invoice");
+  const data = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
+  expect(data.status).toBe(200);
+  const exact = data.body?.invoice_number || invoiceId;
+  await expect(detail.getByTestId("invoice-reference")).toHaveText(String(exact));
+  await detail.getByRole("button", { name: "کپی شناسه" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(exact);
+  await expect(detail.getByText("مبلغ تسویه‌شدهٔ صورتحساب")).toBeVisible();
+  await expect(detail.getByText("خالص وجه پس از بازپرداخت")).toBeVisible();
+  await detail.screenshot({ path: info.outputPath("full-invoice-accounting.png") });
 });

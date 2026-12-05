@@ -16,6 +16,7 @@ import { useFullReportExport } from "@/features/finance/use-full-report-export";
 import { NotePages, NoteSearch, useNoteSearch } from "./NoteSearch";
 
 type Encounter = {
+  can_write_note?: boolean;
   has_more: boolean;
   notes: {id:string;appointment_id:string;body:string|null;follow_up_date:string|null;created_at_utc:string;shared_course_id:string|null;
     can_retract:boolean;retracted_at_utc:string|null;retraction_reason:string|null}[];
@@ -29,7 +30,7 @@ const courseStatuses: Record<string,string> = {
   COMPLETED:"تکمیل‌شده", TERMINATED:"خاتمه‌یافته",
 };
 
-export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;status:string}) {
+export function ClinicalEncounter({appointmentId}: {appointmentId:string}) {
   const {can} = useSession();
   const toast = useToast();
   const intent = useIdempotencyKey();
@@ -48,7 +49,7 @@ export function ClinicalEncounter({appointmentId,status}: {appointmentId:string;
   const url = `/api/v1/appointments/${appointmentId}/clinical-encounter`;
   const search = useNoteSearch(url,reportOnly);
   const query = useApiQuery<Encounter>(open ? search.path : null,"بارگذاری سوابق درمانی ناموفق بود");
-  const canWrite = can(P.practitionerClinicalWrite) && ["CHECKED_IN", "COMPLETED"].includes(status);
+  const canWrite = can(P.practitionerClinicalWrite) && query.data?.can_write_note === true;
 
   async function save() {
     if (!canWrite || busy || (!note.trim() && !date)) return;

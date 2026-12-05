@@ -34,6 +34,7 @@ from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonP
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
 from clinic_ecosystem.presentation.http.appointment_finance_presentation import financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_notes import appointments_with_notes
 from clinic_ecosystem.presentation.http.common import load_granted
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.presentation.http.dependencies import (
@@ -493,6 +494,7 @@ async def dashboard_day(
             tenant_id=tenant_id,
             appointment_ids=[r["appointment_id"] for r in rows if r["status"] == "CANCELLED"],
         )
+    with_notes = await appointments_with_notes(principal, uow, [r["appointment_id"] for r in rows])
     items: list[dict] = []
     for r in rows:
         resources = list(r.get("resource_names") or [])
@@ -504,6 +506,7 @@ async def dashboard_day(
             "patient_last_name": r["patient_last_name"],
             "service_id": str(r["service_id"]),
             "service_name": r["service_name"],
+            "has_operational_notes": r["appointment_id"] in with_notes,
             "status": "CONFIRMED" if r["status"] == "CHECKED_IN" else r["status"],
             "scheduled_start_at_utc": r["scheduled_start_at_utc"].isoformat(),
             "scheduled_end_at_utc": r["scheduled_end_at_utc"].isoformat(),

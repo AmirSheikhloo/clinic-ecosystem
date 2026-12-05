@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { Alert } from "@/components/feedback/Alert";
+import { AppointmentNoteMarker } from "@/features/appointments/AppointmentNoteMarker";
 import { BookingChannelIndicator } from "@/components/dashboard/BookingChannelIndicator";
 import { FinanceStatusPopover } from "@/components/dashboard/FinanceStatusPopover";
 import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
@@ -212,6 +213,7 @@ export function TodaySchedule({
                       {row.patient_first_name} {row.patient_last_name}
                     </Link>
                     <BookingChannelIndicator channel={row.booking_channel} />
+                    {row.has_operational_notes ? <AppointmentNoteMarker /> : null}
                   </span>
                   {row.patient_phone_masked ? (
                     <span className="ltr-isolate text-xs text-[var(--ds-text-muted)]" dir="ltr">

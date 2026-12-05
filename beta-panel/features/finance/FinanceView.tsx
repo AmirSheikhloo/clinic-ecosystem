@@ -6,7 +6,7 @@ import { CashierShifts } from "./CashierShifts";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -88,6 +88,7 @@ type AllocationRow = {
 
 type InvoiceDetail = {
   id: string;
+  invoice_number: string | null;
   status: string;
   aggregate_version?: number;
   patient_id?: string;
@@ -95,6 +96,8 @@ type InvoiceDetail = {
     id: string;
     line_status: string;
     description: string;
+    gross_service_amount?: number;
+    discount_amount?: number;
     patient_payable_amount: number;
     adjustment_delta_irr?: number;
   }>;
@@ -142,6 +145,8 @@ export function FinanceView() {
   const invoiceLink = parseUuidQueryParam(params.get("invoice")) ?? null;
   const [seenInvoiceLink,setSeenInvoiceLink] = useState(invoiceLink);
   const [selectedId, setSelectedId] = useState<string | null>(invoiceLink);
+  const invoiceHeading = useRef<HTMLHeadingElement>(null);
+  const [copyStatus, setCopyStatus] = useState("");
   if (seenInvoiceLink!==invoiceLink) {
     setSeenInvoiceLink(invoiceLink);
     setSelectedId(invoiceLink);
@@ -219,6 +224,21 @@ export function FinanceView() {
   if (selectedId && detail.error?.status === 404) {
     setSelectedId(null);
     setActionError("صورتحساب انتخاب‌شده یافت نشد؛ فهرست را تازه کنید.");
+  }
+
+  const visibleLinkedInvoice = !!invoiceLink && selectedId === invoiceLink && detail.data?.id === invoiceLink &&
+    (!patientIdFilter || detail.data.patient_id === patientIdFilter);
+  useEffect(() => {
+    if (visibleLinkedInvoice) invoiceHeading.current?.focus();
+  }, [invoiceLink, visibleLinkedInvoice]);
+
+  async function copyInvoiceReference(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus("شناسه کپی شد");
+    } catch {
+      setCopyStatus("کپی خودکار ممکن نبود. شناسه را از متن انتخاب کنید.");
+    }
   }
 
   if (status === "loading") return <PageSkeleton />;
@@ -517,10 +537,20 @@ export function FinanceView() {
           {detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) ? (
         <section className="ds-card space-y-4 p-5" data-testid="finance-invoice-detail">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="ds-section-title">جزئیات صورتحساب</h2>
+            <h2 ref={invoiceHeading} tabIndex={-1} className="ds-section-title">جزئیات صورتحساب</h2>
             <StatusBadge tone={financeTone(detail.data.financial_status)}>
               {financialStatusFa(detail.data.financial_status)}
             </StatusBadge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>{detail.data.invoice_number ? "شمارهٔ صورتحساب" : "شناسهٔ صورتحساب"}</span>
+            <bdi className="font-mono break-all" dir="ltr" data-testid="invoice-reference">
+              {detail.data.invoice_number || detail.data.id}
+            </bdi>
+            <Button size="sm" variant="ghost" onClick={() => void copyInvoiceReference(detail.data!.invoice_number || detail.data!.id)}>
+              کپی شناسه
+            </Button>
+            {copyStatus ? <span role="status" className="ds-hint">{copyStatus}</span> : null}
           </div>
           <p className="text-sm text-[var(--ds-text-muted)]">{invoiceLifecycleFa(detail.data.status)}</p>
           <ul className="space-y-1 text-sm">
@@ -535,10 +565,17 @@ export function FinanceView() {
           </ul>
           <dl className="space-y-1 text-sm tabular-nums">
             {[
-              ["تخصیص خالص به صورتحساب", detail.data.allocated_total],
+              ["مبلغ اولیهٔ خدمات", detail.data.lines.every(line => typeof line.gross_service_amount === "number")
+                ? detail.data.lines.filter(line => line.line_status === "ACTIVE").reduce((total, line) => total + (line.gross_service_amount ?? 0), 0) : undefined],
+              ["تخفیف اولیه", detail.data.lines.filter(line => line.line_status === "ACTIVE").reduce((total, line) => total + (line.discount_amount ?? 0), 0) || undefined],
+              ["دریافت مستقیم برای صورتحساب", detail.data.allocations.filter(item => item.allocation_kind === "APPLY" && !item.is_patient_credit)
+                .reduce((total, item) => total + item.amount_irr, 0) || undefined],
+              ["استفاده از اعتبار قبلی بیمار", detail.data.allocations.filter(item => item.allocation_kind === "APPLY" && item.is_patient_credit)
+                .reduce((total, item) => total + item.amount_irr, 0) || undefined],
+              ["مبلغ تسویه‌شدهٔ صورتحساب", detail.data.allocated_total],
               ["ماندهٔ بدهی صورتحساب", detail.data.status === "POSTED" && detail.data.outstanding > 0 ? detail.data.outstanding : undefined],
               ["بازپرداخت واقعی", detail.data.refunded_total || undefined],
-              ["خالص وجه پس از بازپرداخت", detail.data.refunded_total && typeof detail.data.received_attributed_total === "number"
+              [detail.data.allocations.some(item => item.is_patient_credit) ? "ماندهٔ وجه منتسب پس از بازپرداخت، با اعتبار قبلی" : "خالص وجه پس از بازپرداخت", detail.data.refunded_total && typeof detail.data.received_attributed_total === "number"
                 ? detail.data.received_attributed_total - detail.data.refunded_total : undefined],
               ["مبلغ نیازمند بازپرداخت", detail.data.pending_refund_irr || undefined],
             ].map(([label, amount]) => typeof amount === "number" ? (

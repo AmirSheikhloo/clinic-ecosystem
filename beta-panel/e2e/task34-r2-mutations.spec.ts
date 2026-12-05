@@ -288,23 +288,14 @@ test("R2-MUT-03 dashboard metric filter + page size + finance drawer", async ({ 
   await page.getByTestId("dashboard-day-page-size-select-panel").getByRole("option", { name: "10" }).click();
   await expect(pageSize.locator("button.ds-select-trigger")).toContainText("10");
 
-  const dashFinance = page.getByTestId("dashboard-row").filter({hasText:"پرداخت‌نشده"}).first().getByTestId("dashboard-open-finance");
-  if (await dashFinance.isVisible().catch(() => false)) {
-    await dashFinance.click();
-    await expect(page.getByTestId("finance-quick-CASH")).toBeVisible({ timeout: 10_000 });
-    await page.getByTestId("finance-quick-MORE").click();
-  } else {
-    await gotoNav(page, "مدیریت نوبت‌ها", "appointments-page");
-    const listFinance = page.getByTestId("list-open-finance").first();
-    if (await listFinance.isVisible().catch(() => false)) {
-      await listFinance.click();
-    } else {
-      const row = page.getByTestId("appointment-row").first();
-      await expect(row).toBeVisible({ timeout: 30_000 });
-      await row.getByTestId("appointment-open").click();
-      await page.getByTestId("appointment-open-finance").click();
-    }
-  }
+  await expect(page.getByTestId("pagination-footer").getByRole("navigation")).toHaveAttribute("aria-busy", "false");
+  const dashFinance = page.getByTestId("dashboard-row")
+    .filter({ has: page.locator('[data-finance-tone="unpaid"], [data-finance-tone="partial"], [data-finance-tone="paid"]') })
+    .first().getByTestId("dashboard-open-finance");
+  await expect(dashFinance).toBeVisible({ timeout: 20_000 });
+  await dashFinance.click();
+  await expect(page.getByTestId("finance-quick-MORE")).toBeVisible();
+  await page.getByTestId("finance-quick-MORE").click();
   const financeDrawer = page
     .getByTestId("appointment-finance-drawer")
     .or(page.getByTestId("finance-drawer"));

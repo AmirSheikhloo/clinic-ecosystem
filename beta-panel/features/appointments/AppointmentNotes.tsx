@@ -1,10 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { useToast } from "@/components/feedback/Toast";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Collapsible } from "@/components/ui/Collapsible";
+import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
+import { Icon } from "@/components/ui/Icon";
+import { Popover } from "@/components/ui/Popover";
 import { Button } from "@/components/ui/Button";
 import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
@@ -23,10 +27,11 @@ type Note = {id:string;note_kind:string;body:string|null;author_name:string;crea
   show_in_report:boolean;retracted_at_utc:string|null;retraction_reason:string|null;can_retract:boolean};
 const kindLabel = (kind: string) => kinds.find(option=>option.value===kind)?.label ?? "یادداشت";
 
-export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
-  appointmentId: string; onChanged: () => void; onDraftChange: (dirty: boolean) => void;
+export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full = false, hasActiveNotes }: {
+  appointmentId: string; onChanged: () => void; onDraftChange?: (dirty: boolean) => void;
+  full?: boolean; hasActiveNotes?: boolean;
 }) {
-  const [open,setOpen] = useState(false);
+  const [open,setOpen] = useState(full);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const searchId = useId();
@@ -45,7 +50,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
   const toast = useToast();
   const intent = useIdempotencyKey();
   const url = `/api/v1/appointments/${appointmentId}/operational-notes`;
-  const search = useNoteSearch(url,report);
+  const search = useNoteSearch(url,report,full ? 25 : 5);
   const query = useApiQuery<{items:Note[];can_add:boolean;has_more:boolean}>(open ? search.path : null,
     "بارگذاری یادداشت‌های نوبت ناموفق بود");
   const ready = query.data && !query.loading && !query.refreshing && !query.error;
@@ -58,7 +63,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
   useEffect(() => {
     if (open && creating && !report) noteInput.current?.focus({ preventScroll: true });
   }, [open, creating, report]);
-  useEffect(() => { onDraftChange(Boolean(body.trim())); }, [body, onDraftChange]);
+  useEffect(() => { onDraftChange?.(Boolean(body.trim())); }, [body, onDraftChange]);
 
   function setReportMode(next: boolean) {
     setReport(next);
@@ -97,7 +102,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
     } finally {setBusy(false);}
   }
 
-  const reportExport = useFullReportExport<{items:Note[]}>(search.exportPath,{
+  const reportExport = useFullReportExport<{items:Note[]}>(full ? search.exportPath : "",{
     headings:["نوع یادداشت","متن","نویسنده","تاریخ ثبت"],
     output:data=>data.items.map(row=>[kindLabel(row.note_kind),row.body ?? "",row.author_name,formatJalaliDateTime(row.created_at_utc)]),
     filename:"appointment-notes.csv",section:"یادداشت‌های مجاز",title:"گزارش یادداشت‌های نوبت",unit:"",
@@ -105,12 +110,13 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
 
   return <section className="space-y-3 border-t border-[var(--ds-border)] pt-3" data-testid="appointment-notes">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3>
+      {full ? <h2 className="ds-section-title">همهٔ یادداشت‌های نوبت</h2> : <h3 className="flex items-center gap-2">
         <Button size="sm" variant="subtle" icon="list" aria-expanded={open} data-testid="appointment-notes-toggle"
           onClick={() => { if (open && searchOpen) closeSearch(); setOpen(!open); }}>
           یادداشت‌های نوبت
         </Button>
-      </h3>
+        {hasActiveNotes ? <span data-testid="appointment-drawer-note-marker"><AppointmentNoteMarker /></span> : null}
+      </h3>}
       {open ? <Button ref={searchButton} size="sm" variant="ghost" icon="search"
         aria-label="جست‌وجوی یادداشت‌ها" aria-expanded={searchOpen} aria-controls={searchId}
         onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} /> : null}
@@ -121,7 +127,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
           <Button size="sm" variant={!report ? "subtle" : "ghost"} aria-pressed={!report}
             disabled={busy} onClick={() => setReportMode(false)}>همه یادداشت‌ها</Button>
           <Button size="sm" variant={report ? "subtle" : "ghost"} aria-pressed={report}
-            disabled={busy} onClick={() => setReportMode(true)}>قابل گزارش</Button>
+            disabled={busy} onClick={() => setReportMode(true)}>قابل درج در گزارش</Button>
         </div>
         {!report && canAdd ? <Button size="sm" variant="navigation" icon="plus" aria-expanded={creating}
           aria-controls={editorId} data-testid="appointment-note-add"
@@ -139,12 +145,18 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
       {ready && !rows.length ? <p className="ds-hint">{search.term ? "یادداشت منطبقی پیدا نشد." : "یادداشتی ثبت نشده است."}</p> : null}
       {rows.length ? <ul className="divide-y divide-[var(--ds-border)]" data-testid="appointment-note-list">
         {rows.map(row=><li key={row.id} className="space-y-2 py-2 text-sm" data-testid="appointment-note-row">
-          <p className="ds-hint">{kindLabel(row.note_kind)} · {row.author_name} · {formatJalaliDateTime(row.created_at_utc)}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1">
+              <p className="font-medium">{kindLabel(row.note_kind)} · {row.author_name}</p>
+              <p className="ds-hint">{formatJalaliDateTime(row.created_at_utc)}
+                {row.show_in_report && !row.retracted_at_utc ? " · قابل درج در گزارش" : ""}</p>
+            </div>
+            {!report && row.can_retract && retract !== row.id
+              ? <NoteActions disabled={busy} onRetract={() => { setRetract(row.id); setReason(""); }} /> : null}
+          </div>
           {row.body ? <p className="whitespace-pre-wrap break-words">{row.body}</p> : null}
           {row.retracted_at_utc ? <p className="ds-hint">پس‌گرفته‌شده · {formatJalaliDateTime(row.retracted_at_utc)}
             {row.retraction_reason ? ` · ${row.retraction_reason}` : ""}</p> : null}
-          {!report && row.can_retract && retract !== row.id ? <Button size="sm" variant="ghost" disabled={busy}
-            onClick={()=>{setRetract(row.id);setReason("");}} data-testid="appointment-note-retract">پس‌گرفتن</Button> : null}
           {!report && retract === row.id ? <form className="flex flex-wrap items-end gap-2"
             onSubmit={event=>{event.preventDefault();void save(row.id);}}>
             <label className="text-sm">دلیل پس‌گرفتن<input className="ds-input mt-1" maxLength={200} disabled={busy}
@@ -155,8 +167,10 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
           </form> : null}
         </li>)}
       </ul> : null}
-      <NotePages search={search} hasMore={query.data?.has_more} disabled={!ready || reportExport.busy} />
-      {report && rows.length ? <div className="flex flex-wrap gap-2">
+      {full ? <NotePages search={search} hasMore={query.data?.has_more} disabled={!ready || reportExport.busy} /> : null}
+      {!full && !body.trim() ? <Link href={`/appointments/notes/${appointmentId}`} className="ds-btn ds-btn-ghost ds-btn-sm"
+        data-testid="appointment-note-history-link">تاریخچه و گزارش یادداشت‌ها <Icon name="chevronLeft" size="sm" /></Link> : null}
+      {full && report && rows.length ? <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌ها</Button>
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌ها</Button>
       </div> : null}
@@ -176,4 +190,23 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange }: {
       </Collapsible> : null}
     </> : null}
   </section>;
+}
+
+
+function NoteActions({ disabled, onRetract }: { disabled: boolean; onRetract: () => void }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <div ref={anchor}>
+      <Button ref={button} size="sm" variant="ghost" icon="more" aria-label="عملیات یادداشت" aria-haspopup="menu"
+        aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)} />
+      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchor} returnFocusRef={button} label="عملیات یادداشت" role="menu">
+        <button type="button" role="menuitem" className="ds-btn ds-btn-ghost ds-btn-sm !text-red-700"
+          data-testid="appointment-note-retract" onClick={() => { setOpen(false); onRetract(); }}>
+          <Icon name="trash" size="sm" /> پس‌گرفتن یادداشت
+        </button>
+      </Popover>
+    </div>
+  );
 }

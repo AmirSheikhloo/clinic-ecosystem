@@ -169,9 +169,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const hasCredit = sourceReceipts.some((entry) => entry.is_patient_credit);
   const firstAllocationByReceipt = new Map([...sourceReceipts].reverse().map((item) => [item.receipt_id, item.id]));
   const remaining: FinanceFact = ["outstanding", "مانده قابل پرداخت", outstanding];
-  const allocated: FinanceFact = ["allocated", "تخصیص خالص به این ردیف", paid];
   const payableFact: FinanceFact = ["payable", "مبلغ نهایی قابل پرداخت", payable];
-  const receivedFact: FinanceFact = ["received", "دریافت منتسب به این ردیف", received];
+  const receivedFact: FinanceFact = ["received", hasCredit ? "وجه منتسب به خدمت، با اعتبار قبلی" : "دریافت بابت این خدمت", received];
+  const netLabel = hasCredit ? "ماندهٔ وجه منتسب پس از بازپرداخت، با اعتبار قبلی" : "خالص وجه پس از بازپرداخت";
   const refundedFact: FinanceFact = ["refunded", "بازپرداخت انجام‌شده", refundedTotal];
   let primary: FinanceFact | undefined;
   let secondary: FinanceFact[] = [];
@@ -199,7 +199,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
           ];
           break;
         case "PARTIAL_REFUND":
-          primary = ["net-received", "خالص دریافت منتسب پس از بازپرداخت", netReceived];
+          primary = ["net-received", netLabel, netReceived];
           secondary = [receivedFact, refundedFact, ...(outstanding > 0 ? [remaining] : [])];
           break;
         case "FULL_REFUND":
@@ -217,8 +217,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     payableFact,
     ["received", receivedFact[1], reconciled && received > 0 ? received : undefined],
     ["refunded", refundedFact[1], reconciled && refundedTotal > 0 ? refundedTotal : undefined],
-    ["net-received", "خالص دریافت منتسب پس از بازپرداخت", reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
-    ["allocated", allocated[1], reconciled && (received > 0 || paid > 0) ? paid : undefined],
+    ["net-received", netLabel, reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
+    ["allocated", "مبلغ تسویه‌شدهٔ این خدمت", reconciled && (received > 0 || paid > 0) ? paid : undefined],
     ["reversed", "برگشت تخصیص", reversalEvents.length ? reversalEvents.reduce((sum, item) => sum + item.amount_irr, 0) : undefined],
     ["credit", "اعتبار تخصیص‌نیافتهٔ بیمار", freeCredit > 0 ? freeCredit : undefined],
   ];

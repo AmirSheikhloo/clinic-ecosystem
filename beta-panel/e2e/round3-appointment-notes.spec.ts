@@ -39,9 +39,13 @@ test("reception note persists, marks the calendar and exports only reportable te
   await page.getByRole("checkbox",{name:"نمایش در گزارش مجاز نوبت"}).check();
   await page.getByTestId("appointment-note-save").click();
   await expect(page.getByTestId("appointment-note-list")).toContainText(text);
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("appointment-drawer-active-note.png")});
   await page.reload();
   await page.getByTestId("appointment-notes-toggle").click();
   await expect(page.getByTestId("appointment-note-list")).toContainText(text);
+  await page.getByTestId("appointment-note-history-link").click();
+  await expect(page.getByTestId("appointment-notes-workspace")).toBeVisible();
   await page.getByRole("button", { name: "جست‌وجوی یادداشت‌ها" }).click();
   const search = page.getByRole("searchbox", { name: "جست‌وجوی متن یادداشت" });
   await expect(search).toBeFocused();
@@ -51,7 +55,7 @@ test("reception note persists, marks the calendar and exports only reportable te
   await page.getByRole("button",{name:"پاک‌کردن جست‌وجو"}).click();
   await expect(page.getByTestId("appointment-note-list")).toContainText(text);
   await page.screenshot({path:test.info().outputPath("round3-appointment-operational-note.png")});
-  await page.getByRole("button",{name:"قابل گزارش"}).click();
+  await page.getByRole("button",{name:"قابل درج در گزارش"}).click();
   const downloadWait = page.waitForEvent("download");
   await page.getByRole("button",{name:"CSV یادداشت‌ها"}).click();
   expect(await readFile(await (await downloadWait).path(),"utf8")).toContain(text);
@@ -71,6 +75,14 @@ test("reception note persists, marks the calendar and exports only reportable te
   await expect(popup.getByRole("row").filter({hasText:text})).toBeVisible();
   await popup.screenshot({path:test.info().outputPath("round3-appointment-notes-print.png")});
   await popup.close();
+  await page.getByRole("button", {name:"همه یادداشت‌ها"}).click();
+  await page.getByRole("button", {name:"عملیات یادداشت"}).click();
+  await page.getByTestId("appointment-note-retract").click();
+  await page.getByTestId("appointment-note-reason").fill("پس‌گرفتن یادداشت آزمایشی");
+  await page.getByTestId("appointment-note-confirm-retract").click();
+  await expect(page.getByTestId("appointment-note-list")).toContainText("پس‌گرفتن یادداشت آزمایشی");
+  await page.goto(href);
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("appointment-note-marker")).toBeVisible();
+  await expect(page.getByTestId("appointment-note-marker")).toHaveCount(0);
 });

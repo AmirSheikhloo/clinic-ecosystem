@@ -68,7 +68,9 @@ async def _encounter_access(principal: Principal, uow: Uow, appointment_id: UUID
               "appointment": appointment_id, "author": principal.account.id}
     scope = appointment_scope_predicate(scopes, params)
     row = (await uow.session.execute(text(f"""
-        SELECT a.beneficiary_patient_id AS patient,a.status,a.service_id AS service,a.department_id AS department
+        SELECT a.beneficiary_patient_id AS patient,a.status,a.service_id AS service,a.department_id AS department,
+               (a.status IN ('CHECKED_IN', 'COMPLETED') OR
+                (a.status = 'CONFIRMED' AND a.scheduled_start_at_utc <= now())) AS note_stage_open
         FROM appointments a
         WHERE a.tenant_id=:tenant AND a.id=:appointment AND ({scope}) AND ({_ASSIGNED})
     """), params)).mappings().one_or_none()
@@ -77,9 +79,11 @@ async def _encounter_access(principal: Principal, uow: Uow, appointment_id: UUID
     return {**params, **dict(row), "scope": scope}
 
 
-async def available_clinical_encounter(principal: Principal, uow: Uow, appointment_id: UUID) -> bool:
+async def available_clinical_encounter(
+    principal: Principal, uow: Uow, appointment_id: UUID, *, permission: str = perm.PRACTITIONER_CLINICAL_VIEW,
+) -> bool:
     try:
-        await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_VIEW)
+        await _encounter_access(principal,uow,appointment_id,permission)
     except (HTTPException, Conflict) as exc:
         if (isinstance(exc, HTTPException) and exc.status_code == 403) or (
             isinstance(exc, Conflict) and exc.code == "ops_schema_unavailable"
@@ -194,8 +198,11 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
             SELECT 1 FROM current_treatment_course_team team WHERE team.tenant_id=c.tenant_id AND team.course_id=c.id)))
         ORDER BY s.service_name,c.id LIMIT 25
     """), context)).mappings().all()
+    can_write = context["note_stage_open"] and await available_clinical_encounter(
+        principal, uow, appointment_id, permission=perm.PRACTITIONER_CLINICAL_WRITE,
+    )
     return {"notes": items, "has_more": has_more, "history": [dict(row) for row in history],
-            "courses": [dict(row) for row in courses]}
+            "courses": [dict(row) for row in courses], "can_write_note": can_write}
 
 
 @router.post("/{appointment_id}/clinical-encounter/notes")
@@ -210,7 +217,7 @@ async def add_clinical_note(appointment_id: UUID, body: ClinicalNoteIn, principa
     async def record() -> dict:
         await uow.session.execute(text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"), context)
         checked = await _encounter_access(principal,uow,appointment_id,perm.PRACTITIONER_CLINICAL_WRITE)
-        if checked["status"] not in {"CHECKED_IN", "COMPLETED"}:
+        if not checked["note_stage_open"]:
             raise Conflict("Clinical notes require a service encounter", code="clinical_encounter_not_started")
         if body.shared_course_id is not None:
             await _lock_course(uow, checked, body.shared_course_id)

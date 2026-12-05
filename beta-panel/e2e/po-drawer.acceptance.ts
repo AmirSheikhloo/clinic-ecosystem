@@ -35,3 +35,20 @@ test("the appointment drawer fills and scrolls inside short viewports", async ({
   await expect(opener).toBeFocused();
   await expect(page.locator("html")).not.toHaveAttribute("data-scroll-locked", "true");
 });
+
+test("the last drawer control still works with 125 percent page layout zoom", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 580 });
+  await loginAs(page, receptionistCreds());
+  await page.goto("/appointments?view=list");
+  await page.evaluate(() => { document.documentElement.style.zoom = "1.25"; });
+  await page.getByTestId("appointment-open").first().click();
+  const drawer = page.getByTestId("appointment-dialog");
+  const notes = drawer.getByTestId("appointment-notes-toggle");
+  await notes.scrollIntoViewIfNeeded();
+  await expect(notes).toBeInViewport();
+  await notes.click();
+  await expect(notes).toHaveAttribute("aria-expanded", "true");
+  await page.screenshot({ path: info.outputPath("drawer-layout-zoom-125.png") });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+});

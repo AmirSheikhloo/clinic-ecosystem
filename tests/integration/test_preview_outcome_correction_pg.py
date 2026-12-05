@@ -1,5 +1,8 @@
 """Verify direct outcome correction with real disposable PG15 immutable service facts and absence of fabricated arrivals."""
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
+
+import asyncpg
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -42,6 +45,57 @@ def test_completion_is_idempotent_and_retired_routes_cannot_create_arrivals(prev
     assert not ops.admin_query(
         "SELECT id FROM visit_appointments WHERE appointment_id=$1", UUID(appt)
     )
+
+
+def test_historical_arrival_preserves_evidence_and_still_allows_outcome(preview_ops):
+    ops = preview_ops
+    rec = ops.receptionist()
+    seed = ops.seed.base
+    start = datetime.now(timezone.utc) - timedelta(days=1, hours=1)
+    appointment = UUID(_create(ops, rec, start=start, end=start + timedelta(minutes=30)))
+    visit, arrival = uuid4(), uuid4()
+
+    async def install_historical_fact():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("SELECT set_config('app.current_tenant_id', $1, false)", str(seed.tenant_a_id))
+            async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO clinic_visits
+                    (id, tenant_id, patient_id, admission_at_utc, arrived_at_utc, registered_by_user_id,
+                     created_at_utc, updated_at_utc, aggregate_version)
+                    VALUES ($1, $2, $3, $4, $4, $5, $4, $4, 1)
+                """, visit, seed.tenant_a_id, seed.patient_a_id, start, ops.seed.owner_account_id)
+                await conn.execute("""
+                    INSERT INTO visit_appointments (id, tenant_id, visit_id, appointment_id, patient_id, created_at_utc)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                """, uuid4(), seed.tenant_a_id, visit, appointment, seed.patient_a_id, start)
+                await conn.execute("""
+                    INSERT INTO appointment_arrival_facts
+                    (id, tenant_id, visit_id, appointment_id, checked_in_at_utc, operator_user_id, created_at_utc)
+                    VALUES ($1, $2, $3, $4, $5, $6, $5)
+                """, arrival, seed.tenant_a_id, visit, appointment, start, ops.seed.owner_account_id)
+                await conn.execute("UPDATE appointments SET status='CHECKED_IN' WHERE id=$1", appointment)
+                await conn.execute("""
+                    UPDATE appointment_resource_allocations SET allocation_status='CHECKED_IN' WHERE appointment_id=$1
+                """, appointment)
+        finally:
+            await conn.close()
+
+    asyncio.run(install_historical_fact())
+    url = f"/api/v1/appointments/{appointment}"
+    detail = ops.client.get(url, headers=rec).json()
+    assert detail["status"] == "CONFIRMED" and detail["can_complete"]
+    assert "can_check_in" not in detail
+    result = _post(ops, rec, str(appointment), "complete", detail["aggregate_version"])
+    assert result.status_code == 200, result.text
+    historical = ops.admin_query(
+        "SELECT id, visit_id, checked_in_at_utc FROM appointment_arrival_facts WHERE appointment_id=$1", appointment
+    )
+    assert [tuple(row) for row in historical] == [(arrival, visit, start)]
+    performed = ops.admin_query("SELECT visit_id FROM service_records WHERE appointment_id=$1", appointment)
+    assert [tuple(row) for row in performed] == [(visit,)]
 
 
 def test_direct_terminal_corrections_preserve_actual_service_facts(preview_ops):

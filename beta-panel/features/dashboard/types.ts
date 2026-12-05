@@ -11,6 +11,7 @@ export type PeriodSummary = {
 
 /** Enriched dashboard/day row fields (optional when data/permission present). */
 export type DayEnrichment = {
+  has_operational_notes?: boolean;
   national_id_masked?: string | null;
   patient_phone_masked?: string | null;
   insurance_label?: string | null;
