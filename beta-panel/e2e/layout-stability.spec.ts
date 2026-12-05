@@ -108,10 +108,15 @@ test("sidebar width is identical on every page in both modes", async ({ page }) 
       await page.getByTestId("sidebar-toggle").click();
       await page.waitForTimeout(450);
     }
-    for (const [name] of PAGES) {
-      await navLink(page, name).click();
-      await settle(page);
-      widths[mode].add(Math.round((await page.getByTestId("app-sidebar").boundingBox())!.width));
+    for (const [name, path] of PAGES) {
+      // The current link can trigger incidental prefetch without navigating.
+      // Measure the shell on the actual destination, independent of global network idle.
+      if (new URL(page.url()).pathname !== path) await navLink(page, name).click();
+      await page.waitForURL((url) => url.pathname === path, { waitUntil: "domcontentloaded", timeout: 15_000 });
+      const sidebar = page.getByTestId("app-sidebar");
+      await expect(sidebar).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      widths[mode].add(Math.round((await sidebar.boundingBox())!.width));
     }
     expect(widths[mode].size, `${mode} widths: ${[...widths[mode]]}`).toBe(1);
   }
