@@ -183,7 +183,9 @@ def require_docker_for_browser_e2e() -> None:
         raise RuntimeError(f"SKIP_BROWSER_E2E: {SKIP_REASON}")
 
 
-def start_browser_stack(*, artifact_dir: Path, default_demo_profile: str = "demo") -> BrowserStack:
+def start_browser_stack(
+    *, artifact_dir: Path, default_demo_profile: str = "demo", staff_sessions: bool = False,
+) -> BrowserStack:
     require_docker_for_browser_e2e()
 
     from testcontainers.postgres import PostgresContainer
@@ -323,6 +325,9 @@ def start_browser_stack(*, artifact_dir: Path, default_demo_profile: str = "demo
     # Keep the same preview PII keys available to the API process.
     for key, value in preview_demo_pii_env(DEMO_SEED).items():
         api_env.setdefault(key, value)
+    if staff_sessions or os.environ.get("CLINIC_E2E_STAFF_SESSIONS") == "1":
+        from clinic_ecosystem.infrastructure.auth.access_tokens import generate_preview_staff_key
+        api_env["CLINIC_STAFF_SESSION_RSA_PRIVATE_KEY"] = generate_preview_staff_key()
     api_log = (artifact_dir / "api.log").open("w", encoding="utf-8")
     api_proc = subprocess.Popen(
         [

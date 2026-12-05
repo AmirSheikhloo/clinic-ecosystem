@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/feedback/Toast";
-import { SESSION_EXPIRED_EVENT } from "@/lib/api";
+import { apiJson, SESSION_EXPIRED_EVENT } from "@/lib/api";
+import { renewStaffSession } from "@/lib/client";
 import { useApiQuery } from "@/lib/use-api-query";
 
 /** Authorization is re-read periodically and on return to the tab; it is never trusted indefinitely. */
@@ -17,6 +18,8 @@ export type Me = {
   login_identifier: string;
   is_active: boolean;
   access_expires_at_utc?: string;
+  idle_expires_at_utc?: string | null;
+  absolute_expires_at_utc?: string | null;
   first_name: string;
   last_name: string;
   /** Optional descriptive job title — never an authorization source. */
@@ -52,7 +55,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const query = useApiQuery<Me>("/api/auth/me", "نشست معتبر نیست");
 
   useEffect(() => {
-    const onExpired = () => router.replace("/login?expired=1");
+    const onExpired = (event: Event) => {
+      const reason = event instanceof CustomEvent ? event.detail : "";
+      const value = ["idle_expired", "absolute_expired", "session_revoked"].includes(reason) ? reason : "1";
+      router.replace(`/login?expired=${value}`);
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [router]);
@@ -77,17 +84,88 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [reload]);
 
-  const expiresAt = query.data?.access_expires_at_utc;
+  const accessExpiry = query.data?.access_expires_at_utc;
+  const idleExpiry = query.data?.idle_expires_at_utc;
+  const absoluteExpiry = query.data?.absolute_expires_at_utc;
+  const lastActivity = useRef(0);
+
+  const markActivity = useCallback(async (force = false) => {
+    if (document.visibilityState !== "visible") return;
+    if (!force && Date.now() - lastActivity.current < 45_000) return;
+    lastActivity.current = Date.now();
+    const result = await apiJson("/api/auth/session/activity", { method: "POST" });
+    if (result.ok) reload();
+    else lastActivity.current = 0;
+  }, [reload]);
+
   useEffect(() => {
-    if (!expiresAt || warnedFor.current === expiresAt) return;
-    const remaining = Date.parse(expiresAt) - Date.now();
+    if (!idleExpiry) return;
+    const activity = (event: Event) => {
+      if (event.isTrusted) void markActivity();
+    };
+    document.addEventListener("pointerdown", activity, { passive: true });
+    document.addEventListener("keydown", activity);
+    return () => {
+      document.removeEventListener("pointerdown", activity);
+      document.removeEventListener("keydown", activity);
+    };
+  }, [idleExpiry, markActivity]);
+
+  useEffect(() => {
+    if (!accessExpiry || !absoluteExpiry) return;
+    let active = true;
+    const renew = async () => {
+      if (!active || document.visibilityState !== "visible") return;
+      try {
+        const response = await renewStaffSession();
+        if (!active) return;
+        if (response.ok) reload();
+        if (response.status === 401) {
+          const data = await response.json().catch(() => ({}));
+          window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: data.error }));
+        }
+      } catch {
+        // A later foreground read can recover. Never replay a mutation or a refresh automatically.
+      }
+    };
+    const timer = window.setTimeout(renew, Math.max(0, Date.parse(accessExpiry) - Date.now() - 40_000));
+    const onVisible = () => {
+      if (Date.parse(accessExpiry) - Date.now() <= 40_000) void renew();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [accessExpiry, absoluteExpiry, reload]);
+
+  const deadline = idleExpiry && absoluteExpiry && Date.parse(absoluteExpiry) < Date.parse(idleExpiry)
+    ? absoluteExpiry : idleExpiry || accessExpiry;
+
+  useEffect(() => {
+    if (!deadline || warnedFor.current === deadline) return;
+    const remaining = Date.parse(deadline) - Date.now();
     if (!(remaining > 0)) return;
     const timer = window.setTimeout(() => {
-      warnedFor.current = expiresAt;
-      toast.notify("warning", "زمان ورود رو به پایان است. تغییرات باز را ذخیره کنید.");
+      warnedFor.current = deadline;
+      if (idleExpiry && idleExpiry !== absoluteExpiry) {
+        toast.notify("warning", "نشست در آستانه پایان به دلیل عدم فعالیت است.", {
+          action: { label: "ادامه کار", run: () => void markActivity(true) },
+        });
+      } else {
+        toast.notify("warning", "زمان ورود رو به پایان است. تغییرات باز را ذخیره کنید.");
+      }
     }, Math.max(0, remaining - EXPIRY_WARNING_MS));
     return () => window.clearTimeout(timer);
-  }, [expiresAt, toast]);
+  }, [absoluteExpiry, deadline, idleExpiry, markActivity, toast]);
+
+  useEffect(() => {
+    if (!idleExpiry || !deadline) return;
+    // The server decides expiry since another tab may have recorded recent activity.
+    const timer = window.setTimeout(reload, Math.max(0, Date.parse(deadline) - Date.now() + 250));
+    return () => window.clearTimeout(timer);
+  }, [deadline, idleExpiry, reload]);
 
   const value = useMemo<SessionValue>(() => {
     const permissions = new Set(query.data?.permissions ?? []);

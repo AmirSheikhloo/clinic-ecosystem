@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from clinic_ecosystem.application.auth.exceptions import (
@@ -13,8 +13,9 @@ from clinic_ecosystem.application.auth.exceptions import (
     AuthApplicationError,
     AuthRealmUnavailable,
     InvalidCredentials,
+    SessionEnded,
 )
-from clinic_ecosystem.application.auth.service import AuthService
+from clinic_ecosystem.application.auth.service import AuthService, LoginResult
 from clinic_ecosystem.infrastructure.auth.demo_aliases import load_demo_alias_catalog
 from clinic_ecosystem.infrastructure.persistence.access_admin import SqlAccessAdmin
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
@@ -34,15 +35,21 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
-class LoginResponse(BaseModel):
+class SessionExpiry(BaseModel):
+    idle_expires_at_utc: datetime | None = None
+    absolute_expires_at_utc: datetime | None = None
+
+
+class LoginResponse(SessionExpiry):
     access_token: str
     token_type: str
     expires_in: int
     account_id: str
     tenant_id: str
+    refresh_credential: str | None = None
 
 
-class MeResponse(BaseModel):
+class MeResponse(SessionExpiry):
     account_id: str
     tenant_id: str
     login_identifier: str
@@ -86,6 +93,7 @@ async def demo_alias_catalog() -> DemoAliasCatalogResponse:
 @router.post("/login", response_model=LoginResponse)
 async def login(
     body: LoginRequest,
+    response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
 ) -> LoginResponse:
@@ -112,17 +120,80 @@ async def login(
             detail={"error": exc.code, "message": exc.message},
         ) from None
 
+    response.headers["Cache-Control"] = "no-store"
+    return _login_response(result)
+
+
+def _login_response(result: LoginResult) -> LoginResponse:
+    session = result.staff_session
     return LoginResponse(
         access_token=result.access_token,
         token_type=result.token_type,
         expires_in=result.expires_in,
         account_id=str(result.account.id),
         tenant_id=str(result.account.tenant_id),
+        refresh_credential=result.refresh_credential,
+        idle_expires_at_utc=session.idle_expires_at if session else None,
+        absolute_expires_at_utc=session.absolute_expires_at if session else None,
     )
+
+
+class RefreshRequest(BaseModel):
+    credential: str = Field(min_length=43, max_length=43)
+
+
+def _session_ended(exc: SessionEnded) -> HTTPException:
+    return HTTPException(status_code=401, detail={"error": exc.code, "message": exc.message},
+                         headers={"Cache-Control": "no-store"})
+
+
+@router.post("/session/refresh", response_model=LoginResponse)
+async def refresh(
+    body: RefreshRequest,
+    response: Response,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+) -> LoginResponse:
+    try:
+        result = await auth_service.renew(uow=uow, credential=body.credential)
+    except SessionEnded as exc:
+        raise _session_ended(exc) from None
+    response.headers["Cache-Control"] = "no-store"
+    return _login_response(result)
+
+
+@router.post("/session/logout", status_code=204)
+async def end_session(
+    body: RefreshRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+) -> Response:
+    try:
+        await auth_service.logout(uow=uow, credential=body.credential)
+    except SessionEnded as exc:
+        raise _session_ended(exc) from None
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/session/activity", response_model=SessionExpiry)
+async def activity(
+    response: Response,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+) -> SessionExpiry:
+    try:
+        session = await auth_service.mark_activity(uow=uow, claims=principal.claims)
+    except SessionEnded as exc:
+        raise _session_ended(exc) from None
+    response.headers["Cache-Control"] = "no-store"
+    return SessionExpiry(idle_expires_at_utc=session.idle_expires_at,
+                         absolute_expires_at_utc=session.absolute_expires_at)
 
 
 @router.get("/me", response_model=MeResponse)
 async def me(
+    response: Response,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
 ) -> MeResponse:
@@ -140,6 +211,8 @@ async def me(
     job_title = await admin.staff_job_title(
         tenant_id=principal.account.tenant_id, person_id=principal.account.person_id
     )
+    response.headers["Cache-Control"] = "no-store"
+    session = principal.staff_session
     return MeResponse(
         first_name=name[0] if name else "",
         last_name=name[1] if name else "",
@@ -151,4 +224,6 @@ async def me(
         login_identifier=principal.account.login_identifier,
         is_active=principal.account.is_active,
         access_expires_at_utc=principal.claims.expires_at,
+        idle_expires_at_utc=session.idle_expires_at if session else None,
+        absolute_expires_at_utc=session.absolute_expires_at if session else None,
     )

@@ -71,9 +71,9 @@ export async function apiJson<T>(path: string, options: ApiJsonOptions = {}): Pr
     const body = (response.status === 204
       ? {}
       : await response.json().catch(() => ({}))) as ApiErrorBody;
-    if (response.status === 401 && typeof window !== "undefined") {
+    if (response.status === 401 && body.error !== "access_refresh_required" && typeof window !== "undefined") {
       clearQueryCache();
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: body.error }));
     }
     if (mutating && path.startsWith("/api/v1/catalog")) invalidateQueryCache("/api/catalog");
     if (!response.ok) {

@@ -60,8 +60,11 @@ def main() -> int:
             "BETA-01B browser E2E: starting Playwright Chromium against real panel/BFF/API/PG15",
             flush=True,
         )
+        command = ["npx", "playwright", "test", "--config=e2e/playwright.config.ts"]
+        if env.get("CLINIC_E2E_STAFF_SESSIONS") == "1":
+            command.append("staff-sessions.spec.ts")
         result = subprocess.run(
-            ["npx", "playwright", "test", "--config=e2e/playwright.config.ts"],
+            command,
             cwd=str(PANEL_DIR),
             env=env,
             check=False,

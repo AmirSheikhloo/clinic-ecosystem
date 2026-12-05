@@ -170,6 +170,17 @@ jobs:
           set -euo pipefail
           python -m tests.e2e.beta01b.run_browser_e2e | tee artifacts/beta01b-e2e/browser-orchestrator.txt
 
+      - name: Isolated staff-session browser E2E
+        shell: bash
+        env:
+          M0_REQUIRE_DOCKER: "1"
+          BETA01B_REQUIRE_BROWSER_E2E: "1"
+          CLINIC_E2E_STAFF_SESSIONS: "1"
+          BETA01B_E2E_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/beta01b-e2e/staff-sessions
+        run: |
+          set -euo pipefail
+          python -m tests.e2e.beta01b.run_browser_e2e | tee artifacts/beta01b-e2e/staff-session-orchestrator.txt
+
       - name: Assert browser E2E evidence
         run: |
           python .github/scripts/assert_beta01b_browser_evidence.py \
@@ -191,4 +202,7 @@ jobs:
             artifacts/beta01b-e2e/browser-orchestrator.txt
             artifacts/beta01b-e2e/playwright-junit.xml
             artifacts/beta01b-e2e/playwright-output
+            artifacts/beta01b-e2e/staff-session-orchestrator.txt
+            artifacts/beta01b-e2e/staff-sessions/playwright-junit.xml
+            artifacts/beta01b-e2e/staff-sessions/playwright-output
           if-no-files-found: warn

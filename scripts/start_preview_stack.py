@@ -81,7 +81,7 @@ def main() -> int:
     artifact.mkdir(parents=True, exist_ok=True)
     runtime.mkdir(parents=True, exist_ok=True)
     # Manifests, logs, and credentials stay under runtime/ (gitignored).
-    stack = start_browser_stack(artifact_dir=runtime, default_demo_profile="acceptance")
+    stack = start_browser_stack(artifact_dir=runtime, default_demo_profile="acceptance", staff_sessions=True)
     env_path = runtime / "preview.env"
     stack.write_env_file(env_path)
     panel_login = f"{stack.panel_base_url}/login"

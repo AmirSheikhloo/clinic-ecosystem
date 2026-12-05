@@ -9,6 +9,7 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from clinic_ecosystem.infrastructure.auth.access_tokens import validate_signing_configuration
 from clinic_ecosystem.infrastructure.auth.db_role_preflight import (
     UnsafeDatabaseRoleError,
     verify_runtime_db_role,
@@ -17,7 +18,6 @@ from clinic_ecosystem.infrastructure.auth.settings import (
     AuthSettings,
     AuthSettingsError,
     load_auth_settings,
-    require_token_signing_secret,
 )
 from clinic_ecosystem.presentation.http import access as access_routes
 from clinic_ecosystem.presentation.http import appointment_admin as appointment_admin_routes
@@ -73,9 +73,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned_engine: AsyncEngine | None = None
         try:
-            require_token_signing_secret(resolved_settings)
-        except AuthSettingsError as exc:
-            logger.error("refusing to start: %s", exc)
+            validate_signing_configuration(resolved_settings)
+        except (AuthSettingsError, ValueError):
+            logger.error("refusing to start: invalid token signing configuration")
             raise
 
         active_engine = engine

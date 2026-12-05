@@ -20,7 +20,15 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [demo, setDemo] = useState<DemoCatalog | null>(null);
   const expiredHint = useMemo(
-    () => (searchParams.get("expired") === "1" ? "نشست منقضی شده — دوباره وارد شوید" : null),
+    () => {
+      switch (searchParams.get("expired")) {
+        case "idle_expired": return "نشست به دلیل عدم فعالیت پایان یافت. دوباره وارد شوید.";
+        case "absolute_expired": return "سقف زمانی نشست به پایان رسید. دوباره وارد شوید.";
+        case "session_revoked": return "نشست لغو شد. دوباره وارد شوید.";
+        case "1": return "نشست منقضی شده — دوباره وارد شوید";
+        default: return null;
+      }
+    },
     [searchParams],
   );
   const [error, setError] = useState<string | null>(null);

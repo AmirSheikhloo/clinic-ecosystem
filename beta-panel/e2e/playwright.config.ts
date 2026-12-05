@@ -41,6 +41,7 @@ export default defineConfig({
   testMatch: process.env.CLINIC_DEMO_PROFILE?.trim() === "acceptance"
     ? /.*\.acceptance\.ts/
     : /.*\.spec\.ts/,
+  testIgnore: process.env.CLINIC_E2E_STAFF_SESSIONS === "1" ? [] : /staff-sessions\.spec\.ts$/,
   fullyParallel: false,
   workers: 1,
   retries: 0,

@@ -25,6 +25,7 @@ from clinic_ecosystem.domain.access import rules
 from clinic_ecosystem.domain.access.permissions import PERMISSION_CATALOG
 from clinic_ecosystem.infrastructure.persistence.access_admin import SqlAccessAdmin
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.staff_sessions import SqlStaffSessions
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
@@ -217,6 +218,21 @@ class AccessService:
                 {"added": sorted(map(str, add)), "removed": sorted(map(str, remove))},
             )
         return {"account_id": str(account_id), "role_ids": sorted(map(str, wanted))}
+
+    async def revoke_account_sessions(
+        self, actor: Actor, granted: set[str], account_id: UUID,
+    ) -> dict[str, int]:
+        account = await self._admin.get_account(
+            tenant_id=actor.tenant_id, account_id=account_id, for_update=True,
+        )
+        if account is None:
+            raise NotFound("Account not found", code="account_not_found")
+        await self._guard_target_account(actor, granted, account)
+        count = await SqlStaffSessions(self._uow.session, actor.tenant_id).revoke_account(account_id)
+        if count:
+            await self._audit_entry(actor, "account.sessions_revoked", "user_account", account_id,
+                                    {"revoked_sessions": count})
+        return {"revoked_sessions": count}
 
     async def set_account_active(
         self, actor: Actor, granted: set[str], account_id: UUID, expected_version: int, active: bool

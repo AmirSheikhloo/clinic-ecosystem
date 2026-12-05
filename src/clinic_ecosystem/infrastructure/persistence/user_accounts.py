@@ -69,17 +69,18 @@ class SqlUserAccountRepository:
         return _row_to_account(row)
 
     async def get_by_id(
-        self, *, tenant_id: UUID, account_id: UUID
+        self, *, tenant_id: UUID, account_id: UUID, for_update: bool = False
     ) -> UserAccountRecord | None:
+        lock = " FOR UPDATE" if for_update else ""
         result = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT id, tenant_id, person_id, login_identifier,
                        normalized_login_identifier, password_hash_argon2id,
                        is_active, failed_login_attempts, locked_until_utc
                 FROM user_accounts
                 WHERE tenant_id = :tenant_id AND id = :account_id
-                LIMIT 1
+                LIMIT 1{lock}
                 """
             ),
             {"tenant_id": tenant_id, "account_id": account_id},

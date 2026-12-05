@@ -15,6 +15,7 @@ from clinic_ecosystem.application.shared.preconditions import parse_if_match
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.access.permissions import PERMISSION_CATALOG
 from clinic_ecosystem.domain.access.rules import GOVERNANCE_ROLES
+from clinic_ecosystem.infrastructure.auth.settings import AuthSettings
 from clinic_ecosystem.infrastructure.persistence.access_admin import SqlAccessAdmin
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
@@ -22,6 +23,7 @@ from clinic_ecosystem.presentation.http.common import actor_of, load_granted, re
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
+    get_settings,
     get_uow,
 )
 
@@ -206,6 +208,20 @@ async def set_account_roles(
             actor_of(principal), granted, account_id, body.role_ids
         ),
     )
+
+
+@router.post("/accounts/{account_id}/revoke-sessions")
+async def revoke_account_sessions(
+    account_id: UUID, principal: Principal, uow: Uow,
+    settings: Annotated[AuthSettings, Depends(get_settings)],
+) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.ACCOUNTS_SET_ACTIVE)
+    if not settings.staff_sessions_enabled:
+        raise NotFound("Staff sessions are unavailable", code="staff_sessions_unavailable")
+    return await _commit(uow, AccessService(uow).revoke_account_sessions(
+        actor_of(principal), granted, account_id,
+    ))
 
 
 @router.put("/accounts/{account_id}/status")

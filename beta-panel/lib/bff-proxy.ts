@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { handleRouteError, jsonError, mapUpstream } from "./api-error";
 import { requireBetaPanelEnabled } from "./config";
-import { backendFetch, clearSessionCookies, requireCsrf } from "./session";
+import { backendFetch, requireCsrf, unauthorizedSession } from "./session";
 
 export const PROXY_ROOTS = [
   "patients",
@@ -80,9 +80,8 @@ export async function proxyV1(
     );
 
     if (upstream.status === 401) {
-      const response = jsonError(401, "session_expired", "Session expired");
-      clearSessionCookies(response, request);
-      return response;
+      const data = await upstream.json().catch(() => ({}));
+      return unauthorizedSession(request, data.detail?.error);
     }
     if (upstream.status === 204) {
       return new NextResponse(null, { status: 204 });

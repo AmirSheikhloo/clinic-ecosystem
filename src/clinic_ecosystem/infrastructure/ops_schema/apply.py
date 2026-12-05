@@ -228,6 +228,8 @@ async def _apply_workspace_extensions(conn: asyncpg.Connection) -> None:
         await _exec_script(conn, (EXTRACTED / name).read_text(encoding="utf-8"))
     async with conn.transaction():
         await _exec_script(conn, (EXTRACTED / "proposed_share_realization.sql").read_text(encoding="utf-8"))
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_staff_sessions.sql").read_text(encoding="utf-8"))
 
 
 async def _apply_informational_coverage(conn: asyncpg.Connection) -> None:
