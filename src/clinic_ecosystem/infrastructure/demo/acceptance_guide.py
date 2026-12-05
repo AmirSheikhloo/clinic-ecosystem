@@ -318,11 +318,11 @@ def render_scenario_index(manifest: dict, panel_url: str | None = None) -> str:
         "رمز مشترک حساب‌ها در فایل کنار این راهنما با نام `preview.env` قرار دارد.",
         "سناریوهای خواندنی را پیش از سناریوهای تغییردهنده اجرا کنید. مبالغ این راهنما ریال‌اند.",
         "برای بررسی صفحه‌بندی فهرست نوبت، تاریخ شمسی و اندازهٔ صفحهٔ 25 را انتخاب کنید.",
-        "پذیرش‌شده‌های امروز فقط در صورتی آماده‌اند که یک بازهٔ مراجعه آغاز شده باشد.", "",
+        "برای آزمایش ثبت نتیجه، از نوبت دارای زمان شروع گذشته و مجوز عملیات استفاده کنید.", "",
     ]
     cases = manifest["acceptance_cases"]
     sections = (
-        ("نوبت‌دهی و پذیرش", ("BOOK", "ARR", "WAIT", "COR")),
+        ("نوبت‌دهی و پذیرش", ("BOOK", "OUTCOME", "WAIT", "COR")),
         ("پرونده و درمان", ("PAT", "COURSE", "NOTE")),
         ("امور مالی و صندوق", ("FIN", "SHIFT")),
         ("انبار و مصرف خدمت", ("STK", "STOCK")),
@@ -343,7 +343,7 @@ def render_scenario_index(manifest: dict, panel_url: str | None = None) -> str:
             ]
     lines += [
         "## ترتیب پیشنهادی بررسی یک روز کاری", "",
-        "CFG-01 و ACL-01 ← PAT-03 ← BOOK-CAPACITY و WAIT-01 ← STOCK-APPOINTMENT ← COURSE-NEXT و NOTE-01 ← FIN-01 و FIN-CREDIT ← FIN-DUE و FIN-PRINT ← SHIFT-01 و SHIFT-02.",
+        "CFG-01 و ACL-01 ← PAT-03 ← BOOK-CAPACITY و WAIT-01 ← OUTCOME-01 و STOCK-APPOINTMENT ← COURSE-NEXT و NOTE-01 ← FIN-01 و FIN-CREDIT ← FIN-DUE و FIN-PRINT ← SHIFT-01 و SHIFT-02.",
         "برای مرور دوباره پس از هر عملیات، صفحه را تازه کنید و فقط همان پرونده یا رسید را باز کنید. اگر مقادیر اولیه لازم است، پیش‌نمایش را دوباره راه‌اندازی کنید.", "",
         "این ترتیب کوتاه برای بازبینی دستی است. فهرست اصلی 60 گام در بخش «END-TO-END CLINIC WORKDAY ACCEPTANCE» دستور نوبت سوم قرار دارد.", "",
         "زمان‌بندی، خطای هم‌زمانی و رزرو تکراری در تست‌های PostgreSQL 15 و مرورگر هم پوشش دارند. قبولی بانک تست جای ثبت نتیجهٔ اجرای دستی سناریوها را نمی‌گیرد.", "",

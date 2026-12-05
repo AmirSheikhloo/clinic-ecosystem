@@ -30,7 +30,7 @@ const courseStatuses: Record<string,string> = {
   COMPLETED:"تکمیل‌شده", TERMINATED:"خاتمه‌یافته",
 };
 
-export function ClinicalEncounter({appointmentId}: {appointmentId:string}) {
+export function ClinicalEncounter({appointmentId, appointmentStatus}: {appointmentId:string; appointmentStatus:string}) {
   const {can} = useSession();
   const toast = useToast();
   const intent = useIdempotencyKey();
@@ -92,7 +92,7 @@ export function ClinicalEncounter({appointmentId}: {appointmentId:string}) {
   });
 
   async function recordSession(course:Encounter["courses"][number]) {
-    if (!canWrite || status !== "COMPLETED" || recording || !course.can_record) return;
+    if (!canWrite || appointmentStatus !== "COMPLETED" || recording || !course.can_record) return;
     setRecording(course.id);
     setSessionError(undefined);
     const body = {course_id:course.id,expected_version:course.aggregate_version};
@@ -133,7 +133,7 @@ export function ClinicalEncounter({appointmentId}: {appointmentId:string}) {
                 formatJalaliFromTehranYmd(course.next_suggested_date)
               }</p> : null}
             </div>
-            {canWrite && status==="COMPLETED" && course.can_record ? <Button size="sm" variant="subtle"
+            {canWrite && appointmentStatus==="COMPLETED" && course.can_record ? <Button size="sm" variant="subtle"
               onClick={()=>void recordSession(course)} loading={recording===course.id} disabled={!!recording}>ثبت جلسه از این نوبت</Button> : null}
           </li>)}</ul> : null}
         {sessionError ? <Alert>{sessionError}</Alert> : null}

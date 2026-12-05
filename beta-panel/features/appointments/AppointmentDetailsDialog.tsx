@@ -342,7 +342,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
                 <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
               </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
-            {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} /> : null}
+            {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} appointmentStatus={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}
             {mode === "correct" && canCorrect ? (
