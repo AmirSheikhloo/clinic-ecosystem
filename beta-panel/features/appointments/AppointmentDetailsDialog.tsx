@@ -369,9 +369,16 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       .map(key => <li key={key} className="rounded-full bg-[var(--ds-bg)] px-3 py-1 text-sm">{CORRECTION_FACT_LABELS[key]}</li>)}
                   </ul>
                   {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
-                  {impact.data.blocker==="correction_linked_facts_require_review" ? <p className="ds-hint">
-                    این مورد را برای بررسی سوابق ثبت‌شده به مدیر ارجاع دهید. استرداد واقعی وجه فقط از مسیر مالی ثبت می‌شود.
-                  </p> : null}
+                  {impact.data.blocker === "correction_linked_facts_require_review" ? <div className="space-y-2">
+                    <p className="ds-hint">مدیر باید مدارک مربوط به خدمت، مصرف اقلام و جلسهٔ درمانی را با هم تطبیق دهد. هر اصلاح مالیِ مجاز جداگانه ثبت می‌شود.</p>
+                    {onOpenFinance && can(P.financeInvoiceView) &&
+                      (impact.data.facts.invoice || impact.data.facts.payment || impact.data.facts.refund || impact.data.facts.adjustment)
+                      ? <Button size="sm" variant="subtle" icon="wallet" data-testid="correction-review-finance"
+                        onClick={() => onOpenFinance({
+                          appointmentId: detail.appointment_id, patientId: detail.patient_profile_id,
+                          patientName: `${detail.patient_first_name} ${detail.patient_last_name}`, serviceName: detail.service_name,
+                        })}>بررسی سوابق مالی نوبت</Button> : null}
+                  </div> : null}
                 </div> : null}
                 <input
                   className="ds-input"

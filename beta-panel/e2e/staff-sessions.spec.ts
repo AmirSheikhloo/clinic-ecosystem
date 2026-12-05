@@ -77,3 +77,41 @@ test("an owner ends another account's sessions while the account remains active"
     await colleague.close();
   }
 });
+
+test("failed authentication renews the session without replaying a cashier write", async ({ page, context }) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const department = await bff(page, "POST", "/api/v1/ops/departments", {
+    body: { department_code: `SESSION-${Date.now()}`, department_name: "بخش آزمایشی نشست صندوق" },
+  });
+  expect(department.status).toBe(200);
+  await page.goto("/finance");
+  await page.getByTestId("cashier-shift-open").click();
+  const dialog = page.getByTestId("cashier-shift-dialog");
+  await dialog.getByTestId("cashier-shift-department").getByRole("button").click();
+  await page.getByRole("option", { name: "بخش آزمایشی نشست صندوق", exact: true }).click();
+  const label = "شیفت آزمایشی گردش نشست";
+  await dialog.getByTestId("cashier-shift-label").fill(label);
+  await dialog.getByTestId("cashier-shift-amount").fill("1000");
+  const submit = dialog.getByTestId("cashier-shift-submit");
+  await expect(submit).toBeEnabled();
+
+  // Prevent a separate click-activity request from renewing before financial submission.
+  await page.route("**/api/auth/session/activity", route => route.abort());
+  await context.clearCookies({ name: "ce_beta_session" });
+  let writes = 0;
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/v1/finance/shifts" && request.method() === "POST") writes++;
+  });
+  await submit.click();
+  await expect(dialog.getByText("نشست تمدید شد.", { exact: false })).toBeVisible();
+  expect(writes).toBe(1);
+  const ignored = await bff(page, "GET", "/api/v1/finance/shifts");
+  expect(ignored.status).toBe(200);
+  expect(ignored.body?.items).not.toContainEqual(expect.objectContaining({ shift_label: label }));
+
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toBe(2);
+  const recorded = await bff(page, "GET", "/api/v1/finance/shifts");
+  expect((recorded.body?.items as { shift_label: string }[]).filter(row => row.shift_label === label)).toHaveLength(1);
+});

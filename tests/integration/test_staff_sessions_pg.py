@@ -173,3 +173,12 @@ def test_controlled_time_working_shift_preserves_idle_and_absolute_bounds(ops):
             await engine.dispose()
 
     asyncio.run(shift())
+
+
+def test_lost_rotation_response_does_not_restore_the_consumed_credential(ops):
+    original = login(ops)
+    lost_response = renew(ops, original)
+    assert lost_response.status_code == 200
+    assert renew(ops, original).status_code == 401
+    assert ops.client.get(f"{AUTH}/me", headers=bearer(lost_response.json())).status_code == 401
+    assert ops.client.get(f"{AUTH}/me", headers=bearer(login(ops))).status_code == 200

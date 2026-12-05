@@ -235,3 +235,19 @@ test("a missing draft is resolved once for a future appointment, while historica
   const read = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
   expect(read.body?.items).toEqual([expect.objectContaining({ id: invoice.id, status: "POSTED", outstanding: 0 })]);
 });
+
+test("linked financial facts open for review while exceptional appointment correction stays blocked", async ({ page }) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const entry = await seededAppointment("COR-01");
+  await page.goto(`${entry.list}&open=${entry.appointment}`);
+  const details = page.getByTestId("appointment-dialog");
+  await details.getByTestId("appointment-correct-status").click();
+  await details.getByTestId("appointment-correct-target").getByRole("button").click();
+  await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
+  await details.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
+  await expect(details.getByTestId("appointment-correct-submit")).toBeDisabled();
+  await details.getByTestId("correction-review-finance").click();
+  const finance = page.getByTestId("appointment-finance-drawer");
+  await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
+  await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
+});
