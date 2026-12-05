@@ -5,26 +5,31 @@ import { Alert } from "@/components/feedback/Alert";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Button } from "@/components/ui/Button";
 import { buildQuery } from "@/lib/api";
-import { formatJalaliDateTime } from "@/lib/format/jalali";
+import { formatJalaliDateTime, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { formatToman } from "@/lib/format/money";
 import { useApiQuery } from "@/lib/use-api-query";
+import { ReceivableDueDateDialog } from "./ReceivableDueDateDialog";
 import { useFullReportExport } from "./use-full-report-export";
 
 type Receivable = {id:string;invoice_number:string;posted_at_utc:string;department_name:string|null;
-  age_days:number;outstanding_irr:string};
+  age_days:number;outstanding_irr:string;due_date:string|null;is_overdue:boolean|null};
 type Report = {items:Receivable[];has_more:boolean;total:number;outstanding_irr:string;aged_30_irr:string};
 const PATH = "/api/v1/finance/receivables";
 const LIMIT = 25;
 const ages = [{value:"0",label:"همهٔ بدهی‌ها"},{value:"30",label:"30 روز و بیشتر"},
   {value:"60",label:"60 روز و بیشتر"},{value:"90",label:"90 روز و بیشتر"}];
-const headings = ["صورتحساب","تاریخ ثبت","بخش ثبت سند","عمر بدهی (روز)","مانده (ریال)"];
+const headings = ["صورتحساب","تاریخ ثبت","بخش ثبت سند","عمر بدهی (روز)","مانده (ریال)","سررسید توافقی","وضعیت سررسید"];
 const rowOutput = (row:Receivable) => [
   row.invoice_number,formatJalaliDateTime(row.posted_at_utc),row.department_name??"عمومی یا چندبخشی",
-  String(row.age_days),row.outstanding_irr,
+  String(row.age_days),row.outstanding_irr, row.due_date ? formatJalaliFromTehranYmd(row.due_date) : "—",
+  row.is_overdue === null ? "—" : row.is_overdue ? "گذشته از سررسید" : "در مهلت پرداخت",
 ];
 
 
-export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;refresh:number;initialOpen:boolean}) {
+export function ReceivablesReport({cutoff,refresh,initialOpen,canReadTerms,canEditTerms}: {
+  cutoff?:string;refresh:number;initialOpen:boolean;canReadTerms:boolean;canEditTerms:boolean;
+}) {
+  const [selected, setSelected] = useState<Receivable | null>(null);
   const [open,setOpen] = useState(initialOpen);
   const [age,setAge] = useState("0");
   const [offset,setOffset] = useState(0);
@@ -45,7 +50,7 @@ export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;
   return <section className="ds-card space-y-3 p-4" data-testid="finance-receivables">
     <Button size="sm" variant="subtle" aria-expanded={open} onClick={()=>setOpen(!open)}>گزارش عمر مطالبات</Button>
     {open ? <>
-      <p className="ds-hint">عمر بدهی از تاریخ ثبت نهایی صورتحساب تا پایان روز انتخابی محاسبه می‌شود. سررسید قراردادی در این گزارش نمایش داده نمی‌شود.</p>
+      <p className="ds-hint">عمر بدهی از تاریخ ثبت نهایی صورتحساب تا پایان روز انتخابی محاسبه می‌شود. وضعیت سررسید بر اساس تاریخ توافقی ثبت‌شده تا پایان همان روز است.</p>
       <div className="max-w-xs">
         <SelectMenu label="عمر بدهی" value={age} options={ages}
           onChange={value=>{setAge(value);setOffset(0);}} />
@@ -59,11 +64,15 @@ export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;
         </p>
         {report.items.length ? <>
           <div className="overflow-x-auto"><table className="w-full text-start text-sm">
-            <thead><tr>{headings.map((label, index)=><th className="p-2 text-start" key={label}>{index === 4 ? "مانده (تومان)" : label}</th>)}</tr></thead>
+            <thead><tr>{headings.map((label, index)=><th className="p-2 text-start" key={label}>{index === 4 ? "مانده (تومان)" : label}</th>)}
+              {canReadTerms ? <th className="p-2 text-start">سوابق سررسید</th> : null}
+            </tr></thead>
             <tbody>{report.items.map(row=><tr className="border-t border-[var(--ds-border)]" key={row.id}>
               {rowOutput(row).map((value,index)=><td key={index} className="p-2">
                 {index===4 ? <bdi dir="ltr">{formatToman(value)}</bdi> : value}
               </td>)}
+              {canReadTerms ? <td className="p-2"><Button variant="ghost" size="sm"
+                onClick={() => setSelected(row)}>سررسید</Button></td> : null}
             </tr>)}</tbody>
           </table></div>
           <div className="flex flex-wrap gap-2">
@@ -79,5 +88,7 @@ export function ReceivablesReport({cutoff,refresh,initialOpen}: {cutoff?:string;
         <Button size="sm" variant="ghost" disabled={!report?.has_more} onClick={()=>setOffset(offset+LIMIT)}>صفحهٔ بعد</Button>
       </nav> : null}
     </> : null}
+    {selected ? <ReceivableDueDateDialog invoice={selected} canEdit={canEditTerms}
+      onClose={() => setSelected(null)} onSaved={query.reload} /> : null}
   </section>;
 }

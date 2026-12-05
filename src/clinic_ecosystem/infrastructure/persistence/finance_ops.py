@@ -508,15 +508,16 @@ class SqlFinanceOps:
                 out[appt_id] = bal
         return out
 
-    async def get_invoice(self, *, tenant_id: UUID, invoice_id: UUID) -> dict[str, Any] | None:
+    async def get_invoice(self, *, tenant_id: UUID, invoice_id: UUID, lock: bool = False) -> dict[str, Any] | None:
+        locking = "FOR UPDATE" if lock else ""
         result = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT id, invoice_number, status, beneficiary_patient_id, department_id,
                        reception_group_id, issued_at_utc, posted_at_utc, aggregate_version,
                        created_at_utc, updated_at_utc
                 FROM invoice_documents
-                WHERE tenant_id = :tenant_id AND id = :invoice_id
+                WHERE tenant_id = :tenant_id AND id = :invoice_id {locking}
                 """
             ),
             {"tenant_id": tenant_id, "invoice_id": invoice_id},
@@ -1038,9 +1039,19 @@ class SqlFinanceOps:
                 WHERE b.amount>0 AND (CAST(:department AS uuid) IS NULL OR b.department_id=:department)
             ), selected AS MATERIALIZED (
                 SELECT * FROM aged WHERE age_days>=:min_age
-            ), page AS (
+            ), page_scope AS (
                 SELECT id,invoice_number,posted_at_utc,department_name,age_days,amount::text AS outstanding_irr
                 FROM selected ORDER BY posted_at_utc,id LIMIT :limit OFFSET :offset
+            ), page AS (
+                SELECT p.*, terms.due_date,
+                    CASE WHEN terms.due_date IS NOT NULL THEN terms.due_date <
+                        ((CAST(:cutoff AS timestamptz) - interval '1 microsecond') AT TIME ZONE 'Asia/Tehran')::date
+                    END AS is_overdue
+                FROM page_scope p LEFT JOIN LATERAL (
+                    SELECT due_date FROM receivable_due_date_versions
+                    WHERE tenant_id=:tenant_id AND invoice_id=p.id AND recorded_at_utc<:cutoff
+                    ORDER BY revision DESC LIMIT 1
+                ) terms ON true
             )
             SELECT (SELECT count(*) FROM selected) AS total,
                    (SELECT COALESCE(SUM(amount),0)::text FROM selected) AS outstanding_irr,

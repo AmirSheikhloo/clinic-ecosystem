@@ -2293,6 +2293,93 @@ async def performance_report(
         start=start_at_utc, end=end_at_utc, dimension=dimension)
 
 
+class ReceivableDueDateIn(BaseModel):
+    due_date: date | None
+    expected_revision: int = Field(ge=0, strict=True)
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    supporting_reference: str = Field(min_length=1, max_length=160, pattern=r"\S")
+
+
+async def _receivable_invoice(principal, uow, finance, invoice_id, *, lock=False):
+    invoice = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id, lock=lock)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_INVOICE_VIEW, invoice)
+    if invoice["status"] != "POSTED":
+        raise Conflict("Only posted receivables can have an agreed due date", code="receivable_unavailable")
+    return invoice
+
+
+@router.get("/receivables/{invoice_id}/due-dates")
+async def receivable_due_date_history(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
+    from sqlalchemy import text
+
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    await _receivable_invoice(principal, uow, finance, invoice_id)
+    rows = (await uow.session.execute(text("""
+        SELECT revision, due_date, reason, supporting_reference, recorded_at_utc, recorded_by_user_id,
+               p.first_name, p.last_name
+        FROM receivable_due_date_versions r
+        JOIN user_accounts a ON a.tenant_id=r.tenant_id AND a.id=r.recorded_by_user_id
+        JOIN tenant_persons p ON p.tenant_id=a.tenant_id AND p.id=a.person_id
+        WHERE r.tenant_id=:tenant AND r.invoice_id=:invoice ORDER BY revision DESC
+    """), {"tenant": principal.claims.tenant_id, "invoice": invoice_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/receivables/{invoice_id}/due-dates")
+async def append_receivable_due_date(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: ReceivableDueDateIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    from sqlalchemy import text
+
+    require(await load_granted(principal, uow), perm.FINANCE_ADJUSTMENT)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    invoice = await _receivable_invoice(principal, uow, finance, invoice_id)
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, invoice)
+    tenant = principal.claims.tenant_id
+    actor = principal.account.id
+    params = {"tenant": tenant, "invoice": invoice_id}
+
+    async def action() -> dict:
+        invoice = await _receivable_invoice(principal, uow, finance, invoice_id, lock=True)
+        await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, invoice)
+        balance = await finance.invoice_balance(tenant_id=tenant, invoice_id=invoice_id)
+        if balance["outstanding"] <= 0:
+            raise Conflict("The invoice has no remaining receivable", code="receivable_unavailable")
+        current = (await uow.session.execute(text("""
+            SELECT revision, due_date FROM receivable_due_date_versions
+            WHERE tenant_id=:tenant AND invoice_id=:invoice ORDER BY revision DESC LIMIT 1
+        """), params)).mappings().one_or_none()
+        revision = current["revision"] if current else 0
+        if revision != body.expected_revision:
+            raise Conflict("The agreed due date has changed", code="receivable_due_date_stale")
+        if body.due_date == (current["due_date"] if current else None):
+            raise Conflict("The agreed due date is unchanged", code="receivable_due_date_unchanged")
+        revision += 1
+        await uow.session.execute(text("""
+            INSERT INTO receivable_due_date_versions (
+                tenant_id, invoice_id, revision, due_date, reason, supporting_reference, recorded_by_user_id, recorded_at_utc
+            ) VALUES (:tenant,:invoice,:revision,:due,:reason,:reference,:actor,:now)
+        """), {**params, "revision": revision, "due": body.due_date, "reason": body.reason.strip(),
+               "reference": body.supporting_reference.strip(), "actor": actor, "now": datetime.now(timezone.utc)})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=actor, operation="finance.receivable_due_date_recorded",
+            target_type="invoice", target_id=invoice_id, details={"revision": revision},
+        )
+        return {"revision": revision, "due_date": body.due_date.isoformat() if body.due_date else None}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=tenant, principal_id=actor, scope="finance.receivable_due_date",
+        key=validate_key(idempotency_key),
+        request_payload={"invoice_id": str(invoice_id), **body.model_dump(mode="json")}, action=action,
+    )
+    return {**result, "replayed": replayed}
+
+
 @router.get("/receivables")
 async def receivables_report(
     principal: Principal, uow: Uow, end_at_utc: datetime,

@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -90,3 +91,31 @@ def test_performed_cohort_and_invoice_aging_reconcile_without_double_count(ops, 
     aged = get(aging,{**after,"limit":1,"offset":5,"export_all":True})
     assert [(row["outstanding_irr"],row["age_days"]) for row in aged["items"]] == [("2000",35),("8000",35)]
     assert aged["outstanding_irr"]==aged["aged_30_irr"]=="10000"
+
+    assert all(row["due_date"] is None and row["is_overdue"] is None for row in aged["items"])
+    terms = f"{aging}/{other_id}/due-dates"
+    current_day = datetime.now(ZoneInfo("Asia/Tehran")).date()
+    body = {"due_date": current_day.isoformat(), "expected_revision": 0,
+            "reason": "تاریخ توافق‌شده با بیمار", "supporting_reference": "توافق آزمایشی شماره 1"}
+    assert client.post(terms, headers={**ops.unauthorized(), "Idempotency-Key": str(uuid4())},
+                       json=body).status_code == 403
+    before_terms = datetime.now(timezone.utc)
+    assert post(terms, body)["revision"] == 1
+    assert client.post(terms, headers={**owner, "Idempotency-Key": str(uuid4())},
+                       json=body).status_code == 409
+    no_history = get(aging, {"end_at_utc": before_terms.isoformat()})
+    assert next(row for row in no_history["items"] if row["id"] == other_id)["due_date"] is None
+    tomorrow = datetime.combine(current_day + timedelta(days=1), datetime.min.time(), ZoneInfo("Asia/Tehran"))
+    for cutoff, overdue in ((tomorrow, False), (tomorrow + timedelta(days=1), True)):
+        reported = get(aging, {"end_at_utc": cutoff.isoformat(), "export_all": True})
+        row = next(row for row in reported["items"] if row["id"] == other_id)
+        assert row["due_date"] == body["due_date"] and row["is_overdue"] is overdue
+        assert row["outstanding_irr"] == "8000"
+    assert post(terms, {**body, "due_date": None, "expected_revision": 1,
+                        "reason": "تغییر توافق و برداشتن سررسید"})["revision"] == 2
+    history = get(terms)["items"]
+    assert [(row["revision"], row["due_date"]) for row in history] == [(2, None), (1, body["due_date"])]
+    updated = get(aging, {"end_at_utc": (tomorrow + timedelta(days=1)).isoformat()})
+    row = next(row for row in updated["items"] if row["id"] == other_id)
+    assert row["due_date"] is None and row["is_overdue"] is None
+    assert updated["outstanding_irr"] == "10000"

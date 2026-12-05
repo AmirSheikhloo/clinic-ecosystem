@@ -391,7 +391,8 @@ export function FinanceView() {
       {can(P.financeSummary) && summary.data?.receipt_methods && !patientIdFilter ? <section className="ds-card p-4 space-y-2" aria-label="تفکیک روش دریافت" data-testid="finance-method-summary"><h3 className="ds-section-title">دریافت‌ها به تفکیک روش</h3><p className="ds-hint">بر اساس آخرین روش اصلاح‌شده هر رسید؛ استردادها جداگانه محاسبه می‌شوند.</p>{summary.data.receipt_methods.map(method=><div key={method.method} className="flex justify-between gap-2 text-sm"><span>{paymentMethodFa(method.method)} · {formatCount(method.count)} رسید</span><span className="tabular-nums">{formatToman(method.amount_irr)} تومان</span></div>)}</section> : null}
       {can(P.financeSummary) && !patientIdFilter ? <FinancePerformance range={bounds} refresh={refresh}/> : null}
       {can(P.financeSummary) && !patientIdFilter ? <ReceivablesReport
-        cutoff={bounds?.end} refresh={refresh} initialOpen={params.get("report")==="receivables"} /> : null}
+        cutoff={bounds?.end} refresh={refresh} initialOpen={params.get("report")==="receivables"}
+        canReadTerms={can(P.financeInvoiceView)} canEditTerms={can(P.financeAdjustment)} /> : null}
       {can(P.financeSummary) && can(P.practitionerShareReport) && !patientIdFilter ?
         <PerformedPerformanceReport range={bounds} refresh={refresh} /> : null}
       {can(P.financeSummary) && can(P.patientsViewProfile) && !patientIdFilter ? <InsuranceSummary/> : null}
