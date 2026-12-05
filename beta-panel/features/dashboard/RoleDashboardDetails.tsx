@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useSession } from "@/components/session/SessionProvider";
 import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icon-paths";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { Alert } from "@/components/feedback/Alert";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { P } from "@/lib/permissions";
@@ -55,7 +57,7 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
   const active = shifts.data?.items.filter(s=>!s.closed_at_utc) ?? [];
   const recentClosedVariance = shifts.data?.items.filter(s => s.closed_at_utc !== null && s.variance_irr !== null && BigInt(s.variance_irr) !== BigInt(0)) ?? [];
   const showOperations = Boolean(summary?.new_patients != null && management || summary?.future_waitlist ||
-    summary?.finance || shifts.data || shifts.error || canSeeInventory || showShareTotal || showPersonalShare || summary?.departments?.length);
+    summary?.finance || can(P.cashierShiftManage) || canSeeInventory || showShareTotal || showPersonalShare || summary?.departments?.length);
   return <div className="space-y-4" data-testid="dashboard-role-details">
     {schedule?.assigned ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-practitioner-schedule">
       <h2 className="ds-section-title">برنامه کاری من</h2>
@@ -98,100 +100,89 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
     </section> : null}
     {showOperations ? <section className="space-y-3" aria-label="خلاصه عملیات امروز">
     <h2 className="ds-section-title">خلاصه عملیات امروز</h2>
-    <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {management && summary?.new_patients != null ? <section className="ds-card p-4">
-        <h2 className="ds-section-title">بیماران جدید امروز</h2>
-        <p className="mt-2 text-xl font-bold tabular-nums">{formatCount(summary.new_patients)}</p>
-      </section> : null}
-      {summary?.future_waitlist ? <section className="ds-card p-4">
-        <div className="flex items-center gap-3">
-          <span className="ds-menu-icon shrink-0" data-tone="blue"><Icon name="calendarClock" size="sm" /></span>
-          <div className="min-w-0 flex-1">
-            <h3 className="ds-section-title">درخواست‌های باز لیست انتظار</h3>
-            <p className="text-lg font-bold tabular-nums">{formatCount(summary.future_waitlist.open_count)}</p>
-          </div>
-          {(can(P.waitlistView) || can(P.waitlistManage)) ? <Link href="/waitlist" className="ds-btn ds-btn-ghost ds-btn-sm">لیست انتظار</Link> : null}
-        </div>
-      </section> : null}
-      {summary?.finance ? <section className="ds-card p-4 space-y-3" data-testid="dashboard-financial-today">
-        <div>
-          <h3 className="ds-section-title">گردش مالی امروز</h3>
-          {summary.finance.department_scoped ? <p className="ds-hint">در بخش‌های مجاز شما</p> : null}
-        </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          {([
-            ["دریافت امروز", summary.finance.receipt_total_irr],
-            ["بازپرداخت امروز", summary.finance.refund_total_irr],
-            ["خالص دریافت امروز", summary.finance.net_collected_irr],
-          ] satisfies [string, number][]).map(([label, amount]) => (
-            <div key={label}><dt className="ds-hint">{label}</dt>
-              <dd className="font-semibold tabular-nums"><bdi dir="ltr">{formatToman(amount)}</bdi> تومان</dd>
-            </div>
-          ))}
-          {summary.finance.outstanding_irr != null ? <div data-testid="dashboard-outstanding">
-            <dt className="ds-hint">مانده کل مطالبات</dt>
-            <dd className="font-semibold tabular-nums"><bdi dir="ltr">{formatToman(summary.finance.outstanding_irr)}</bdi> تومان</dd>
-          </div> : null}
-        </dl>
-        {summary.finance.aged_30_irr && BigInt(summary.finance.aged_30_irr)>0 ? <p className="ds-hint" data-testid="dashboard-aged-receivables">
-          ماندهٔ صورتحساب‌های ثبت‌شده از 30 روز پیش و بیشتر <bdi dir="ltr">{formatToman(summary.finance.aged_30_irr)}</bdi> تومان
-        </p> : null}
-        <div className="flex flex-wrap gap-2">
-          <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
-          <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link>
-        </div>
-      </section> : null}
-      {shifts.data || shifts.error ? <section className="ds-card p-4 space-y-2">
-        <h3 className="ds-section-title">شیفت‌های صندوق</h3>
-        {shifts.error ? <Alert>{shifts.error.message}</Alert> : <>
-          <p><b className="text-lg tabular-nums">{formatCount(active.length)}</b> شیفت فعال</p>
-          {shifts.data?.unresolved_discrepancies !== undefined && shifts.data.unresolved_discrepancies > 0
-            ? <p className="ds-hint" data-testid="dashboard-unresolved-shift-discrepancies">
+    <div className="ds-operation-grid">
+      {management && summary?.new_patients != null ? (
+        <OperationalCard title="بیماران جدید امروز" icon="user" tone="blue">
+          <strong className="ds-operation-number">{formatCount(summary.new_patients)}</strong>
+        </OperationalCard>
+      ) : null}
+      {summary?.future_waitlist ? (
+        <OperationalCard title="لیست انتظار" icon="calendarClock" tone="blue"
+          action={<Link href="/waitlist" className="ds-btn ds-btn-ghost ds-btn-sm">مشاهدهٔ لیست انتظار</Link>}>
+          <p><strong className="ds-operation-number">{formatCount(summary.future_waitlist.open_count)}</strong> درخواست باز</p>
+        </OperationalCard>
+      ) : null}
+      {summary?.finance ? (
+        <OperationalCard title="گردش مالی امروز" icon="banknote" tone="green" testId="dashboard-financial-today"
+          action={<>
+            <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">امور مالی</Link>
+            {summary.finance.outstanding_irr != null ? <Link href="/finance?report=receivables" className="ds-btn ds-btn-ghost ds-btn-sm">عمر مطالبات</Link> : null}
+          </>}
+          details={<dl className="grid grid-cols-2 gap-3 text-sm">
+            <div><dt className="ds-hint">دریافت امروز</dt><dd><Money amount={summary.finance.receipt_total_irr} /></dd></div>
+            <div><dt className="ds-hint">بازپرداخت امروز</dt><dd><Money amount={summary.finance.refund_total_irr} /></dd></div>
+            {summary.finance.aged_30_irr && BigInt(summary.finance.aged_30_irr) > 0 ? <div className="col-span-2" data-testid="dashboard-aged-receivables">
+              <dt className="ds-hint">ماندهٔ صورتحساب‌های 30 روزه و قدیمی‌تر</dt>
+              <dd><Money amount={summary.finance.aged_30_irr} /></dd>
+            </div> : null}
+          </dl>}>
+          <strong className="ds-operation-number"><Money amount={summary.finance.net_collected_irr} /></strong>
+          <p className="ds-hint">خالص دریافت امروز{summary.finance.department_scoped ? " در بخش‌های مجاز" : ""}</p>
+          {summary.finance.outstanding_irr != null ? <p className="mt-2 text-sm" data-testid="dashboard-outstanding">
+            <span className="ds-hint">کل مطالبات</span> · <Money amount={summary.finance.outstanding_irr} />
+          </p> : null}
+        </OperationalCard>
+      ) : null}
+      {can(P.cashierShiftManage) ? (
+        <OperationalCard title="شیفت‌های صندوق" icon="wallet" tone="teal" testId="dashboard-cashier-shifts"
+          action={<Link href="/finance#cashier-shifts" className="ds-btn ds-btn-ghost ds-btn-sm">مدیریت صندوق</Link>}
+          details={active.length || recentClosedVariance.length ? (
+            <ul className="space-y-1 text-sm">
+              {active.map(shift => <li key={shift.id}>{shift.shift_label} · {shift.department_name ?? "بدون بخش"}</li>)}
+              {recentClosedVariance.slice(0, 3).map(shift => (
+                <li key={shift.id}>{shift.shift_label} · مغایرت زمان بستن <Money amount={shift.variance_irr ?? 0} /></li>
+              ))}
+            </ul>
+          ) : undefined}>
+          {shifts.loading ? <p role="status" className="ds-hint">در حال دریافت وضعیت صندوق…</p> : null}
+          {shifts.error ? <Alert>{shifts.error.message}</Alert> : null}
+          {shifts.data ? <>
+            <p><strong className="ds-operation-number">{formatCount(active.length)}</strong> شیفت فعال</p>
+            {shifts.data.unresolved_discrepancies !== undefined ? <p className="ds-hint" data-testid="dashboard-unresolved-shift-discrepancies">
               {formatCount(shifts.data.unresolved_discrepancies)} مغایرت در دست پیگیری
             </p> : null}
-          {active.length || recentClosedVariance.length ? <details className="ds-finance-accounting">
-            <summary className="cursor-pointer text-sm">جزئیات شیفت‌های اخیر</summary>
-            {active.map(s => <p className="ds-hint mt-1" key={s.id}>{s.shift_label} · {s.department_name ?? "بدون بخش"}</p>)}
-            {recentClosedVariance.slice(0, 3).map(s => <p className="text-sm mt-1" key={s.id}>{s.shift_label} · مغایرت هنگام بستن <bdi dir="ltr">{formatToman(s.variance_irr ?? "0")}</bdi> تومان</p>)}
-          </details> : null}
-          <Link href="/finance" className="ds-btn ds-btn-ghost ds-btn-sm">مدیریت صندوق</Link>
-        </>}
-      </section> : null}
-      {canSeeInventory ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-stock-alerts">
-        <h2 className="ds-section-title">هشدار موجودی</h2>
-        {inventory.loading || expiration.loading ? <p role="status" className="ds-hint">در حال دریافت هشدارها…</p> : null}
-        {inventory.error || expiration.error ? <Alert>{inventory.error?.message ?? expiration.error?.message}</Alert> : null}
-        {inventory.data && !inventory.error ? <><p>{formatCount(low.length)} کالای کم‌موجود</p>
-          {low.slice(0,3).map(i=><p className="ds-hint" key={i.id}>{i.item_name}</p>)}</> : null}
-        {expiration.data && !expiration.error ? <>
-          <p>{formatCount(expiration.data.expiry_alerts.soon)} بسته نزدیک به انقضا در 30 روز</p>
-          <p>{formatCount(expiration.data.expiry_alerts.expired)} بستهٔ منقضی با موجودی</p>
-        </> : null}
-        <Link href="/ops#inventory-expiry-alerts" className="ds-btn ds-btn-ghost ds-btn-sm">هشدارهای انبار</Link>
-      </section> : null}
-      {showShareTotal || showPersonalShare ? <section className="ds-card p-4 space-y-2" data-testid="dashboard-recorded-shares">
-        <h2 className="ds-section-title">{showPersonalShare ? "سهم ثبت‌شدهٔ من" : "سهم ثبت‌شدهٔ درمانگران"}</h2>
-        {shares.loading ? <p role="status" className="ds-hint">در حال دریافت سهم ثبت‌شده…</p> : null}
-        {shares.error ? <Alert>{shares.error.message}</Alert> : null}
-        {shares.data && !shares.error ? shares.data.items.length ?
-          <p>خالص سهم ثبت‌شده امروز · <b className="tabular-nums"><bdi dir="ltr">{formatToman(shares.data.range_net_irr ?? "0")}</bdi> تومان</b></p>
-          : <p className="ds-hint">امروز سهمی ثبت نشده است.</p> : null}
-        <Link href="/finance/shares" className="ds-btn ds-btn-ghost ds-btn-sm">گزارش سهم</Link>
-      </section> : null}
+          </> : null}
+        </OperationalCard>
+      ) : null}
+      {canSeeInventory ? (
+        <OperationalCard title="هشدار موجودی" icon="alert" tone="amber" testId="dashboard-stock-alerts"
+          action={<Link href="/ops#inventory-expiry-alerts" className="ds-btn ds-btn-ghost ds-btn-sm">هشدارهای انبار</Link>}
+          details={low.length || expiration.data ? <ul className="space-y-1 text-sm">
+            {low.slice(0,3).map(item => <li key={item.id}>{item.item_name}</li>)}
+            {expiration.data ? <>
+              <li>{formatCount(expiration.data.expiry_alerts.soon)} بسته نزدیک به انقضا در 30 روز</li>
+              <li>{formatCount(expiration.data.expiry_alerts.expired)} بستهٔ منقضی با موجودی</li>
+            </> : null}
+          </ul> : undefined}>
+          {inventory.loading || expiration.loading ? <p role="status" className="ds-hint">در حال دریافت هشدارها…</p> : null}
+          {inventory.error || expiration.error ? <Alert>{inventory.error?.message ?? expiration.error?.message}</Alert> : null}
+          {inventory.data && !inventory.error ? <p><strong className="ds-operation-number">{formatCount(low.length)}</strong> کالای کم‌موجود</p> : null}
+        </OperationalCard>
+      ) : null}
+      {showShareTotal || showPersonalShare ? (
+        <OperationalCard title={showPersonalShare ? "سهم ثبت‌شدهٔ من" : "سهم ثبت‌شدهٔ درمانگران"}
+          icon="percent" tone="purple" testId="dashboard-recorded-shares"
+          action={<Link href="/finance/shares" className="ds-btn ds-btn-ghost ds-btn-sm">گزارش سهم</Link>}>
+          {shares.loading ? <p role="status" className="ds-hint">در حال دریافت سهم ثبت‌شده…</p> : null}
+          {shares.error ? <Alert>{shares.error.message}</Alert> : null}
+          {shares.data ? shares.data.items.length ? <>
+            <strong className="ds-operation-number"><Money amount={shares.data.range_net_irr ?? 0} /></strong>
+            <p className="ds-hint">خالص سهم ثبت‌شدهٔ امروز</p>
+          </> : <p className="ds-hint">امروز سهمی ثبت نشده است.</p> : null}
+        </OperationalCard>
+      ) : null}
     </div>
-    {summary?.departments?.length ? <section className="ds-card space-y-2 p-4" data-testid="dashboard-department-activity">
-      <h2 className="ds-section-title">وضعیت امروز بخش‌ها</h2>
-      <ul className="divide-y divide-[var(--ds-border)]">
-        {summary.departments.map(department=><li key={department.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-          <span className="font-medium">{department.department_name}{department.is_active ? "" : " · غیرفعال"}</span>
-          <span className="flex flex-wrap gap-x-3 tabular-nums">
-            <span>{formatCount(department.scheduled)} نوبت</span>
-            <span className="text-[var(--ds-text-muted)]">{formatCount(department.scheduled_open)} باز</span>
-            <span className="text-[var(--ds-success)]">{formatCount(department.completed)} انجام‌شده</span>
-          </span>
-        </li>)}
-      </ul>
-    </section> : null}
+    {summary?.departments?.length ? <DepartmentActivity rows={summary.departments} /> : null}
     </section> : null}
     {management && summary?.finance && !summary.finance.department_scoped ? <div className="space-y-3">
       <SelectMenu label="بازه عملکرد" value={String(days)} onChange={v=>setDays(Number(v) as 1|7|30)}
@@ -200,4 +191,68 @@ export function RoleDashboardDetails({summary, management, schedule, today, refr
         comparisonRange={financePeriodBounds(shiftTehranYmd(today,-days),days)} compact refresh={refresh} />
     </div> : null}
   </div>;
+}
+
+
+function Money({ amount }: { amount: number | string }) {
+  return <span className="tabular-nums"><bdi dir="ltr">{formatToman(amount)}</bdi> تومان</span>;
+}
+
+function OperationalCard({ title, icon, tone, children, action, details, testId }: {
+  title: string; icon: IconName; tone: string; children: ReactNode;
+  action?: ReactNode; details?: ReactNode; testId?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  return (
+    <section className="ds-card ds-operation-card" data-testid={testId}>
+      <header className="flex items-center gap-2">
+        <span className="ds-menu-icon" data-tone={tone}><Icon name={icon} size="sm" /></span>
+        <h3 className="ds-section-title">{title}</h3>
+      </header>
+      <div className="ds-operation-value">{children}</div>
+      {action || details ? <footer className="ds-operation-actions">
+        {action}
+        {details ? <button type="button" className="ds-btn ds-btn-ghost ds-btn-sm"
+          aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
+          جزئیات <Icon name={expanded ? "chevronUp" : "chevronDown"} size="sm" />
+        </button> : null}
+      </footer> : null}
+      {details ? <Collapsible open={expanded} id={detailsId} label={title}>
+        <div className="border-t border-[var(--ds-border)] pt-2">{details}</div>
+      </Collapsible> : null}
+    </section>
+  );
+}
+
+function DepartmentActivity({ rows }: { rows: NonNullable<Summary["departments"]> }) {
+  const fields = [
+    ["scheduled", "کل نوبت‌ها"], ["scheduled_open", "باز"], ["completed", "انجام‌شده"],
+    ["cancelled", "لغوشده"], ["not_performed", "انجام‌نشده"],
+  ] as const;
+  return <section className="ds-card space-y-3 p-4" data-testid="dashboard-department-activity">
+    <h2 className="ds-section-title" id="department-activity-title">وضعیت امروز بخش‌ها</h2>
+    <div className="max-w-full overflow-x-auto">
+      <table className="ds-department-table" aria-labelledby="department-activity-title">
+        <thead><tr>
+          <th scope="col">بخش</th>
+          {fields.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+          <th scope="col">نسبت انجام نوبت</th>
+        </tr></thead>
+        <tbody>{rows.map(row => {
+          const scheduled = row.scheduled_open + row.completed + row.cancelled + row.not_performed;
+          const percent = scheduled ? Math.round(100 * row.completed / scheduled) : null;
+          return <tr key={row.id}>
+            <th scope="row">{row.department_name}{row.is_active ? "" : " · غیرفعال"}</th>
+            {fields.map(([key]) => <td key={key}>{formatCount(row[key])}</td>)}
+            <td>{percent === null ? "—" : <span className="ds-department-progress">
+              <progress value={row.completed} max={scheduled}
+                aria-label={`${row.department_name}، ${formatCount(row.completed)} انجام‌شده از ${formatCount(scheduled)} نوبت`} />
+              <span dir="ltr">{formatCount(percent)}%</span>
+            </span>}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </section>;
 }

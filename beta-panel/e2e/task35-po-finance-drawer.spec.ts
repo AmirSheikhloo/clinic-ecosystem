@@ -45,8 +45,8 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
     } });
   });
 
-  await page.getByTestId("dashboard-open-finance").first().click();
-  await page.getByTestId("finance-quick-MORE").click();
+  await page.goto("/appointments?view=list&date=today");
+  await page.getByTestId("list-open-finance").first().click();
   const drawer = page.getByTestId("appointment-finance-drawer");
   await expect(drawer.getByTestId("query-error")).toBeVisible();
   await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
@@ -56,8 +56,7 @@ test("finance drawer renders explicit list error, retry, empty, detail error and
   await expect(drawer.getByRole("button", { name: "تلاش دوباره" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
-  await page.getByTestId("dashboard-open-finance").first().click();
-  await page.getByTestId("finance-quick-MORE").click();
+  await page.getByTestId("list-open-finance").first().click();
   await expect(drawer.getByTestId("finance-drawer-detail-error")).toBeVisible();
   await drawer.getByRole("button", { name: "تلاش دوباره" }).click();
   await expect(drawer.getByTestId("finance-drawer-status")).toContainText("بازپرداخت جزئی");

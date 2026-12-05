@@ -143,19 +143,16 @@ test.describe("compact UNKNOWN finance badge", () => {
   test.use({ hasTouch: true });
   test("shows one warning inside the badge and keeps the financial workflow accessible", async ({ page }, info) => {
     await loginAs(page, receptionistCreds());
-    const row = page.getByTestId("dashboard-row").filter({
-      has: page.getByRole("button", { name: "وضعیت مالی نامشخص", exact: true }),
-    }).filter({ has: page.getByTestId("finance-review-warn") }).first();
-    const size = page.getByTestId("dashboard-day-page-size-select");
-    await size.getByRole("button").click();
-    await page.getByRole("option", { name: "50", exact: true }).click({ timeout: 8000 });
+    const entry = await seededAppointment("FIN-UNKNOWN");
+    await page.goto(entry.list);
+    const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
     const cell = row.getByTestId("finance-status-cell");
     const badge = cell.locator(".ds-finance-status-label");
     const warning = badge.getByTestId("finance-review-warn");
-    const quick = badge.getByTestId("dashboard-open-finance");
+    const quick = row.getByTestId("list-open-finance");
     const tip = page.getByTestId("finance-review-tooltip");
     await expect(row.getByTestId("finance-review-warn")).toHaveCount(1);
-    await expect(badge.locator("svg")).toHaveCount(2);
+    await expect(badge.locator("svg")).toHaveCount(1);
     await expect(badge).toHaveCSS("white-space", "nowrap");
     expect(await badge.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect(await badge.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(34);
@@ -167,7 +164,8 @@ test.describe("compact UNKNOWN finance badge", () => {
     await expect(tip).toContainText("ردیف مالی فعالی برای این نوبت یافت نشد.");
     await page.keyboard.press("Escape");
     await expect(tip).toBeHidden();
-    await quick.focus();
+    await warning.focus();
+    await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await expect(warning).toBeFocused();
     await expect(tip).toBeVisible();
@@ -177,18 +175,12 @@ test.describe("compact UNKNOWN finance badge", () => {
     await page.screenshot({ path: info.outputPath("unknown-badge-explanation.png") });
     await page.keyboard.press("Escape");
     await quick.click();
-    await page.getByTestId("finance-quick-MORE").click();
-    await expect(page.getByTestId("appointment-finance-drawer")).toBeVisible();
+    const drawer = page.getByTestId("appointment-finance-drawer");
+    await expect(drawer.getByTestId("finance-drawer-empty")).toContainText("ردیف معتبر");
+    await expect(drawer.getByTestId("finance-drawer-refund")).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
-    const id = await row.getAttribute("data-row-key");
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });
-    const parts = day.formatToParts(new Date());
-    const date = parts.filter(({ type }) => type !== "literal").map(({ value }) => value).join("-");
-    await page.goto(`/appointments?view=list&date=${date}`);
-    const listRow = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${id}"]`));
-    await expect(listRow.locator(".ds-finance-status-label").getByTestId("finance-review-warn")).toBeVisible();
-    await expect(listRow.getByTestId("finance-review-warn")).toHaveCount(1);
-    const columns = listRow.getByRole("cell");
+    const columns = row.getByRole("cell");
     for (const column of [columns.nth(2), columns.nth(3)]) {
       expect((await column.boundingBox())!.width).toBeGreaterThan(112);
     }
@@ -250,4 +242,29 @@ test("linked financial facts open for review while exceptional appointment corre
   const finance = page.getByTestId("appointment-finance-drawer");
   await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
   await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
+});
+
+test("the financial menu offers only ledger-backed refund sources", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  await page.goto("/dashboard");
+  const schedule = page.getByTestId("today-schedule");
+  await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", { name: "50", exact: true }).click();
+  for (const [id, refundable] of [["FIN-12", true], ["FIN-13", false]] as const) {
+    const entry = await seededAppointment(id);
+    const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+    await row.getByTestId("dashboard-open-finance").click();
+    const popover = page.getByTestId("finance-status-panel");
+    await expect(popover.getByTestId("finance-quick-MORE")).toBeVisible();
+    await expect(popover.getByTestId("finance-quick-REFUND")).toHaveCount(refundable ? 1 : 0);
+    await expect(popover.getByTestId("finance-quick-CASH")).toHaveCount(0);
+    if (refundable) {
+      await page.screenshot({ path: info.outputPath("eligible-refund-menu.png") });
+      await popover.getByTestId("finance-quick-REFUND").click();
+      const drawer = page.getByTestId("appointment-finance-drawer");
+      await expect(drawer.getByTestId("finance-drawer-op")).toBeVisible();
+      await expect(drawer.getByTestId("finance-drawer-refund-all")).toContainText("69,300");
+    }
+    await page.keyboard.press("Escape");
+  }
 });

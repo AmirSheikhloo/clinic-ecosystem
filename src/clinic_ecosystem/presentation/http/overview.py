@@ -33,6 +33,7 @@ from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPe
 from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import financial_review_reason
 from clinic_ecosystem.presentation.http.common import load_granted
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.presentation.http.dependencies import (
@@ -529,11 +530,10 @@ async def dashboard_day(
                 item["payment_method_label"] = PAYMENT_METHOD_FA.get(
                     str(method), str(method)
                 )
-            # Ops done without settled finance → receptionist warning.
-            if (r["status"] == "COMPLETED" and code in {None, "UNPAID", "UNKNOWN", "NONE"}) or (
-                code == "REFUND_PENDING" and item["outstanding_irr"] > 0
-            ):
+            reason = financial_review_reason(item["status"], code, item["outstanding_irr"])
+            if reason:
                 item["finance_review_required"] = True
+                item["finance_review_reason"] = reason
         elif r["appointment_id"] in no_payment_ids:
             item["financial_status_code"] = "NO_PAYMENT"
             item["financial_status_label"] = FINANCIAL_STATUS_FA["NO_PAYMENT"]
@@ -543,7 +543,7 @@ async def dashboard_day(
             item["financial_status_code"] = "UNKNOWN"
             item["financial_status_label"] = FINANCIAL_STATUS_FA["UNKNOWN"]
             if finance_projected:
-                item["finance_review_reason"] = "ردیف مالی فعالی برای این نوبت یافت نشد."
+                item["finance_review_reason"] = financial_review_reason(item["status"], "UNKNOWN", None)
         items.append(item)
     return {
         "items": items,
@@ -682,6 +682,9 @@ async def finance_quick(
                 raise Conflict("صورتحساب باید ثبت‌شده باشد", code="invoice_not_posted")
             if inv["beneficiary_patient_id"] != body.patient_id:
                 raise ValidationFailed("بیمار با صورتحساب هم‌خوان نیست", code="patient_mismatch")
+            balances = await finance.balances_for_appointments(tenant_id=tenant_id, appointment_ids=[appointment_id])
+            if balances.get(appointment_id, {}).get("financial_status") not in {"UNPAID", "PARTIAL"}:
+                raise Conflict("ثبت دریافت سریع برای این وضعیت مالی مجاز نیست", code="use_finance_detail")
             # Appointment-scoped outstanding only — never allocate invoice-wide balance
             # onto an unrelated line.
             line_outs = await finance.appointment_line_outstandings(

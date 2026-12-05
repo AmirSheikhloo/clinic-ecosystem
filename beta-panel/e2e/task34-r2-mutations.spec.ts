@@ -288,7 +288,7 @@ test("R2-MUT-03 dashboard metric filter + page size + finance drawer", async ({ 
   await page.getByTestId("dashboard-day-page-size-select-panel").getByRole("option", { name: "10" }).click();
   await expect(pageSize.locator("button.ds-select-trigger")).toContainText("10");
 
-  const dashFinance = page.getByTestId("dashboard-open-finance").first();
+  const dashFinance = page.getByTestId("dashboard-row").filter({hasText:"پرداخت‌نشده"}).first().getByTestId("dashboard-open-finance");
   if (await dashFinance.isVisible().catch(() => false)) {
     await dashFinance.click();
     await expect(page.getByTestId("finance-quick-CASH")).toBeVisible({ timeout: 10_000 });

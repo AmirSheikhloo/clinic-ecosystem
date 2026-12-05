@@ -28,6 +28,7 @@ import { readSettlementState } from "./line-settlement";
 import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
 import { ADJUSTMENT_REASONS, DISCOUNT_REASONS, REFUND_REASONS } from "./finance-reasons";
 import { AppointmentFinanceSummary, Toman, type FinanceFact } from "./AppointmentFinanceSummary";
+import type { AppointmentInvoiceDetail, AppointmentInvoiceRow } from "./appointment-finance-types";
 import { AppointmentFinanceTimeline, type FinanceTimelineEvent } from "./AppointmentFinanceTimeline";
 
 export type FinanceDrawerTarget = {
@@ -39,63 +40,11 @@ export type FinanceDrawerTarget = {
   financialStatusCode?: string | null;
   /** When set, open directly into a complex workflow (refund reasons stay drawer-only). */
   intent?: "view" | "refund" | "pay";
+  invoiceId?: string;
+  lineId?: string;
 };
 
 type FinanceOp = "discount" | "adjust" | "refund";
-
-type InvoiceRow = {
-  id: string;
-  invoice_number: string | null;
-  status: string;
-  patient_id: string;
-  financial_status: string;
-  patient_payable_total: number;
-  allocated_total: number;
-  outstanding: number;
-};
-
-type InvoiceDetail = {
-  id: string;
-  invoice_number: string | null;
-  status: string;
-  aggregate_version?: number;
-  patient_id: string;
-  financial_status: string;
-  patient_payable_total: number;
-  allocated_total: number;
-  outstanding: number;
-  lines: Array<{
-    line_status: string;
-    id: string;
-    description: string;
-    patient_payable_amount: number;
-    adjustment_delta_irr?: number;
-    discount_amount: number;
-    gross_service_amount?: number;
-    appointment_id: string | null;
-    service_id: string | null;
-    line_kind?: string;
-  }>;
-  allocations: Array<{
-    id: string;
-    receipt_id: string;
-    is_patient_credit?: boolean;
-    invoice_line_id: string;
-    allocation_kind: string;
-    refundable_irr: number;
-    reversed_irr?: number;
-    refunded_irr?: number;
-    amount_irr: number;
-    payment_method: string;
-    original_payment_method?: string;
-    method_revision?: number;
-    method_correction_enabled?: boolean;
-    receipt_number?: string;
-    occurred_at_utc?: string;
-  }>;
-  adjustments?: Array<{ id: string; invoice_line_id: string; adjustment_kind: string; patient_delta_irr: number; reason_code: string; occurred_at_utc: string }>;
-  refunds?: Array<{ id: string; invoice_line_id: string; refund_number: string; amount_irr: number; refund_method: string; reason_code: string; occurred_at_utc: string }>;
-};
 
 type Props = {
   target: FinanceDrawerTarget | null;
@@ -117,18 +66,18 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opOverride, setOpOverride] = useState<FinanceOp | null | undefined>(undefined);
-  const [selectedId, setSelectedId] = useState("");
-  const [selectedLine, setSelectedLine] = useState("");
+  const [selectedId, setSelectedId] = useState(target?.invoiceId ?? "");
+  const [selectedLine, setSelectedLine] = useState(target?.lineId ?? "");
   const targetKey = target
-    ? `${target.appointmentId}:${target.patientId}:${target.intent ?? "view"}`
+    ? `${target.appointmentId}:${target.patientId}:${target.intent ?? "view"}:${target.invoiceId ?? ""}:${target.lineId ?? ""}`
     : "";
   const [seenTargetKey, setSeenTargetKey] = useState(targetKey);
   if (targetKey !== seenTargetKey) {
     setSeenTargetKey(targetKey);
     setOpOverride(undefined);
     setError(null);
-    setSelectedId("");
-    setSelectedLine("");
+    setSelectedId(target?.invoiceId ?? "");
+    setSelectedLine(target?.lineId ?? "");
   }
   const intentRefund = target?.intent === "refund" && can(P.financeRefund);
   const op: FinanceOp | null =
@@ -136,7 +85,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
 
   const allowed = can(P.financeInvoiceView);
   const canQuote = can(P.financeInvoiceDraft) && can(P.appointmentsDetails);
-  const invoices = useApiQuery<{ items: InvoiceRow[] }>(
+  const invoices = useApiQuery<{ items: AppointmentInvoiceRow[] }>(
     status === "ready" && allowed && target
       ? `/api/v1/finance/invoices${buildQuery({ patient_id: target.patientId, appointment_id: target.appointmentId, limit: 100 })}`
       : null,
@@ -145,7 +94,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   );
   const linked = (invoices.data?.items ?? []).filter((item) => item.patient_id === target?.patientId);
   const invoiceId = linked.find((item) => item.id === selectedId)?.id ?? linked[0]?.id;
-  const detail = useApiQuery<InvoiceDetail>(
+  const detail = useApiQuery<AppointmentInvoiceDetail>(
     status === "ready" && allowed && invoiceId ? `/api/v1/finance/invoices/${invoiceId}` : null,
     "بارگذاری جزئیات صورتحساب ناموفق بود",
     refresh,
@@ -456,6 +405,10 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {detail.data && !serviceLine ? <p className="ds-hint" data-testid="finance-drawer-no-line">ردیف فعالی برای این نوبت در صورتحساب انتخاب‌شده یافت نشد.</p> : null}
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
+                <Link className="ds-btn ds-btn-navigation ds-btn-sm" data-testid="finance-drawer-full-invoice"
+                  href={`/finance?invoice=${detail.data.id}`}>
+                  مشاهدهٔ صورتحساب کامل <Icon name="chevronLeft" size="sm" />
+                </Link>
                 {appointmentLines.length > 1 ? (
                   <SelectMenu label="ردیف خدمت" disabled={busy} value={serviceLine.id}
                     onChange={(id) => { resetOp(); setSelectedLine(id); }}

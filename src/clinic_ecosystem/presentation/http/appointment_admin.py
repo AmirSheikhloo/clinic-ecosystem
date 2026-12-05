@@ -22,6 +22,7 @@ from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
     SqlResourcesCatalogRepository,
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import financial_review_reason
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
@@ -309,16 +310,14 @@ async def management_list(
             balance = balances.get(row["appointment_id"])
             code = balance["financial_status"] if balance else "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
             outstanding = balance["outstanding"] if balance else None
+            reason = financial_review_reason(item["status"], code, outstanding)
             item.update(
                 financial_status_code=code,
                 outstanding_irr=outstanding,
                 pending_refund_irr=balance["pending_refund_irr"] if balance else None,
-                finance_review_reason="ردیف مالی فعالی برای این نوبت یافت نشد." if code == "UNKNOWN" and not balance else None,
+                finance_review_reason=reason,
                 payment_method=balance["payment_method"] if balance else None,
-                finance_review_required=(
-                    (item["status"] == "COMPLETED" and code in {"UNPAID", "UNKNOWN"})
-                    or (code == "REFUND_PENDING" and outstanding is not None and outstanding > 0)
-                ),
+                finance_review_required=reason is not None,
             )
     return {
         "items": items,

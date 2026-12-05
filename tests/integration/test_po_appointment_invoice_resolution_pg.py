@@ -94,7 +94,18 @@ def test_concurrent_draft_creation_keeps_one_invoice_and_valid_receipt(ops):
     post_path = f"{FINANCE}/invoices/{invoice}/post"
     assert client.post(post_path, json={"expected_version": 1}, headers=ops.unauthorized()).status_code == 403
     assert client.post(post_path, json={"expected_version": 1}, headers=headers).status_code == 200
-    posted = client.get(f"{FINANCE}/invoices/{invoice}", headers=headers).json()
+    info = f"{FINANCE}/invoices/{invoice}"
+    selected = {"appointment_actions_for": str(appointment)}
+    response = client.get(info, params=selected, headers=headers)
+    assert response.status_code == 200, response.text
+    posted = response.json()
+    assert posted["appointment_actions"] == {
+        "quick_receipt": False, "manual_card_receipt": False,
+        "refund_line_ids": [], "shift_closed": True,
+    }
+    assert client.get(info, params=selected, headers=ops.unauthorized()).status_code == 403
+    other = client.get(info, params={"appointment_actions_for": str(completed)}, headers=headers).json()
+    assert "appointment_actions" not in other
     assert posted["outstanding"] == price
     line = posted["lines"][0]
     assert line["appointment_id"] == str(appointment) and line["unit_price_irr"] == price
@@ -114,3 +125,12 @@ def test_concurrent_draft_creation_keeps_one_invoice_and_valid_receipt(ops):
     assert payment.status_code == 200, payment.text
     paid = client.get(f"{FINANCE}/invoices/{invoice}", headers=headers).json()
     assert paid["financial_status"] == "PAID" and paid["outstanding"] == 0
+
+    eligible = client.get(info, params=selected, headers=headers).json()["appointment_actions"]
+    assert eligible["quick_receipt"] and eligible["manual_card_receipt"]
+    assert eligible["refund_line_ids"] == [line["id"]]
+    assert paid["allocations"][0]["refundable_irr"] == price
+    stale_quick = client.post(f"/api/v1/dashboard/appointments/{appointment}/finance-quick",
+        headers={**headers, "Idempotency-Key": str(uuid4())}, json={"patient_id": patient, "action": "CASH"})
+    assert stale_quick.status_code == 409
+    assert stale_quick.json()["error"] == "use_finance_detail"

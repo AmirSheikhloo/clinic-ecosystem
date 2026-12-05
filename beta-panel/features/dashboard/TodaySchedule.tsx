@@ -6,7 +6,7 @@ import { Alert } from "@/components/feedback/Alert";
 import { BookingChannelIndicator } from "@/components/dashboard/BookingChannelIndicator";
 import { FinanceStatusPopover } from "@/components/dashboard/FinanceStatusPopover";
 import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
-import { PaginationFooter } from "@/components/dashboard/PaginationFooter";
+import { Pagination } from "@/components/ui/Pagination";
 import { DataTable } from "@/components/tables/DataTable";
 import { Icon } from "@/components/ui/Icon";
 import { useState } from "react";
@@ -286,20 +286,18 @@ export function TodaySchedule({
                       (!row.financial_status_code || row.financial_status_code === "UNKNOWN"))
                   }
                   canEdit={can(P.financeInvoiceView) || can(P.financeReceiptRecord)}
-                  canRecordReceipt={can(P.financeReceiptRecord)}
                   canViewDetail={can(P.financeInvoiceView)}
-                  canRefund={can(P.financeRefund)}
                   onChanged={onMutated}
                   onOpenDetail={
                     onOpenFinance
-                      ? (intent) =>
+                      ? (intent, invoiceId, lineId) =>
                           onOpenFinance({
                             appointmentId: row.appointment_id,
                             patientId: row.patient_profile_id,
                             patientName: `${row.patient_first_name} ${row.patient_last_name}`,
                             serviceName: row.service_name,
                             financialStatusCode: row.financial_status_code,
-                            intent: intent ?? "view",
+                            intent, invoiceId, lineId,
                           })
                       : undefined
                   }
@@ -348,9 +346,10 @@ export function TodaySchedule({
           ]}
         />
 
-        <PaginationFooter
+        <Pagination
+          dashboard
           total={total}
-          pageSize={pageSize}
+          limit={pageSize}
           offset={offset}
           pageSizes={DAY_PAGE_SIZES}
           pending={transitioning || query.loading}

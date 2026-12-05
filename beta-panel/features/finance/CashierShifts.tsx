@@ -113,7 +113,7 @@ export function CashierShifts() {
   }
 
   return (
-    <section className="space-y-3" aria-labelledby="cashier-shifts-title" data-testid="cashier-shifts">
+    <section className="space-y-3" id="cashier-shifts" aria-labelledby="cashier-shifts-title" data-testid="cashier-shifts">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="ds-section-title" id="cashier-shifts-title">شیفت‌های صندوق</h2>
         <Button size="sm" icon="plus" onClick={() => openForm("open")} disabled={!ready || !options.length}

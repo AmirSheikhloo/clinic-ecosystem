@@ -341,7 +341,7 @@ function AppointmentListContent({
         <SelectField label="مرتب‌سازی" value={sort} data-testid="list-sort" onChange={(e) => { setSort(e.target.value as SortKey); setOffset(0); }}>
           <option value="time">زمان</option><option value="patient">بیمار</option><option value="service">خدمت</option>
         </SelectField>
-        <SelectField label="در صفحه" value={String(limit)} data-testid="list-limit" onChange={(e) => { setLimit(Number(e.target.value) as (typeof LIST_PAGE_SIZES)[number]); setOffset(0); }}>
+        <SelectField label="تعداد در هر صفحه" value={String(limit)} data-testid="list-limit" onChange={(e) => { setLimit(Number(e.target.value) as (typeof LIST_PAGE_SIZES)[number]); setOffset(0); }}>
           {LIST_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
         </SelectField>
         <Button

@@ -42,6 +42,8 @@ export const ICON_PATHS = {
   chevronDown: ["m6 9 6 6 6-6"],
   chevronUp: ["m18 15-6-6-6 6"],
   chevronRight: ["m9 18 6-6-6-6"],
+  chevronsRight: ["m6 17 5-5-5-5", "m13 17 5-5-5-5"],
+  chevronsLeft: ["m11 17-5-5 5-5", "m18 17-5-5 5-5"],
   chevronLeft: ["m15 18-6-6 6-6"],
   menu: ["M4 6h16", "M4 12h16", "M4 18h16"],
   sidebarCollapse: ["M3 5h18v14H3z", "M9 5v14", "m16 10-2 2 2 2"],

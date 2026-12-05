@@ -231,7 +231,10 @@ async def list_invoices(
 
 
 @router.get("/invoices/{invoice_id}")
-async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
+async def get_invoice(
+    principal: Principal, uow: Uow, invoice_id: UUID,
+    appointment_actions_for: Annotated[UUID | None, Query()] = None,
+) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.FINANCE_INVOICE_VIEW)
     scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
@@ -357,6 +360,35 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         FROM financial_adjustments WHERE tenant_id=:tenant_id AND invoice_id=:invoice_id
         ORDER BY occurred_at_utc DESC,id DESC
     """), {"tenant_id":principal.claims.tenant_id,"invoice_id":invoice_id})).mappings().all()
+    appointment_actions = {}
+    if appointment_actions_for is not None and row["status"] == "POSTED":
+        appointment_lines = [ln for ln in lines
+                             if ln["appointment_id"] == appointment_actions_for and ln["line_status"] == "ACTIVE"]
+        if appointment_lines:
+            receipt_scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+            refund_scopes = await load_scopes(principal, uow, perm.FINANCE_REFUND)
+            access = SqlPermissionService(uow.session)
+            authorized_refunds = [
+                str(ln["id"]) for ln in appointment_lines
+                if access.allows(refund_scopes, department_id=ln.get("department_id") or row.get("department_id"),
+                                 service_id=ln.get("service_id"), provider_resource_id=ln.get("provider_resource_id"))
+            ]
+            shift_open = False
+            quick_receipt = access.is_unrestricted(receipt_scopes)
+            if quick_receipt or authorized_refunds:
+                shift_open = bool(await uow.session.scalar(text("""
+                    SELECT EXISTS (SELECT 1 FROM cashier_shifts WHERE tenant_id=:tenant
+                      AND department_id IS NOT DISTINCT FROM :department AND closed_at_utc IS NULL)
+                """), {"tenant": principal.claims.tenant_id, "department": row["department_id"]}))
+            card_ready = quick_receipt and shift_open and bool(await uow.session.scalar(text(
+                "SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL"
+            )))
+            appointment_actions = {"appointment_actions": {
+                "quick_receipt": quick_receipt and shift_open,
+                "manual_card_receipt": card_ready,
+                "refund_line_ids": authorized_refunds if shift_open and await finance.receipt_correction_ready() else [],
+                "shift_closed": (quick_receipt or bool(authorized_refunds)) and not shift_open,
+            }}
     return {
         "id": str(row["id"]),
         "invoice_number": row["invoice_number"],
@@ -390,6 +422,7 @@ async def get_invoice(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
         "adjustments": [{"id":str(a["id"]),"invoice_line_id":str(a["invoice_line_id"]),
             "adjustment_kind":a["adjustment_kind"],"patient_delta_irr":int(a["patient_delta_irr"]),
             "reason_code":a["reason_code"],"occurred_at_utc":a["occurred_at_utc"].isoformat()} for a in adjustment_history],
+        **appointment_actions,
         **bal,
     }
 
