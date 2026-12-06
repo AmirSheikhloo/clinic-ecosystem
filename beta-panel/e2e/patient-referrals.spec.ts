@@ -1,0 +1,31 @@
+import { expect, test } from "@playwright/test";
+import { bff, credsFromEnv, loginAs } from "./ops-helpers";
+
+test("the patient-reported source updates the management count without a financial action", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const before = await bff(page, "GET", "/api/v1/ops/referrals/summary");
+  expect(before.status).toBe(200);
+  const registered = await bff(page, "POST", "/api/v1/patients", {
+    body: { first_name: "آزاده", last_name: "نمونهٔ ارجاع", identity_type: "EXCEPTION" },
+  });
+  expect(registered.status).toBe(201);
+  const patient = String(registered.body?.patient_profile_id);
+  await page.goto(`/patients/${patient}`);
+  const source = page.getByTestId("patient-referral-source");
+  await source.getByRole("button", { name: "مشاهدهٔ منبع مراجعه" }).click();
+  await source.getByTestId("referral-source-select").click();
+  await page.getByRole("option", { name: "ارجاع از مرکز یا همکار درمانی" }).click();
+  await source.getByRole("button", { name: "ذخیرهٔ منبع مراجعه" }).click();
+  await expect(page.getByText("منبع مراجعه ذخیره شد")).toBeVisible();
+  await expect(source.getByTestId("referral-source-select")).toContainText("ارجاع از مرکز یا همکار درمانی");
+  await page.screenshot({ path: info.outputPath("patient-referral-source.png"), animations: "disabled" });
+
+  await page.goto("/patients");
+  await page.getByRole("link", { name: "گزارش منابع مراجعه" }).click();
+  const report = page.getByTestId("patient-referral-report");
+  const row = report.getByRole("row", { name: /ارجاع از مرکز یا همکار درمانی/ });
+  const previous = (before.body?.items as { source_code: string; patient_count: number }[])
+    .find(item => item.source_code === "PROFESSIONAL_REFERRAL")?.patient_count ?? 0;
+  await expect(row.getByRole("cell").last()).toHaveText(String(previous + 1));
+  await page.screenshot({ path: info.outputPath("patient-referral-report.png"), animations: "disabled" });
+});

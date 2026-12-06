@@ -41,6 +41,7 @@ from clinic_ecosystem.presentation.http import overview as overview_routes
 from clinic_ecosystem.presentation.http import patient_ops as patient_ops_routes
 from clinic_ecosystem.presentation.http import patient_registry as patient_registry_routes
 from clinic_ecosystem.presentation.http import patient_insurance as patient_insurance_routes
+from clinic_ecosystem.presentation.http import patient_referrals as patient_referral_routes
 from clinic_ecosystem.presentation.http import patients as patient_routes
 from clinic_ecosystem.presentation.http.common import install_problem_handlers
 from clinic_ecosystem.presentation.http import resources as resource_routes
@@ -138,6 +139,7 @@ def create_app(
     app.include_router(patient_routes.router)
     app.include_router(patient_registry_routes.router)
     app.include_router(patient_insurance_routes.router)
+    app.include_router(patient_referral_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(access_routes.router)
     app.include_router(access_scopes_routes.router)

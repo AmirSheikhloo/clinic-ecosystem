@@ -107,11 +107,14 @@ export function PatientsView() {
         title="بیماران"
         description="فهرست، جستجو، ثبت و پروندهٔ اداری بیماران. اطلاعات بالینی در این بخش نگهداری نمی‌شود."
         actions={
-          can(P.patientsRegister) ? (
-            <Button icon="plus" onClick={() => setRegisterOpen(true)} data-testid="patients-new">
-              بیمار جدید
-            </Button>
-          ) : null
+          <>
+            {can(P.patientsViewProfile) && can(P.financeSummary) ? (
+              <Link className="ds-btn ds-btn-ghost" href="/patients/referrals">گزارش منابع مراجعه</Link>
+            ) : null}
+            {can(P.patientsRegister) ? (
+              <Button icon="plus" onClick={() => setRegisterOpen(true)} data-testid="patients-new">بیمار جدید</Button>
+            ) : null}
+          </>
         }
       />
 
