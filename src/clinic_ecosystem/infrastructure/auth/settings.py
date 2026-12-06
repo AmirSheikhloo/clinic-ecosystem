@@ -42,6 +42,12 @@ class AuthSettings:
     auth_realm_tenant_id: UUID | None
     max_failed_login_attempts: int
     lockout_minutes: int
+    staff_session_key_pem: str = ""
+    staff_idle_seconds: int = 900
+
+    @property
+    def staff_sessions_enabled(self) -> bool:
+        return bool(self.staff_session_key_pem)
 
     @property
     def is_realm_usable(self) -> bool:
@@ -97,6 +103,16 @@ def load_auth_settings(environ: dict[str, str] | None = None) -> AuthSettings:
     if lockout_minutes < 1 or lockout_minutes > 24 * 60:
         raise AuthSettingsError("CLINIC_LOCKOUT_MINUTES must be in 1..1440")
 
+    session_key = (env.get("CLINIC_STAFF_SESSION_RSA_PRIVATE_KEY") or "").strip()
+    if session_key and (clinic_env not in _ALLOWED_REALM_ENVS or not realm_enabled or not realm_tenant):
+        raise AuthSettingsError("Staff session candidate requires the isolated authentication realm")
+    if session_key and not 90 <= ttl <= _DEFAULT_TTL_SECONDS:
+        raise AuthSettingsError("Staff sessions require an access-token TTL of 90..900 seconds")
+
+    idle_raw = (env.get("CLINIC_STAFF_IDLE_SECONDS") or "900").strip()
+    if idle_raw not in {"900", "1800"}:
+        raise AuthSettingsError("CLINIC_STAFF_IDLE_SECONDS must be 900 (shared) or 1800 (dedicated)")
+
     return AuthSettings(
         clinic_env=clinic_env,
         database_url=database_url,
@@ -108,6 +124,8 @@ def load_auth_settings(environ: dict[str, str] | None = None) -> AuthSettings:
         auth_realm_tenant_id=realm_tenant,
         max_failed_login_attempts=max_failed,
         lockout_minutes=lockout_minutes,
+        staff_session_key_pem=session_key,
+        staff_idle_seconds=int(idle_raw),
     )
 
 

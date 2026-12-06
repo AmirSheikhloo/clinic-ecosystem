@@ -32,6 +32,7 @@ export async function postManualAppointment(
     body: JSON.stringify({
       beneficiary_patient_id: intent.patientId,
       service_id: intent.serviceId,
+      department_id: intent.departmentId || undefined,
       resource_ids: intent.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),
@@ -39,7 +40,8 @@ export async function postManualAppointment(
       capacity_pool: "MANUAL",
       acknowledge_overlap: intent.acknowledgeOverlap,
       acknowledged_conflict_ids: intent.acknowledgedConflictIds,
-      immediate_check_in: !!intent.immediateCheckIn,
+      waitlist_entry_id: intent.waitlistEntryId,
+      acknowledge_preferred_window: intent.acknowledgePreferredWindow,
     }),
   });
   const data = (await response.json().catch(() => ({}))) as BookingResponseBody;
@@ -61,6 +63,7 @@ export async function postGroupAppointments(
     return {
       client_line_id: line.clientLineId,
       service_id: line.serviceId,
+      department_id: line.departmentId,
       resource_ids: line.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),
@@ -75,7 +78,6 @@ export async function postGroupAppointments(
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({
       beneficiary_patient_id: intent.patientId,
-      immediate_check_in: !!intent.immediateCheckIn,
       booking_channel: "MANUAL_STAFF",
       capacity_pool: "MANUAL",
       lines: lines.map(({ startIso: _s, ...rest }) => rest),

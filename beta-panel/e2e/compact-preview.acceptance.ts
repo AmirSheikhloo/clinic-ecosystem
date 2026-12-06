@@ -1,0 +1,230 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { bff, loginAs, receptionistCreds } from "./ops-helpers";
+
+const login = (account: string) => ({
+  login: account,
+  password: receptionistCreds().password,
+});
+
+test("reception can browse two full pages of Persian appointments", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  await page.goto("/appointments?view=list");
+  await page.getByTestId("list-limit").selectOption("25");
+  await expect(page.getByTestId("appointment-row")).toHaveCount(25);
+  await expect(page.getByTestId("pagination-summary")).toHaveText("نمایش 1 تا 25 از 50");
+  await page.getByTestId("pagination-next").click();
+  await expect(page.getByTestId("pagination-summary")).toHaveText("نمایش 26 تا 50 از 50");
+  await expect(page.getByTestId("appointment-row")).toHaveCount(25);
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await page.screenshot({path: test.info().outputPath("acceptance-appointments.png")});
+});
+
+for (const [account, count] of [["desk.rehab", 10], ["desk.multi", 20], ["clinician", 5]] as const) {
+  test(`${account} appointment list is permission scoped`, async ({ page }) => {
+    await loginAs(page, login(account));
+    await page.goto("/appointments?view=list");
+    await expect(page.getByTestId("appointment-row")).toHaveCount(count);
+  });
+}
+
+test("cashier sees realized shares backed by recorded cases", async ({ page }) => {
+  await loginAs(page, login("cashier"));
+  await page.goto("/finance/shares");
+  const report = page.getByTestId("practitioner-share-report");
+  await expect(report.getByRole("cell", { name: "تمرین‌درمانی", exact: true })).toHaveCount(2);
+  await expect(report.getByRole("cell", { name: "257,500", exact: true })).toBeVisible();
+  await expect(report.getByRole("cell", { name: "127,500", exact: true })).toHaveCount(2);
+  await expect(report.getByRole("cell", { name: "-12,500", exact: true }).locator("bdi"))
+    .toHaveAttribute("dir", "ltr");
+  await page.screenshot({path: test.info().outputPath("acceptance-finance-shares.png")});
+});
+
+test("inventory staff can release eligible stock but cannot release expired stock", async ({ page }) => {
+  await loginAs(page, login("stock"));
+  await page.setViewportSize({width: 860, height: 900});
+  await page.goto("/ops");
+  const search = page.getByTestId("inventory-search");
+  await search.fill("چسب-بازرسی");
+  const lot = page.getByTestId("inventory-lot");
+  await expect(lot).toHaveCount(1);
+  await lot.getByTestId("lot-inspect").click();
+  await page.getByTestId("inventory-inspection").getByRole("button").click();
+  await page.getByRole("option", {name: "قابل استفاده و رفع قرنطینه"}).click();
+  await page.getByTestId("inventory-operation-dialog").getByRole("textbox").fill("بسته‌بندی سالم است");
+  await page.getByTestId("inventory-operation-confirm").click();
+  await expect(page.getByTestId("inventory-action-success")).toBeVisible();
+  await search.fill("ژل-منقضی");
+  await expect(lot).toContainText("ژل-منقضی");
+  await lot.getByTestId("lot-inspect").click();
+  await page.getByTestId("inventory-inspection").getByRole("button").click();
+  await expect(page.getByRole("option", {name: "قابل استفاده و رفع قرنطینه"})).toHaveCount(0);
+  await page.screenshot({path: test.info().outputPath("acceptance-inventory.png")});
+  const finance = await bff(page, "GET", "/api/v1/finance/invoices");
+  expect(finance.status).toBe(403);
+});
+
+test("the dashboard distinguishes unpaid, partially paid, and paid appointment invoices", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  await page.goto("/dashboard");
+  const schedule = page.getByTestId("today-schedule");
+  await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", {name: "50", exact: true}).click();
+  const status = schedule.getByTestId("finance-status-cell");
+  await expect(status.locator('[data-finance-tone="paid"]')).toHaveCount(1);
+  await expect(status.locator('[data-finance-tone="partial"]')).toHaveText("پرداخت ناقص");
+  await expect(status.locator('[data-finance-tone="unpaid"]')).toHaveCount(2);
+  await schedule.screenshot({path: test.info().outputPath("acceptance-dashboard-finance.png")});
+});
+
+async function caseTarget(id: string) {
+  const file = path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "demo_dataset_manifest.json");
+  const manifest: {acceptance_cases: {id: string; target: string}[]} = JSON.parse(await readFile(file, "utf8"));
+  const entry = manifest.acceptance_cases.find(item => item.id === id);
+  if (!entry?.target) throw new Error(`Missing acceptance case target ${id}`);
+  return entry.target;
+}
+
+test("a second therapist reads the course team's seeded note from their own appointment", async ({ page }) => {
+  await loginAs(page, login("clinician.peer"));
+  const noteTarget = await caseTarget("NOTE-PEER");
+  await page.goto(noteTarget);
+  await page.getByTestId("clinical-encounter-toggle").click();
+  await expect(page.getByTestId("clinical-notes")).toContainText("ادامه تمرین‌های خانگی");
+  await page.screenshot({path: test.info().outputPath("acceptance-shared-course.png")});
+});
+
+test("the Persian guide opens the seeded reception note and returns to its appointment", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await loginAs(page, receptionistCreds());
+  await page.goto(await caseTarget("NOTE-OPS"));
+  await page.getByTestId("appointment-notes-toggle").click();
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
+  const note = "پیش از مراجعه برای تأیید ساعت تماس بگیرید.";
+  await expect(page.getByTestId("appointment-note-list")).toContainText(note);
+  const history = page.getByTestId("appointment-note-history-link");
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("appointment-drawer-active-note.png") });
+  await history.click();
+  await expect(page.getByTestId("appointment-notes-workspace")).toContainText("تمرین‌درمانی");
+  await expect(page.getByTestId("appointment-note-list")).toContainText(note);
+  await page.screenshot({ path: info.outputPath("round3-appointment-operational-note.png") });
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
+});
+
+test("the guide's scheduled appointment offers outcomes without independent attendance", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await loginAs(page, receptionistCreds());
+  const target = new URL(await caseTarget("OUTCOME-01"), "http://localhost");
+  const appointment = target.searchParams.get("open");
+  await page.goto("/dashboard");
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${appointment}"]`));
+  await row.getByTestId("ops-status-trigger").click();
+  const menu = page.getByTestId("ops-status-panel");
+  await expect(menu.getByTestId("ops-action-not-performed")).toBeVisible();
+  await expect(menu.getByTestId("ops-action-cancel")).toBeVisible();
+  await expect(menu.getByTestId("ops-action-check-in")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("appointment-direct-outcome.png") });
+});
+
+test("the guide links to the existing cash credit and reconciles a 500 toman application", async ({ page }) => {
+  await loginAs(page, login("cashier"));
+  const target = await caseTarget("FIN-CREDIT");
+  await page.goto(target);
+  const credit = page.getByTestId("invoice-patient-credit");
+  await credit.getByRole("button", {name:"تخصیص اعتبار بیمار", exact:true}).click();
+  await credit.getByTestId("credit-receipt").getByRole("button").click();
+  await page.getByRole("option", {name: /ACCEPTANCE-CREDIT-01.*70,000/}).click();
+  await credit.getByTestId("credit-line").getByRole("button").click();
+  await page.getByTestId("credit-line-panel").getByRole("option", {name:"تمرین‌درمانی"}).click();
+  await credit.getByLabel("مبلغ اعتبار (تومان)").fill("500");
+  await page.screenshot({path: test.info().outputPath("acceptance-existing-credit.png")});
+  await credit.getByRole("button", {name:"ثبت تخصیص اعتبار"}).click();
+  await expect(page.getByText("اعتبار بیمار تخصیص یافت")).toBeVisible();
+  const id = new URL(target, "http://localhost").searchParams.get("invoice");
+  const detail = await bff(page, "GET", `/api/v1/finance/invoices/${id}`);
+  expect(detail.body?.outstanding).toBe(195_000);
+  const remaining = await bff(page, "GET", `/api/v1/finance/invoices/${id}/credit`);
+  expect(remaining.body?.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({receipt_number: "ACCEPTANCE-CREDIT-01", available_irr: "65000"}),
+  ]));
+});
+
+test.describe("dashboard channel and pagination controls", () => {
+  test.use({ hasTouch: true });
+
+  test("centers desktop pagination and provides authorized booking channel explanations", async ({ page }, info) => {
+    await loginAs(page, receptionistCreds());
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await page.goto("/dashboard");
+    const footer = page.getByTestId("pagination-footer");
+    const size = footer.getByTestId("dashboard-day-page-size-select").getByRole("button");
+    await size.click();
+    await page.getByRole("option", { name: "50", exact: true }).click();
+    await expect(footer.getByTestId("pagination-range")).toHaveText("نمایش 1 تا 50 از 50");
+    const nav = footer.getByRole("navigation", { name: "صفحه‌بندی" });
+    const [group, boundary, select] = await Promise.all([nav.boundingBox(), footer.boundingBox(), size.boundingBox()]);
+    expect(Math.abs(group!.x + group!.width / 2 - boundary!.x - boundary!.width / 2)).toBeLessThan(2);
+    expect(Math.abs((await nav.getByRole("button", { name: "صفحه 1", exact: true }).boundingBox())!.height - select!.height)).toBeLessThan(1);
+    await footer.screenshot({ path: info.outputPath("pagination-desktop.png") });
+
+    const web = page.getByTestId("channel-web").first();
+    const bot = page.getByTestId("channel-bot").first();
+    const tip = page.getByTestId("booking-channel-tooltip");
+    await web.hover();
+    await expect(tip).toHaveText("نوبت از طریق سایت گرفته شده است.");
+    await expect(tip).toHaveCSS("background-color", "rgb(239, 246, 255)");
+    await page.screenshot({ path: info.outputPath("booking-website-tooltip.png") });
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await bot.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(bot).toBeFocused();
+    await expect(tip).toHaveText("نوبت از طریق ربات گرفته شده است.");
+    await page.keyboard.press("Escape");
+    await bot.tap();
+    await expect(tip).toHaveText("نوبت از طریق ربات گرفته شده است.");
+    await page.screenshot({ path: info.outputPath("booking-channel-tooltip.png") });
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(footer.getByTestId("pagination-range")).toBeVisible();
+    await expect(nav.getByRole("button", { name: "صفحه اول" })).toBeDisabled();
+    expect(await footer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await footer.screenshot({ path: info.outputPath("pagination-mobile.png") });
+  });
+});
+
+test("management cards remain aligned and the department table reports the authorized outcomes", async ({ page }, info) => {
+  await loginAs(page, { login: "owner", password: receptionistCreds().password });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto("/dashboard");
+  const finance = page.getByTestId("dashboard-financial-today");
+  const cashierCard = page.getByTestId("dashboard-cashier-shifts");
+  await expect(finance.getByTestId("dashboard-outstanding")).toBeVisible();
+  await expect(cashierCard.getByTestId("dashboard-unresolved-shift-discrepancies")).toBeVisible();
+  const panel = page.getByRole("region", {name:"خلاصه عملیات امروز"});
+  const cards = await panel.locator(".ds-operation-card").evaluateAll(nodes => nodes.map(node => {
+    const r = node.getBoundingClientRect();
+    return { top: r.top, height: r.height };
+  }));
+  expect(cards.length).toBeGreaterThanOrEqual(4);
+  for (const card of cards) {
+    const siblings = cards.filter(item => Math.abs(item.top - card.top) < 1);
+    expect(siblings.every(item => Math.abs(item.height - card.height) < 1)).toBe(true);
+  }
+  await finance.getByRole("button", {name:"جزئیات"}).click();
+  await expect(finance.getByText("بازپرداخت امروز")).toBeVisible();
+  await finance.getByRole("button", {name:"جزئیات"}).click();
+  await panel.locator(".ds-operation-grid").screenshot({path:info.outputPath("management-cards.png")});
+
+  const table = page.getByRole("table", {name:"وضعیت امروز بخش‌ها"});
+  for (const heading of ["باز", "انجام‌شده", "لغوشده", "انجام‌نشده", "نسبت انجام نوبت"]) {
+    await expect(table.getByRole("columnheader", {name:heading, exact:true})).toBeVisible();
+  }
+  await expect(table.getByRole("rowheader")).toHaveCount(5);
+  await table.screenshot({path:info.outputPath("department-activity.png")});
+});

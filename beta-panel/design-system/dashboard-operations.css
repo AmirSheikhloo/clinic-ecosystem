@@ -1,0 +1,39 @@
+@layer components {
+  .ds-operation-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: .75rem;
+  }
+  .ds-operation-card {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    min-width: 0;
+    padding: 1rem;
+  }
+  .ds-operation-value { flex: 1; }
+  .ds-operation-number {
+    color: var(--ds-heading);
+    font-size: 1.25rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-operation-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .ds-department-table {
+    width: 100%;
+    min-inline-size: 35rem;
+    border-collapse: collapse;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-department-table :is(th, td) {
+    padding: .6rem .5rem;
+    text-align: center;
+    border-block-end: 1px solid var(--ds-border);
+  }
+  .ds-department-table th:first-child { text-align: start; }
+  .ds-department-table thead { background: var(--ds-surface-muted); }
+  .ds-department-table tr:last-child > * { border-block-end: 0; }
+  .ds-department-progress { display: inline-flex; align-items: center; gap: .45rem; }
+  .ds-department-progress progress { inline-size: 3.75rem; block-size: .5rem; accent-color: var(--ds-success); }
+}

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5, NAMESPACE_URL
@@ -30,7 +31,7 @@ from clinic_ecosystem.application.scheduling.ports import (
     UnitOfWork,
     validate_resource_set,
 )
-from clinic_ecosystem.domain.access.permissions import APPOINTMENTS_CHECK_IN
+from clinic_ecosystem.application.shared.errors import ValidationFailed
 from clinic_ecosystem.domain.scheduling.conflicts import OverlapConflictFact
 from clinic_ecosystem.domain.scheduling.exceptions import CapacityConflictException
 from clinic_ecosystem.domain.scheduling.model import (
@@ -84,7 +85,10 @@ class ScheduleAppointmentHandler:
         self._permissions = permissions
         self._patient_display = patient_display
 
-    async def handle(self, command: ScheduleAppointmentCommand) -> ScheduleAppointmentResult:
+    async def handle(
+        self, command: ScheduleAppointmentCommand, *,
+        after_book: Callable[[ScheduleAppointmentResult], Awaitable[None]] | None = None,
+    ) -> ScheduleAppointmentResult:
         owner_token = new_uuid7()
         async with self._uow_factory() as uow:
             await uow.bind_tenant(command.tenant_id)
@@ -114,6 +118,8 @@ class ScheduleAppointmentHandler:
 
             try:
                 result = await self._execute_business(uow, command)
+                if after_book is not None:
+                    await after_book(result)
             except Exception:
                 # Unsuccessful MANUAL confirmation / any business failure rolls back
                 # the entire UoW including the idempotency claim.
@@ -135,7 +141,8 @@ class ScheduleAppointmentHandler:
             return result
 
     async def handle_group(
-        self, command: ScheduleAppointmentGroupCommand
+        self, command: ScheduleAppointmentGroupCommand, *,
+        after_book: Callable[[ScheduleAppointmentGroupResult], Awaitable[None]] | None = None,
     ) -> ScheduleAppointmentGroupResult:
         """Persist all group lines in one UoW; fail together on any line error."""
         if not command.lines:
@@ -175,6 +182,8 @@ class ScheduleAppointmentHandler:
 
             try:
                 result = await self._execute_group_business(uow, command)
+                if after_book is not None:
+                    await after_book(result)
             except Exception:
                 await uow.rollback()
                 raise
@@ -203,7 +212,7 @@ class ScheduleAppointmentHandler:
         self, uow: UnitOfWork, command: ScheduleAppointmentGroupCommand
     ) -> ScheduleAppointmentGroupResult:
         if command.immediate_check_in:
-            await self._require_check_in_permission(command.tenant_id, command.principal_id)
+            raise ValidationFailed("Independent attendance tracking is disabled", code="attendance_tracking_disabled")
 
         # Clause 783: collect ALL resource IDs across lines, sort ASC, lock once.
         all_resource_ids = sorted({rid for line in command.lines for rid in line.resource_ids})
@@ -214,8 +223,24 @@ class ScheduleAppointmentHandler:
         audit_by_line: dict[str, list[dict[str, Any]] | None] = {}
         conflicts_by_line: dict[str, list[ConflictDisplayItem]] = {}
         self._merge_intra_group_overlaps(command, conflicts_by_line)
+        peer_ids = {self.peer_conflict_id(line.client_line_id) for line in command.lines}
+        if conflicts_by_line and not await self._permissions.principal_has(
+            tenant_id=command.tenant_id, principal_id=command.principal_id,
+            permission_code=ALLOW_MANUAL_OVERBOOKING,
+        ):
+            raise UnauthorizedScheduling(ALLOW_MANUAL_OVERBOOKING)
+        peers_by_id = {self.peer_conflict_id(line.client_line_id): line.client_line_id for line in command.lines}
+        acknowledged_peers = {}
         for line in command.lines:
-            line_cmd = self._line_to_command(command, line)
+            peer_conflicts = conflicts_by_line.pop(line.client_line_id, [])
+            expected_peers = {item.appointment_id for item in peer_conflicts}
+            supplied = set(line.acknowledged_conflict_ids)
+            if expected_peers and (not line.acknowledge_overlap or supplied & peer_ids != expected_peers):
+                conflicts_by_line[line.client_line_id] = peer_conflicts
+            elif expected_peers:
+                acknowledged_peers[line.client_line_id] = peer_conflicts
+            line_cmd = replace(self._line_to_command(command, line),
+                               acknowledged_conflict_ids=tuple(sorted(supplied - peer_ids)))
             try:
                 audit_by_line[line.client_line_id] = await self._manual_overlap_gate(
                     line_cmd, resource_ids=sorted(line.resource_ids)
@@ -245,10 +270,18 @@ class ScheduleAppointmentHandler:
                     status=persisted.status or AppointmentStatus.CONFIRMED.value,
                 )
             )
+        appointment_by_line = {line.client_line_id: line.appointment_id for line in results}
+        for line_id, conflicts in acknowledged_peers.items():
+            peer_appointments = [str(appointment_by_line[peers_by_id[item.appointment_id]]) for item in conflicts]
+            await self._audit.append(
+                tenant_id=command.tenant_id, actor_type=command.actor_type, actor_id=command.principal_id,
+                operation=ALLOW_MANUAL_OVERBOOKING, target_type="appointment", target_id=appointment_by_line[line_id],
+                details={"context": "group_peer_overlap", "conflict_appointment_ids": peer_appointments},
+            )
         return ScheduleAppointmentGroupResult(lines=results, replayed=False)
 
     @staticmethod
-    def _peer_conflict_id(peer_client_line_id: str) -> UUID:
+    def peer_conflict_id(peer_client_line_id: str) -> UUID:
         """Stable synthetic conflict id for an unpersisted peer draft line."""
         return uuid5(NAMESPACE_URL, f"clinic-ecosystem:group-peer:{peer_client_line_id}")
 
@@ -270,7 +303,7 @@ class ScheduleAppointmentHandler:
                     continue
                 # Overlap: each side must ack the peer as a conflict snapshot.
                 for owner, peer in ((left, right), (right, left)):
-                    peer_id = self._peer_conflict_id(peer.client_line_id)
+                    peer_id = self.peer_conflict_id(peer.client_line_id)
                     item = ConflictDisplayItem(
                         appointment_id=peer_id,
                         display_safe_patient_name=f"ردیف صف پذیرش ({peer.client_line_id})",
@@ -278,10 +311,6 @@ class ScheduleAppointmentHandler:
                         scheduled_start_at_utc=peer.start_at_utc,
                         scheduled_end_at_utc=peer.end_at_utc,
                     )
-                    if owner.acknowledge_overlap and peer_id in set(
-                        owner.acknowledged_conflict_ids
-                    ):
-                        continue
                     bucket = conflicts_by_line.setdefault(owner.client_line_id, [])
                     if all(c.appointment_id != peer_id for c in bucket):
                         bucket.append(item)
@@ -315,7 +344,7 @@ class ScheduleAppointmentHandler:
         self, uow: UnitOfWork, command: ScheduleAppointmentCommand
     ) -> ScheduleAppointmentResult:
         if command.immediate_check_in:
-            await self._require_check_in_permission(command.tenant_id, command.principal_id)
+            raise ValidationFailed("Independent attendance tracking is disabled", code="attendance_tracking_disabled")
 
         resource_ids = sorted(command.resource_ids)
         await self._appointments.lock_resources(command.tenant_id, list(resource_ids))
@@ -413,32 +442,6 @@ class ScheduleAppointmentHandler:
                 payload=event,
             )
 
-        if appointment.status == AppointmentStatus.CHECKED_IN:
-            await self._outbox.stage(
-                tenant_id=command.tenant_id,
-                message_type="appointment.checked_in",
-                payload={
-                    "event_type": "appointment.checked_in",
-                    "appointment_id": str(appointment.id),
-                    "aggregate_version": appointment.aggregate_version,
-                    "immediate_check_in": True,
-                },
-            )
-            await self._audit.append(
-                tenant_id=command.tenant_id,
-                actor_type=command.actor_type,
-                actor_id=command.principal_id,
-                operation="appointment.checked_in",
-                target_type="appointment",
-                target_id=appointment.id,
-                details={
-                    "correlation_id": str(command.correlation_id),
-                    "immediate_check_in": True,
-                    "from_status": AppointmentStatus.CONFIRMED.value,
-                    "to_status": AppointmentStatus.CHECKED_IN.value,
-                },
-            )
-
         if audit_conflict_snapshot is not None:
             await self._audit.append(
                 tenant_id=command.tenant_id,
@@ -465,23 +468,10 @@ class ScheduleAppointmentHandler:
     @staticmethod
     def _initial_status(command: ScheduleAppointmentCommand) -> AppointmentStatus:
         if command.capacity_pool == CapacityPool.MANUAL:
-            if command.immediate_check_in:
-                return AppointmentStatus.CHECKED_IN
             return AppointmentStatus.CONFIRMED
         if command.hold_expires_at_utc is not None:
             return AppointmentStatus.PENDING_PAYMENT_HOLD
         return AppointmentStatus.CONFIRMED
-
-    async def _require_check_in_permission(
-        self, tenant_id: UUID, principal_id: UUID
-    ) -> None:
-        allowed = await self._permissions.principal_has(
-            tenant_id=tenant_id,
-            principal_id=principal_id,
-            permission_code=APPOINTMENTS_CHECK_IN,
-        )
-        if not allowed:
-            raise UnauthorizedScheduling(APPOINTMENTS_CHECK_IN)
 
     async def _manual_overlap_gate(
         self, command: ScheduleAppointmentCommand, *, resource_ids: list[UUID]

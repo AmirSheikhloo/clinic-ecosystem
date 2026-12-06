@@ -8,10 +8,11 @@
     "start": "next start --port 3100",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test \"lib/**/*.test.ts\" \"features/**/*.test.ts\"",
+    "test": "tsx --test \"lib/**/*.test.ts\" \"features/**/*.test.ts\" \"components/**/*.test.ts\"",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts"
   },
   "dependencies": {
+    "@floating-ui/react": "^0.27.16",
     "next": "16.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8"

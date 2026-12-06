@@ -1,0 +1,546 @@
+"use client";
+
+import { Alert } from "@/components/feedback/Alert";
+import { EmptyState } from "@/components/feedback/EmptyState";
+import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
+import { useSession } from "@/components/session/SessionProvider";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { PageSkeleton } from "@/components/ui/PageSkeleton";
+import { CourseTemplatesView } from "@/features/courses/CourseTemplatesView";
+import { InventoryWorkspace } from "./InventoryWorkspace";
+import { DepartmentLinks } from "./DepartmentLinks";
+import { WorkingHours } from "./WorkingHours";
+import { PractitionerMapping } from "./PractitionerMapping";
+import { apiJson } from "@/lib/api";
+import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/client";
+import { formatCount } from "@/lib/format/numbers";
+import { P } from "@/lib/permissions";
+import { useApiQuery } from "@/lib/use-api-query";
+import { FormEvent, useMemo, useState } from "react";
+
+type DeptList = { items: { id: string; department_code: string; department_name: string; aggregate_version: number; is_active: boolean }[] };
+type EligList = {
+  can_map_practitioners?: boolean;
+  items: {
+    id: string;
+    service_name: string;
+    practitioner_mapping_id: string;
+    practitioner_name?: string | null;
+    is_active: boolean;
+  }[];
+  available_mappings?: {
+    practitioner_mapping_id: string;
+    bookable_resource_id: string;
+    practitioner_name?: string | null;
+  }[];
+};
+type ServiceList =
+  | { items?: Array<{ id: string; service_name: string; is_active?: boolean }> }
+  | Array<{ id: string; service_name: string; is_active?: boolean }>;
+
+const HH_MM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function OpsConfigView() {
+  const { can, status } = useSession();
+  const [refresh, setRefresh] = useState(0);
+  const canInventory = can(P.inventoryView) || can(P.inventoryAdjust);
+  const canAny =
+    can(P.departmentsView) ||
+    can(P.departmentsManage) ||
+    can(P.workingHoursManage) ||
+    can(P.eligibilityManage) ||
+    canInventory ||
+    can(P.coursesView) ||
+    can(P.coursesManage) ||
+    can(P.onlineClosureManage);
+  const depts = useApiQuery<DeptList>(
+    status === "ready" && (can(P.departmentsView) || can(P.departmentsManage))
+      ? "/api/v1/ops/departments"
+      : null,
+    "بارگذاری بخش‌ها ناموفق بود",
+    refresh,
+  );
+  const elig = useApiQuery<EligList>(
+    status === "ready" && can(P.eligibilityManage) ? "/api/v1/ops/eligibility" : null,
+    "بارگذاری صلاحیت‌ها ناموفق بود",
+    refresh,
+  );
+  const services = useApiQuery<ServiceList>(
+    status === "ready" && (can(P.onlineClosureManage) || can(P.eligibilityManage) || can(P.departmentsManage))
+      ? "/api/v1/catalog/services"
+      : null,
+    "بارگذاری خدمات ناموفق بود",
+  );
+  const reminderHealth = useApiQuery<{
+    pending_jobs: number;
+    synthetic_deliveries: number;
+    real_sms_enabled: boolean;
+    real_bot_enabled: boolean;
+  }>(
+    status === "ready" && (can(P.coursesView) || can(P.coursesManage))
+      ? "/api/v1/courses/health/synthetic-reminders"
+      : null,
+    "بارگذاری وضعیت یادآوری مصنوعی ناموفق بود",
+    refresh,
+  );
+  const serviceOptions = useMemo(() => {
+    const raw = services.data;
+    const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+    return items
+      .filter((s) => s.is_active !== false)
+      .map((s) => ({ value: s.id, label: s.service_name }));
+  }, [services.data]);
+  const [deptCode, setDeptCode] = useState("");
+  const [deptEdit, setDeptEdit] = useState<DeptList["items"][number]|null>(null);
+  const [deptName, setDeptName] = useState("");
+  const [deptBusy, setDeptBusy] = useState(false);
+  const [deptMsg, setDeptMsg] = useState<string | null>(null);
+  const [deptLinks, setDeptLinks] = useState<string|null>(null);
+  const [deptStatus, setDeptStatus] = useState<DeptList["items"][number]|null>(null);
+  const [deptReason, setDeptReason] = useState("");
+  const [deptStatusError, setDeptStatusError] = useState<string|null>(null);
+  const [closureServiceId, setClosureServiceId] = useState("");
+  const [closureDate, setClosureDate] = useState(() => tehranTodayYmd());
+  const [closureStart, setClosureStart] = useState("09:00");
+  const [closureEnd, setClosureEnd] = useState("12:00");
+  const [closureReason, setClosureReason] = useState("");
+  const [closureBusy, setClosureBusy] = useState(false);
+  const [closureMsg, setClosureMsg] = useState<string | null>(null);
+  const [closureError, setClosureError] = useState<string | null>(null);
+  const [eligMappingId, setEligMappingId] = useState("");
+  const [eligServiceId, setEligServiceId] = useState("");
+  const [eligActive, setEligActive] = useState(true);
+  const [eligBusy, setEligBusy] = useState(false);
+  const [eligMsg, setEligMsg] = useState<string | null>(null);
+  const mappingOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    const labelFor = (id: string, name?: string | null) =>
+      name?.trim() || `نگاشت درمانگر ${id.slice(0, 8)}`;
+    for (const row of elig.data?.available_mappings ?? []) {
+      seen.set(row.practitioner_mapping_id, labelFor(row.practitioner_mapping_id, row.practitioner_name));
+    }
+    // Fall back to linked rows when available_mappings is empty (older API).
+    for (const row of elig.data?.items ?? []) {
+      if (!seen.has(row.practitioner_mapping_id)) {
+        seen.set(row.practitioner_mapping_id, labelFor(row.practitioner_mapping_id, row.practitioner_name));
+      }
+    }
+    return [...seen.entries()].map(([id, label]) => ({ value: id, label }));
+  }, [elig.data]);
+
+  if (status === "loading") return <PageSkeleton />;
+  if (!canAny) {
+    return (
+      <main data-testid="ops-page">
+        <PageHeader title="پیکربندی عملیات" description="دسترسی ندارید." />
+        <EmptyState title="دسترسی ندارید" description="مجوز بخش‌ها، صلاحیت، انبار یا بستن ظرفیت آنلاین لازم است." />
+      </main>
+    );
+  }
+
+  async function createDepartment(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.departmentsManage) || deptBusy) return;
+    if (!deptCode.trim() || !deptName.trim()) {
+      setDeptMsg("کد و نام بخش الزامی است");
+      return;
+    }
+    setDeptBusy(true);
+    setDeptMsg(null);
+    const result = await apiJson(deptEdit ? "/api/v1/ops/departments/" + deptEdit.id : "/api/v1/ops/departments", {
+      method: deptEdit ? "PATCH" : "POST",
+      body: deptEdit ? {department_name:deptName.trim(),expected_version:deptEdit.aggregate_version}
+        : { department_code: deptCode.trim(), department_name: deptName.trim() },
+      fallbackMessage: "ایجاد بخش ناموفق بود",
+    });
+    setDeptBusy(false);
+    if (!result.ok) {
+      setDeptMsg(result.message);
+      return;
+    }
+    setDeptCode("");
+    setDeptName("");
+    setDeptMsg(deptEdit ? "نام بخش به‌روز شد" : "بخش ایجاد شد");
+    setDeptEdit(null);
+    setRefresh((v) => v + 1);
+  }
+
+  async function changeDepartmentStatus(event: FormEvent) {
+    event.preventDefault();
+    if (!deptStatus || !deptReason.trim() || deptBusy) return;
+    setDeptBusy(true);
+    setDeptStatusError(null);
+    try {
+      const result = await apiJson(`/api/v1/ops/departments/${deptStatus.id}`, {
+        method:"PATCH", body:{is_active:!deptStatus.is_active,reason:deptReason.trim(),expected_version:deptStatus.aggregate_version},
+        fallbackMessage:"تغییر وضعیت بخش ناموفق بود",
+      });
+      if (!result.ok) { setDeptStatusError(result.message); return; }
+      setDeptStatus(null);
+      setDeptMsg("وضعیت بخش تغییر کرد");
+      setRefresh(value=>value+1);
+    } finally { setDeptBusy(false); }
+  }
+
+  async function upsertEligibility(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.eligibilityManage) || eligBusy) return;
+    if (!eligMappingId || !eligServiceId) {
+      setEligMsg("انتخاب نگاشت درمانگر و خدمت الزامی است");
+      return;
+    }
+    setEligBusy(true);
+    setEligMsg(null);
+    const result = await apiJson("/api/v1/ops/eligibility", {
+      method: "POST",
+      body: {
+        practitioner_mapping_id: eligMappingId,
+        service_id: eligServiceId,
+        is_active: eligActive,
+      },
+      fallbackMessage: "ثبت صلاحیت ناموفق بود",
+    });
+    setEligBusy(false);
+    if (!result.ok) {
+      setEligMsg(result.message);
+      return;
+    }
+    setEligMsg(eligActive ? "صلاحیت فعال شد" : "صلاحیت غیرفعال شد");
+    setRefresh((v) => v + 1);
+  }
+
+  async function createOnlineClosure(event: FormEvent) {
+    event.preventDefault();
+    if (!can(P.onlineClosureManage) || closureBusy) return;
+    if (!closureServiceId) {
+      setClosureError("انتخاب خدمت الزامی است");
+      setClosureMsg(null);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(closureDate)) {
+      setClosureError("تاریخ باید به صورت YYYY-MM-DD باشد");
+      setClosureMsg(null);
+      return;
+    }
+    if (!HH_MM.test(closureStart) || !HH_MM.test(closureEnd)) {
+      setClosureError("ساعت شروع و پایان باید به صورت HH:MM باشد");
+      setClosureMsg(null);
+      return;
+    }
+    if (!closureReason.trim()) {
+      setClosureError("دلیل بستن الزامی است");
+      setClosureMsg(null);
+      return;
+    }
+    const startsAtUtc = tehranLocalToUtcIso(`${closureDate}T${closureStart}`);
+    const endsAtUtc = tehranLocalToUtcIso(`${closureDate}T${closureEnd}`);
+    if (endsAtUtc <= startsAtUtc) {
+      setClosureError("پایان باید بعد از شروع باشد");
+      setClosureMsg(null);
+      return;
+    }
+    setClosureBusy(true);
+    setClosureError(null);
+    setClosureMsg(null);
+    const result = await apiJson("/api/v1/ops/online-closures", {
+      method: "POST",
+      body: {
+        service_id: closureServiceId,
+        closure_date: closureDate,
+        starts_at_utc: startsAtUtc,
+        ends_at_utc: endsAtUtc,
+        reason: closureReason.trim(),
+      },
+      fallbackMessage: "ثبت بستن ظرفیت آنلاین ناموفق بود",
+    });
+    setClosureBusy(false);
+    if (!result.ok) {
+      setClosureError(result.message);
+      return;
+    }
+    setClosureReason("");
+    setClosureMsg("بستن موقت ظرفیت آنلاین در سامانه ثبت شد.");
+  }
+
+  return (
+    <main className="space-y-8" data-testid="ops-page">
+      <PageHeader
+        title="پیکربندی عملیات"
+        description="حداقل پیکربندی لازم برای چهار فضای کاری: بخش‌ها، صلاحیت خدمت، و انبار."
+        actions={
+          <Button variant="ghost" icon="refresh" onClick={() => setRefresh((v) => v + 1)}>
+            به‌روزرسانی
+          </Button>
+        }
+      />
+      {depts.error || elig.error || services.error ? (
+        <Alert>{depts.error?.message || elig.error?.message || services.error?.message}</Alert>
+      ) : null}
+      {can(P.workingHoursManage) ? <WorkingHours refresh={refresh} /> : null}
+
+      {can(P.departmentsView) || can(P.departmentsManage) ? (
+        <section data-testid="ops-departments">
+          <h2 className="ds-section-title mb-3">بخش‌ها</h2>
+          {can(P.departmentsManage) ? (
+            <form className="ds-card mb-3 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => void createDepartment(e)} data-testid="ops-dept-create">
+              <label className="text-sm">
+                کد بخش
+                <input className="ds-input mt-1" value={deptCode} disabled={!!deptEdit} onChange={(e) => setDeptCode(e.target.value)} data-testid="ops-dept-code" />
+              </label>
+              <label className="text-sm">
+                نام بخش
+                <input className="ds-input mt-1" value={deptName} onChange={(e) => setDeptName(e.target.value)} data-testid="ops-dept-name" />
+              </label>
+              <div className="flex items-end">
+                <Button
+                  type="submit"
+                  loading={deptBusy}
+                  disabled={deptBusy || !deptCode.trim() || !deptName.trim()}
+                  title={!deptCode.trim() || !deptName.trim() ? "کد و نام بخش الزامی است" : undefined}
+                  data-testid="ops-dept-submit"
+                >
+                  {deptEdit ? "ذخیره نام بخش" : "افزودن بخش"}
+                </Button>
+                {deptEdit ? <Button type="button" variant="ghost" disabled={deptBusy}
+                  onClick={()=>{setDeptEdit(null);setDeptCode("");setDeptName("");}}>انصراف</Button> : null}
+              </div>
+              {deptMsg ? <p className="sm:col-span-3 text-sm" data-testid="ops-dept-msg">{deptMsg}</p> : null}
+            </form>
+          ) : null}
+          <ul className="space-y-2">
+            {(depts.data?.items ?? []).map((d) => (
+              <li key={d.id} className="ds-card space-y-3 px-4 py-3 text-sm" data-testid="ops-department-row">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><span className="font-medium">{d.department_name}</span>
+                    <span className="ms-2 ds-hint tabular-nums">{d.department_code} · {d.is_active ? "فعال" : "غیرفعال"}</span></div>
+                  {can(P.departmentsManage) ? <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="ghost" disabled={deptBusy}
+                      onClick={()=>{setDeptEdit(d);setDeptCode(d.department_code);setDeptName(d.department_name);setDeptMsg(null);}}>ویرایش نام</Button>
+                    <Button size="sm" variant="subtle" aria-expanded={deptLinks===d.id}
+                      onClick={()=>setDeptLinks(deptLinks===d.id ? null : d.id)}>خدمات و درمانگران</Button>
+                    <Button size="sm" variant={d.is_active ? "danger" : "subtle"} disabled={deptBusy}
+                      onClick={()=>{setDeptStatus(d);setDeptReason("");setDeptStatusError(null);}}>{d.is_active ? "غیرفعال کردن" : "فعال کردن"}</Button>
+                  </div> : null}
+                </div>
+                {can(P.departmentsManage) && deptLinks===d.id ? <DepartmentLinks key={d.id} id={d.id} name={d.department_name}
+                  services={serviceOptions} practitioners={mappingOptions}/> : null}
+              </li>
+            ))}
+          </ul>
+          {deptStatus ? <Dialog open title={deptStatus.is_active ? "غیرفعال کردن بخش" : "فعال کردن بخش"}
+            onClose={()=>{if(!deptBusy) setDeptStatus(null);}} testId="department-status-dialog">
+            <form className="space-y-3" onSubmit={event=>void changeDepartmentStatus(event)}>
+              <p>{deptStatus.department_name}</p>
+              {deptStatus.is_active ? <p className="ds-hint">ثبت نوبت جدید برای این بخش متوقف می‌شود و سوابق بخش حفظ می‌شوند.</p> : null}
+              <label className="block">دلیل تغییر وضعیت
+                <input className="ds-input mt-1" value={deptReason} onChange={event=>setDeptReason(event.target.value)} maxLength={200} required />
+              </label>
+              {deptStatusError ? <Alert>{deptStatusError}</Alert> : null}
+              <div className="flex gap-2">
+                <Button type="submit" variant={deptStatus.is_active ? "danger" : "primary"} disabled={!deptReason.trim() || deptBusy}>ثبت تغییر</Button>
+                <Button type="button" variant="ghost" disabled={deptBusy} onClick={()=>setDeptStatus(null)}>انصراف</Button>
+              </div>
+            </form>
+          </Dialog> : null}
+        </section>
+      ) : null}
+
+      {can(P.eligibilityManage) ? (
+        <section data-testid="ops-eligibility" className="space-y-3">
+          <h2 className="ds-section-title mb-3">صلاحیت کارکنان به خدمت</h2>
+          <p className="ds-hint mb-2">{formatCount(elig.data?.items.length ?? 0)} پیوند ثبت‌شده</p>
+          {elig.data?.can_map_practitioners ? <PractitionerMapping onMapped={()=>setRefresh(value=>value+1)}/> : null}
+          {mappingOptions.length === 0 ? (
+            <p className="ds-hint" data-testid="ops-elig-empty-hint">
+              هنوز نگاشت درمانگر در سامانه نیست؛ پس از ایجاد پروفایل درمانگر می‌توان صلاحیت خدمت را ثبت کرد.
+            </p>
+          ) : (
+            <form
+              className="ds-card grid gap-3 p-4 sm:grid-cols-2"
+              onSubmit={(e) => void upsertEligibility(e)}
+              data-testid="ops-elig-form"
+            >
+              <SearchableCombobox
+                label="نگاشت درمانگر"
+                options={mappingOptions}
+                value={eligMappingId}
+                onChange={setEligMappingId}
+                testId="ops-elig-mapping"
+                required
+              />
+              <SearchableCombobox
+                label="خدمت"
+                options={serviceOptions}
+                value={eligServiceId}
+                onChange={setEligServiceId}
+                testId="ops-elig-service"
+                required
+              />
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={eligActive}
+                  onChange={(e) => setEligActive(e.target.checked)}
+                  data-testid="ops-elig-active"
+                />
+                صلاحیت فعال باشد
+              </label>
+              <div className="sm:col-span-2">
+                <Button
+                  type="submit"
+                  loading={eligBusy}
+                  disabled={eligBusy || !eligMappingId || !eligServiceId}
+                  title={!eligMappingId || !eligServiceId ? "نگاشت درمانگر و خدمت الزامی است" : undefined}
+                  data-testid="ops-elig-submit"
+                >
+                  ثبت یا به‌روزرسانی صلاحیت
+                </Button>
+              </div>
+              {eligMsg ? <p className="sm:col-span-2 text-sm" data-testid="ops-elig-msg">{eligMsg}</p> : null}
+            </form>
+          )}
+          <ul className="max-h-64 space-y-1 overflow-auto text-sm">
+            {(elig.data?.items ?? []).slice(0, 40).map((e) => (
+              <li key={e.id} className="rounded border border-[var(--ds-border)] px-3 py-2">
+                {e.service_name} · {e.practitioner_name?.trim() || "درمانگر"} ·{" "}
+                {e.is_active ? "فعال" : "غیرفعال"}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {can(P.onlineClosureManage) ? (
+        <section data-testid="ops-closures" className="space-y-3">
+          <h2 className="ds-section-title mb-3">بستن موقت ظرفیت آنلاین</h2>
+          <p className="ds-hint">
+            ثبت بستن موقت برای یک خدمت در بازهٔ زمانی مشخص (تقویم تهران). این فرم فقط رکورد بستن را در سامانه ذخیره می‌کند.
+          </p>
+          {closureError ? <Alert testId="ops-closure-error">{closureError}</Alert> : null}
+          {closureMsg ? (
+            <Alert tone="ok" testId="ops-closure-msg">
+              {closureMsg}
+            </Alert>
+          ) : null}
+          <form
+            className="ds-card grid gap-3 p-4 sm:grid-cols-2"
+            onSubmit={(e) => void createOnlineClosure(e)}
+            data-testid="ops-closure-create"
+          >
+            <div className="sm:col-span-2">
+              <SearchableCombobox
+                label="خدمت"
+                options={serviceOptions}
+                value={closureServiceId}
+                onChange={setClosureServiceId}
+                testId="ops-closure-service"
+                required
+              />
+            </div>
+            <label className="text-sm">
+              تاریخ (تهران، YYYY-MM-DD)
+              <input
+                type="date"
+                className="ds-input mt-1"
+                value={closureDate}
+                onChange={(e) => setClosureDate(e.target.value)}
+                data-testid="ops-closure-date"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              دلیل
+              <input
+                className="ds-input mt-1"
+                value={closureReason}
+                onChange={(e) => setClosureReason(e.target.value)}
+                maxLength={200}
+                data-testid="ops-closure-reason"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              شروع (HH:MM تهران)
+              <input
+                type="time"
+                className="ds-input mt-1"
+                value={closureStart}
+                onChange={(e) => setClosureStart(e.target.value)}
+                data-testid="ops-closure-start"
+                required
+              />
+            </label>
+            <label className="text-sm">
+              پایان (HH:MM تهران)
+              <input
+                type="time"
+                className="ds-input mt-1"
+                value={closureEnd}
+                onChange={(e) => setClosureEnd(e.target.value)}
+                data-testid="ops-closure-end"
+                required
+              />
+            </label>
+            <div className="sm:col-span-2 flex items-end">
+              <Button
+                type="submit"
+                loading={closureBusy}
+                disabled={
+                  closureBusy ||
+                  !closureServiceId ||
+                  !closureDate.trim() ||
+                  !closureReason.trim() ||
+                  !closureStart ||
+                  !closureEnd
+                }
+                title={
+                  !closureServiceId ||
+                  !closureDate.trim() ||
+                  !closureReason.trim() ||
+                  !closureStart ||
+                  !closureEnd
+                    ? "خدمت، تاریخ، بازهٔ زمانی و دلیل الزامی است"
+                    : undefined
+                }
+                data-testid="ops-closure-submit"
+              >
+                ثبت بستن ظرفیت
+              </Button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      {can(P.coursesView) || can(P.coursesManage) ? (
+        <section className="ds-card space-y-2 p-4" data-testid="synthetic-reminders-health">
+          <h2 className="ds-section-title">یادآوری جلسات (سینک مصنوعی)</h2>
+          <p className="ds-hint">فقط شمارنده‌های داخلی آزمایشی — ارسال پیامک یا ربات واقعی فعال نیست.</p>
+          {reminderHealth.error ? <Alert>{reminderHealth.error.message}</Alert> : null}
+          {reminderHealth.data ? (
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div className="flex justify-between gap-2">
+                <dt>کارهای در صف</dt>
+                <dd className="tabular-nums" data-testid="reminder-pending">{formatCount(reminderHealth.data.pending_jobs)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt>تحویل مصنوعی ثبت‌شده</dt>
+                <dd className="tabular-nums" data-testid="reminder-deliveries">{formatCount(reminderHealth.data.synthetic_deliveries)}</dd>
+              </div>
+              <div className="flex justify-between gap-2 sm:col-span-2">
+                <dt>پیامک / ربات زنده</dt>
+                <dd data-testid="reminder-live-flags">
+                  {reminderHealth.data.real_sms_enabled || reminderHealth.data.real_bot_enabled ? "فعال" : "غیرفعال"}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+        </section>
+      ) : null}
+      <CourseTemplatesView />
+
+      {canInventory ? <InventoryWorkspace refresh={refresh} /> : null}
+    </main>
+  );
+}

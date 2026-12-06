@@ -542,43 +542,17 @@ async def test_group_intra_line_overlap_requires_ack() -> None:
 
 
 @pytest.mark.asyncio
-async def test_immediate_check_in_requires_permission() -> None:
-    uow = FakeUow()
-    handler = _handler(
-        uow,
-        FakeAppointments(),
-        perms=FakePermissions(False),
-    )
-    with pytest.raises(UnauthorizedScheduling):
+@pytest.mark.parametrize("can_schedule", [False, True])
+async def test_booking_cannot_invent_attendance(can_schedule: bool) -> None:
+    from clinic_ecosystem.application.shared.errors import ValidationFailed
+
+    uow, appts = FakeUow(), FakeAppointments()
+    handler = _handler(uow, appts, perms=FakePermissions(can_schedule))
+    with pytest.raises(ValidationFailed) as rejected:
         await handler.handle(_command(immediate_check_in=True))
-    assert uow.rolled_back
-
-
-@pytest.mark.asyncio
-async def test_immediate_check_in_sets_checked_in_status() -> None:
-    uow = FakeUow()
-    appts = FakeAppointments()
-    outbox = FakeOutbox()
-
-    @asynccontextmanager
-    async def factory():
-        yield uow
-
-    handler = ScheduleAppointmentHandler(
-        uow_factory=factory,
-        appointments=appts,
-        idempotency=FakeIdempotency(),
-        outbox=outbox,
-        audit=FakeAudit(),
-        permissions=FakePermissions(True),
-        patient_display=FakePatientDisplay(),
-    )
-    result = await handler.handle(_command(immediate_check_in=True))
-    assert result.status == "CHECKED_IN"
-    assert appts.added is not None
-    assert appts.added.status.value == "CHECKED_IN"
-    assert any(m["message_type"] == "appointment.checked_in" for m in outbox.messages)
-    assert uow.committed
+    assert rejected.value.code == "attendance_tracking_disabled"
+    assert appts.added is None
+    assert not uow.committed
 
 
 @pytest.mark.asyncio

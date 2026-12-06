@@ -7,7 +7,9 @@ import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizePhoneInput } from "@/lib/phone";
 import { tehranTodayYmd } from "@/lib/tehran";
+import { PERSIAN_INSURANCE_CATALOG } from "./insurance-catalog";
 
 const IDENTITY_OPTIONS = [
   { value: "IR_NATIONAL_ID" as const, label: "کد ملی", testId: "desk-identity-national" },
@@ -33,6 +35,8 @@ type Props = {
   onIdentityExceptionReasonChange: (value: string) => void;
   registering: boolean;
   onRegister: (event: FormEvent) => void;
+  insuranceCode?: string;
+  onInsuranceCodeChange?: (value: string) => void;
 };
 
 export function PatientQuickRegister({
@@ -52,6 +56,8 @@ export function PatientQuickRegister({
   onIdentityExceptionReasonChange,
   registering,
   onRegister,
+  insuranceCode = "NONE",
+  onInsuranceCodeChange,
 }: Props) {
   const digits = normalizeNationalIdInput(nationalId);
   const needsId = identityType !== "EXCEPTION";
@@ -61,6 +67,15 @@ export function PatientQuickRegister({
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
       : nationalId.trim().length >= 3);
   const ready = firstName.trim().length > 0 && lastName.trim().length > 0 && idOk;
+  const submitDisabledTitle = registering
+    ? undefined
+    : !firstName.trim() || !lastName.trim()
+      ? "نام و نام خانوادگی الزامی است"
+      : !idOk
+        ? identityType === "IR_NATIONAL_ID"
+          ? "کد ملی معتبر 10 رقمی وارد کنید"
+          : "شناسه خارجی را کامل وارد کنید"
+        : undefined;
 
   return (
     <form onSubmit={onRegister} className="space-y-3 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
@@ -109,11 +124,30 @@ export function PatientQuickRegister({
         label="تلفن (اختیاری)"
         data-testid="patient-phone"
         value={phone}
-        onChange={(e) => onPhoneChange(e.target.value)}
+        onChange={(e) => onPhoneChange(normalizePhoneInput(e.target.value))}
         inputMode="tel"
         maxLength={20}
         autoComplete="off"
       />
+      {onInsuranceCodeChange ? (
+        <label className="block text-sm">
+          بیمه (یادداشت محلی)
+          <select
+            className="ds-input mt-1"
+            value={insuranceCode}
+            onChange={(e) => onInsuranceCodeChange(e.target.value)}
+            data-testid="patient-insurance"
+          >
+            {PERSIAN_INSURANCE_CATALOG.map((entry) => (
+              <option key={entry.code} value={entry.code} disabled={!entry.clinicContractActive && entry.code !== "NONE" && entry.code !== "OTHER"}>
+                {entry.nameFa}
+                {!entry.clinicContractActive ? " (بدون قرارداد فعال)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="ds-hint mt-1 block">فعلاً در پرونده بیمار ذخیره نمی‌شود.</span>
+        </label>
+      ) : null}
       <JalaliDateField
         label="تاریخ تولد (اختیاری)"
         value={birthDate}
@@ -122,7 +156,16 @@ export function PatientQuickRegister({
         testId="patient-birth-date"
         allowClear
       />
-      <Button type="submit" variant="ghost" icon="plus" loading={registering} disabled={!ready} data-testid="patient-register-submit" className="w-full">
+      <Button
+        type="submit"
+        variant="ghost"
+        icon="plus"
+        loading={registering}
+        disabled={!ready}
+        title={submitDisabledTitle}
+        data-testid="patient-register-submit"
+        className="w-full"
+      >
         ثبت و انتخاب بیمار
       </Button>
     </form>

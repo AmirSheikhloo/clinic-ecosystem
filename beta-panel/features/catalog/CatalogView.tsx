@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
@@ -10,8 +10,9 @@ import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { formatCount } from "@/lib/format/numbers";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { P } from "@/lib/permissions";
 import { RESOURCE_TYPE_LABEL, resourceTypeLabel } from "@/lib/resources";
 import { CATALOG_CACHE_MS } from "@/lib/query-cache";
@@ -22,8 +23,39 @@ type Resource = { id: string; resource_name: string; resource_type: string; is_a
 
 export function CatalogView() {
   const { can } = useSession();
-  const [draft, setDraft] = useState(useSearchParams().get("q") ?? "");
-  const [type, setType] = useState("");
+  const router = useRouter();
+  const params = useSearchParams();
+  const urlQuery = params.get("q") ?? "";
+  const [draft, setDraft] = useState(urlQuery);
+  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
+  if (seenUrlQuery !== urlQuery) {
+    setSeenUrlQuery(urlQuery);
+    setDraft(urlQuery);
+  }
+
+  const urlTypeRaw = params.get("type") ?? "";
+  const urlType = Object.prototype.hasOwnProperty.call(RESOURCE_TYPE_LABEL, urlTypeRaw) ? urlTypeRaw : "";
+  const [type, setType] = useState(urlType);
+  const [seenUrlType, setSeenUrlType] = useState(urlType);
+  if (seenUrlType !== urlType) {
+    setSeenUrlType(urlType);
+    setType(urlType);
+  }
+
+  useEffect(() => {
+    const trimmed = draft.trim();
+    const currentQ = (params.get("q") ?? "").trim();
+    const currentType = params.get("type") ?? "";
+    if (trimmed === currentQ && type === currentType) return;
+    const handle = window.setTimeout(() => {
+      const next = new URLSearchParams();
+      if (trimmed) next.set("q", trimmed);
+      if (type) next.set("type", type);
+      const qs = next.toString();
+      router.replace(qs ? `/catalog?${qs}` : "/catalog");
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [draft, type, params, router]);
   const [refresh, setRefresh] = useState(0);
   const services = useApiQuery<{ items: Service[] }>("/api/catalog/services", "بارگذاری خدمات ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
   const resources = useApiQuery<{ items: Resource[] }>("/api/catalog/resources", "بارگذاری منابع ناموفق بود", refresh, { cacheMs: CATALOG_CACHE_MS });
@@ -47,7 +79,18 @@ export function CatalogView() {
               به‌روزرسانی
             </Button>
             {canManage ? (
-              <Link href="/catalog/manage" className="ds-btn ds-btn-primary" data-testid="catalog-manage-link">
+              <Link
+                href={(() => {
+                  const next = new URLSearchParams();
+                  if (type) next.set("tab", "resources");
+                  if (term) next.set("q", draft.trim());
+                  if (type) next.set("type", type);
+                  const qs = next.toString();
+                  return qs ? `/catalog/manage?${qs}` : "/catalog/manage";
+                })()}
+                className="ds-btn ds-btn-primary"
+                data-testid="catalog-manage-link"
+              >
                 مدیریت خدمات و منابع
               </Link>
             ) : null}
@@ -60,7 +103,7 @@ export function CatalogView() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={setDraft}
+            onValueChange={(v) => setDraft(normalizeInputDigits(v))}
             placeholder="نام خدمت یا منبع"
             aria-label="جستجوی خدمات و منابع"
             data-testid="catalog-search"

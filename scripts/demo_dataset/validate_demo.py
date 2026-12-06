@@ -40,7 +40,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dsn", required=True)
     parser.add_argument("--tenant-id", required=True)
-    parser.add_argument("--profile", default="demo", choices=("minimal", "demo", "performance"))
+    parser.add_argument("--profile", default="demo", choices=("minimal", "acceptance", "demo", "performance"))
     parser.add_argument(
         "--require-crypto",
         action="store_true",

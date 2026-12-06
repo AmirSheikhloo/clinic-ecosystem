@@ -1,0 +1,2496 @@
+"""Finance workspace APIs against disposable ACR-D0.11 ledger tables."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Query
+from pydantic import BaseModel, Field
+
+from clinic_ecosystem.application.shared.errors import (
+    Conflict,
+    Forbidden,
+    NotFound,
+    ValidationFailed,
+)
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.finance_credit import apply_existing_credit, invoice_credit_sources
+from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
+from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
+from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService, department_aggregate_scope
+from clinic_ecosystem.infrastructure.persistence.services_catalog import (
+    SqlServicesCatalogRepository,
+)
+from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.presentation.http.common import load_granted, require
+from clinic_ecosystem.presentation.http.dependencies import (
+    AuthenticatedPrincipal,
+    get_authenticated_principal,
+    get_uow,
+)
+from clinic_ecosystem.presentation.http.scope_access import (
+    filter_rows_by_scope,
+    load_scopes,
+    require_object_scope,
+)
+from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+
+router = APIRouter(prefix="/api/v1/finance", tags=["finance"])
+Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
+Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
+
+FINANCIAL_STATUS_FA: dict[str, str] = {
+    "UNPAID": "پرداخت‌نشده",
+    "PARTIAL": "پرداخت ناقص",
+    "PAID": "پرداخت‌شده",
+    "ZERO_PAYABLE": "بدون هزینه",
+    "FULL_REFUND": "بازپرداخت کامل",
+    "PARTIAL_REFUND": "بازپرداخت جزئی",
+    "REFUND_PENDING": "نیازمند بازپرداخت",
+    "UNKNOWN": "وضعیت مالی نامشخص",
+    "NONE": "وضعیت مالی نامشخص",
+}
+
+
+class DraftLineIn(BaseModel):
+    line_kind: Literal["SERVICE", "ITEM"]
+    description: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=64)
+    unit_price_irr: int = Field(ge=0)
+    quantity_scaled: int = Field(default=1, ge=1)
+    quantity_scale: int = Field(default=0, ge=0, le=6)
+    unit_code: str = "EA"
+    discount_amount: int = Field(default=0, ge=0)
+    service_id: UUID | None = None
+    billable_item_id: UUID | None = None
+    appointment_id: UUID | None = None
+    charge_without_service_reason: str | None = Field(default=None, max_length=200)
+
+
+class DraftInvoiceIn(BaseModel):
+    patient_id: UUID
+    department_id: UUID | None = None
+    reception_group_id: UUID | None = None
+    lines: list[DraftLineIn] = Field(min_length=1, max_length=40)
+
+
+class PostInvoiceIn(BaseModel):
+    expected_version: int = Field(ge=1)
+
+
+class AllocationIn(BaseModel):
+    invoice_line_id: UUID
+    amount_irr: int = Field(gt=0)
+
+
+class ReceiptIn(BaseModel):
+    invoice_id: UUID
+    amount_irr: int = Field(gt=0)
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
+    allocations: list[AllocationIn] = Field(min_length=1, max_length=40)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class CreditApplicationIn(AllocationIn):
+    receipt_id: UUID
+    amount_irr: int = Field(gt=0, le=9_223_372_036_854_775_807)
+
+
+class RefundIn(BaseModel):
+    original_receipt_id: UUID
+    invoice_id: UUID
+    invoice_line_id: UUID
+    original_allocation_id: UUID
+    amount_irr: int = Field(gt=0)
+    refund_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
+    reason_code: str = Field(min_length=1, max_length=64)
+    reason_text: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class RefundBatchItemIn(AllocationIn):
+    original_receipt_id: UUID
+    original_allocation_id: UUID
+    amount_irr: int = Field(gt=0, le=9_223_372_036_854_775_807)
+
+
+class RefundBatchIn(BaseModel):
+    refund_method: Literal["CASH", "MANUAL_CARD_TRANSFER"]
+    reason_code: str = Field(min_length=1,max_length=64)
+    reason_text: str | None = Field(default=None,max_length=500)
+    items: list[RefundBatchItemIn] = Field(min_length=2,max_length=40)
+
+
+class LineSettlementStateIn(BaseModel):
+    payable_irr: int = Field(ge=0)
+    paid_irr: int = Field(ge=0)
+    refundable_irr: int = Field(ge=0)
+    pending_irr: int = Field(ge=0)
+
+
+class LineSettlementIn(BaseModel):
+    invoice_id: UUID
+    invoice_line_id: UUID
+    operation: Literal["DISCOUNT", "REFUND"]
+    amount_irr: int = Field(gt=0)
+    refund_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"] | None = None
+    reason_code: str = Field(min_length=1, max_length=64)
+    reason_text: str = Field(default="", max_length=500)
+    expected: LineSettlementStateIn
+    confirm_money_out: bool = False
+
+
+class ReceiptMethodCorrectionIn(BaseModel):
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
+    expected_revision: int = Field(ge=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+async def _require_ops(finance: SqlFinanceOps) -> None:
+    if not await finance.schema_ready():
+        raise Conflict(
+            "Ops finance schema is not installed in this database",
+            code="ops_schema_unavailable",
+        )
+
+
+@router.get("/invoices")
+async def list_invoices(
+    principal: Principal,
+    uow: Uow,
+    patient_id: Annotated[UUID | None, Query()] = None,
+    appointment_id: Annotated[UUID | None, Query()] = None,
+    status: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    if not scopes:
+        return {"items": [], "limit": limit, "offset": offset, "total": 0}
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    list_kwargs = dict(
+        tenant_id=principal.claims.tenant_id,
+        patient_id=patient_id,
+        appointment_id=appointment_id,
+        status=status,
+    )
+    # Unrestricted ALL scopes: authoritative SQL count + true OFFSET pagination.
+    if SqlPermissionService(session=None).is_unrestricted(scopes):  # type: ignore[arg-type]
+        total = await finance.count_invoices(**list_kwargs)
+        page = [
+            dict(r)
+            for r in await finance.list_invoices(**list_kwargs, limit=limit, offset=offset)
+        ]
+    else:
+        # Restricted FILTER scopes: fetch bounded window, filter, then slice.
+        fetch_limit = min(500, max(limit + offset, limit) * 4)
+        rows = await finance.list_invoices(**list_kwargs, limit=fetch_limit, offset=0)
+        scoped = filter_rows_by_scope(
+            scopes,
+            [dict(r) for r in rows],
+            department_key="department_id",
+            service_key="service_id",
+            provider_key="provider_resource_id",
+        )
+        total = len(scoped)
+        page = scoped[offset : offset + limit]
+    balances = await finance.balances_for_invoices(
+        tenant_id=principal.claims.tenant_id,
+        invoice_ids=[row["id"] for row in page],
+    )
+    items = []
+    for row in page:
+        bal = balances.get(row["id"]) or {
+            "patient_payable_total": 0,
+            "allocated_total": 0,
+            "outstanding": 0,
+            "financial_status": "UNPAID",
+        }
+        items.append(
+            {
+                "id": str(row["id"]),
+                "invoice_number": row["invoice_number"],
+                "status": row["status"],
+                "patient_id": str(row["beneficiary_patient_id"]),
+                "department_id": str(row["department_id"]) if row["department_id"] else None,
+                "aggregate_version": row["aggregate_version"],
+                "issued_at_utc": row["issued_at_utc"].isoformat() if row["issued_at_utc"] else None,
+                "posted_at_utc": row["posted_at_utc"].isoformat() if row["posted_at_utc"] else None,
+                **bal,
+            }
+        )
+    return {"items": items, "limit": limit, "offset": offset, "total": total}
+
+
+@router.get("/invoices/{invoice_id}")
+async def get_invoice(
+    principal: Principal, uow: Uow, invoice_id: UUID,
+    appointment_actions_for: Annotated[UUID | None, Query()] = None,
+) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    row = await finance.get_invoice(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    if row is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    require_object_scope(
+        scopes,
+        department_id=row.get("department_id"),
+        service_id=row.get("service_id"),
+        provider_resource_id=row.get("provider_resource_id"),
+    )
+    lines = await finance.list_lines(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    # Every line must independently pass scope (OR across lines is not enough to expose extras).
+    for ln in lines:
+        require_object_scope(
+            scopes,
+            department_id=ln.get("department_id") or row.get("department_id"),
+            service_id=ln.get("service_id"),
+            provider_resource_id=ln.get("provider_resource_id"),
+        )
+    bal = await finance.invoice_balance(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    from sqlalchemy import text
+
+    receipt_source, method_expr, revision_expr = await finance.receipt_method_projection()
+    alloc_rows = await uow.session.execute(
+        text(
+            f"""
+            SELECT ra.id, ra.receipt_id, ra.invoice_line_id, ra.allocation_kind, ra.reason_code,
+                   ra.amount_irr, {method_expr} AS payment_method, pr.payment_method AS original_payment_method,
+                   {revision_expr} AS method_revision, pr.receipt_number, ra.occurred_at_utc,
+                   pr.actor_type,
+                   COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                     WHERE rev.tenant_id=ra.tenant_id AND rev.reverses_allocation_id=ra.id
+                     AND rev.allocation_kind='REVERSE'),0) AS reversed_irr,
+                   COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                     WHERE r.tenant_id=ra.tenant_id AND r.original_allocation_id=ra.id),0) AS refunded_irr,
+                   CASE WHEN ra.allocation_kind = 'APPLY' THEN GREATEST(0,
+                       ra.amount_irr
+                       - COALESCE((SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                                   WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id), 0)
+                   ) ELSE 0 END AS refundable_irr
+            FROM receipt_allocations ra
+            JOIN {receipt_source} pr
+              ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+            WHERE ra.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
+            ORDER BY ra.created_at_utc
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    allocations = [
+        {
+            "id": str(a["id"]),
+            "receipt_id": str(a["receipt_id"]),
+            "invoice_line_id": str(a["invoice_line_id"]),
+            "allocation_kind": a["allocation_kind"],
+            "is_patient_credit": a["allocation_kind"] == "APPLY" and a["reason_code"] == "PATIENT_CREDIT",
+            "amount_irr": int(a["amount_irr"]),
+            "payment_method": a["payment_method"],
+            "original_payment_method": a["original_payment_method"],
+            "method_revision": int(a["method_revision"]),
+            "method_correction_enabled": receipt_source == "public.ops_effective_payment_receipts" and a["original_payment_method"] in {"CASH", "POS", "MANUAL_CARD_TRANSFER"},
+            "receipt_number": a["receipt_number"],
+            "occurred_at_utc": a["occurred_at_utc"].isoformat(),
+            "refundable_irr": int(a["refundable_irr"]) if a["actor_type"] == "STAFF_USER" and a["original_payment_method"] in {"CASH","POS","MANUAL_CARD_TRANSFER"} else 0,
+            "reversed_irr": int(a["reversed_irr"]),
+            "refunded_irr": int(a["refunded_irr"]),
+        }
+        for a in alloc_rows.mappings().all()
+    ]
+    refund_rows = await uow.session.execute(
+        text(
+            """
+            SELECT r.id, r.invoice_line_id, r.refund_number, r.amount_irr,
+                   r.refund_method, r.reason_code, r.occurred_at_utc
+            FROM clinic_payment_refunds r
+            JOIN invoice_lines il
+              ON il.tenant_id = r.tenant_id AND il.id = r.invoice_line_id
+              AND il.invoice_id = r.invoice_id
+            WHERE r.tenant_id = :tenant_id AND r.invoice_id = :invoice_id
+            ORDER BY r.occurred_at_utc DESC, r.id DESC
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    refunds = [
+        {
+            "id": str(r["id"]),
+            "invoice_line_id": str(r["invoice_line_id"]),
+            "refund_number": r["refund_number"],
+            "amount_irr": int(r["amount_irr"]),
+            "refund_method": r["refund_method"],
+            "reason_code": r["reason_code"],
+            "occurred_at_utc": r["occurred_at_utc"].isoformat(),
+        }
+        for r in refund_rows.mappings().all()
+    ]
+    adj_rows = await uow.session.execute(
+        text(
+            """
+            SELECT invoice_line_id, COALESCE(SUM(patient_delta_irr), 0) AS delta
+            FROM financial_adjustments
+            WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
+            GROUP BY invoice_line_id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    adj_by_line = {
+        row["invoice_line_id"]: int(row["delta"]) for row in adj_rows.mappings().all()
+    }
+    adjustment_history = (await uow.session.execute(text("""
+        SELECT id,invoice_line_id,adjustment_kind,patient_delta_irr,reason_code,occurred_at_utc
+        FROM financial_adjustments WHERE tenant_id=:tenant_id AND invoice_id=:invoice_id
+        ORDER BY occurred_at_utc DESC,id DESC
+    """), {"tenant_id":principal.claims.tenant_id,"invoice_id":invoice_id})).mappings().all()
+    appointment_actions = {}
+    if appointment_actions_for is not None and row["status"] == "POSTED":
+        appointment_lines = [ln for ln in lines
+                             if ln["appointment_id"] == appointment_actions_for and ln["line_status"] == "ACTIVE"]
+        if appointment_lines:
+            receipt_scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+            refund_scopes = await load_scopes(principal, uow, perm.FINANCE_REFUND)
+            access = SqlPermissionService(uow.session)
+            authorized_refunds = [
+                str(ln["id"]) for ln in appointment_lines
+                if access.allows(refund_scopes, department_id=ln.get("department_id") or row.get("department_id"),
+                                 service_id=ln.get("service_id"), provider_resource_id=ln.get("provider_resource_id"))
+            ]
+            shift_open = False
+            quick_receipt = access.is_unrestricted(receipt_scopes)
+            if quick_receipt or authorized_refunds:
+                shift_open = bool(await uow.session.scalar(text("""
+                    SELECT EXISTS (SELECT 1 FROM cashier_shifts WHERE tenant_id=:tenant
+                      AND department_id IS NOT DISTINCT FROM :department AND closed_at_utc IS NULL)
+                """), {"tenant": principal.claims.tenant_id, "department": row["department_id"]}))
+            card_ready = quick_receipt and shift_open and bool(await uow.session.scalar(text(
+                "SELECT to_regclass('public.ops_manual_card_candidate_marker') IS NOT NULL"
+            )))
+            appointment_actions = {"appointment_actions": {
+                "quick_receipt": quick_receipt and shift_open,
+                "manual_card_receipt": card_ready,
+                "refund_line_ids": authorized_refunds if shift_open and await finance.receipt_correction_ready() else [],
+                "shift_closed": (quick_receipt or bool(authorized_refunds)) and not shift_open,
+            }}
+    return {
+        "id": str(row["id"]),
+        "invoice_number": row["invoice_number"],
+        "status": row["status"],
+        "patient_id": str(row["beneficiary_patient_id"]),
+        "department_id": str(row["department_id"]) if row["department_id"] else None,
+        "reception_group_id": str(row["reception_group_id"])
+        if row["reception_group_id"]
+        else None,
+        "aggregate_version": row["aggregate_version"],
+        "lines": [
+            {
+                "id": str(ln["id"]),
+                "line_no": ln["line_no"],
+                "line_status": ln["line_status"],
+                "line_kind": ln["line_kind"],
+                "description": ln["description_snapshot"],
+                "code": ln["code_snapshot"],
+                "unit_price_irr": ln["unit_price_irr"],
+                "gross_service_amount": ln["gross_service_amount"],
+                "discount_amount": ln["discount_amount"],
+                "patient_payable_amount": ln["patient_payable_amount"],
+                "adjustment_delta_irr": adj_by_line.get(ln["id"], 0),
+                "service_id": str(ln["service_id"]) if ln["service_id"] else None,
+                "appointment_id": str(ln["appointment_id"]) if ln["appointment_id"] else None,
+            }
+            for ln in lines
+        ],
+        "allocations": allocations,
+        "refunds": refunds,
+        "adjustments": [{"id":str(a["id"]),"invoice_line_id":str(a["invoice_line_id"]),
+            "adjustment_kind":a["adjustment_kind"],"patient_delta_irr":int(a["patient_delta_irr"]),
+            "reason_code":a["reason_code"],"occurred_at_utc":a["occurred_at_utc"].isoformat()} for a in adjustment_history],
+        **appointment_actions,
+        **bal,
+    }
+
+
+def _gregorian_to_jalali(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
+    """Compact civil Jalali conversion for receipt labels (presentation only)."""
+    g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    gy2 = gy + 1 if gm > 2 else gy
+    days = (
+        355666
+        + (365 * gy)
+        + ((gy2 + 3) // 4)
+        - ((gy2 + 99) // 100)
+        + ((gy2 + 399) // 400)
+        + gd
+        + g_d_m[gm - 1]
+    )
+    jy = -1595 + 33 * (days // 12053)
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        jm = 1 + days // 31
+        jd = 1 + (days % 31)
+    else:
+        jm = 7 + (days - 186) // 30
+        jd = 1 + ((days - 186) % 30)
+    return jy, jm, jd
+
+
+def _jalali_label_from_civil_date(value: date) -> str:
+    jy, jm, jd = _gregorian_to_jalali(value.year, value.month, value.day)
+    return f"{jy:04d}/{jm:02d}/{jd:02d}"
+
+
+def _jalali_label_from_utc(dt: datetime | None) -> str:
+    from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+
+    if dt is None:
+        return "—"
+    return _jalali_label_from_civil_date(dt.astimezone(require_tehran_zoneinfo()).date())
+
+
+@router.get("/invoices/{invoice_id}/print-snapshot")
+async def invoice_print_snapshot(
+    principal: Principal, uow: Uow, invoice_id: UUID
+) -> dict:
+    """Immutable authorized thermal receipt fields from posted invoice snapshots."""
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    row = await finance.get_invoice(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    if row is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    require_object_scope(
+        scopes,
+        department_id=row.get("department_id"),
+        service_id=row.get("service_id"),
+        provider_resource_id=row.get("provider_resource_id"),
+    )
+    if row["status"] not in {"POSTED", "VOIDED"}:
+        raise Conflict(
+            "Print snapshot requires a posted (or voided historical) invoice",
+            code="invoice_not_posted",
+        )
+    lines = await finance.list_lines(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    for ln in lines:
+        require_object_scope(
+            scopes,
+            department_id=ln.get("department_id") or row.get("department_id"),
+            service_id=ln.get("service_id"),
+            provider_resource_id=ln.get("provider_resource_id"),
+        )
+    from sqlalchemy import text as sa_text
+
+    adj_rows = await uow.session.execute(
+        sa_text(
+            """
+            SELECT invoice_line_id, COALESCE(SUM(patient_delta_irr), 0) AS delta
+            FROM financial_adjustments
+            WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
+            GROUP BY invoice_line_id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    adj_by_line = {
+        row_adj["invoice_line_id"]: int(row_adj["delta"])
+        for row_adj in adj_rows.mappings().all()
+    }
+    bal = await finance.invoice_balance(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    from clinic_ecosystem.infrastructure.persistence.patient_display import (
+        SqlPatientDisplayDirectory,
+    )
+
+    names = await SqlPatientDisplayDirectory(uow.session).display_safe_names(
+        tenant_id=principal.claims.tenant_id,
+        patient_ids=[row["beneficiary_patient_id"]],
+    )
+    patient_display = names.get(row["beneficiary_patient_id"]) or "بیمار"
+    # Privacy: never include national ID, phone, bank, or clinical notes.
+    discount_irr = sum(int(ln["discount_amount"] or 0) for ln in lines)
+    paid_irr = int(bal.get("allocated_total") or 0)
+    from sqlalchemy import text
+
+    receipt_source, method_expr, _ = await finance.receipt_method_projection()
+    method_row = await uow.session.execute(
+        text(
+            f"""
+            SELECT {method_expr} AS payment_method
+            FROM receipt_allocations ra
+            JOIN {receipt_source} pr
+              ON pr.tenant_id = ra.tenant_id AND pr.id = ra.receipt_id
+            WHERE ra.tenant_id = :tenant_id AND ra.invoice_id = :invoice_id
+            ORDER BY ra.created_at_utc
+            LIMIT 1
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "invoice_id": invoice_id},
+    )
+    method = method_row.mappings().one_or_none()
+    method_label = None
+    if method:
+        method_label = {"CASH": "نقدی", "POS": "کارتخوان", "MANUAL_CARD_TRANSFER": "کارت‌به‌کارت (ثبت دستی)", "CARD_TO_CARD": "کارت‌به‌کارت", "ONLINE": "آنلاین"}.get(method["payment_method"], "نامشخص")
+
+    # Optional course data requires independent course access, and must not
+    # refer to an unrelated service or an ambiguous choice of active course.
+    course_hint = None
+    next_hint = None
+    active_services = {
+        ln["service_id"]
+        for ln in lines
+        if ln.get("line_status", "ACTIVE") == "ACTIVE" and ln.get("service_id")
+    }
+    course_scopes = []
+    for permission in (perm.COURSES_VIEW, perm.COURSES_MANAGE):
+        if permission in granted:
+            course_scopes.extend(await load_scopes(principal, uow, permission))
+    if len(active_services) == 1:
+        service_id = next(iter(active_services))
+        if SqlPermissionService(session=None).allows(course_scopes, service_id=service_id):
+            course_tbl = await uow.session.execute(
+                text("SELECT to_regclass('public.treatment_courses') IS NOT NULL AS ok")
+            )
+            if course_tbl.mappings().one()["ok"]:
+                course = await uow.session.execute(
+                    text(
+                        """
+                        SELECT completed_session_count, planned_sessions, next_suggested_date_tehran
+                        FROM treatment_courses
+                        WHERE tenant_id = :tenant_id
+                          AND patient_id = :patient_id
+                          AND service_id = :service_id
+                          AND status = 'ACTIVE'
+                        LIMIT 2
+                        """
+                    ),
+                    {
+                        "tenant_id": principal.claims.tenant_id,
+                        "patient_id": row["beneficiary_patient_id"],
+                        "service_id": service_id,
+                    },
+                )
+                candidates = course.mappings().all()
+                if len(candidates) == 1:
+                    crow = candidates[0]
+                    course_hint = (
+                        f"جلسات تکمیل‌شده: {int(crow['completed_session_count'])}"
+                        f" از {int(crow['planned_sessions'])}"
+                    )
+                    if crow["next_suggested_date_tehran"]:
+                        label = _jalali_label_from_civil_date(crow["next_suggested_date_tehran"])
+                        next_hint = f"پیشنهاد مراجعه بعدی: {label}"
+
+    return {
+        "invoice_id": str(row["id"]),
+        "invoice_number": row["invoice_number"] or str(row["id"]),
+        "jalali_date": _jalali_label_from_utc(row.get("posted_at_utc")),
+        "patient_display": patient_display,
+        "lines": [
+            {
+                "description": ln["description_snapshot"],
+                "amount_irr": int(ln["patient_payable_amount"])
+                + int(adj_by_line.get(ln["id"], 0)),
+                "quantity_scaled": int(ln.get("quantity_scaled") or 1),
+            }
+            for ln in lines
+            if ln.get("line_status", "ACTIVE") == "ACTIVE"
+        ],
+        "discount_irr": discount_irr,
+        "total_payable_irr": int(bal.get("patient_payable_total") or 0),
+        "paid_irr": paid_irr,
+        "method_label": method_label,
+        "financial_status": FINANCIAL_STATUS_FA.get(
+            str(bal.get("financial_status") or ""),
+            "وضعیت مالی نامشخص",
+        ),
+        "course_session_hint": course_hint,
+        "next_suggested_hint": next_hint,
+        "synthetic": True,
+        "snapshot_immutable": True,
+    }
+
+
+class PrintJobIn(BaseModel):
+    invoice_id: UUID
+    workstation_id: str = Field(min_length=1, max_length=64)
+    width_mm: Literal[58, 80] = 80
+    job_kind: Literal["RECEIPT", "TEST", "BATCH_ITEM", "REPRINT"] = "RECEIPT"
+    rendered_text: str = Field(min_length=1, max_length=8000)
+    snapshot: dict[str, Any]
+    status: Literal["QUEUED", "SPOOLED", "FAILED", "UNKNOWN", "CANCELLED"] = "SPOOLED"
+    adapter_mode: Literal["simulated", "browser_fallback", "qz_blocked"] = "simulated"
+    hardware_claim: Literal["none", "browser_dialog", "blocked_pending_approval"] = "none"
+    adapter_detail: str = Field(default="", max_length=400)
+    parent_job_id: UUID | None = None
+    batch_id: UUID | None = None
+    auto_intent_key: str | None = Field(default=None, max_length=200)
+    attempt: int = Field(default=1, ge=1, le=20)
+
+
+@router.post("/print-jobs")
+async def record_print_job(principal: Principal, uow: Uow, body: PrintJobIn) -> dict:
+    """Persist print-job identity separate from checkout; never mutates finance."""
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    from clinic_ecosystem.infrastructure.persistence.print_jobs import SqlPrintJobs
+
+    jobs = SqlPrintJobs(uow.session)
+    await jobs.ensure_schema()
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    inv = None
+    if body.job_kind == "TEST":
+        require_object_scope(scopes)
+        if body.parent_job_id is not None:
+            raise ValidationFailed("Test print cannot reference a parent", code="print_parent_invalid")
+    else:
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        require_object_scope(scopes, department_id=inv.get("department_id"),
+                             service_id=inv.get("service_id"),
+                             provider_resource_id=inv.get("provider_resource_id"))
+        if inv["status"] not in {"POSTED", "VOIDED"}:
+            raise Conflict("Print job requires posted invoice", code="invoice_not_posted")
+        for line in await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id):
+            require_object_scope(scopes, department_id=line.get("department_id") or inv.get("department_id"),
+                                 service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+        if body.parent_job_id is not None:
+            parent = await jobs.get_job(tenant_id=principal.claims.tenant_id, job_id=body.parent_job_id)
+            if parent is None or parent["invoice_id"] != body.invoice_id:
+                raise ValidationFailed("Print parent is unrelated to invoice", code="print_parent_invalid")
+    # Reject privacy-sensitive keys if a client tries to stash them in snapshot.
+    banned = ("national_id", "nationalId", "phone", "iban", "card", "cvv", "کد ملی")
+    snap_blob = json.dumps(body.snapshot, ensure_ascii=False)
+    if any(b in snap_blob for b in banned):
+        raise ValidationFailed(
+            "Print snapshot contains disallowed privacy fields",
+            code="print_privacy_blocked",
+        )
+    if body.adapter_mode == "simulated" and body.hardware_claim != "none":
+        raise ValidationFailed(
+            "Simulated adapter cannot claim hardware success",
+            code="false_hardware_claim",
+        )
+    now = datetime.now(timezone.utc)
+    try:
+        job_id = await jobs.insert_job(
+            tenant_id=principal.claims.tenant_id,
+            job_kind=body.job_kind,
+            status=body.status,
+            invoice_id=None if body.job_kind == "TEST" else body.invoice_id,
+            invoice_number=inv["invoice_number"] if inv else "TEST",
+            beneficiary_patient_id=inv["beneficiary_patient_id"] if inv else None,
+            workstation_id=body.workstation_id,
+            width_mm=body.width_mm,
+            batch_id=body.batch_id,
+            parent_job_id=body.parent_job_id,
+            attempt=body.attempt,
+            adapter_mode=body.adapter_mode,
+            hardware_claim=body.hardware_claim,
+            snapshot=body.snapshot,
+            rendered_text=body.rendered_text,
+            adapter_detail=body.adapter_detail
+            or "simulated — no physical hardware claim",
+            user_id=principal.account.id,
+            now=now,
+            auto_intent_key=body.auto_intent_key,
+        )
+    except ValueError as exc:
+        if str(exc) == "auto_print_duplicate":
+            raise Conflict(
+                "Automatic reprint on refresh blocked; use explicit reprint",
+                code="auto_print_duplicate",
+            ) from exc
+        raise
+    await SqlAuditStore(uow.session).append(
+        tenant_id=principal.claims.tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.print_job_recorded",
+        target_type="thermal_print_job",
+        target_id=job_id,
+        details={
+            "invoice_id": str(body.invoice_id),
+            "status": body.status,
+            "job_kind": body.job_kind,
+            "adapter_mode": body.adapter_mode,
+            "hardware_claim": body.hardware_claim,
+        },
+    )
+    await uow.commit()
+    return {
+        "id": str(job_id),
+        "status": body.status,
+        "finance_mutated": False,
+        "hardware_claim": body.hardware_claim,
+    }
+
+
+@router.get("/invoices/{invoice_id}/print-jobs")
+async def list_print_jobs(
+    principal: Principal, uow: Uow, invoice_id: UUID
+) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    from clinic_ecosystem.infrastructure.persistence.print_jobs import SqlPrintJobs
+
+    jobs = SqlPrintJobs(uow.session)
+    await jobs.ensure_schema()
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    inv = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id)
+    if inv is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    require_object_scope(scopes, department_id=inv.get("department_id"),
+                         service_id=inv.get("service_id"), provider_resource_id=inv.get("provider_resource_id"))
+    for line in await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id):
+        require_object_scope(scopes, department_id=line.get("department_id") or inv.get("department_id"),
+                             service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+    rows = await jobs.list_for_invoice(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    return {
+        "items": [
+            {
+                "id": str(r["id"]),
+                "job_kind": r["job_kind"],
+                "status": r["status"],
+                "invoice_number": r["invoice_number"],
+                "workstation_id": r["workstation_id"],
+                "width_mm": r["width_mm"],
+                "batch_id": str(r["batch_id"]) if r["batch_id"] else None,
+                "parent_job_id": str(r["parent_job_id"]) if r["parent_job_id"] else None,
+                "attempt": r["attempt"],
+                "adapter_mode": r["adapter_mode"],
+                "hardware_claim": r["hardware_claim"],
+                "adapter_detail": r["adapter_detail"],
+                "created_at_utc": r["created_at_utc"].isoformat(),
+            }
+            for r in rows
+        ]
+    }
+
+
+async def _require_invoice_mutation_scope(principal, uow, finance, permission, invoice):
+    scopes = await load_scopes(principal, uow, permission)
+    lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=invoice["id"])
+    active = [line for line in lines if line["line_status"] == "ACTIVE"]
+    for line in active or [{}]:
+        require_object_scope(scopes, department_id=line.get("department_id") or invoice["department_id"],
+                             service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+
+
+async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_department=None, *, allow_shared=False):
+    contexts = await finance.booked_charge_context(
+        tenant_id=tenant_id, patient_id=patient_id,
+        appointment_ids=[line.appointment_id for line in lines if line.appointment_id],
+    )
+    for line in lines:
+        if line.appointment_id:
+            context = contexts.get(line.appointment_id)
+            if context is None or context["service_id"] != line.service_id:
+                raise NotFound("Appointment not found for patient and service", code="appointment_not_found")
+    departments = {context["department_id"] for context in contexts.values() if context["department_id"] is not None}
+    if requested_department is not None:
+        departments.add(requested_department)
+    if len(departments) > 1:
+        if not allow_shared or len(contexts) != len(lines) or any(row["department_id"] is None for row in contexts.values()):
+            raise Conflict("Select all booked lines of one reception group", code="invoice_department_mismatch")
+        return None, contexts, True
+    department_id = next(iter(departments), None) or await finance.default_department(tenant_id=tenant_id)
+    return department_id, contexts, False
+
+
+def _require_charge_line_scope(scopes, department_id, line, contexts):
+    context = contexts.get(line.appointment_id, {})
+    practitioners = context.get("practitioners", [])
+    for practitioner in practitioners or [None]:
+        require_object_scope(scopes, department_id=context.get("department_id") or department_id, service_id=line.service_id,
+                             provider_resource_id=practitioner)
+
+
+@router.post("/invoices/draft")
+async def create_draft(
+    principal: Principal,
+    uow: Uow,
+    body: DraftInvoiceIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_INVOICE_DRAFT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        for line in body.lines:
+            if line.line_kind == "SERVICE":
+                if line.service_id is None:
+                    raise ValidationFailed("SERVICE lines require service_id", code="missing_service")
+                if (
+                    line.appointment_id is None
+                    and not (line.charge_without_service_reason or "").strip()
+                ):
+                    raise ValidationFailed(
+                        "SERVICE lines need appointment_id or charge_without_service_reason",
+                        code="missing_service_link",
+                    )
+            else:
+                if line.billable_item_id is None:
+                    raise ValidationFailed("ITEM lines require billable_item_id", code="missing_item")
+            if line.discount_amount > line.unit_price_irr * line.quantity_scaled:
+                raise ValidationFailed("Discount exceeds gross", code="discount_exceeds_gross")
+            if line.discount_amount and perm.FINANCE_DISCOUNT not in granted:
+                raise Forbidden("Discount not authorized", code="permission_denied")
+
+        now = datetime.now(timezone.utc)
+        dept, contexts, _ = await _booked_charge_scope(
+            finance, principal.claims.tenant_id, body.patient_id, body.lines, body.department_id,
+        )
+        draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
+        discount_scopes = await load_scopes(principal, uow, perm.FINANCE_DISCOUNT) if any(
+            line.discount_amount for line in body.lines) else []
+        for line in body.lines:
+            _require_charge_line_scope(draft_scopes, dept, line, contexts)
+            if line.discount_amount:
+                _require_charge_line_scope(discount_scopes, dept, line, contexts)
+        if await finance.has_shared_checkout(tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts)):
+            raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
+        invoice_id = await finance.create_draft_invoice(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=body.patient_id,
+            department_id=dept,
+            reception_group_id=body.reception_group_id,
+            lines=[ln.model_dump() for ln in body.lines],
+            now=now,
+        )
+        audit = SqlAuditStore(uow.session)
+        await audit.append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.invoice_drafted",
+            target_type="invoice",
+            target_id=invoice_id,
+            details={
+                "line_count": len(body.lines),
+                "patient_id": str(body.patient_id),
+                "idempotency_key": key,
+            },
+        )
+        return {"id": str(invoice_id), "status": "DRAFT", "aggregate_version": 1, "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.invoice_draft",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
+    )
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
+
+
+@router.post("/invoices/{invoice_id}/post")
+async def post_invoice(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: PostInvoiceIn
+) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_POST)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    row = await finance.get_invoice(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    if row is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_INVOICE_POST, row)
+    if row["status"] != "DRAFT":
+        raise Conflict("Only DRAFT invoices can be posted", code="invalid_invoice_status")
+    if row["aggregate_version"] != body.expected_version:
+        raise Conflict("Invoice version mismatch", code="version_conflict")
+    now = datetime.now(timezone.utc)
+    number = await finance.post_invoice(
+        tenant_id=principal.claims.tenant_id,
+        invoice_id=invoice_id,
+        user_id=principal.account.id,
+        now=now,
+        expected_version=body.expected_version,
+    )
+    audit = SqlAuditStore(uow.session)
+    await audit.append(
+        tenant_id=principal.claims.tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.invoice_posted",
+        target_type="invoice",
+        target_id=invoice_id,
+        details={"invoice_number": number},
+    )
+    await uow.commit()
+    return {"id": str(invoice_id), "status": "POSTED", "invoice_number": number}
+
+
+async def _credit_invoice_context(principal, uow, invoice_id):
+    finance = SqlFinanceOps(uow.session)
+    tenant = principal.claims.tenant_id
+    grants = await load_granted(principal,uow)
+    require(grants,perm.FINANCE_INVOICE_VIEW)
+    require(grants,perm.FINANCE_RECEIPT_RECORD)
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=invoice_id)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_RECEIPT_RECORD):
+        await _require_invoice_mutation_scope(principal,uow,finance,permission,invoice)
+    if invoice["status"] != "POSTED":
+        raise Conflict("Credit requires a posted invoice", code="invoice_not_posted")
+    read = department_aggregate_scope(await load_scopes(principal,uow,perm.FINANCE_INVOICE_VIEW))
+    allocate = department_aggregate_scope(await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD))
+    departments = allocate if read is None else read if allocate is None else read & allocate
+    if departments == set():
+        raise Forbidden("Credit sources require full department or tenant scope", code="permission_denied")
+    return tenant,invoice["beneficiary_patient_id"],departments
+
+
+@router.get("/invoices/{invoice_id}/credit")
+async def list_invoice_credit(
+    principal: Principal, uow: Uow, invoice_id: UUID, offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    tenant,patient,departments = await _credit_invoice_context(principal,uow,invoice_id)
+    return await invoice_credit_sources(uow.session,tenant=tenant,patient=patient,departments=departments,offset=offset)
+
+
+@router.post("/invoices/{invoice_id}/credit")
+async def allocate_invoice_credit(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: CreditApplicationIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    tenant,patient,departments = await _credit_invoice_context(principal,uow,invoice_id)
+
+    async def record() -> dict:
+        allocation_id = await apply_existing_credit(
+            uow.session,tenant=tenant,invoice=invoice_id,line=body.invoice_line_id,patient=patient,
+            receipt=body.receipt_id,departments=departments,amount=body.amount_irr,
+            actor=principal.account.id,now=datetime.now(timezone.utc),
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="finance.patient_credit_applied",target_type="invoice",target_id=invoice_id,
+            details={"allocation_id":str(allocation_id),"receipt_id":str(body.receipt_id),
+                     "invoice_line_id":str(body.invoice_line_id),"amount_irr":body.amount_irr},
+        )
+        return {"id":str(allocation_id),"invoice_id":str(invoice_id),"amount_irr":body.amount_irr}
+
+    result,replayed = await run_idempotent(
+        uow,tenant_id=tenant,principal_id=principal.claims.principal_id,scope=f"finance.credit:{invoice_id}",
+        key=key,request_payload=body.model_dump(mode="json"),action=record,
+    )
+    return {**result,"replayed":replayed}
+
+
+@router.post("/receipts")
+async def record_receipt(
+    principal: Principal,
+    uow: Uow,
+    body: ReceiptIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
+
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        if inv["status"] != "POSTED":
+            raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
+        scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
+        lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
+        active = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
+        for allocation in body.allocations:
+            if allocation.invoice_line_id not in active:
+                raise ValidationFailed("Invalid invoice line", code="allocation_mismatch")
+        for line in active.values():
+            require_object_scope(
+                scopes, department_id=line.get("department_id") or inv["department_id"],
+                service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"),
+            )
+        alloc_sum = sum(a.amount_irr for a in body.allocations)
+        if alloc_sum != body.amount_irr:
+            raise ValidationFailed(
+                "Allocation sum must equal receipt amount", code="allocation_mismatch"
+            )
+        bal = await finance.invoice_balance(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if body.amount_irr > bal["outstanding"]:
+            raise ValidationFailed(
+                "Receipt exceeds outstanding balance", code="receipt_exceeds_outstanding"
+            )
+        now = datetime.now(timezone.utc)
+        shift = await finance.current_shift(
+            tenant_id=principal.claims.tenant_id, department_id=inv["department_id"],
+        )
+        receipt_id = await finance.record_cash_or_pos_receipt(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=inv["beneficiary_patient_id"],
+            amount_irr=body.amount_irr,
+            payment_method=body.payment_method,
+            department_id=inv["department_id"],
+            shift_id=shift,
+            user_id=principal.account.id,
+            invoice_id=body.invoice_id,
+            allocations=[a.model_dump() for a in body.allocations],
+            now=now,
+        )
+        audit = SqlAuditStore(uow.session)
+        await audit.append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.receipt_recorded",
+            target_type="payment_receipt",
+            target_id=receipt_id,
+            details={
+                "invoice_id": str(body.invoice_id),
+                "amount_irr": body.amount_irr,
+                "payment_method": body.payment_method,
+                "idempotency_key": key,
+            },
+        )
+        return {
+            "id": str(receipt_id),
+            "invoice_id": str(body.invoice_id),
+            "amount_irr": body.amount_irr,
+            "payment_method": body.payment_method,
+            "replayed": False,
+        }
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.receipt",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
+    )
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
+
+
+async def _lock_refund_scope(uow: Uow, tenant: UUID, invoice: UUID, lines: list[UUID], receipts: list[UUID]) -> None:
+    from sqlalchemy import text
+
+    params = {"tenant":tenant,"invoice":invoice,"lines":lines,"receipts":receipts}
+    await uow.session.execute(text("""
+        SELECT a.id FROM appointments a WHERE a.tenant_id=:tenant AND a.id IN (
+          SELECT COALESCE(l.appointment_id,s.appointment_id) FROM invoice_lines l
+          LEFT JOIN service_records s ON s.tenant_id=l.tenant_id AND s.id=l.service_record_id
+          WHERE l.tenant_id=:tenant AND l.invoice_id=:invoice AND l.id=ANY(CAST(:lines AS uuid[]))
+        ) ORDER BY a.id FOR UPDATE
+    """), params)
+    await uow.session.execute(text("""
+        SELECT id FROM invoice_documents WHERE tenant_id=:tenant AND id=:invoice FOR UPDATE
+    """),params)
+    await uow.session.execute(text("""
+        SELECT receipt_id FROM ledger_receipt_guards
+        WHERE tenant_id=:tenant AND receipt_id=ANY(CAST(:receipts AS uuid[]))
+        ORDER BY receipt_id FOR UPDATE
+    """),params)
+
+
+async def _append_refund(principal: Principal, uow: Uow, body: RefundIn, key: str) -> dict:
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    from sqlalchemy import text
+
+    now = datetime.now(timezone.utc)
+    refund_id = new_uuid7()
+    number = f"RF{str(refund_id).replace('-', '')[:30]}"
+    tenant_id = principal.claims.tenant_id
+    receipt = await uow.session.execute(
+        text(
+            """
+            SELECT id, payment_method, instrument_id, verification_evidence_ref
+            FROM payment_receipts
+            WHERE tenant_id = :tenant_id AND id = :receipt_id
+            """
+        ),
+        {
+            "tenant_id": tenant_id,
+            "receipt_id": body.original_receipt_id,
+        },
+    )
+    receipt_row = receipt.mappings().one_or_none()
+    if receipt_row is None:
+        raise NotFound("Original receipt not found", code="receipt_not_found")
+    if receipt_row["payment_method"] not in {"CASH", "POS", "MANUAL_CARD_TRANSFER"}:
+        raise Conflict("External provider refund unsupported", code="refund_method_unsupported")
+    if body.refund_method == "MANUAL_CARD_TRANSFER" and not await finance.receipt_correction_ready():
+        raise Conflict("Manual refund schema unavailable", code="ops_schema_unavailable")
+    apply_row = await uow.session.execute(
+        text(
+            """
+            SELECT ra.id, ra.amount_irr, ra.receipt_id, ra.invoice_id, ra.invoice_line_id,
+                   ra.allocation_kind,
+                   COALESCE((
+                     SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                     WHERE rev.tenant_id = ra.tenant_id AND rev.reverses_allocation_id = ra.id
+                   ), 0) AS reversed_irr,
+                   COALESCE((
+                     SELECT SUM(r.amount_irr) FROM clinic_payment_refunds r
+                     WHERE r.tenant_id = ra.tenant_id AND r.original_allocation_id = ra.id
+                   ), 0) AS refunded_irr
+            FROM receipt_allocations ra
+            WHERE ra.tenant_id = :tenant_id AND ra.id = :alloc_id
+            """
+        ),
+        {"tenant_id": tenant_id, "alloc_id": body.original_allocation_id},
+    )
+    apply = apply_row.mappings().one_or_none()
+    if apply is None or apply["allocation_kind"] != "APPLY":
+        raise NotFound("Original APPLY allocation not found", code="allocation_not_found")
+    if (
+        apply["receipt_id"] != body.original_receipt_id
+        or apply["invoice_id"] != body.invoice_id
+        or apply["invoice_line_id"] != body.invoice_line_id
+    ):
+        raise ValidationFailed(
+            "Refund linkage does not match the APPLY allocation",
+            code="refund_linkage_mismatch",
+        )
+    invoice = await finance.get_invoice(tenant_id=tenant_id, invoice_id=body.invoice_id)
+    if invoice is None or invoice["status"] != "POSTED":
+        raise Conflict("Refund requires a posted invoice", code="invoice_not_posted")
+    line = next((ln for ln in await finance.list_lines(tenant_id=tenant_id, invoice_id=body.invoice_id) if ln["id"] == body.invoice_line_id), None)
+    if line is None:
+        raise NotFound("Invoice line not found")
+    require_object_scope(await load_scopes(principal, uow, perm.FINANCE_REFUND), department_id=line.get("department_id") or invoice.get("department_id"), service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
+    dept = invoice["department_id"]
+    shift = await finance.current_shift(
+        tenant_id=tenant_id, department_id=dept, required=body.refund_method != "MANUAL_CARD_TRANSFER",
+    )
+    remaining = int(apply["amount_irr"]) - int(apply["refunded_irr"])
+    if body.amount_irr > remaining:
+        raise ValidationFailed(
+            "Refund exceeds remaining APPLY balance",
+            code="refund_exceeds_apply",
+            extra={"remaining_irr": remaining},
+        )
+    instrument_id = None
+    evidence = None
+    if body.refund_method == "POS":
+        if receipt_row["payment_method"] != "POS":
+            raise ValidationFailed("POS refund requires original POS receipt", code="missing_pos_instrument")
+        instrument_id = receipt_row["instrument_id"]
+        if instrument_id is None:
+            raise ValidationFailed(
+                "POS refund requires original POS instrument",
+                code="missing_pos_instrument",
+            )
+        evidence = f"pos-refund-evidence-{refund_id}"
+    # Domain errors surface as SQLSTATE from ledger guards (exact codes asserted in deep suite).
+    # Ensure reverse coverage before money-out (append-only; never overwrite APPLY).
+    # After this refund, cumulative reverse must be >= cumulative refunds.
+    target_reversed = int(apply["refunded_irr"]) + body.amount_irr
+    reverse_gap = target_reversed - int(apply["reversed_irr"])
+    try:
+        if reverse_gap > 0:
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO receipt_allocations (
+                      id, tenant_id, receipt_id, invoice_id, invoice_line_id, allocation_kind,
+                      reverses_allocation_id, amount_irr, operator_user_id, correlation_id,
+                      reason_code, occurred_at_utc, created_at_utc
+                    ) VALUES (
+                      :id, :tenant_id, :receipt_id, :invoice_id, :line_id, 'REVERSE',
+                      :alloc_id, :amount, :user_id, :corr, :reason, :now, :now
+                    )
+                    """
+                ),
+                {
+                    "id": new_uuid7(),
+                    "tenant_id": tenant_id,
+                    "receipt_id": body.original_receipt_id,
+                    "invoice_id": body.invoice_id,
+                    "line_id": body.invoice_line_id,
+                    "alloc_id": body.original_allocation_id,
+                    "amount": reverse_gap,
+                    "user_id": principal.account.id,
+                    "corr": new_uuid7(),
+                    "reason": body.reason_code[:64],
+                    "now": now,
+                },
+            )
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO clinic_payment_refunds (
+                  id, tenant_id, refund_number, original_receipt_id, invoice_id,
+                  invoice_line_id, original_allocation_id, amount_irr, currency_code,
+                  refund_method, instrument_id, verification_evidence_ref, reason_code, reason_text,
+                  operator_user_id, actor_type, actor_id, department_id, shift_id,
+                  correlation_id, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :number, :receipt_id, :invoice_id, :line_id, :alloc_id,
+                  :amount, 'IRR', :method, :instrument, :evidence, :reason, :reason_text,
+                  :user_id, 'STAFF_USER', :user_id, :dept, :shift,
+                  :corr, :now, :now
+                )
+                """
+            ),
+            {
+                "id": refund_id,
+                "tenant_id": tenant_id,
+                "number": number,
+                "receipt_id": body.original_receipt_id,
+                "invoice_id": body.invoice_id,
+                "line_id": body.invoice_line_id,
+                "alloc_id": body.original_allocation_id,
+                "amount": body.amount_irr,
+                "method": body.refund_method,
+                "instrument": instrument_id,
+                "evidence": evidence,
+                "reason": body.reason_code,
+                "reason_text": body.reason_text,
+                "user_id": principal.account.id,
+                "dept": dept,
+                "shift": shift,
+                "corr": new_uuid7(),
+                "now": now,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 — map DB guard failures
+        raise Conflict(
+            "Refund rejected by ledger guards",
+            code="refund_rejected",
+            extra={"detail": str(exc.__class__.__name__)},
+        ) from exc
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.refund_recorded",
+        target_type="payment_refund",
+        target_id=refund_id,
+        details={
+            "amount_irr": body.amount_irr,
+            "original_receipt_id": str(body.original_receipt_id),
+            "original_allocation_id": str(body.original_allocation_id),
+            "reverse_gap_irr": max(0, reverse_gap),
+            "idempotency_key": key,
+        },
+    )
+    return {
+        "id": str(refund_id),
+        "refund_number": number,
+        "amount_irr": body.amount_irr,
+        "replayed": False,
+    }
+
+
+@router.post("/refunds")
+async def record_refund(
+    principal: Principal,
+    uow: Uow,
+    body: RefundIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    """Record a money-out refund linked to a verified APPLY allocation.
+
+    ACR-D0.11 requires cumulative refund ≤ reverse ≤ APPLY. This endpoint
+    appends a REVERSE for any shortfall (never mutates the original APPLY),
+    then inserts the refund row. Historical receipt facts stay immutable.
+    """
+    key = validate_key(idempotency_key or body.idempotency_key)
+
+    async def action() -> dict:
+        require(await load_granted(principal,uow),perm.FINANCE_REFUND)
+        await _lock_refund_scope(uow,principal.claims.tenant_id,body.invoice_id,[body.invoice_line_id],[body.original_receipt_id])
+        return await _append_refund(principal,uow,body,key)
+
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.refund",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=action,
+    )
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
+
+
+@router.post("/invoices/{invoice_id}/refund-batch")
+async def refund_batch(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: RefundBatchIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    granted = await load_granted(principal,uow)
+    require(granted,perm.FINANCE_REFUND)
+    require(granted,perm.FINANCE_INVOICE_VIEW)
+    finance = SqlFinanceOps(uow.session)
+    tenant = principal.claims.tenant_id
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant,invoice_id=invoice_id)
+    if invoice is None or invoice["status"]!="POSTED":
+        raise Conflict("Refund requires a posted invoice",code="invoice_not_posted")
+    await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_INVOICE_VIEW,invoice)
+    if not body.reason_code.strip() or (body.reason_code=="OTHER" and not (body.reason_text or "").strip()):
+        raise ValidationFailed("A refund reason is required",code="refund_reason_required")
+    if len({item.original_allocation_id for item in body.items}) != len(body.items):
+        raise ValidationFailed("Select each original allocation once",code="duplicate_refund_allocation")
+
+    async def action() -> dict:
+        await _lock_refund_scope(uow,tenant,invoice_id,[x.invoice_line_id for x in body.items],
+                                [x.original_receipt_id for x in body.items])
+        items = []
+        for item in body.items:
+            result = await _append_refund(principal,uow,RefundIn(
+                invoice_id=invoice_id,refund_method=body.refund_method,reason_code=body.reason_code,
+                reason_text=body.reason_text,**item.model_dump(),
+            ),key)
+            items.append(result)
+        return {"items":items,"amount_irr":sum(x["amount_irr"] for x in items)}
+
+    result,replayed = await run_idempotent(
+        uow,tenant_id=tenant,principal_id=principal.claims.principal_id,scope=f"finance.refund_batch:{invoice_id}",
+        key=key,request_payload=body.model_dump(mode="json"),action=action,
+    )
+    return {**result,"replayed":replayed}
+
+
+@router.post("/receipts/{receipt_id}/correct-method")
+async def correct_receipt_method(
+    receipt_id: UUID, body: ReceiptMethodCorrectionIn, principal: Principal, uow: Uow,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    """Correct classification, never rewrite a payment or imply settlement."""
+    from sqlalchemy import text
+    key = validate_key(idempotency_key)
+    tenant = principal.claims.tenant_id
+    reason = body.reason.strip()
+    if not reason:
+        raise ValidationFailed("Correction reason required", code="correction_reason_required")
+
+    async def action():
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        require(granted, perm.FINANCE_INVOICE_VIEW)
+        finance = SqlFinanceOps(uow.session)
+        if not await finance.receipt_correction_ready():
+            raise Conflict("Correction schema unavailable", code="ops_schema_unavailable")
+        # Serialize cash reclassification with shift closing before taking the receipt lock.
+        await uow.session.execute(text("""
+            SELECT s.id FROM cashier_shifts s JOIN payment_receipts pr
+              ON pr.tenant_id=s.tenant_id AND pr.shift_id=s.id
+            WHERE pr.tenant_id=:t AND pr.id=:r FOR UPDATE OF s
+        """), {"t": tenant, "r": receipt_id})
+        # Serialize correction revisions with the existing receipt lock.
+        lock = await uow.session.execute(text("""
+            SELECT receipt_id FROM ledger_receipt_guards
+            WHERE tenant_id=:t AND receipt_id=:r FOR UPDATE
+        """), {"t":tenant,"r":receipt_id})
+        if lock.first() is None:
+            raise NotFound("Receipt not found", code="receipt_not_found")
+        row = (await uow.session.execute(text("""
+            SELECT payment_method, effective_payment_method, method_revision, amount_irr, actor_type
+            FROM ops_effective_payment_receipts WHERE tenant_id=:t AND id=:r
+        """), {"t":tenant,"r":receipt_id})).mappings().one_or_none()
+        if row is None:
+            raise NotFound("Receipt not found", code="receipt_not_found")
+        if row["actor_type"] != "STAFF_USER" or row["payment_method"] not in {"CASH","POS","MANUAL_CARD_TRANSFER"}:
+            raise Conflict("Externally verified receipt cannot be reclassified", code="payment_method_unsupported")
+        lines = (await uow.session.execute(text("""
+            SELECT DISTINCT COALESCE(il.department_id,inv.department_id) AS department_id, il.service_id
+            FROM receipt_allocations ra JOIN invoice_lines il
+              ON il.tenant_id=ra.tenant_id AND il.invoice_id=ra.invoice_id AND il.id=ra.invoice_line_id
+            JOIN invoice_documents inv ON inv.tenant_id=il.tenant_id AND inv.id=il.invoice_id
+            WHERE ra.tenant_id=:t AND ra.receipt_id=:r
+        """), {"t":tenant,"r":receipt_id})).mappings().all()
+        if not lines:
+            raise Conflict("Receipt has no invoice allocation", code="receipt_allocation_required")
+        for permission in (perm.FINANCE_RECEIPT_RECORD, perm.FINANCE_INVOICE_VIEW):
+            scopes = await load_scopes(principal, uow, permission)
+            for line in lines:
+                # A practitioner mapping is not a resource ID. No inferred provider scope.
+                require_object_scope(scopes, department_id=line["department_id"], service_id=line["service_id"])
+        if int(row["method_revision"]) != body.expected_revision:
+            raise Conflict("Receipt method changed", code="receipt_method_conflict")
+        if row["effective_payment_method"] == body.payment_method:
+            raise ValidationFailed("Method unchanged", code="receipt_method_unchanged")
+        revision = body.expected_revision + 1
+        event_id = new_uuid7()
+        now = datetime.now(timezone.utc)
+        await uow.session.execute(text("""
+            INSERT INTO receipt_method_corrections
+              (id,tenant_id,receipt_id,revision,previous_method,new_method,reason,operator_user_id,occurred_at_utc)
+            VALUES (:id,:t,:r,:v,:previous,:new,:reason,:actor,:now)
+        """), {"id":event_id,"t":tenant,"r":receipt_id,"v":revision,"previous":row["effective_payment_method"],
+                "new":body.payment_method,"reason":reason,"actor":principal.account.id,"now":now})
+        await SqlAuditStore(uow.session).append(tenant_id=tenant, actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id, operation="finance.receipt_method_corrected",
+            target_type="payment_receipt", target_id=receipt_id,
+            details={"previous_method":row["effective_payment_method"],"new_method":body.payment_method,
+                     "revision":revision,"reason":reason,"correction_id":str(event_id)})
+        return {"receipt_id":str(receipt_id),"payment_method":body.payment_method,
+                "original_payment_method":row["payment_method"],"method_revision":revision,
+                "amount_irr":int(row["amount_irr"])}
+    result, replayed = await run_idempotent(uow, tenant_id=tenant,
+        principal_id=principal.claims.principal_id, scope="finance.receipt.correct_method", key=key,
+        request_payload={"receipt_id":str(receipt_id),**body.model_dump(mode="json")},action=action)
+    return {**result,"replayed":replayed}
+
+
+class DiscountIn(BaseModel):
+    invoice_id: UUID
+    invoice_line_id: UUID | None = None
+    discount_scope: Literal["INVOICE", "LINE"]
+    calculation_kind: Literal["FIXED_IRR", "PERCENT_BPS"]
+    requested_value: int = Field(gt=0)
+    reason_code: str = Field(min_length=1, max_length=64)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class AdjustmentIn(BaseModel):
+    invoice_id: UUID
+    invoice_line_id: UUID
+    adjustment_kind: Literal[
+        "POST_PAYMENT_DISCOUNT",
+        "CORRECTION",
+        "WRITE_OFF",
+        "CHARGE_CANCELLATION",
+        "SUBSIDY_CORRECTION",
+        "ROUNDING_CORRECTION",
+    ]
+    patient_delta_irr: int
+    reason_code: str = Field(min_length=1, max_length=64)
+    reason_text: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class DeskCheckoutLineIn(BaseModel):
+    service_id: UUID
+    appointment_id: UUID | None = None
+    description: str | None = Field(default=None, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+    # Client hint only — server catalog price is authoritative.
+    unit_price_irr: int | None = Field(default=None, ge=0)
+    discount_amount: int = Field(default=0, ge=0)
+    discount_percent_bps: int | None = Field(default=None, ge=0, le=10_000)
+    # Required when appointment_id is omitted — never auto-fabricated.
+    charge_without_service_reason: str | None = Field(default=None, max_length=200)
+
+
+class DeskCheckoutIn(BaseModel):
+    patient_id: UUID
+    lines: list[DeskCheckoutLineIn] = Field(min_length=1, max_length=40)
+    post: bool = True
+    payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"] | None = None
+    payment_amount_irr: int | None = Field(default=None, ge=0)
+    accept_unapplied_credit: bool = False
+
+
+@router.post("/discounts")
+async def apply_discount(
+    principal: Principal,
+    uow: Uow,
+    body: DiscountIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
+
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_DISCOUNT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        from sqlalchemy import text
+
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_DISCOUNT,inv)
+        if inv["status"] != "DRAFT":
+            raise Conflict("Discounts only apply to DRAFT invoices", code="invoice_not_draft")
+        if body.discount_scope == "LINE" and body.invoice_line_id is None:
+            raise ValidationFailed("LINE discount requires invoice_line_id", code="missing_line")
+        if body.discount_scope == "INVOICE" and body.invoice_line_id is not None:
+            raise ValidationFailed("INVOICE discount must omit line", code="line_not_allowed")
+        if body.calculation_kind == "PERCENT_BPS" and body.requested_value > 10_000:
+            raise ValidationFailed("Percent bps exceeds 100%", code="discount_bps_invalid")
+
+        now = datetime.now(timezone.utc)
+        lines = await finance.list_lines(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if body.discount_scope == "LINE":
+            target = next((ln for ln in lines if ln["id"] == body.invoice_line_id), None)
+            if target is None:
+                raise NotFound("Invoice line not found", code="line_not_found")
+            gross = int(target["gross_service_amount"])
+            discount = (
+                body.requested_value
+                if body.calculation_kind == "FIXED_IRR"
+                else (gross * body.requested_value) // 10_000
+            )
+            discount = min(discount, gross)
+            payable = gross - discount
+            await uow.session.execute(
+                text(
+                    """
+                    UPDATE invoice_lines
+                    SET discount_amount = :discount, patient_payable_amount = :payable
+                    WHERE tenant_id = :tenant_id AND id = :line_id AND invoice_id = :invoice_id
+                    """
+                ),
+                {
+                    "discount": discount,
+                    "payable": payable,
+                    "tenant_id": principal.claims.tenant_id,
+                    "line_id": body.invoice_line_id,
+                    "invoice_id": body.invoice_id,
+                },
+            )
+        else:
+            active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
+            total_gross = sum(int(ln["gross_service_amount"]) for ln in active)
+            if total_gross <= 0:
+                raise ValidationFailed("No gross to discount", code="empty_invoice")
+            total_discount = (
+                body.requested_value
+                if body.calculation_kind == "FIXED_IRR"
+                else (total_gross * body.requested_value) // 10_000
+            )
+            total_discount = min(total_discount, total_gross)
+            # Exact integer largest-remainder (no floating point).
+            shares: list[list[Any]] = []
+            allocated = 0
+            for ln in active:
+                gross = int(ln["gross_service_amount"])
+                base = (total_discount * gross) // total_gross
+                remainder = (total_discount * gross) % total_gross
+                shares.append([ln, base, remainder])
+                allocated += base
+            rem = total_discount - allocated
+            shares.sort(
+                key=lambda s: (s[2], int(s[0]["gross_service_amount"]), str(s[0]["id"])),
+                reverse=True,
+            )
+            for i in range(rem):
+                shares[i % len(shares)][1] += 1
+            for ln, disc, _rem in shares:
+                payable = int(ln["gross_service_amount"]) - disc
+                await uow.session.execute(
+                    text(
+                        """
+                        UPDATE invoice_lines
+                        SET discount_amount = :discount, patient_payable_amount = :payable
+                        WHERE tenant_id = :tenant_id AND id = :line_id
+                        """
+                    ),
+                    {
+                        "discount": disc,
+                        "payable": payable,
+                        "tenant_id": principal.claims.tenant_id,
+                        "line_id": ln["id"],
+                    },
+                )
+
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO draft_discount_actions (
+                  id, tenant_id, invoice_id, invoice_line_id, discount_scope,
+                  calculation_kind, requested_value, reason_code, operator_user_id,
+                  policy_version, occurred_at_utc, created_at_utc
+                ) VALUES (
+                  :id, :tenant_id, :invoice_id, :line_id, :scope, :kind, :value, :reason,
+                  :user_id, 'disc-v1', :now, :now
+                )
+                """
+            ),
+            {
+                "id": new_uuid7(),
+                "tenant_id": principal.claims.tenant_id,
+                "invoice_id": body.invoice_id,
+                "line_id": body.invoice_line_id,
+                "scope": body.discount_scope,
+                "kind": body.calculation_kind,
+                "value": body.requested_value,
+                "reason": body.reason_code,
+                "user_id": principal.account.id,
+                "now": now,
+            },
+        )
+        await uow.session.execute(
+            text(
+                """
+                UPDATE invoice_documents
+                SET aggregate_version = aggregate_version + 1, updated_at_utc = :now
+                WHERE tenant_id = :tenant_id AND id = :invoice_id AND status = 'DRAFT'
+                """
+            ),
+            {
+                "now": now,
+                "tenant_id": principal.claims.tenant_id,
+                "invoice_id": body.invoice_id,
+            },
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.discount_applied",
+            target_type="invoice",
+            target_id=body.invoice_id,
+            details={"scope": body.discount_scope, "value": body.requested_value},
+        )
+        return {"invoice_id": str(body.invoice_id), "status": "DRAFT", "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.discount",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
+    )
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
+
+
+@router.post("/line-settlement")
+async def settle_invoice_line(
+    principal: Principal, uow: Uow, body: LineSettlementIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    tenant = principal.claims.tenant_id
+
+    async def action() -> dict:
+        granted = await load_granted(principal, uow)
+        permissions = [perm.FINANCE_INVOICE_VIEW]
+        if body.operation == "DISCOUNT":
+            permissions.append(perm.FINANCE_ADJUSTMENT)
+        if body.operation == "REFUND" or body.refund_method is not None or (
+            body.operation == "DISCOUNT" and body.expected.paid_irr > body.expected.payable_irr - body.amount_irr
+        ):
+            permissions.append(perm.FINANCE_REFUND)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        if not await finance.receipt_correction_ready():
+            raise Conflict("Disposable settlement schema unavailable", code="ops_schema_unavailable")
+        invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=body.invoice_id)
+        if invoice is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        lines = await finance.list_lines(tenant_id=tenant, invoice_id=body.invoice_id)
+        line = next((ln for ln in lines if ln["id"] == body.invoice_line_id and ln["line_status"] == "ACTIVE"), None)
+        if line is None:
+            raise NotFound("Invoice line not found", code="invoice_line_not_found")
+        for permission in permissions:
+            require(granted, permission)
+            scopes = await load_scopes(principal, uow, permission)
+            targets = lines if permission == perm.FINANCE_INVOICE_VIEW else [line]
+            for target in targets:
+                require_object_scope(scopes, department_id=target.get("department_id") or invoice.get("department_id"),
+                                     service_id=target.get("service_id"), provider_resource_id=target.get("provider_resource_id"))
+        reasons = {"MANAGER_APPROVED","STAFF_COURTESY","PACKAGE_ADJUST","OTHER"} if body.operation == "DISCOUNT" else {
+            "SERVICE_NOT_RENDERED","DUPLICATE_PAYMENT","PATIENT_WITHDRAWAL","PATIENT_REQUEST","OTHER"}
+        if body.reason_code not in reasons or (body.reason_code == "OTHER" and not body.reason_text.strip()):
+            raise ValidationFailed("Valid reason required", code="settlement_reason_required")
+        result = await SqlLineSettlement(uow.session).execute(
+            tenant_id=tenant, invoice_id=body.invoice_id,line_id=body.invoice_line_id,
+            user_id=principal.account.id,now=datetime.now(timezone.utc),
+            shift_id=await finance.current_shift(tenant_id=tenant, department_id=invoice["department_id"]),
+            operation=body.operation,
+            amount=body.amount_irr,method=body.refund_method,reason_code=body.reason_code,
+            reason_text=body.reason_text.strip() or body.reason_code,expected=body.expected.model_dump(),
+            confirm_money_out=body.confirm_money_out,
+        )
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="finance.line_settlement",target_type="invoice",target_id=body.invoice_id,
+            details={"line_id":str(body.invoice_line_id),"operation":body.operation,
+                     "amount_irr":body.amount_irr,"reason_code":body.reason_code,**result},
+        )
+        return result
+
+    result, replayed = await run_idempotent(uow,tenant_id=tenant,
+        principal_id=principal.claims.principal_id,scope="finance.line_settlement",key=key,
+        request_payload=body.model_dump(mode="json"),action=action)
+    return {**result,"replayed":replayed}
+
+
+@router.post("/adjustments")
+async def create_adjustment(
+    principal: Principal,
+    uow: Uow,
+    body: AdjustmentIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key or body.idempotency_key)
+
+    async def _action() -> dict:
+        granted = await load_granted(principal, uow)
+        require(granted, perm.FINANCE_ADJUSTMENT)
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        from sqlalchemy import text
+
+        inv = await finance.get_invoice(
+            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
+        )
+        if inv is None:
+            raise NotFound("Invoice not found", code="invoice_not_found")
+        await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, inv)
+        if inv["status"] != "POSTED":
+            raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
+        if body.patient_delta_irr == 0:
+            raise ValidationFailed("patient_delta_irr must be non-zero", code="zero_adjustment")
+        if body.adjustment_kind in {
+            "POST_PAYMENT_DISCOUNT",
+            "WRITE_OFF",
+            "CHARGE_CANCELLATION",
+        } and body.patient_delta_irr > 0:
+            raise ValidationFailed(
+                "This adjustment kind requires non-positive patient delta",
+                code="invalid_adjustment_sign",
+            )
+        now = datetime.now(timezone.utc)
+        adj_id = new_uuid7()
+        shift = await finance.current_shift(
+            tenant_id=principal.claims.tenant_id, department_id=inv["department_id"],
+        )
+        try:
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO financial_adjustments (
+                      id, tenant_id, invoice_id, invoice_line_id, adjustment_kind,
+                      patient_delta_irr, reason_code, reason_text, operator_user_id,
+                      actor_type, actor_id, department_id, shift_id, correlation_id,
+                      occurred_at_utc, created_at_utc
+                    ) VALUES (
+                      :id, :tenant_id, :invoice_id, :line_id, :kind, :delta, :reason, :text,
+                      :user_id, 'STAFF_USER', :user_id, :dept, :shift, :corr, :now, :now
+                    )
+                    """
+                ),
+                {
+                    "id": adj_id,
+                    "tenant_id": principal.claims.tenant_id,
+                    "invoice_id": body.invoice_id,
+                    "line_id": body.invoice_line_id,
+                    "kind": body.adjustment_kind,
+                    "delta": body.patient_delta_irr,
+                    "reason": body.reason_code,
+                    "text": body.reason_text,
+                    "user_id": principal.account.id,
+                    "dept": inv["department_id"],
+                    "shift": shift,
+                    "corr": new_uuid7(),
+                    "now": now,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise Conflict(
+                "Adjustment rejected by ledger guards",
+                code="adjustment_rejected",
+                extra={"detail": str(exc.__class__.__name__)},
+            ) from exc
+        await SqlAuditStore(uow.session).append(
+            tenant_id=principal.claims.tenant_id,
+            actor_type="USER_ACCOUNT",
+            actor_id=principal.account.id,
+            operation="finance.adjustment_recorded",
+            target_type="financial_adjustment",
+            target_id=adj_id,
+            details={
+                "kind": body.adjustment_kind,
+                "patient_delta_irr": body.patient_delta_irr,
+                "invoice_id": str(body.invoice_id),
+            },
+        )
+        return {"id": str(adj_id), "invoice_id": str(body.invoice_id), "replayed": False}
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.adjustment",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
+    )
+    out = dict(result)
+    out["replayed"] = replayed
+    return out
+
+
+class AppointmentInvoiceDraftIn(BaseModel):
+    patient_id: UUID
+    expected_price_irr: int = Field(ge=0)
+
+
+async def _standalone_invoice_quote(
+    principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
+) -> dict:
+    grants = await load_granted(principal, uow)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
+        require(grants, permission)
+    tenant = principal.claims.tenant_id
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    rows = await finance.booked_charge_context(
+        tenant_id=tenant, patient_id=patient_id, appointment_ids=[appointment_id],
+    )
+    row = rows.get(appointment_id)
+    if row is None:
+        raise NotFound("Appointment not found", code="appointment_not_found")
+    line = DeskCheckoutLineIn(service_id=row["service_id"], appointment_id=appointment_id)
+    department = row["department_id"] or await finance.default_department(tenant_id=tenant)
+    view_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    _require_charge_line_scope(view_scopes, department, line, rows)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_DRAFT):
+        _require_charge_line_scope(await load_scopes(principal, uow, permission), department, line, rows)
+    # A restricted read cannot establish the absence of a document that spans other scopes.
+    if not SqlPermissionService(uow.session).is_unrestricted(view_scopes):
+        return {"state": "REFER_TO_FINANCE"}
+
+    # Existing invoices must be resolved through the scoped invoice read. Do not return
+    # their identity (or the reason for their absence from that read) from this endpoint.
+    if await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=[appointment_id]):
+        return {"state": "REFER_TO_FINANCE"}
+    if row["status"] == "CANCELLED":
+        return {"state": "CANCELLED"}
+    if row["status"] != "CONFIRMED" or row["scheduled_start_at_utc"] <= datetime.now(timezone.utc):
+        return {"state": "HISTORICAL_PRICE_REQUIRED"}
+    if await finance.in_reception_group(tenant_id=tenant, appointment_id=appointment_id):
+        return {"state": "RECEPTION_GROUP"}
+    service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=row["service_id"])
+    if service is None or not service.is_active or service.default_price_irr is None:
+        return {"state": "TARIFF_UNAVAILABLE"}
+    return {"state": "AVAILABLE", "price_irr": int(service.default_price_irr), "service_id": row["service_id"]}
+
+
+@router.get("/appointments/{appointment_id}/draft-quote")
+async def appointment_draft_quote(
+    principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
+) -> dict:
+    return await _standalone_invoice_quote(principal, uow, appointment_id, patient_id)
+
+
+@router.post("/appointments/{appointment_id}/draft")
+async def draft_appointment_invoice(
+    principal: Principal, uow: Uow, appointment_id: UUID, body: AppointmentInvoiceDraftIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+
+    async def _action() -> dict:
+        quote = await _standalone_invoice_quote(principal, uow, appointment_id, body.patient_id)
+        if quote["state"] != "AVAILABLE":
+            raise Conflict("Appointment cannot be invoiced from this workflow", code="appointment_invoice_unavailable")
+        if quote["price_irr"] != body.expected_price_irr:
+            raise Conflict("Service tariff has changed", code="price_mismatch")
+        # The appointment row remains locked through pricing, draft creation and audit.
+        return await _create_checkout_invoice(
+            principal, uow, DeskCheckoutIn(
+                patient_id=body.patient_id, post=False,
+                lines=[DeskCheckoutLineIn(
+                    service_id=quote["service_id"], appointment_id=appointment_id,
+                    unit_price_irr=body.expected_price_irr,
+                )],
+            ), key,
+        )
+
+    grants = await load_granted(principal, uow)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
+        require(grants, permission)
+    # Replays return the original invoice identifier, so require the current
+    # unrestricted view grant before looking up or returning that response.
+    view_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    if not SqlPermissionService(uow.session).is_unrestricted(view_scopes):
+        raise Forbidden("Appointment invoice cannot be resolved in this scope", code="permission_denied")
+    result, replayed = await run_idempotent(
+        uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
+        scope="finance.appointment_invoice_draft", key=key,
+        request_payload={"appointment_id": str(appointment_id), **body.model_dump(mode="json")}, action=_action,
+    )
+    return {**result, "replayed": replayed}
+
+
+async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: str) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_DRAFT)
+    if body.post:
+        require(granted, perm.FINANCE_INVOICE_POST)
+    if body.payment_method is not None:
+        require(granted, perm.FINANCE_RECEIPT_RECORD)
+        if body.payment_amount_irr is None or body.payment_amount_irr <= 0:
+            raise ValidationFailed(
+                "payment_amount_irr required", code="missing_payment_amount"
+            )
+    has_fixed = any(int(ln.discount_amount or 0) > 0 for ln in body.lines)
+    has_bps = any(ln.discount_percent_bps for ln in body.lines)
+    if has_fixed or has_bps:
+        require(granted, perm.FINANCE_DISCOUNT)
+    if has_fixed and has_bps:
+        raise ValidationFailed(
+            "Cannot combine FIXED_IRR and PERCENT_BPS discounts on one checkout",
+            code="discount_types_combined",
+        )
+
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    catalog = SqlServicesCatalogRepository(uow.session)
+    now = datetime.now(timezone.utc)
+    tenant = principal.claims.tenant_id
+    dept, contexts, shared = await _booked_charge_scope(finance, tenant, body.patient_id, body.lines, allow_shared=True)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
+    receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
+    post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
+    discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
+    group = None
+    if shared:
+        for operation_scopes in (scopes, receipt_scopes, post_scopes, discount_scopes):
+            if operation_scopes is not None:
+                require_object_scope(operation_scopes)
+        group = await finance.require_shared_checkout_group(
+            tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
+        )
+    draft_lines = []
+    for ln in body.lines:
+        svc = await catalog.get_by_id(
+            tenant_id=principal.claims.tenant_id, service_id=ln.service_id
+        )
+        if svc is None or not svc.is_active:
+            raise NotFound("Service not found", code="service_not_found")
+        _require_charge_line_scope(scopes, dept, ln, contexts)
+        for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
+            if required_scopes is not None:
+                _require_charge_line_scope(required_scopes, dept, ln, contexts)
+        server_price = int(svc.default_price_irr)
+        if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
+            raise ValidationFailed(
+                "Client price does not match server tariff",
+                code="price_mismatch",
+                extra={
+                    "service_id": str(ln.service_id),
+                    "server_price_irr": server_price,
+                    "client_price_irr": ln.unit_price_irr,
+                },
+            )
+        if ln.appointment_id is None:
+            reason = (ln.charge_without_service_reason or "").strip()
+            if not reason:
+                raise ValidationFailed(
+                    "SERVICE lines need appointment_id or explicit charge_without_service_reason",
+                    code="missing_charge_authority",
+                    extra={"service_id": str(ln.service_id)},
+                )
+        else:
+            reason = None
+        discount = int(ln.discount_amount or 0)
+        if ln.discount_percent_bps:
+            discount = (server_price * int(ln.discount_percent_bps)) // 10_000
+        if discount > server_price:
+            raise ValidationFailed(
+                "Discount exceeds line gross",
+                code="discount_exceeds_gross",
+                extra={
+                    "service_id": str(ln.service_id),
+                    "gross_irr": server_price,
+                    "discount_irr": discount,
+                },
+            )
+        draft_lines.append(
+            {
+                "line_kind": "SERVICE",
+                "description": svc.service_name[:200],
+                "code": (svc.service_code or str(svc.id)[:8])[:64],
+                "unit_price_irr": server_price,
+                "quantity_scaled": 1,
+                "quantity_scale": 0,
+                "unit_code": "EA",
+                "discount_amount": discount,
+                "service_id": ln.service_id,
+                "appointment_id": ln.appointment_id,
+                "department_id": contexts[ln.appointment_id]["department_id"] if group else dept,
+                "charge_without_service_reason": reason,
+            }
+        )
+    if not shared and await finance.has_shared_checkout(tenant_id=tenant, appointment_ids=list(contexts)):
+        raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
+    if not shared and await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=list(contexts)):
+        raise Conflict("Appointment already has an active invoice", code="appointment_already_invoiced")
+    invoice_id = await finance.create_draft_invoice(
+        tenant_id=principal.claims.tenant_id,
+        patient_id=body.patient_id,
+        department_id=dept,
+        reception_group_id=group,
+        lines=draft_lines,
+        now=now,
+    )
+    invoice_number = None
+    receipt_id = None
+    received_irr = 0
+    applied_irr = 0
+    unapplied_credit_irr = 0
+    if body.post:
+        invoice_number = await finance.post_invoice(
+            tenant_id=principal.claims.tenant_id,
+            invoice_id=invoice_id,
+            user_id=principal.account.id,
+            now=now,
+            expected_version=1,
+        )
+        if body.payment_method and body.payment_amount_irr:
+            lines = await finance.list_lines(
+                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+            )
+            active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
+            if not active:
+                raise Conflict("Posted invoice has no lines", code="empty_invoice")
+            bal = await finance.invoice_balance(
+                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+            )
+            outstanding = int(bal["outstanding"])
+            received_irr = int(body.payment_amount_irr)
+            if received_irr > outstanding and not body.accept_unapplied_credit:
+                raise ValidationFailed(
+                    "Payment exceeds outstanding; set accept_unapplied_credit",
+                    code="payment_exceeds_outstanding",
+                    extra={
+                        "outstanding_irr": outstanding,
+                        "payment_amount_irr": received_irr,
+                    },
+                )
+            applied_irr = min(received_irr, outstanding)
+            unapplied_credit_irr = received_irr - applied_irr
+            if applied_irr <= 0 and received_irr > 0:
+                raise ValidationFailed("Nothing outstanding to pay", code="nothing_due")
+            allocations = []
+            remaining = applied_irr
+            for ln in active:
+                if remaining <= 0:
+                    break
+                slice_amt = min(remaining, int(ln["patient_payable_amount"]))
+                if slice_amt <= 0:
+                    continue
+                allocations.append(
+                    {"invoice_line_id": ln["id"], "amount_irr": slice_amt}
+                )
+                remaining -= slice_amt
+            if applied_irr > 0 and not allocations:
+                raise ValidationFailed("Could not allocate payment", code="alloc_failed")
+            shift = await finance.current_shift(
+                tenant_id=principal.claims.tenant_id, department_id=dept,
+                required=group is not None and body.payment_method in {"CASH", "POS"},
+            )
+            # Receipt records the full amount received; allocations cover applied only.
+            # Unapplied remainder is patient credit (allocations < receipt amount).
+            receipt_id = await finance.record_cash_or_pos_receipt(
+                tenant_id=principal.claims.tenant_id,
+                patient_id=body.patient_id,
+                amount_irr=received_irr,
+                payment_method=body.payment_method,
+                department_id=dept,
+                shift_id=shift,
+                user_id=principal.account.id,
+                invoice_id=invoice_id,
+                allocations=allocations,
+                now=now,
+            )
+
+    await SqlAuditStore(uow.session).append(
+        tenant_id=principal.claims.tenant_id,
+        actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,
+        operation="finance.desk_checkout",
+        target_type="invoice",
+        target_id=invoice_id,
+        details={
+            "posted": body.post,
+            "payment_method": body.payment_method,
+            "line_count": len(body.lines),
+            "reception_group_id": str(group) if group else None,
+            "received_irr": received_irr,
+            "applied_irr": applied_irr,
+            "unapplied_credit_irr": unapplied_credit_irr,
+        },
+    )
+    bal = await finance.invoice_balance(
+        tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
+    )
+    return {
+        "id": str(invoice_id),
+        "invoice_number": invoice_number,
+        "status": "POSTED" if body.post else "DRAFT",
+        "receipt_id": str(receipt_id) if receipt_id else None,
+        "received_irr": received_irr,
+        "applied_irr": applied_irr,
+        "unapplied_credit_irr": unapplied_credit_irr,
+        "replayed": False,
+        **bal,
+    }
+
+
+@router.post("/desk-checkout")
+async def desk_checkout(
+    principal: Principal,
+    uow: Uow,
+    body: DeskCheckoutIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    """Reception one-shot: draft (+ optional discounts) → post → optional CASH/POS pay."""
+    key = validate_key(idempotency_key)
+
+    async def _action() -> dict:
+        return await _create_checkout_invoice(principal, uow, body, key)
+
+    result, replayed = await run_idempotent(
+        uow,
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        scope="finance.desk_checkout",
+        key=key,
+        request_payload=body.model_dump(mode="json"),
+        action=_action,
+    )
+    result = dict(result)
+    result["replayed"] = replayed
+    return result
+
+
+@router.get("/patients/{patient_id}/balance")
+async def patient_balance(principal: Principal, uow: Uow, patient_id: UUID) -> dict:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+    if not SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal,uow,perm.FINANCE_INVOICE_VIEW)
+    ):
+        raise Forbidden("Patient-wide balance requires unrestricted scope", code="permission_denied")
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    from sqlalchemy import text
+
+    outstanding = 0
+    paid = 0
+    offset = 0
+    page_size = 200
+    while True:
+        rows = await finance.list_invoices(
+            tenant_id=principal.claims.tenant_id,
+            patient_id=patient_id,
+            status="POSTED",
+            limit=page_size,
+            offset=offset,
+        )
+        if not rows:
+            break
+        for row in rows:
+            bal = await finance.invoice_balance(
+                tenant_id=principal.claims.tenant_id, invoice_id=row["id"]
+            )
+            outstanding += bal["outstanding"]
+            paid += bal["allocated_total"]
+        if len(rows) < page_size:
+            break
+        offset += page_size
+    posted_count = await finance.count_invoices(
+        tenant_id=principal.claims.tenant_id,
+        patient_id=patient_id,
+        status="POSTED",
+    )
+    # Unapplied patient credit = verified receipts minus net allocations minus refunds.
+    credit = await uow.session.execute(
+        text(
+            """
+            SELECT COALESCE(SUM(pr.amount_irr), 0) AS receipt_total,
+                   COALESCE((
+                     SELECT SUM(
+                       CASE WHEN ra.allocation_kind = 'APPLY' THEN ra.amount_irr
+                            WHEN ra.allocation_kind = 'REVERSE' THEN -ra.amount_irr
+                            ELSE 0 END
+                     )
+                     FROM receipt_allocations ra
+                     JOIN payment_receipts pr2
+                       ON pr2.tenant_id = ra.tenant_id AND pr2.id = ra.receipt_id
+                     WHERE pr2.tenant_id = :tenant_id
+                       AND pr2.credit_beneficiary_patient_id = :patient_id
+                   ), 0) AS allocated_total,
+                   COALESCE((
+                     SELECT SUM(rf.amount_irr)
+                     FROM clinic_payment_refunds rf
+                     JOIN payment_receipts pr3
+                       ON pr3.tenant_id = rf.tenant_id AND pr3.id = rf.original_receipt_id
+                     WHERE pr3.tenant_id = :tenant_id
+                       AND pr3.credit_beneficiary_patient_id = :patient_id
+                   ), 0) AS refunded_total
+            FROM payment_receipts pr
+            WHERE pr.tenant_id = :tenant_id
+              AND pr.credit_beneficiary_patient_id = :patient_id
+            """
+        ),
+        {"tenant_id": principal.claims.tenant_id, "patient_id": patient_id},
+    )
+    crow = credit.mappings().one()
+    patient_credit = max(
+        0,
+        int(crow["receipt_total"]) - int(crow["allocated_total"]) - int(crow["refunded_total"]),
+    )
+    return {
+        "patient_id": str(patient_id),
+        "posted_invoices": posted_count,
+        "outstanding_irr": outstanding,
+        "allocated_irr": paid,
+        "patient_credit_irr": patient_credit,
+    }
+
+
+@router.get("/performance")
+async def performance_report(
+    principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime,
+    dimension: Literal["service", "department", "practitioner"] = "department",
+) -> dict:
+    from clinic_ecosystem.infrastructure.persistence.finance_performance import finance_performance
+
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_SUMMARY)
+    if not SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
+    ):
+        raise Forbidden("Performance report requires unrestricted scope", code="permission_denied")
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or not timedelta(0) < end_at_utc - start_at_utc <= timedelta(days=31)):
+        raise ValidationFailed("Invalid report range", code="invalid_time_range")
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    return await finance_performance(uow.session, finance, tenant=principal.claims.tenant_id,
+        start=start_at_utc, end=end_at_utc, dimension=dimension)
+
+
+class ReceivableDueDateIn(BaseModel):
+    due_date: date | None
+    expected_revision: int = Field(ge=0, strict=True)
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    supporting_reference: str = Field(min_length=1, max_length=160, pattern=r"\S")
+
+
+async def _receivable_invoice(principal, uow, finance, invoice_id, *, lock=False):
+    invoice = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id, lock=lock)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_INVOICE_VIEW, invoice)
+    if invoice["status"] != "POSTED":
+        raise Conflict("Only posted receivables can have an agreed due date", code="receivable_unavailable")
+    return invoice
+
+
+@router.get("/receivables/{invoice_id}/due-dates")
+async def receivable_due_date_history(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
+    from sqlalchemy import text
+
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    await _receivable_invoice(principal, uow, finance, invoice_id)
+    rows = (await uow.session.execute(text("""
+        SELECT revision, due_date, reason, supporting_reference, recorded_at_utc, recorded_by_user_id,
+               p.first_name, p.last_name
+        FROM receivable_due_date_versions r
+        JOIN user_accounts a ON a.tenant_id=r.tenant_id AND a.id=r.recorded_by_user_id
+        JOIN tenant_persons p ON p.tenant_id=a.tenant_id AND p.id=a.person_id
+        WHERE r.tenant_id=:tenant AND r.invoice_id=:invoice ORDER BY revision DESC
+    """), {"tenant": principal.claims.tenant_id, "invoice": invoice_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.post("/receivables/{invoice_id}/due-dates")
+async def append_receivable_due_date(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: ReceivableDueDateIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    from sqlalchemy import text
+
+    require(await load_granted(principal, uow), perm.FINANCE_ADJUSTMENT)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    invoice = await _receivable_invoice(principal, uow, finance, invoice_id)
+    await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, invoice)
+    tenant = principal.claims.tenant_id
+    actor = principal.account.id
+    params = {"tenant": tenant, "invoice": invoice_id}
+
+    async def action() -> dict:
+        invoice = await _receivable_invoice(principal, uow, finance, invoice_id, lock=True)
+        await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, invoice)
+        balance = await finance.invoice_balance(tenant_id=tenant, invoice_id=invoice_id)
+        if balance["outstanding"] <= 0:
+            raise Conflict("The invoice has no remaining receivable", code="receivable_unavailable")
+        current = (await uow.session.execute(text("""
+            SELECT revision, due_date FROM receivable_due_date_versions
+            WHERE tenant_id=:tenant AND invoice_id=:invoice ORDER BY revision DESC LIMIT 1
+        """), params)).mappings().one_or_none()
+        revision = current["revision"] if current else 0
+        if revision != body.expected_revision:
+            raise Conflict("The agreed due date has changed", code="receivable_due_date_stale")
+        if body.due_date == (current["due_date"] if current else None):
+            raise Conflict("The agreed due date is unchanged", code="receivable_due_date_unchanged")
+        revision += 1
+        await uow.session.execute(text("""
+            INSERT INTO receivable_due_date_versions (
+                tenant_id, invoice_id, revision, due_date, reason, supporting_reference, recorded_by_user_id, recorded_at_utc
+            ) VALUES (:tenant,:invoice,:revision,:due,:reason,:reference,:actor,:now)
+        """), {**params, "revision": revision, "due": body.due_date, "reason": body.reason.strip(),
+               "reference": body.supporting_reference.strip(), "actor": actor, "now": datetime.now(timezone.utc)})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=actor, operation="finance.receivable_due_date_recorded",
+            target_type="invoice", target_id=invoice_id, details={"revision": revision},
+        )
+        return {"revision": revision, "due_date": body.due_date.isoformat() if body.due_date else None}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=tenant, principal_id=actor, scope="finance.receivable_due_date",
+        key=validate_key(idempotency_key),
+        request_payload={"invoice_id": str(invoice_id), **body.model_dump(mode="json")}, action=action,
+    )
+    return {**result, "replayed": replayed}
+
+
+@router.get("/receivables")
+async def receivables_report(
+    principal: Principal, uow: Uow, end_at_utc: datetime,
+    department_id: UUID | None = None,
+    min_age_days: Annotated[int, Query(ge=0, le=3650)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    export_all: bool = False,
+) -> dict:
+    scopes = await load_scopes(principal,uow,perm.FINANCE_SUMMARY)
+    departments = department_aggregate_scope(scopes)
+    if departments == set() or (departments is not None and department_id is not None and department_id not in departments):
+        raise Forbidden("Receivables require a complete department or tenant scope", code="permission_denied")
+    if end_at_utc.utcoffset() is None:
+        raise ValidationFailed("Invalid cutoff", code="invalid_time_range")
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    if export_all:
+        limit,offset = 10_000,0
+    result = await finance.posted_receivables(
+        tenant_id=principal.claims.tenant_id,cutoff=end_at_utc,department_ids=departments,
+        department_id=department_id,min_age_days=min_age_days,limit=limit,offset=offset,
+    )
+    if export_all and result["total"]>limit:
+        raise ValidationFailed("Narrow the report before exporting", code="finance_export_range_too_large")
+    return {**result,"has_more":offset+limit<result["total"]}
+
+
+@router.get("/performed-performance")
+async def performed_performance_report(
+    principal: Principal, uow: Uow, start_at_utc: datetime, end_at_utc: datetime,
+    staff_id: UUID | None = None, service_id: UUID | None = None, department_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1,le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0, export_all: bool = False,
+) -> dict:
+    from clinic_ecosystem.infrastructure.persistence.performed_finance import performed_finance
+
+    for permission in (perm.FINANCE_SUMMARY,perm.PRACTITIONER_SHARE_REPORT):
+        if department_aggregate_scope(await load_scopes(principal,uow,permission)) is not None:
+            raise Forbidden("Performed performance requires tenant-wide financial and share scopes",code="permission_denied")
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or not timedelta(0)<end_at_utc-start_at_utc<=timedelta(days=31)):
+        raise ValidationFailed("Invalid performance range",code="invalid_time_range")
+    await _require_ops(SqlFinanceOps(uow.session))
+    if export_all:
+        limit,offset = 10_000,0
+    items = await performed_finance(uow.session,tenant=principal.claims.tenant_id,start=start_at_utc,
+        end=end_at_utc,staff=staff_id,service=service_id,department=department_id,limit=limit,offset=offset)
+    total = items[0]["total"] if items else 0
+    if export_all and total>limit:
+        raise ValidationFailed("Narrow the report before exporting",code="finance_export_range_too_large")
+    for item in items:
+        del item["total"]
+    return {"items":items,"performed_count":total,"has_more":offset+limit<total}
+
+
+@router.get("/summary")
+async def finance_summary(
+    principal: Principal,
+    uow: Uow,
+    start_at_utc: Annotated[datetime, Query()],
+    end_at_utc: Annotated[datetime, Query()],
+) -> dict[str, Any]:
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_SUMMARY)
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    if (start_at_utc.utcoffset() is None or end_at_utc.utcoffset() is None
+            or end_at_utc <= start_at_utc or end_at_utc - start_at_utc > timedelta(days=31)):
+        raise ValidationFailed("Invalid summary range", code="invalid_time_range")
+    scopes = await load_scopes(principal, uow, perm.FINANCE_SUMMARY)
+    departments = department_aggregate_scope(scopes)
+    if departments == set():
+        raise Forbidden("Finance summary requires a complete department or tenant scope", code="permission_denied")
+    return await finance.financial_summary(
+        include_method_breakdown=True,
+        tenant_id=principal.claims.tenant_id,
+        start_at_utc=start_at_utc.astimezone(timezone.utc),
+        end_at_utc=end_at_utc.astimezone(timezone.utc),
+        department_ids=departments,
+    )

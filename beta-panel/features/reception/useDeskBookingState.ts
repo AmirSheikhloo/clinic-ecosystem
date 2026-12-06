@@ -3,6 +3,12 @@
 import { useRef, useState } from "react";
 import { IdempotencyKeyStore, type OverlapConflict } from "@/lib/client";
 
+export type BookedLineLink = {
+  clientLineId: string;
+  serviceId: string;
+  appointmentId: string;
+};
+
 export type BookedSummary = {
   appointmentId: string;
   startIso: string;
@@ -11,6 +17,8 @@ export type BookedSummary = {
   serviceName: string;
   overlapAcknowledged: boolean;
   replayed: boolean;
+  /** Per-service appointment links for multi-line desk checkout. */
+  lines?: BookedLineLink[];
 };
 
 /** Mutable booking-intent state; any change to the intent invalidates cached keys and pending overlap. */
@@ -24,21 +32,26 @@ export function useDeskBookingState() {
     string,
     OverlapConflict[]
   > | null>(null);
-  const [immediateCheckIn, setImmediateCheckIn] = useState(false);
   const [lastBooking, setLastBooking] = useState<BookedSummary | null>(null);
   const keyStore = useRef(new IdempotencyKeyStore());
 
-  function invalidate() {
+  /** Clear pending overlap/idempotency without dropping cashier booking binds. */
+  function clearPendingIntent() {
     setPendingConflicts(null);
     setPendingConflictLineId(null);
     setPendingLineConflicts(null);
-    setLastBooking(null);
     keyStore.current.clear();
+  }
+
+  /** Full invalidation including lastBooking — patient switch / checkout completion. */
+  function invalidate() {
+    clearPendingIntent();
+    setLastBooking(null);
   }
 
   function resetForServiceChange() {
     setSelectedResourceIds([]);
-    invalidate();
+    clearPendingIntent();
   }
 
   function toggleResource(id: string) {
@@ -52,14 +65,12 @@ export function useDeskBookingState() {
 
   function setLocalStart(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(false);
-    invalidate();
+    clearPendingIntent();
   }
 
   function markWalkInNow(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(true);
-    invalidate();
+    clearPendingIntent();
   }
 
   return {
@@ -68,7 +79,6 @@ export function useDeskBookingState() {
     localStart,
     setLocalStart,
     markWalkInNow,
-    immediateCheckIn,
     pendingConflicts,
     setPendingConflicts,
     pendingConflictLineId,

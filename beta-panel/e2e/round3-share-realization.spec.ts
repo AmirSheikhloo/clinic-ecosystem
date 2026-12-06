@@ -1,0 +1,138 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { tehranTodayYmd } from "../lib/tehran";
+import { bff, credsFromEnv, loginAs } from "./ops-helpers";
+
+test("the authorized report and CSV reconcile a performed share and its refund", async ({page}) => {
+  await loginAs(page, credsFromEnv("OWNER"), "owner");
+  const marker = Date.now().toString();
+  const finance = "/api/v1/finance";
+  const call = async (method: string, url: string, body?: unknown, code = 200) => {
+    const result = await bff(page, method, url, {
+      body, headers: method === "POST" ? {"Idempotency-Key": crypto.randomUUID()} : undefined,
+    });
+    expect(result.status, JSON.stringify(result.body)).toBe(code);
+    return result.body;
+  };
+  const mapping = await call("GET", "/api/v1/ops/practitioner-mapping-options");
+  const resource = (mapping?.resources as {id: string; label: string}[])
+    .find(item => item.label === "Synthetic commission acceptance");
+  expect(resource).toBeTruthy();
+  const staff = await call("POST", "/api/v1/staff", {
+    first_name:"سهم آزمایشی", last_name:marker, staff_kind:"DOCTOR",
+  }, 201);
+  const staffId = staff?.staff_profile_id;
+  await call("POST", "/api/v1/ops/practitioner-mappings", {staff_profile_id:staffId, resource_id:resource!.id});
+  await call("PUT", `${finance}/practitioner-shares/staff/${staffId}/rules`, {
+    rule_kind:"FIXED_IRR", rule_value:3_000_000, discount_policy:"CLINIC_FUNDED", expected_version:0,
+  });
+  const patient = await call("POST", "/api/v1/patients", {first_name:"بیمار آزمایشی", last_name:marker,
+    identity_type:"EXCEPTION",identity_exception_reason:"Synthetic share evidence"}, 201);
+  const catalog = await call("GET", "/api/v1/catalog/services");
+  const services = (Array.isArray(catalog) ? catalog : catalog?.items) as {id:string;service_name:string}[];
+  const service = services.find(item=>item.service_name==="No Requirement Service");
+  expect(service).toBeTruthy();
+  const day = new Date(`${tehranTodayYmd()}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate()+9);
+  const ymd = day.toISOString().slice(0,10);
+  const booking = await call("POST", "/api/v1/appointments", {
+    beneficiary_patient_id:patient?.patient_profile_id, service_id:service?.id, resource_ids:[resource!.id],
+    start_at_utc:`${ymd}T22:30:00+03:30`, end_at_utc:`${ymd}T23:00:00+03:30`,
+  });
+  const appointment = `/api/v1/appointments/${booking?.appointment_id}`;
+  const draft = await call("POST", finance+"/invoices/draft", {
+    patient_id:patient?.patient_profile_id, lines:[{
+      appointment_id:booking?.appointment_id, service_id:service?.id, line_kind:"SERVICE",
+      description:"Synthetic performed service", code:"E2E-SHARE", unit_price_irr:10_000_000, discount_amount:2_000_000,
+    }],
+  });
+  const invoice = `${finance}/invoices/${draft?.id}`;
+  await call("POST", invoice+"/post", {expected_version:1});
+  const posted = await call("GET", invoice);
+  const line = (posted?.lines as {id:string}[])[0];
+  await call("POST", finance+"/receipts", {
+    invoice_id:draft?.id, payment_method:"MANUAL_CARD_TRANSFER", amount_irr:8_000_000,
+    allocations:[{invoice_line_id:line.id,amount_irr:8_000_000}],
+  });
+  await page.goto(`/finance/shares?staff=${staffId}`);
+  await expect(page.getByText("سهمی برای فیلترهای انتخابی ثبت نشده است.")).toBeVisible();
+  for (const action of ["complete"]) {
+    const state = await call("GET", appointment);
+    const result = await bff(page,"POST",appointment+"/"+action,{headers:{
+      "If-Match":String(state?.aggregate_version),"Idempotency-Key":crypto.randomUUID(),
+    }});
+    expect(result.status,JSON.stringify(result.body)).toBe(200);
+  }
+  const balance = await call("GET",invoice);
+  const allocation = (balance?.allocations as {id:string;receipt_id:string}[])[0];
+  await call("POST",finance+"/refunds", {
+    invoice_id:draft?.id, invoice_line_id:line.id, original_allocation_id:allocation.id,
+    original_receipt_id:allocation.receipt_id, amount_irr:2_000_000, refund_method:"MANUAL_CARD_TRANSFER",
+    reason_code:"SYNTHETIC",
+  });
+  await page.reload();
+  const row = page.getByRole("row").filter({hasText:marker});
+  await expect(row).toContainText("3,000,000");
+  await expect(row).toContainText("-750,000");
+  await expect(row).toContainText("2,250,000");
+  await page.screenshot({path:test.info().outputPath("round3-recorded-share-and-refund.png")});
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"CSV صفحه"}).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("practitioner-shares-irr.csv");
+  expect(await readFile(await download.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  const rangeWait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"CSV کل بازه",exact:true}).click();
+  const rangeFile = await rangeWait;
+  expect(rangeFile.suggestedFilename()).toBe("practitioner-shares-range-irr.csv");
+  expect(await readFile(await rangeFile.path(),"utf8")).toContain('"3000000","-750000","2250000"');
+  await page.evaluate(()=>{
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {popup.document.documentElement.dataset.printInvoked = "true";};
+      return popup;
+    };
+  });
+  const popupWait = page.waitForEvent("popup");
+  await page.getByRole("button",{name:"چاپ کل بازه",exact:true}).click();
+  const printed = await popupWait;
+  await expect(printed.locator("html")).toHaveAttribute("data-print-invoked","true");
+  await expect(printed.getByRole("heading",{name:"تمام ردیف‌های بازه"})).toBeVisible();
+  const printedCells = printed.getByRole("row").filter({hasText:marker}).getByRole("cell");
+  await expect(printedCells.nth(4)).toHaveAttribute("dir","ltr");
+  expect((await printedCells.allTextContents()).slice(-3)).toEqual(["3000000","-750000","2250000"]);
+  await printed.screenshot({path:test.info().outputPath("round4-share-full-print.png")});
+  await printed.close();
+  await page.getByTestId("share-realizations-toggle").click();
+  const reversal = page.getByTestId("share-realization-event").filter({hasText:"برگشت تخصیص"});
+  await expect(reversal).toContainText("2,250,000");
+  await reversal.getByText("مبنای محاسبه و منبع").click();
+  await expect(reversal).toContainText("قاعدهٔ نسخه 1");
+  await page.screenshot({path:test.info().outputPath("round3-commission-realization-events.png")});
+  await page.goto(`/finance?patient=${patient?.patient_profile_id}`);
+  await page.getByTestId("finance-open-invoice").click();
+  await page.getByTestId("invoice-notes-toggle").click();
+  await page.getByTestId("invoice-note-source").getByRole("button").click();
+  await page.getByRole("option",{name:/^تعدیل سهم درمانگر/}).click();
+  const financialNote = "توضیح مصنوعی برای تعدیل سهم پس از استرداد";
+  await page.getByTestId("invoice-note-body").fill(financialNote);
+  await page.getByRole("checkbox",{name:"نمایش در گزارش مجاز مالی"}).check();
+  await page.getByTestId("invoice-note-save").click();
+  await expect(page.getByTestId("invoice-note-list")).toContainText(financialNote);
+  await page.screenshot({path:test.info().outputPath("round3-invoice-note-share-adjustment.png")});
+  await page.goto("/finance");
+  const performance = page.getByTestId("performed-performance");
+  await performance.getByRole("button",{name:"عملکرد خدمات انجام‌شده",exact:true}).click();
+  const performed = performance.getByTestId("performed-performance-row").filter({hasText:marker});
+  await expect(performed).toContainText("2,250,000");
+  await performed.getByText("ریز مبالغ و اسناد").click();
+  await expect(performed).toContainText("2,000,000");
+  await page.screenshot({path:test.info().outputPath("round4-performed-performance.png")});
+  await performed.getByRole("link",{name:/^سند /}).click();
+  await expect(page.getByTestId("invoice-notes-toggle")).toBeVisible();
+  await page.goto("/finance?report=receivables");
+  const aged = page.getByTestId("finance-receivables");
+  await expect(aged.getByText(/ماندهٔ [0-9]+ صورتحساب/)).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("round4-receivables.png")});
+});

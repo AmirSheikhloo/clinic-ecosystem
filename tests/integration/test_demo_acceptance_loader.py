@@ -1,0 +1,149 @@
+"""Verify the compact preview on the same PostgreSQL 15 schema as the browser stack."""
+
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
+
+import asyncpg
+import pytest
+
+from clinic_ecosystem.infrastructure.demo.acceptance import DAILY_APPOINTMENTS
+from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
+from clinic_ecosystem.infrastructure.demo.crypto_hooks import preview_demo_pii_env
+from clinic_ecosystem.infrastructure.demo.loader import load_demo_dataset
+from clinic_ecosystem.infrastructure.demo.validate import validate_demo_counts
+from tests.integration.alembic_runner import upgrade_tenant_plane_async
+from tests.integration.beta02_seed import seed_beta02_operations
+from tests.integration.docker_probe import DOCKER_AVAILABLE, SKIP_REASON
+from clinic_ecosystem.infrastructure.ops_schema import apply_ops_schema
+
+pytestmark = pytest.mark.integration
+CLOCK = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)  # 13:30 Tehran
+
+
+@pytest.mark.asyncio
+async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkeypatch):
+    if not DOCKER_AVAILABLE:
+        pytest.skip(SKIP_REASON)
+    for key, value in preview_demo_pii_env().items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("CLINIC_ENV", "test")
+    monkeypatch.setenv("CLINIC_OPS_SCHEMA_MODE", "disposable")
+    endpoint = plane_topology.cloud_tenant
+    await upgrade_tenant_plane_async(endpoint.sqlalchemy_async_url())
+    conn = await asyncpg.connect(endpoint.asyncpg_dsn())
+    try:
+        assert 150000 <= int(await conn.fetchval("SHOW server_version_num")) < 160000
+        await conn.execute("SET ROLE db_migrator")
+        await apply_ops_schema(conn, explicit=True)
+        seed = (await seed_beta02_operations(conn)).base
+        tenant = seed.tenant_a_id
+        demo = await load_demo_dataset(
+            conn, tenant_id=tenant, receptionist_person_id=seed.receptionist_person_id,
+            receptionist_account_id=seed.receptionist_account_id, profile="acceptance", now_utc=CLOCK,
+        )
+        await conn.execute("SET ROLE db_migrator")
+        counts = await validate_demo_counts(conn, tenant_id=tenant, profile="acceptance", now_utc=CLOCK)
+        assert counts.ok, counts.failures
+        assert counts.counts["patients"] == 72
+        assert counts.counts["services"] == 24
+        assert await conn.fetchval("SELECT count(*) FROM departments WHERE tenant_id=$1", tenant) == 5
+        assert await conn.fetchval("SELECT count(*) FROM inventory_items WHERE tenant_id=$1", tenant) == 16
+
+        days = await conn.fetch("""
+            SELECT (scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date AS day, count(*)
+            FROM appointments WHERE tenant_id=$1 GROUP BY day ORDER BY day
+        """, tenant)
+        today = CLOCK.date()
+        assert (today - days[0]["day"]).days in (59, 60)
+        assert (days[-1]["day"] - today).days >= 45
+        assert all(r["count"] == DAILY_APPOINTMENTS for r in days)
+        assert all(r["day"].weekday() != 4 for r in days if r["day"] != today)
+        assert sum(r["count"] for r in days) == demo.counts["appointments"]
+        assert not await conn.fetchval("""
+            SELECT COUNT(*) FROM appointments WHERE tenant_id=$1 AND (
+                (scheduled_start_at_utc>$2 AND status IN ('COMPLETED','CHECKED_IN','NO_SHOW'))
+                OR (scheduled_end_at_utc>$2 AND status='COMPLETED')
+                OR (status='NO_SHOW' AND updated_at_utc<scheduled_end_at_utc)
+                OR created_at_utc>$2 OR updated_at_utc>$2
+            )
+        """, tenant, CLOCK)
+        assert not await conn.fetchval("""
+            SELECT COUNT(*) FROM appointment_resource_allocations a
+            JOIN appointment_resource_allocations b
+              ON a.tenant_id=b.tenant_id AND a.resource_id=b.resource_id AND a.id<b.id
+             AND a.time_slot && b.time_slot
+            WHERE a.tenant_id=$1
+        """, tenant)
+        assert not await conn.fetchval("""
+            SELECT COUNT(*) FROM appointments a JOIN service_resource_requirements q
+              ON q.tenant_id=a.tenant_id AND q.service_id=a.service_id
+            WHERE a.tenant_id=$1 AND NOT EXISTS (
+                SELECT 1 FROM appointment_resource_allocations al JOIN bookable_resources r
+                  ON r.tenant_id=al.tenant_id AND r.id=al.resource_id
+                WHERE al.tenant_id=a.tenant_id AND al.appointment_id=a.id AND r.resource_type=q.required_resource_type
+            )
+        """, tenant)
+        shares = await conn.fetch("""
+            SELECT l.patient_payable_amount, max(e.position) AS last_position,
+                   (array_agg(e.cumulative_irr ORDER BY e.position DESC))[1] AS paid
+            FROM revenue_share_realization_events e
+            JOIN invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
+            WHERE e.tenant_id=$1 GROUP BY l.id ORDER BY paid
+        """, tenant)
+        assert [r["paid"] for r in shares] == [0, 42500, 80000, 85000, 87500, 90000]
+        refunds = await conn.fetch("""
+            SELECT r.amount_irr, a.amount_irr AS received, d.gross_service_amount,
+                   COALESCE((SELECT SUM(rev.amount_irr) FROM receipt_allocations rev
+                             WHERE rev.reverses_allocation_id=a.id),0) AS reversed
+            FROM clinic_payment_refunds r
+            JOIN receipt_allocations a ON a.tenant_id=r.tenant_id AND a.id=r.original_allocation_id
+            JOIN invoice_lines d ON d.tenant_id=r.tenant_id AND d.id=r.invoice_line_id
+            WHERE r.tenant_id=$1 ORDER BY r.amount_irr
+        """, tenant)
+        partial = next(r for r in refunds if r["amount_irr"] == 57_000)
+        assert tuple(partial) == (57_000, 750_000, 750_000, 750_000)
+        assert partial["received"] - partial["amount_irr"] == 693_000
+        assert partial["reversed"] - partial["amount_irr"] == 693_000
+        assert len(refunds) == 3 and refunds[-1]["amount_irr"] == refunds[-1]["received"]
+        assert await conn.fetchval("""
+            SELECT COUNT(*) FROM treatment_course_sessions WHERE tenant_id=$1 AND status='COMPLETED'
+        """, tenant) == 2
+        assert await conn.fetchval("""
+            SELECT COUNT(*) FROM current_treatment_course_team WHERE tenant_id=$1 AND is_active
+        """, tenant) == 2
+        guide = render_scenario_index(demo.manifest)
+        assert "1405/09/12" in guide and "87,500" in guide and "desk.multi" in guide
+        assert "FIN-07" in guide and "COURSE-NEXT" in guide
+        note_case = next(case for case in demo.manifest["acceptance_cases"] if case["id"] == "NOTE-OPS")
+        note_appointment = UUID(parse_qs(urlsplit(note_case["target"]).query)["open"][0])
+        assert await conn.fetchval("""
+            SELECT n.body FROM appointment_operational_notes n
+            WHERE n.tenant_id=$1 AND n.appointment_id=$2 AND n.retracts_note_id IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM appointment_operational_notes r
+                WHERE r.tenant_id=n.tenant_id AND r.appointment_id=n.appointment_id AND r.retracts_note_id=n.id
+            )
+        """, tenant, note_appointment) == "پیش از مراجعه برای تأیید ساعت تماس بگیرید."
+        assert "Clinic123!" not in guide
+        assert demo.counts["ops"]["today_appointment_linked_invoices"] == 7
+        assert await conn.fetchval("""
+            SELECT count(*) FROM appointment_waitlist_entries WHERE tenant_id=$1 AND
+                preferred_resource_id IS NOT NULL AND preferred_end_utc > preferred_start_utc
+        """, tenant) == 6
+        assert await conn.fetchval("""
+            SELECT sum(m.quantity_delta) FROM stock_movements m JOIN inventory_lots l
+              ON m.tenant_id=l.tenant_id AND m.item_id=l.item_id AND m.lot_id=l.id
+            JOIN inventory_items i ON i.tenant_id=l.tenant_id AND i.id=l.item_id
+            WHERE m.tenant_id=$1 AND i.item_name='ژل رسانای فیزیوتراپی'
+              AND l.lot_status='AVAILABLE'
+        """, tenant) == 800
+        assert await conn.fetchval("""
+            SELECT variance_irr FROM cashier_shifts WHERE tenant_id=$1 AND shift_label='صندوق پایان هفته'
+        """, tenant) == -5000
+        early = await validate_demo_counts(
+            conn, tenant_id=tenant, profile="acceptance", now_utc=CLOCK - timedelta(hours=10),
+        )
+        assert early.ok, early.failures
+    finally:
+        await conn.close()

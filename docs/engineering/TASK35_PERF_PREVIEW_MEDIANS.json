@@ -1,0 +1,87 @@
+{
+  "base": "http://127.0.0.1:50310",
+  "login": {
+    "ms": 266,
+    "requests": [
+      "POST /api/auth/logout",
+      "GET /api/auth/csrf",
+      "POST /api/auth/login",
+      "GET /api/auth/me",
+      "GET /api/v1/notifications",
+      "GET /api/v1/notifications",
+      "GET /api/v1/dashboard/summary",
+      "GET /api/v1/catalog/services",
+      "GET /api/v1/dashboard/day"
+    ]
+  },
+  "pages": [
+    {
+      "page": "/dashboard",
+      "medianMsToMarker": 43,
+      "requestsPerVisit": 0,
+      "requests": []
+    },
+    {
+      "page": "/desk",
+      "medianMsToMarker": 99,
+      "requestsPerVisit": 3,
+      "requests": [
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources",
+        "GET /api/v1/ops/billable-items"
+      ]
+    },
+    {
+      "page": "/appointments",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 3,
+      "requests": [
+        "GET /api/v1/appointments/management",
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources"
+      ]
+    },
+    {
+      "page": "/patients",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/patients/directory"
+      ]
+    },
+    {
+      "page": "/catalog",
+      "medianMsToMarker": 45,
+      "requestsPerVisit": 2,
+      "requests": [
+        "GET /api/catalog/services",
+        "GET /api/catalog/resources"
+      ]
+    },
+    {
+      "page": "/staff",
+      "medianMsToMarker": 49,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/staff"
+      ]
+    },
+    {
+      "page": "/access",
+      "medianMsToMarker": 47,
+      "requestsPerVisit": 2,
+      "requests": [
+        "GET /api/v1/access/accounts",
+        "GET /api/v1/access/roles"
+      ]
+    },
+    {
+      "page": "/audit",
+      "medianMsToMarker": 49,
+      "requestsPerVisit": 1,
+      "requests": [
+        "GET /api/v1/audit/entries"
+      ]
+    }
+  ]
+}

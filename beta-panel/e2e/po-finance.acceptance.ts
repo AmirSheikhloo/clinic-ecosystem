@@ -1,0 +1,382 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { bff, credsFromEnv, loginAs, receptionistCreds } from "./ops-helpers";
+
+async function seededAppointment(id: string) {
+  const file = path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "demo_dataset_manifest.json");
+  const {acceptance_cases}: {acceptance_cases:{id:string; target:string}[]} = JSON.parse(await readFile(file,"utf8"));
+  const entry = acceptance_cases.find(row => row.id === id);
+  if (!entry?.target) throw new Error(`Fixture ${id} is missing`);
+  const url = new URL(entry.target, "http://localhost");
+  const appointment = url.searchParams.get("open");
+  if (!appointment) throw new Error(`Fixture ${id} has no appointment`);
+  const day = url.searchParams.get("date");
+  url.searchParams.delete("open");
+  return { appointment, day, list: url.pathname + url.search };
+}
+
+async function openFinancialDrawer(page: Page, id: string) {
+  const entry = await seededAppointment(id);
+  await page.goto(entry.list);
+  const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  await row.getByTestId("list-open-finance").click();
+  return page.getByTestId("appointment-finance-drawer");
+}
+
+test("actual 750,000 IRR receipt reconciles through dashboard, invoice and drawer", async ({ page }, info) => {
+  await loginAs(page,receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const day = entry.day;
+  const start = new Date(`${day}T00:00:00+03:30`);
+  const end = new Date(start.getTime()+86_400_000);
+  const params = new URLSearchParams({start_at_utc:start.toISOString(), end_at_utc:end.toISOString(), financial_status:"REFUND_PENDING"});
+  const dashboard = await bff(page,"GET",`/api/v1/dashboard/day?${params}`);
+  expect(dashboard.status).toBe(200);
+  expect(dashboard.body?.items).toEqual([
+    expect.objectContaining({appointment_id:entry.appointment, financial_status_code:"REFUND_PENDING", outstanding_irr:750_000}),
+  ]);
+  const list = await bff(page,"GET",`/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
+  const invoice = (list.body?.items as {id:string}[])[0];
+  const detail = await bff(page,"GET",`/api/v1/finance/invoices/${invoice.id}`);
+  expect(detail.body).toMatchObject({
+    received_attributed_total:750_000, refunded_total:57_000, allocated_total:0,
+    outstanding:750_000, pending_refund_irr:693_000, financial_status:"REFUND_PENDING",
+  });
+  const drawer = await openFinancialDrawer(page,"FIN-12");
+  for (const [label, amount] of Object.entries({
+    refunded:"5,700", outstanding:"75,000", pending:"69,300",
+  })) {
+    await expect(drawer.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
+  }
+  const accounting = drawer.getByTestId("finance-drawer-accounting");
+  await expect(accounting).not.toHaveAttribute("open", "");
+  for (const [label, amount] of Object.entries({ received:"75,000", "net-received":"69,300", allocated:"0" })) {
+    await expect(accounting.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
+  }
+  await expect(drawer.getByTestId("finance-drawer-refund")).toHaveText("ثبت بازپرداخت باقی‌مانده");
+  await drawer.getByTestId("finance-drawer-pending").scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("after-refund-reconciliation.png")});
+  await accounting.locator("summary").click();
+  await expect(accounting.getByTestId("finance-drawer-net-received")).toBeVisible();
+  await page.screenshot({path:info.outputPath("advanced-accounting.png")});
+  await expect(drawer.getByTestId("finance-timeline-amount").filter({hasText:"-5,700"})).toBeVisible();
+  await drawer.getByTestId("finance-drawer-payments").scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("transaction-timeline.png")});
+});
+
+test("refund presentation distinguishes full, partial and a no-charge service", async ({ page }, info) => {
+  await loginAs(page,receptionistCreds());
+  for (const [id,label,shot] of [
+    ["FIN-07","بازپرداخت جزئی","partial-refund"],
+    ["FIN-03","پرداخت‌شده","paid"],
+    ["FIN-01","پرداخت ناقص","partially-paid"],
+    ["FIN-13","بازپرداخت کامل","full-refund"],
+    ["FIN-14","بدون هزینه","no-charge"],
+  ]) {
+    const drawer = await openFinancialDrawer(page,id);
+    await expect(drawer.getByTestId("finance-drawer-status")).toHaveText(label);
+    if (id === "FIN-13") {
+      await expect(drawer.getByTestId("finance-drawer-pending")).toHaveText("0 تومان");
+      await expect(drawer.getByTestId("finance-drawer-net-received")).toHaveText("0 تومان");
+    }
+    if (id === "FIN-14") await expect(drawer.getByTestId("finance-drawer-payments")).toHaveCount(0);
+    await drawer.getByTestId("finance-drawer-status").scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath(`${shot}.png`)});
+  }
+});
+
+test.describe("financial warning input modes", () => {
+  test.use({hasTouch:true});
+  test("the warning is separate from quick actions and works with hover, focus and touch", async ({page},info) => {
+    await loginAs(page,receptionistCreds());
+    const entry = await seededAppointment("FIN-12");
+    await page.goto("/dashboard");
+    const schedule = page.getByTestId("today-schedule");
+    await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+    await page.getByRole("option", {name:"50",exact:true}).click({ timeout: 8000 });
+    const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+    const warning = row.getByTestId("finance-review-warn");
+    const quick = row.getByTestId("dashboard-open-finance");
+    const tip = page.getByTestId("finance-review-tooltip");
+    await warning.scrollIntoViewIfNeeded();
+    await warning.hover();
+    await expect(tip).toContainText("هم ماندهٔ صورتحساب");
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await quick.focus();
+    await page.keyboard.press("Tab");
+    await expect(warning).toBeFocused();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await warning.tap();
+    await expect(tip).toBeVisible();
+    await expect(quick).toHaveAttribute("aria-expanded","false");
+    await page.screenshot({path:info.outputPath("financial-warning.png")});
+    await page.keyboard.press("Escape");
+    await quick.click();
+    await expect(page.getByTestId("finance-status-panel")).toBeVisible();
+  });
+});
+
+test("completed and cancelled rows use one icon and keep details reachable", async ({page},info) => {
+  await loginAs(page,receptionistCreds());
+  const entry = await seededAppointment("FIN-07");
+  await page.goto(entry.list);
+  for (const status of ["completed","cancelled"]) {
+    const statusLocator = page.locator(`[data-presentation="${status}"]`);
+    const row = page.getByTestId("appointment-row").filter({has:statusLocator}).first();
+    await expect(row.getByTestId("ops-status-badge").locator("svg")).toHaveCount(1);
+    await row.getByTestId("appointment-open").click();
+    const drawer = page.getByTestId("appointment-dialog");
+    await expect(drawer.getByTestId("appointment-status").getByTestId("ops-status-badge"))
+      .toHaveAttribute("data-presentation", status);
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+  }
+  await page.locator('[data-presentation="cancelled"]').first().scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath("terminal-statuses.png")});
+});
+
+test.describe("compact UNKNOWN finance badge", () => {
+  test.use({ hasTouch: true });
+  test("shows one warning inside the badge and keeps the financial workflow accessible", async ({ page }, info) => {
+    await loginAs(page, receptionistCreds());
+    const entry = await seededAppointment("FIN-UNKNOWN");
+    await page.goto(entry.list);
+    const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+    const cell = row.getByTestId("finance-status-cell");
+    const badge = cell.locator(".ds-finance-status-label");
+    const warning = badge.getByTestId("finance-review-warn");
+    const quick = row.getByTestId("list-open-finance");
+    const tip = page.getByTestId("finance-review-tooltip");
+    await expect(row.getByTestId("finance-review-warn")).toHaveCount(1);
+    await expect(badge.locator("svg")).toHaveCount(1);
+    await expect(badge).toHaveCSS("white-space", "nowrap");
+    expect(await badge.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await badge.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(34);
+    await warning.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("unknown-badge.png") });
+    await badge.screenshot({ path: info.outputPath("unknown-badge-close-up.png") });
+
+    await warning.hover();
+    await expect(tip).toContainText("ردیف مالی فعالی برای این نوبت یافت نشد.");
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    await warning.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(warning).toBeFocused();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await warning.tap();
+    await expect(tip).toBeVisible();
+    await page.screenshot({ path: info.outputPath("unknown-badge-explanation.png") });
+    await page.keyboard.press("Escape");
+    await quick.click();
+    const drawer = page.getByTestId("appointment-finance-drawer");
+    await expect(drawer.getByTestId("finance-drawer-empty")).toContainText("ردیف معتبر");
+    await expect(drawer.getByTestId("finance-drawer-refund")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    const columns = row.getByRole("cell");
+    for (const column of [columns.nth(2), columns.nth(3)]) {
+      expect((await column.boundingBox())!.width).toBeGreaterThan(112);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  });
+});
+
+
+test("a missing draft is resolved once for a future appointment, while historical prices stay protected", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const historical = await openFinancialDrawer(page, "FIN-UNKNOWN");
+  await expect(historical.getByText("مبلغ مورد توافق", { exact: false })).toBeVisible();
+  await expect(historical.getByTestId("finance-drawer-create-draft")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("historical-missing-invoice.png") });
+
+  const entry = await seededAppointment("FIN-FUTURE-DRAFT");
+  const drawer = await openFinancialDrawer(page, "FIN-FUTURE-DRAFT");
+  const create = drawer.getByTestId("finance-drawer-create-draft");
+  await expect(create).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("future-invoice-quote.png") });
+  const creation = page.waitForResponse((response) => response.url().endsWith(`/finance/appointments/${entry.appointment}/draft`));
+  await create.click();
+  const created = await creation;
+  expect(created.ok()).toBe(true);
+  const invoice = await created.json() as { id: string };
+  const draftHeaders = await created.request().allHeaders();
+  const draftBody = created.request().postDataJSON();
+  const path = `/api/v1/finance/appointments/${entry.appointment}/draft`;
+  const replay = await bff(page, "POST", path, { body: draftBody, headers: { "idempotency-key": draftHeaders["idempotency-key"] } });
+  expect(replay.body).toMatchObject({ id: invoice.id, replayed: true });
+  const duplicate = await bff(page, "POST", path, { body: draftBody, headers: { "idempotency-key": "duplicate-draft-" + entry.appointment } });
+  expect(duplicate.status).toBe(409);
+
+  await expect(drawer.getByTestId("finance-drawer-pay-card-transfer")).toHaveCount(0);
+  await drawer.getByTestId("finance-drawer-post").click();
+  const payment = drawer.getByTestId("finance-drawer-pay-card-transfer");
+  await expect(payment).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("future-invoice-posted.png") });
+  await payment.click();
+  await expect(drawer.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
+  await expect(drawer.getByTestId("finance-drawer-outstanding")).toHaveText("0 تومان");
+  await expect(drawer.getByTestId("toast-item").filter({ hasText: "ثبت شد" }).last()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("finance-drawer-payment-toast.png") });
+  const read = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
+  expect(read.body?.items).toEqual([expect.objectContaining({ id: invoice.id, status: "POSTED", outstanding: 0 })]);
+});
+
+test("linked financial facts open for review while exceptional appointment correction stays blocked", async ({ page }) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const entry = await seededAppointment("COR-01");
+  await page.goto(`${entry.list}&open=${entry.appointment}`);
+  const details = page.getByTestId("appointment-dialog");
+  await details.getByTestId("appointment-correct-status").click();
+  await page.getByTestId("appointment-correct-target").getByRole("button").click();
+  await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
+  await page.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
+  await expect(page.getByTestId("appointment-correct-submit")).toBeDisabled();
+  await page.getByTestId("correction-review-finance").click();
+  const finance = page.getByTestId("appointment-finance-drawer");
+  await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
+  await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
+});
+
+test("the financial menu offers only ledger-backed refund sources", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  await page.goto("/dashboard");
+  const schedule = page.getByTestId("today-schedule");
+  await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", { name: "50", exact: true }).click();
+  for (const [id, refundable] of [["FIN-12", true], ["FIN-13", false]] as const) {
+    const entry = await seededAppointment(id);
+    const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+    await row.getByTestId("dashboard-open-finance").click();
+    const popover = page.getByTestId("finance-status-panel");
+    await expect(popover.getByTestId("finance-quick-MORE")).toBeVisible();
+    await expect(popover.getByTestId("finance-quick-REFUND")).toHaveCount(refundable ? 1 : 0);
+    await expect(popover.getByTestId("finance-quick-CASH")).toHaveCount(0);
+    if (refundable) {
+      await page.screenshot({ path: info.outputPath("eligible-refund-menu.png") });
+      await popover.getByTestId("finance-quick-REFUND").click();
+      const drawer = page.getByTestId("appointment-finance-drawer");
+      await expect(drawer.getByTestId("finance-drawer-op")).toBeVisible();
+      await expect(drawer.getByTestId("finance-drawer-refund-all")).toContainText("69,300");
+    }
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("the full invoice opens from the drawer with an exact copyable reference", async ({ page, context }, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await loginAs(page, receptionistCreds());
+  const drawer = await openFinancialDrawer(page, "FIN-12");
+  await drawer.getByTestId("finance-drawer-full-invoice").click();
+  const detail = page.getByTestId("finance-invoice-detail");
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole("heading", { name: "جزئیات صورتحساب" })).toBeFocused();
+  const invoiceId = new URL(page.url()).searchParams.get("invoice");
+  const data = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
+  expect(data.status).toBe(200);
+  const exact = data.body?.invoice_number || invoiceId;
+  await expect(detail.getByTestId("invoice-reference")).toHaveText(String(exact));
+  await detail.getByRole("button", { name: "کپی شناسه" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(exact);
+  await expect(detail.getByText("مبلغ تسویه‌شدهٔ صورتحساب")).toBeVisible();
+  await expect(detail.getByText("خالص وجه پس از بازپرداخت")).toBeVisible();
+  await detail.screenshot({ path: info.outputPath("full-invoice-accounting.png") });
+});
+
+
+test("returning from the full invoice restores list search, page size, scroll and row focus", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const record = await bff(page, "GET", `/api/v1/appointments/${entry.appointment}`);
+  const searchName = String(record.body?.patient_last_name);
+  expect(searchName).not.toBe("undefined");
+  await page.setViewportSize({width: 1280, height: 560});
+  await page.goto(entry.list);
+  await page.getByTestId("list-limit").selectOption("25");
+  const search = page.getByTestId("list-search");
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith("/appointments/management") && url.searchParams.get("q") === searchName
+      && url.searchParams.get("limit") === "25" && response.ok();
+  });
+  await search.fill(searchName);
+  const matching = await (await filtered).json();
+  expect(matching.total).toBeGreaterThan(0);
+  expect(matching.total).toBeLessThan(25);
+  await expect(page.getByTestId("appointment-row")).toHaveCount(matching.total);
+  const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("list-open-finance");
+  await opener.scrollIntoViewIfNeeded();
+  await opener.click();
+  const scroll = await page.evaluate(() => window.scrollY);
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", {name: "بازگشت به نمای قبلی"}).click();
+  await expect(search).toHaveValue(searchName);
+  await expect(page.getByTestId("list-limit")).toHaveValue("25");
+  await expect(opener).toBeFocused();
+  await expect.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scroll)).toBeLessThan(2);
+});
+
+test("returning from the full invoice restores dashboard filters and selection", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const record = await bff(page, "GET", `/api/v1/appointments/${entry.appointment}`);
+  const name = String(record.body?.patient_last_name);
+  await page.goto("/dashboard#dash-today");
+  await page.getByTestId("filter-toggle").click();
+  const schedule = page.getByTestId("today-schedule");
+  const size = schedule.getByTestId("dashboard-day-page-size-select").getByRole("button");
+  await size.click();
+  await page.getByRole("option", { name: "20", exact: true }).click();
+  const search = page.getByTestId("dashboard-day-search");
+  await search.fill(name);
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("dashboard-open-finance");
+  await expect(schedule.getByTestId("pagination-footer").getByRole("navigation")).toHaveAttribute("aria-busy", "false");
+  await opener.click();
+  await page.getByTestId("finance-quick-MORE").click();
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(search).toHaveValue(name);
+  await expect(size).toHaveText("20");
+  await expect(page.getByTestId("filter-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(opener).toBeFocused();
+});
+
+test("returning from the invoice preserves a dashboard page after the first", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const start = new Date(`${entry.day}T00:00:00+03:30`);
+  const end = new Date(start.getTime() + 86_400_000);
+  const params = new URLSearchParams({ start_at_utc: start.toISOString(), end_at_utc: end.toISOString(), limit: "50" });
+  const result = await bff(page, "GET", `/api/v1/dashboard/day?${params}`);
+  expect(result.status).toBe(200);
+  const rows = result.body?.items as { appointment_id: string }[];
+  const pageNumber = Math.floor(rows.findIndex(item => item.appointment_id === entry.appointment) / 5) + 1;
+  expect(pageNumber).toBeGreaterThan(1);
+
+  await page.goto("/dashboard#dash-today");
+  const footer = page.getByTestId("pagination-footer");
+  await footer.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", { name: "5", exact: true }).click();
+  const active = footer.locator('button[aria-current="page"]');
+  for (let counter = 1; counter < pageNumber; counter++) {
+    await expect(active).toHaveText(String(counter));
+    await footer.getByTestId("pagination-next").click();
+  }
+  await expect(active).toHaveText(String(pageNumber));
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("dashboard-open-finance");
+  await opener.click();
+  await page.getByTestId("finance-quick-MORE").click();
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(active).toHaveText(String(pageNumber));
+  await expect(opener).toBeFocused();
+});
