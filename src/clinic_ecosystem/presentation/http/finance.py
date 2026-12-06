@@ -6,9 +6,11 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import text as sql_text
 
 from clinic_ecosystem.application.shared.errors import (
     Conflict,
@@ -22,6 +24,7 @@ from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_credit import apply_existing_credit, invoice_credit_sources
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
+from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService, department_aggregate_scope
 from clinic_ecosystem.infrastructure.persistence.services_catalog import (
     SqlServicesCatalogRepository,
@@ -360,6 +363,16 @@ async def get_invoice(
         FROM financial_adjustments WHERE tenant_id=:tenant_id AND invoice_id=:invoice_id
         ORDER BY occurred_at_utc DESC,id DESC
     """), {"tenant_id":principal.claims.tenant_id,"invoice_id":invoice_id})).mappings().all()
+    historical_evidence = None
+    if await uow.session.scalar(sql_text("SELECT to_regclass('public.appointment_charge_evidence') IS NOT NULL")):
+        historical_evidence = (await uow.session.execute(sql_text("""
+            SELECT e.source_kind,e.source_reference,e.source_sha256,e.agreed_date_tehran,e.agreed_amount_irr,
+                   e.reason,e.reviewed_at_utc,concat_ws(' ',p.first_name,p.last_name) AS reviewer
+            FROM appointment_charge_evidence e
+            JOIN user_accounts u ON u.tenant_id=e.tenant_id AND u.id=e.reviewed_by_user_id
+            LEFT JOIN tenant_persons p ON p.tenant_id=u.tenant_id AND p.id=u.person_id
+            WHERE e.tenant_id=:tenant AND e.invoice_id=:invoice
+        """), {"tenant": principal.claims.tenant_id, "invoice": invoice_id})).mappings().one_or_none()
     appointment_actions = {}
     if appointment_actions_for is not None and row["status"] == "POSTED":
         appointment_lines = [ln for ln in lines
@@ -419,6 +432,7 @@ async def get_invoice(
         ],
         "allocations": allocations,
         "refunds": refunds,
+        **({"historical_evidence": dict(historical_evidence)} if historical_evidence else {}),
         "adjustments": [{"id":str(a["id"]),"invoice_line_id":str(a["invoice_line_id"]),
             "adjustment_kind":a["adjustment_kind"],"patient_delta_irr":int(a["patient_delta_irr"]),
             "reason_code":a["reason_code"],"occurred_at_utc":a["occurred_at_utc"].isoformat()} for a in adjustment_history],
@@ -1887,6 +1901,28 @@ class AppointmentInvoiceDraftIn(BaseModel):
     expected_price_irr: int = Field(ge=0)
 
 
+class HistoricalAppointmentChargeIn(BaseModel):
+    patient_id: UUID
+    service_id: UUID
+    source_kind: Literal["SIGNED_QUOTE", "ORIGINAL_CHECKOUT", "DOCUMENTED_AGREEMENT"]
+    source_reference: str = Field(min_length=1, max_length=160)
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    agreed_date_tehran: date
+    agreed_amount_irr: int = Field(strict=True, ge=0, le=9_007_199_254_740_991)
+    reason: str = Field(min_length=1, max_length=500)
+    verified_document: Literal[True]
+
+
+async def _require_appointment_invoice_lookup(principal, uow):
+    grants = await load_granted(principal, uow)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
+        require(grants, permission)
+    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
+    if not SqlPermissionService(uow.session).is_unrestricted(scopes):
+        raise Forbidden("Appointment invoice cannot be resolved in this scope", code="permission_denied")
+    return grants
+
+
 async def _standalone_invoice_quote(
     principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
 ) -> dict:
@@ -1918,10 +1954,29 @@ async def _standalone_invoice_quote(
         return {"state": "REFER_TO_FINANCE"}
     if row["status"] == "CANCELLED":
         return {"state": "CANCELLED"}
-    if row["status"] != "CONFIRMED" or row["scheduled_start_at_utc"] <= datetime.now(timezone.utc):
-        return {"state": "HISTORICAL_PRICE_REQUIRED"}
     if await finance.in_reception_group(tenant_id=tenant, appointment_id=appointment_id):
         return {"state": "RECEPTION_GROUP"}
+    if row["status"] != "CONFIRMED" or row["scheduled_start_at_utc"] <= datetime.now(timezone.utc):
+        evidence_scopes = await load_scopes(principal, uow, perm.FINANCE_ADJUSTMENT)
+        if perm.FINANCE_ADJUSTMENT in grants and row["status"] in {"CONFIRMED", "COMPLETED"}:
+            try:
+                _require_charge_line_scope(evidence_scopes, department, line, rows)
+            except Forbidden:
+                pass
+            else:
+                if await uow.session.scalar(sql_text("SELECT to_regclass('public.appointment_charge_evidence') IS NOT NULL")):
+                    service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=row["service_id"])
+                    patient = await SqlPatientRepository(uow.session).get_by_profile_id(tenant_id=tenant, patient_profile_id=patient_id)
+                    if service is None or patient is None:
+                        return {"state": "HISTORICAL_PRICE_REQUIRED"}
+                    return {"state": "HISTORICAL_PRICE_REQUIRED", "evidence_review": {
+                        "service_id": row["service_id"],
+                        "service_name": service.service_name,
+                        "patient_name": f"{patient.first_name} {patient.last_name}",
+                        "scheduled_at": row["scheduled_start_at_utc"],
+                        "latest_agreement_date": row["scheduled_start_at_utc"].astimezone(ZoneInfo("Asia/Tehran")).date(),
+                    }}
+        return {"state": "HISTORICAL_PRICE_REQUIRED"}
     service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=row["service_id"])
     if service is None or not service.is_active or service.default_price_irr is None:
         return {"state": "TARIFF_UNAVAILABLE"}
@@ -1959,18 +2014,84 @@ async def draft_appointment_invoice(
             ), key,
         )
 
-    grants = await load_granted(principal, uow)
-    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_VIEW, perm.FINANCE_INVOICE_DRAFT):
-        require(grants, permission)
     # Replays return the original invoice identifier, so require the current
     # unrestricted view grant before looking up or returning that response.
-    view_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
-    if not SqlPermissionService(uow.session).is_unrestricted(view_scopes):
-        raise Forbidden("Appointment invoice cannot be resolved in this scope", code="permission_denied")
+    await _require_appointment_invoice_lookup(principal, uow)
     result, replayed = await run_idempotent(
         uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
         scope="finance.appointment_invoice_draft", key=key,
         request_payload={"appointment_id": str(appointment_id), **body.model_dump(mode="json")}, action=_action,
+    )
+    return {**result, "replayed": replayed}
+
+
+@router.post("/appointments/{appointment_id}/evidence-draft")
+async def reconstruct_appointment_invoice(
+    principal: Principal, uow: Uow, appointment_id: UUID, body: HistoricalAppointmentChargeIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    require(await _require_appointment_invoice_lookup(principal, uow), perm.FINANCE_ADJUSTMENT)
+    tenant = principal.claims.tenant_id
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    contexts = await finance.booked_charge_context(
+        tenant_id=tenant, patient_id=body.patient_id, appointment_ids=[appointment_id],
+    )
+    row = contexts.get(appointment_id)
+    if row is None or row["service_id"] != body.service_id:
+        raise NotFound("Appointment not found for patient and service", code="appointment_not_found")
+    department = row["department_id"] or await finance.default_department(tenant_id=tenant)
+    line = DeskCheckoutLineIn(service_id=body.service_id, appointment_id=appointment_id)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_DRAFT, perm.FINANCE_ADJUSTMENT):
+        _require_charge_line_scope(await load_scopes(principal, uow, permission), department, line, contexts)
+
+    async def action() -> dict:
+        quote = await _standalone_invoice_quote(principal, uow, appointment_id, body.patient_id)
+        evidence = quote.get("evidence_review")
+        if evidence is None:
+            raise Conflict("Historical evidence review is unavailable", code="historical_review_unavailable")
+        reference, reason = body.source_reference.strip(), body.reason.strip()
+        if not reference or not reason or body.agreed_date_tehran > evidence["latest_agreement_date"]:
+            raise ValidationFailed("Valid source, reason and agreement date required", code="historical_evidence_invalid")
+        service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=body.service_id)
+        if service is None:
+            raise NotFound("Service not found", code="service_not_found")
+        now = datetime.now(timezone.utc)
+        invoice_id = await finance.create_draft_invoice(
+            tenant_id=tenant, patient_id=body.patient_id, department_id=department,
+            reception_group_id=None, now=now,
+            lines=[{
+                "line_kind": "SERVICE", "service_id": body.service_id, "appointment_id": appointment_id,
+                "description": service.service_name[:200], "code": (service.service_code or "SERVICE")[:64],
+                "unit_price_irr": body.agreed_amount_irr,
+            }],
+        )
+        await uow.session.execute(sql_text("""
+            INSERT INTO appointment_charge_evidence (
+                tenant_id, invoice_id, appointment_id, source_kind, source_reference, source_sha256,
+                agreed_date_tehran, agreed_amount_irr, reason, reviewed_by_user_id, reviewed_at_utc
+            ) VALUES (
+                :tenant, :invoice, :appointment, :source_kind, :reference, :source_sha256,
+                :agreed_date_tehran, :agreed_amount_irr, :reason, :reviewer, :now
+            )
+        """), {
+            **body.model_dump(exclude={"reason", "verified_document", "source_reference"}),
+            "tenant": tenant, "invoice": invoice_id, "appointment": appointment_id,
+            "reference": reference, "reason": reason, "reviewer": principal.account.id, "now": now,
+        })
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+            operation="finance.appointment_invoice_reconstructed", target_type="invoice", target_id=invoice_id,
+            details={"appointment_id": str(appointment_id), "source_kind": body.source_kind,
+                     "agreed_amount_irr": body.agreed_amount_irr, "agreed_date_tehran": body.agreed_date_tehran.isoformat()},
+        )
+        return {"id": str(invoice_id), "status": "DRAFT", "agreed_amount_irr": body.agreed_amount_irr}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=tenant, principal_id=principal.claims.principal_id,
+        scope="finance.historical_appointment_invoice", key=key,
+        request_payload={"appointment_id": str(appointment_id), **body.model_dump(mode="json")}, action=action,
     )
     return {**result, "replayed": replayed}
 

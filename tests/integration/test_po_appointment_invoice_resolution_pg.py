@@ -57,7 +57,9 @@ def test_concurrent_draft_creation_keeps_one_invoice_and_valid_receipt(ops):
         return client.get(f"{FINANCE}/appointments/{appointment_id}/draft-quote",
                           params={"patient_id": patient}, headers=auth)
 
-    assert quote(completed, headers).json() == {"state": "HISTORICAL_PRICE_REQUIRED"}
+    historical_quote = quote(completed, headers).json()
+    assert historical_quote["state"] == "HISTORICAL_PRICE_REQUIRED"
+    assert historical_quote["evidence_review"]["service_id"] == str(seed.service_a_id)
     assert quote(cancelled, headers).json() == {"state": "CANCELLED"}
     assert quote(appointment, ops.unauthorized()).status_code == 403
     available = quote(appointment, headers).json()
@@ -134,3 +136,48 @@ def test_concurrent_draft_creation_keeps_one_invoice_and_valid_receipt(ops):
         headers={**headers, "Idempotency-Key": str(uuid4())}, json={"patient_id": patient, "action": "CASH"})
     assert stale_quick.status_code == 409
     assert stale_quick.json()["error"] == "use_finance_detail"
+
+    evidence_path = f"{FINANCE}/appointments/{completed}/evidence-draft"
+    evidence = {
+        "patient_id": patient, "service_id": str(seed.service_a_id), "source_kind": "SIGNED_QUOTE",
+        "source_reference": "پیشنهاد قیمت بایگانی 104",
+        "source_sha256": "a" * 64,
+        "agreed_date_tehran": historical_quote["evidence_review"]["latest_agreement_date"],
+        "agreed_amount_irr": 750_000,
+        "reason": "سند امضاشده مبلغ توافق قبلی را نشان می‌دهد",
+        "verified_document": True,
+    }
+    assert price != evidence["agreed_amount_irr"]
+
+    def record_evidence(body, auth=headers, key=None):
+        return client.post(evidence_path, json=body, headers={**auth, "Idempotency-Key": key or str(uuid4())})
+
+    assert record_evidence(evidence, ops.unauthorized()).status_code == 403
+    assert record_evidence({**evidence, "source_sha256": ""}).status_code == 422
+    assert record_evidence({**evidence, "verified_document": False}).status_code == 422
+    assert record_evidence({**evidence, "service_id": str(uuid4())}).status_code == 404
+    delayed = record_evidence({**evidence, "agreed_date_tehran": "2099-01-01"})
+    assert delayed.status_code == 400
+    assert delayed.json()["error"] == "historical_evidence_invalid"
+
+    historical_barrier = Barrier(2)
+
+    def reconstruct(key):
+        historical_barrier.wait(timeout=10)
+        return record_evidence(evidence, key=key)
+
+    evidence_keys = [str(uuid4()), str(uuid4())]
+    with ThreadPoolExecutor(2) as executor:
+        reconstructions = list(executor.map(reconstruct, evidence_keys))
+    assert sorted(response.status_code for response in reconstructions) == [200, 409], [r.text for r in reconstructions]
+    winner_index = next(i for i, response in enumerate(reconstructions) if response.status_code == 200)
+    historical_id = reconstructions[winner_index].json()["id"]
+    replay = record_evidence(evidence, key=evidence_keys[winner_index])
+    assert replay.json() == {"id": historical_id, "status": "DRAFT", "agreed_amount_irr": 750_000, "replayed": True}
+    response = client.post(f"{FINANCE}/invoices/{historical_id}/post", json={"expected_version": 1}, headers=headers)
+    assert response.status_code == 200, response.text
+    historical = client.get(f"{FINANCE}/invoices/{historical_id}", headers=headers).json()
+    assert historical["outstanding"] == 750_000 and historical["allocations"] == []
+    assert historical["lines"][0]["appointment_id"] == str(completed)
+    assert historical["historical_evidence"]["source_sha256"] == evidence["source_sha256"]
+    assert historical["historical_evidence"]["agreed_amount_irr"] == 750_000

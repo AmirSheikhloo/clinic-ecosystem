@@ -59,6 +59,18 @@ The ordered revalidation of the 60-step workday uses a revised step 24. Steps 28
 
 ## Consolidated product decisions
 
+### H0.3 evidence-based reconstruction (PO-D01)
+
+Baseline `3f0c313c401b689f3b90f84a48f438a5b9c94768`. The handbook register remains on its documentation branch. A historical appointment without a visible posted or draft document can be reviewed at `/finance/reconstruct/[id]?patient=[id]`. The finance drawer shows the link «بررسی سند و بازسازی صورتحساب» only when the backend confirms that the review route is available.
+
+The reviewer needs appointment detail, invoice view and draft, and financial adjustment permissions. Each applicable write scope is checked against the appointment's patient, service, department and assigned practitioners. The invoice read must be unrestricted for this standalone operation because a narrower read cannot establish the absence of an existing cross-scope invoice. Group checkout stays in its own workflow. A user with the effective grants needs no additional manager approval.
+
+Review the selected original and attest to the match. Record the archive reference, source kind, original Tehran agreement date, agreed amount and reconstruction reason. The browser hashes the reviewed file locally. The archive reference identifies the original and the SHA-256 identifies the reviewed bytes. The reviewer attests authenticity and keeps the source in its authorized archive. The server records the reviewer and recording time. It validates the date and stable appointment, patient and service links.
+
+The appointment row lock and the ordinary active-invoice bounds serialize reconstruction with other checkout. The draft line, source attestation, audit and idempotency claim commit together. The disposable migration adds one tenant-scoped append-only relation and preserves posted history. Reconstruction creates a draft without a receipt or performed event. Posting and existing credit application use the existing permissions and financial routes. The historical amount remains independent of the current tariff. The existing performance-frozen terms remain the only basis for share recognition.
+
+PG gate: `test_po_appointment_invoice_resolution_pg.py` exercises the missing source guard, denied operator, exact historical price, concurrent requests, replay, posting and absent receipt. Browser gate: `po-finance.acceptance.ts` exercises source review, document fingerprint and the invoice detail. An authoritative price captured on new bookings before invoicing and compact seeded source cases remain separate follow-up work.
+
 | Requirement | Current evidence | Compatible choices and recommendation |
 | --- | --- | --- |
 | Historical invoice amount for a service already provided | Specification clauses 711, 718 and 726 preserve historical evidence. A former price of 750,000 IRR and the current tariff of 850,000 IRR cannot be reconciled from a service record alone. | Approve a signed original quote or an original checkout record with appointment, patient, service, amount and agreement timestamp. Record provenance and authorized reviewer. Otherwise retain the evidence hold. Prefer original contemporaneous evidence. |

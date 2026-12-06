@@ -31,6 +31,7 @@ import { ADJUSTMENT_REASONS, DISCOUNT_REASONS, REFUND_REASONS } from "./finance-
 import { AppointmentFinanceSummary, Toman, type FinanceFact } from "./AppointmentFinanceSummary";
 import type { AppointmentInvoiceDetail, AppointmentInvoiceRow } from "./appointment-finance-types";
 import { AppointmentFinanceTimeline, type FinanceTimelineEvent } from "./AppointmentFinanceTimeline";
+import type { EvidenceReview } from "./HistoricalInvoiceReview";
 
 export type FinanceDrawerTarget = {
   appointmentId: string;
@@ -104,7 +105,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const quotePath = target && status === "ready" && allowed && canQuote && invoices.data &&
     !invoices.refreshing && !invoices.error && !linked.length
     ? `/api/v1/finance/appointments/${target.appointmentId}` : null;
-  const quote = useApiQuery<{state: string; price_irr?: number}>(
+  const quote = useApiQuery<{state: string; price_irr?: number; evidence_review?: EvidenceReview}>(
     quotePath && target ? `${quotePath}/draft-quote${buildQuery({ patient_id: target.patientId })}` : null,
     "بررسی امکان ایجاد صورتحساب ناموفق بود", refresh,
   );
@@ -374,9 +375,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 {quote.error ? <Alert tone="warn" action={<Button size="sm" variant="ghost" onClick={quote.reload}>بررسی دوباره</Button>}>
                   امکان ایجاد صورتحساب در این محدوده تأیید نشد.
                 </Alert> : null}
-                {quote.data?.state === "HISTORICAL_PRICE_REQUIRED" ? <p className="ds-hint">
-                  برای این نوبت مبلغ مورد توافق در زمان ارائهٔ خدمت باید از سند معتبر تأیید شود. برای تطبیق و ثبت مبلغ با مسئول مالی هماهنگ کنید.
-                </p> : null}
+                {quote.data?.state === "HISTORICAL_PRICE_REQUIRED" ? <>
+                  <p className="ds-hint">برای این نوبت مبلغ مورد توافق در زمان ارائهٔ خدمت باید از سند معتبر تأیید شود.</p>
+                  {quote.data.evidence_review && target ? <Link className="ds-btn ds-btn-navigation ds-btn-sm"
+                    href={`/finance/reconstruct/${target.appointmentId}?patient=${target.patientId}`}>
+                    بررسی سند و بازسازی صورتحساب
+                  </Link> : null}
+                </> : null}
                 {quote.data?.state === "CANCELLED" ? <p className="ds-hint">از این مسیر برای نوبت لغوشده صورتحساب صادر نمی‌شود.</p> : null}
                 {quote.data?.state === "RECEPTION_GROUP" ? <p className="ds-hint">صورتحساب این نوبت باید در گردش پرداخت گروه پذیرش بررسی شود.</p> : null}
                 {quote.data?.state === "TARIFF_UNAVAILABLE" ? <p className="ds-hint">تعرفهٔ فعال این خدمت در دسترس نیست. پیکربندی خدمت را با مسئول مالی بررسی کنید.</p> : null}

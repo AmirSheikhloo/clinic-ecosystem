@@ -244,6 +244,39 @@ test("linked financial facts open for review while exceptional appointment corre
   await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
 });
 
+test("a historical draft uses the reviewed document amount and creates no receipt", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const drawer = await openFinancialDrawer(page, "FIN-UNKNOWN");
+  await drawer.getByRole("link", { name: "بررسی سند و بازسازی صورتحساب" }).click();
+  const review = page.getByTestId("historical-charge-review");
+  await expect(review.getByRole("heading", { name: "بازسازی صورتحساب نوبت گذشته" })).toBeVisible();
+  await review.getByRole("button", { name: "نوع سند" }).click();
+  await page.getByRole("option", { name: "پیشنهاد قیمت امضاشده" }).click();
+  await review.getByLabel("مرجع بایگانی سند").fill("پیشنهاد قیمت بایگانی 104");
+  await review.getByTestId("historical-charge-date").fill("1400/01/02");
+  await review.getByLabel("مبلغ توافق‌شده (تومان)").fill("75000");
+  await review.getByLabel("فایل سند بررسی‌شده").setInputFiles({
+    name: "synthetic-original-agreement.txt", mimeType: "text/plain",
+    buffer: Buffer.from("سند آزمایشی: مبلغ توافق‌شده 750,000 ریال است.", "utf8"),
+  });
+  await review.getByLabel("دلیل بازسازی صورتحساب").fill("مبلغ از سند اصلی تطبیق داده شد");
+  await review.getByRole("checkbox").check();
+  await page.screenshot({ path: info.outputPath("historical-charge-evidence.png"), animations: "disabled" });
+  const created = page.waitForResponse(response => response.url().endsWith("/evidence-draft"));
+  await review.getByRole("button", { name: "ایجاد پیش‌نویس با مبلغ توافق‌شده" }).click();
+  const response = await created;
+  expect(response.ok(), await response.text()).toBe(true);
+  const { id } = await response.json() as { id: string };
+  const evidence = page.getByTestId("invoice-historical-evidence");
+  await evidence.locator("summary").click();
+  await expect(evidence).toContainText("75,000 تومان");
+  await expect(evidence).toContainText("پیشنهاد قیمت بایگانی 104");
+  const recorded = await bff(page, "GET", `/api/v1/finance/invoices/${id}`);
+  expect(recorded.body?.allocations).toEqual([]);
+  expect(recorded.body?.historical_evidence).toMatchObject({ agreed_amount_irr: 750_000,
+    source_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+});
+
 test("the financial menu offers only ledger-backed refund sources", async ({ page }, info) => {
   await loginAs(page, receptionistCreds());
   await page.goto("/dashboard");

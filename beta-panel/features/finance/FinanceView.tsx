@@ -19,7 +19,7 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { tehranTodayYmd } from "@/lib/client";
-import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
+import { formatJalaliDateTime, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { clampOffset } from "@/lib/pagination";
 import { FinancePerformance } from "./FinancePerformance";
 import { InvoicePatientCredit } from "./InvoicePatientCredit";
@@ -45,6 +45,7 @@ import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
 import { LineSettlementForm } from "./LineSettlementForm";
 import { readSettlementState } from "./line-settlement";
 import { ReceiptMethodEditor } from "./ReceiptMethodEditor";
+import { HISTORICAL_SOURCE_LABELS } from "./HistoricalInvoiceReview";
 
 type InvoiceRow = {
   id: string;
@@ -110,6 +111,10 @@ type InvoiceDetail = {
   received_attributed_total?: number;
   refunded_total?: number;
   pending_refund_irr?: number;
+  historical_evidence?: {
+    source_kind: string; source_reference: string; source_sha256: string; agreed_date_tehran: string;
+    agreed_amount_irr: number; reason: string; reviewed_at_utc: string; reviewer: string;
+  };
 };
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
@@ -560,6 +565,22 @@ export function FinanceView() {
             {copyStatus ? <span role="status" className="ds-hint">{copyStatus}</span> : null}
           </div>
           <p className="text-sm text-[var(--ds-text-muted)]">{invoiceLifecycleFa(detail.data.status)}</p>
+          {detail.data.historical_evidence ? (
+            <details className="space-y-2 border-y border-[var(--ds-border)] py-3" data-testid="invoice-historical-evidence">
+              <summary className="cursor-pointer font-medium">سند مبلغ توافق‌شده</summary>
+              <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+                <dt>نوع و مرجع سند</dt>
+                <dd>{HISTORICAL_SOURCE_LABELS[detail.data.historical_evidence.source_kind]} · {detail.data.historical_evidence.source_reference}</dd>
+                <dt>تاریخ و مبلغ توافق</dt>
+                <dd>{formatJalaliFromTehranYmd(detail.data.historical_evidence.agreed_date_tehran)} · {formatToman(detail.data.historical_evidence.agreed_amount_irr)} تومان</dd>
+                <dt>بررسی‌کننده و زمان ثبت</dt>
+                <dd>{detail.data.historical_evidence.reviewer} · {formatJalaliDateTime(detail.data.historical_evidence.reviewed_at_utc)}</dd>
+                <dt>دلیل بازسازی</dt><dd>{detail.data.historical_evidence.reason}</dd>
+                <dt>اثر انگشت سند</dt>
+                <dd><bdi dir="ltr" className="break-all font-mono">{detail.data.historical_evidence.source_sha256}</bdi></dd>
+              </dl>
+            </details>
+          ) : null}
           <ul className="space-y-1 text-sm">
             {detail.data.lines.map((ln) => (
               <li key={ln.id} className="flex justify-between gap-2">
