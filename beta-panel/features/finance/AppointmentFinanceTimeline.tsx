@@ -9,7 +9,6 @@ export type FinanceTimelineEvent = {
   at?: string;
   title: string;
   detail?: string;
-  reference?: string;
   icon: IconName;
   amount: number;
   flow?: "in" | "out";
@@ -23,7 +22,7 @@ export function AppointmentFinanceTimeline({ events, refunds }: { events: Financ
     <section aria-label="گردش مالی نوبت" className="space-y-2" data-testid={refunds ? "finance-drawer-refund-history" : undefined}>
       <h4 className="ds-section-title">گردش مالی نوبت</h4>
       <ol className="divide-y divide-[var(--ds-border)]" data-testid="finance-drawer-payments">
-        {sorted.map((event) => (
+        {sorted.slice(0, 5).map((event) => (
           <li key={event.id} className="flex items-start gap-2.5 py-2.5 text-sm">
             <span className="ds-menu-icon shrink-0" data-tone={event.flow === "out" ? "red" : event.flow === "in" ? "green" : "blue"}>
               <Icon name={event.icon} size="sm" />
@@ -37,11 +36,7 @@ export function AppointmentFinanceTimeline({ events, refunds }: { events: Financ
                 </span>
               </div>
               {event.detail ? <p>{event.detail}</p> : null}
-              {event.at || event.reference ? <p className="ds-hint">
-                {event.at ? formatTehran(event.at) : null}
-                {event.at && event.reference ? " · " : null}
-                {event.reference ? <bdi dir="ltr">{event.reference}</bdi> : null}
-              </p> : null}
+              {event.at ? <p className="ds-hint">{formatTehran(event.at)}</p> : null}
               {event.action}
             </div>
           </li>

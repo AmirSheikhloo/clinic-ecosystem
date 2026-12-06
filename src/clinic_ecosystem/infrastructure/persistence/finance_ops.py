@@ -13,6 +13,22 @@ from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 from clinic_ecosystem.application.shared.errors import Conflict
 
 
+INVOICE_REFERENCE_FILTER = """
+    (
+        invoice_number = :reference OR id::text = :reference OR EXISTS (
+            SELECT 1 FROM receipt_allocations a JOIN payment_receipts r
+              ON r.tenant_id=a.tenant_id AND r.id=a.receipt_id
+            WHERE a.tenant_id=invoice_documents.tenant_id AND a.invoice_id=invoice_documents.id
+              AND r.receipt_number=:reference
+        ) OR EXISTS (
+            SELECT 1 FROM clinic_payment_refunds r
+            WHERE r.tenant_id=invoice_documents.tenant_id AND r.invoice_id=invoice_documents.id
+              AND r.refund_number=:reference
+        )
+    )
+"""
+
+
 # Fixed SQL fragment; callers use the literal appointments alias a.
 # Conservative absence of appointment-linked facts, not general patient debt.
 NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
@@ -199,6 +215,7 @@ class SqlFinanceOps:
         status: str | None,
         limit: int,
         offset: int,
+        reference: str | None = None,
     ) -> list[dict[str, Any]]:
         clauses = ["tenant_id = :tenant_id"]
         params: dict[str, Any] = {
@@ -220,6 +237,9 @@ class SqlFinanceOps:
         if status:
             clauses.append("status = :status")
             params["status"] = status
+        if reference:
+            clauses.append(INVOICE_REFERENCE_FILTER)
+            params["reference"] = reference
         where = " AND ".join(clauses)
         result = await self._session.execute(
             text(
@@ -254,6 +274,7 @@ class SqlFinanceOps:
         patient_id: UUID | None = None,
         appointment_id: UUID | None = None,
         status: str | None = None,
+        reference: str | None = None,
     ) -> int:
         clauses = ["tenant_id = :tenant_id"]
         params: dict[str, Any] = {"tenant_id": tenant_id}
@@ -271,6 +292,9 @@ class SqlFinanceOps:
         if status:
             clauses.append("status = :status")
             params["status"] = status
+        if reference:
+            clauses.append(INVOICE_REFERENCE_FILTER)
+            params["reference"] = reference
         where = " AND ".join(clauses)
         result = await self._session.execute(
             text(f"SELECT count(*) FROM invoice_documents WHERE {where}"),

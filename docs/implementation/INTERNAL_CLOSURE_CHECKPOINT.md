@@ -71,6 +71,12 @@ The appointment row lock and the ordinary active-invoice bounds serialize recons
 
 PG gate: `test_po_appointment_invoice_resolution_pg.py` exercises the missing source guard, denied operator, exact historical price, concurrent requests, replay, posting and absent receipt. Browser gate: `po-finance.acceptance.ts` exercises source review, document fingerprint and the invoice detail. An authoritative price captured on new bookings before invoicing and compact seeded source cases remain separate follow-up work.
 
+### Quick finance and invoice detail (PO-D08, UX-49/50/56/57)
+
+The appointment finance drawer keeps the operational balance, warnings, recent five movements and authorized actions. «مشاهدهٔ صورتحساب کامل» opens the existing finance detail from the summary footer. The full document view holds invoice accounting, reversal and refund history, adjustment dates and complete references with copying. The exact reference filter on `GET /api/v1/finance/invoices` matches a recorded invoice number, invoice ID, receipt number or refund number. All invoice lines go through the current visibility check before a reference search result is shown to a restricted user. Existing invoice and receipt numbering is unchanged.
+
+The action grid follows the order POS, cash, card transfer and discount on desktop. A final unpaired action spans the row. Narrow screens stack the actions. Empty timelines emit no element. The Chromium acceptance verifies the 2×2 positions and matching dimensions, checks totals after navigation and searches by a complete receipt number.
+
 | Requirement | Current evidence | Compatible choices and recommendation |
 | --- | --- | --- |
 | Historical invoice amount for a service already provided | Specification clauses 711, 718 and 726 preserve historical evidence. A former price of 750,000 IRR and the current tariff of 850,000 IRR cannot be reconciled from a service record alone. | Approve a signed original quote or an original checkout record with appointment, patient, service, amount and agreement timestamp. Record provenance and authorized reviewer. Otherwise retain the evidence hold. Prefer original contemporaneous evidence. |

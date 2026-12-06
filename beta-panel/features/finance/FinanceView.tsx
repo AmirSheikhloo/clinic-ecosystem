@@ -81,6 +81,7 @@ type AllocationRow = {
   payment_method: string;
   original_payment_method?: string;
   receipt_number?: string;
+  occurred_at_utc?: string;
   method_revision?: number;
   method_correction_enabled?: boolean;
   refundable_irr?: number;
@@ -104,8 +105,11 @@ type InvoiceDetail = {
     adjustment_delta_irr?: number;
   }>;
   allocations: Array<AllocationRow>;
-  refunds?: Array<{ id: string; amount_irr: number; refund_method?: string }>;
+  refunds?: Array<{ id: string; amount_irr: number; refund_method?: string; refund_number?: string; occurred_at_utc?: string }>;
+  adjustments?: Array<{ id: string; invoice_line_id: string; patient_delta_irr: number; adjustment_kind: string; occurred_at_utc: string }>;
   outstanding: number;
+  patient_payable_total?: number;
+  adjustment_delta_total?: number;
   allocated_total: number;
   financial_status: string;
   received_attributed_total?: number;
@@ -116,6 +120,23 @@ type InvoiceDetail = {
     agreed_amount_irr: number; reason: string; reviewed_at_utc: string; reviewer: string;
   };
 };
+
+function LedgerReference({ label, value }: { label: string; value: string }) {
+  const [feedback, setFeedback] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback("کپی شد");
+    } catch {
+      setFeedback("کپی ناموفق بود");
+    }
+  }
+  return <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    <span>{label}</span><bdi dir="ltr" className="break-all font-mono">{value}</bdi>
+    <Button size="sm" variant="ghost" aria-label={`کپی ${label}`} onClick={() => void copy()}>کپی</Button>
+    {feedback ? <span role="status">{feedback}</span> : null}
+  </div>;
+}
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
 function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
@@ -147,6 +168,8 @@ export function FinanceView() {
   const initialStatus = FINANCE_STATUS_VALUES.has(urlStatus) ? urlStatus : "";
   const [refresh, setRefresh] = useState(0);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [referenceInput, setReferenceInput] = useState("");
+  const [referenceFilter, setReferenceFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const invoiceLink = parseUuidQueryParam(params.get("invoice")) ?? null;
   const [seenInvoiceLink,setSeenInvoiceLink] = useState(invoiceLink);
@@ -202,6 +225,7 @@ export function FinanceView() {
           limit: 40,
           offset,
           status: statusFilter || undefined,
+          reference: referenceFilter || undefined,
           patient_id: patientIdFilter || undefined,
         })}`
       : null,
@@ -425,6 +449,19 @@ export function FinanceView() {
       {can(P.financeSummary) && can(P.patientsViewProfile) && !patientIdFilter ? <InsuranceSummary/> : null}
       {allowed ? (
         <section aria-label="فهرست صورتحساب" data-testid="finance-invoices">
+          <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={event => {
+            event.preventDefault();
+            setReferenceFilter(referenceInput.trim());
+            setOffset(0);
+            setSelectedId(null);
+          }}>
+            <label className="min-w-0 flex-1 text-sm">
+              شمارهٔ صورتحساب، رسید یا بازپرداخت
+              <input type="search" dir="ltr" className="ds-input mt-1" maxLength={160} value={referenceInput}
+                onChange={event => setReferenceInput(event.target.value)} />
+            </label>
+            <Button type="submit" size="sm" variant="subtle" icon="search">جست‌وجوی شماره</Button>
+          </form>
           <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="finance-filters">
             <SelectField
               label="وضعیت صورتحساب"
@@ -591,11 +628,13 @@ export function FinanceView() {
               </li>
             ))}
           </ul>
-          <dl className="space-y-1 text-sm tabular-nums">
+          <dl className="space-y-1 text-sm tabular-nums" data-testid="finance-invoice-accounting">
             {[
               ["مبلغ اولیهٔ خدمات", detail.data.lines.every(line => typeof line.gross_service_amount === "number")
                 ? detail.data.lines.filter(line => line.line_status === "ACTIVE").reduce((total, line) => total + (line.gross_service_amount ?? 0), 0) : undefined],
               ["تخفیف اولیه", detail.data.lines.filter(line => line.line_status === "ACTIVE").reduce((total, line) => total + (line.discount_amount ?? 0), 0) || undefined],
+              ["جمع تعدیل‌ها", detail.data.adjustment_delta_total || undefined],
+              ["مبلغ نهایی صورتحساب", detail.data.patient_payable_total],
               ["دریافت مستقیم برای صورتحساب", detail.data.allocations.filter(item => item.allocation_kind === "APPLY" && !item.is_patient_credit)
                 .reduce((total, item) => total + item.amount_irr, 0) || undefined],
               ["استفاده از اعتبار قبلی بیمار", detail.data.allocations.filter(item => item.allocation_kind === "APPLY" && item.is_patient_credit)
@@ -617,13 +656,32 @@ export function FinanceView() {
             {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (
               <ul className="space-y-1 text-sm">
                 {detail.data.allocations.map((allocation) => <li key={allocation.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[var(--ds-border)] p-2">
-                  <span>{allocation.is_patient_credit ? "تخصیص اعتبار" : allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
-                  <span className="tabular-nums">{formatToman(allocation.amount_irr)} تومان</span>
+                  <div className="flex w-full flex-wrap justify-between gap-2">
+                    <span>{allocation.is_patient_credit ? "تخصیص اعتبار" : allocation.allocation_kind === "APPLY" ? "دریافت" : allocation.allocation_kind === "REVERSE" ? "برگشت تخصیص" : "عملیات نامشخص"} · {paymentMethodFa(allocation.payment_method)} · {detail.data!.lines.find((line) => line.id === allocation.invoice_line_id)?.description ?? "ردیف نامشخص"}</span>
+                    <span className="tabular-nums">{formatToman(allocation.amount_irr)} تومان</span>
+                  </div>
+                  {allocation.occurred_at_utc ? <p className="ds-hint w-full">{formatJalaliDateTime(allocation.occurred_at_utc)}</p> : null}
+                  {allocation.receipt_number ? <LedgerReference label="شمارهٔ رسید" value={allocation.receipt_number} /> : null}
                   {detailReady && can(P.financeReceiptRecord) && allocation.allocation_kind === "APPLY" && detail.data!.allocations.find(a => a.receipt_id === allocation.receipt_id && a.allocation_kind === "APPLY")?.id === allocation.id ? <ReceiptMethodEditor key={`${allocation.receipt_id}:${allocation.method_revision ?? 0}`} receipt={allocation} disabled={busy} onBusy={setBusy} onChanged={() => {setRefresh(v=>v+1);setActionMsg("روش دریافت اصلاح شد");}} /> : null}
                 </li>)}
               </ul>
             )}
-            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق استرداد در پاسخ سرور موجود نیست.</p> : detail.data.refunds.length === 0 ? <p className="ds-hint">استردادی ثبت نشده است.</p> : <ul className="space-y-1 text-sm" data-testid="finance-refund-history">{detail.data.refunds.map((refund) => <li key={refund.id} className="flex justify-between gap-2"><span>استرداد وجه · {paymentMethodFa(refund.refund_method ?? "")}</span><span className="tabular-nums">{formatToman(refund.amount_irr)} تومان</span></li>)}</ul>}
+            {detail.data.refunds === undefined ? <p className="ds-hint">سوابق بازپرداخت در پاسخ سرور موجود نیست.</p>
+              : detail.data.refunds.length === 0 ? <p className="ds-hint">بازپرداختی ثبت نشده است.</p>
+              : <ul className="space-y-2 text-sm" data-testid="finance-refund-history">
+                {detail.data.refunds.map(refund => <li key={refund.id} className="space-y-1">
+                  <div className="flex justify-between gap-2"><span>بازپرداخت وجه · {paymentMethodFa(refund.refund_method ?? "")}</span>
+                    <span className="tabular-nums">{formatToman(refund.amount_irr)} تومان</span></div>
+                  {refund.occurred_at_utc ? <p className="ds-hint">{formatJalaliDateTime(refund.occurred_at_utc)}</p> : null}
+                  {refund.refund_number ? <LedgerReference label="شمارهٔ بازپرداخت" value={refund.refund_number} /> : null}
+                </li>)}
+              </ul>}
+            {detail.data.adjustments?.length ? <ul className="space-y-2 border-t border-[var(--ds-border)] pt-2 text-sm">
+              {detail.data.adjustments.map(adjustment => <li key={adjustment.id} className="flex flex-wrap justify-between gap-2">
+                <span>{adjustment.adjustment_kind === "POST_PAYMENT_DISCOUNT" ? "تخفیف ثبت‌شده" : "تعدیل صورتحساب"} · {formatJalaliDateTime(adjustment.occurred_at_utc)}</span>
+                <span>{formatToman(adjustment.patient_delta_irr)} تومان</span>
+              </li>)}
+            </ul> : null}
           </section>
 
 

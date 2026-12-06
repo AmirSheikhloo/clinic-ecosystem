@@ -13,7 +13,6 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Icon } from "@/components/ui/Icon";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
-import { formatTehran } from "@/lib/client";
 import {
   financialStatusFa,
   paymentMethodFa,
@@ -157,17 +156,9 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const paymentStatus = appointmentLineFinanceStatus({
     payable, paid, received, refundedTotal, pending, hasHistory: history.length > 0, refundHistoryKnown: reconciled,
   });
-  const creditSources = useApiQuery<{items: {id: string; available_irr: string}[]; has_more: boolean}>(
-    detailReady && detail.data?.status === "POSTED" && can(P.financeReceiptRecord) && outstanding > 0
-      && pending === 0 && !refundedTotal ? `/api/v1/finance/invoices/${invoiceId}/credit` : null,
-    "بارگذاری اعتبار بیمار ناموفق بود", refresh,
-  );
-  const freeCredit = creditSources.data && !creditSources.data.has_more && !creditSources.error
-    ? creditSources.data.items.reduce((sum, item) => sum + BigInt(item.available_irr), BigInt(0)) : BigInt(0);
   const blockRepayAfterRefund = pending > 0 || (refundedTotal > 0 && paid <= 0);
   const posted = detail.data?.status === "POSTED";
   const sourceReceipts = history.filter((entry) => entry.allocation_kind === "APPLY");
-  const reversalEvents = history.filter((entry) => entry.allocation_kind === "REVERSE");
   const hasCredit = sourceReceipts.some((entry) => entry.is_patient_credit);
   const firstAllocationByReceipt = new Map([...sourceReceipts].reverse().map((item) => [item.receipt_id, item.id]));
   const remaining: FinanceFact = ["outstanding", "مانده قابل پرداخت", outstanding];
@@ -211,26 +202,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       }
     }
   }
-  const shown = new Set([primary?.[0], ...secondary.map(([key]) => key)]);
-  const accounting: FinanceFact[] = [
-    ["gross", "مبلغ اولیه ردیف", serviceLine?.gross_service_amount],
-    ["discount", "تخفیف اولیه", serviceLine?.discount_amount ? -serviceLine.discount_amount : undefined],
-    ["adjustment", "تعدیل ثبت‌شده", serviceLine?.adjustment_delta_irr || undefined],
-    payableFact,
-    ["received", receivedFact[1], reconciled && received > 0 ? received : undefined],
-    ["refunded", refundedFact[1], reconciled && refundedTotal > 0 ? refundedTotal : undefined],
-    ["net-received", netLabel, reconciled && (refundHistory.length > 0 || received !== paid) ? netReceived : undefined],
-    ["allocated", "مبلغ تسویه‌شدهٔ این خدمت", reconciled && (received > 0 || paid > 0) ? paid : undefined],
-    ["reversed", "برگشت تخصیص", reversalEvents.length ? reversalEvents.reduce((sum, item) => sum + item.amount_irr, 0) : undefined],
-    ["credit", "اعتبار تخصیص‌نیافتهٔ بیمار", freeCredit > 0 ? freeCredit : undefined],
-  ];
-  const visibleAccounting = accounting.filter(([key]) => !shown.has(key));
   const timeline: FinanceTimelineEvent[] = [
     ...sourceReceipts.map((entry): FinanceTimelineEvent => ({
       id: entry.id,
       at: entry.occurred_at_utc,
       title: entry.is_patient_credit ? "تخصیص اعتبار بیمار" : `دریافت منتسب · ${paymentMethodFa(entry.payment_method)}`,
-      reference: entry.receipt_number,
       icon: entry.is_patient_credit ? "wallet"
         : entry.payment_method === "CASH" ? "banknote"
           : entry.payment_method === "POS" ? "paymentCard" : "transfer",
@@ -247,7 +223,6 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       title: `بازپرداخت · ${paymentMethodFa(entry.refund_method)}`,
       detail: REFUND_REASONS.find((reason) => reason.code === entry.reason_code)?.labelFa
         ?? (entry.reason_code === "PATIENT_REQUEST" ? "درخواست بیمار" : "بازپرداخت ثبت‌شده"),
-      reference: entry.refund_number,
       icon: "refresh",
       amount: -entry.amount_irr,
       flow: "out",
@@ -401,7 +376,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 onChange={(id) => { resetOp(); setSelectedId(id); }} testId="finance-drawer-invoice-select"
                 options={linked.map((invoice, index) => ({
                   value: invoice.id,
-                  label: `${invoice.invoice_number ? `شماره ${invoice.invoice_number}` : `صورتحساب ${formatCount(index + 1)}`} · ${financialStatusFa(invoice.financial_status)}`,
+                  label: `صورتحساب ${formatCount(index + 1)} · ${financialStatusFa(invoice.financial_status)}`,
                 }))} />
             ) : null}
 
@@ -411,30 +386,22 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {detail.data && !serviceLine ? <p className="ds-hint" data-testid="finance-drawer-no-line">ردیف فعالی برای این نوبت در صورتحساب انتخاب‌شده یافت نشد.</p> : null}
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
-                <Link className="ds-btn ds-btn-navigation ds-btn-sm" data-testid="finance-drawer-full-invoice"
-                  href={`/finance?invoice=${detail.data.id}`}
-                  onClick={(event) => {
-                    if (target && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                      rememberWorkspace(me?.account_id, `/finance?invoice=${detail.data!.id}`, target.appointmentId);
-                    }
-                  }}>
-                  مشاهدهٔ صورتحساب کامل <Icon name="chevronLeft" size="sm" />
-                </Link>
                 {appointmentLines.length > 1 ? (
                   <SelectMenu label="ردیف خدمت" disabled={busy} value={serviceLine.id}
                     onChange={(id) => { resetOp(); setSelectedLine(id); }}
                     options={appointmentLines.map((line) => ({ value: line.id, label: line.description }))} />
                 ) : null}
                 <AppointmentFinanceSummary description={serviceLine.description} status={posted ? paymentStatus : "UNKNOWN"}
-                  lifecycle={detail.data.status} primary={primary} secondary={secondary} accounting={visibleAccounting}
-                  reference={detail.data.invoice_number}>
-                  {reversalEvents.length ? <ul className="mt-3 space-y-1">
-                    {reversalEvents.map((entry) => <li className="ds-hint" key={entry.id}>
-                      برگشت تخصیص{entry.receipt_number ? <> · رسید <bdi dir="ltr">{entry.receipt_number}</bdi></> : null}
-                      {entry.occurred_at_utc ? ` · ${formatTehran(entry.occurred_at_utc)}` : null}
-                    </li>)}
-                  </ul> : null}
-                </AppointmentFinanceSummary>
+                  primary={primary} secondary={secondary}
+                  footer={<Link className="ds-btn ds-btn-ghost ds-btn-sm" data-testid="finance-drawer-full-invoice"
+                    href={`/finance?invoice=${detail.data.id}`}
+                    onClick={(event) => {
+                      if (target && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                        rememberWorkspace(me?.account_id, `/finance?invoice=${detail.data!.id}`, target.appointmentId);
+                      }
+                    }}>
+                    <Icon name="list" size="sm" /> مشاهدهٔ صورتحساب کامل <Icon name="chevronLeft" size="sm" />
+                  </Link>} />
                 {!reconciled ? <Alert tone="warn">اطلاعات تخصیص ناقص است و ماندهٔ قطعی از این صفحه قابل تشخیص نیست.</Alert> : null}
                 {reconciled && pending > 0 && outstanding > 0 ? (
                   <p className="ds-hint">برگشت تخصیص ماندهٔ صورتحساب را تغییر داده است. مبلغ نیازمند بازپرداخت هنوز به بیمار پرداخت نشده و جدا از بدهی صورتحساب ثبت می‌شود.</p>
@@ -455,16 +422,16 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 {!op || (op === "refund" && !refundEligible) ? hasActions ? (
                   <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
                     <h4 className="ds-section-title">عملیات مالی</h4>
-                    <div className="ds-drawer-actions">
+                    <div className="ds-drawer-actions ds-finance-drawer-actions" data-testid="finance-drawer-actions">
                     {showPay ? (
-                      <div className="ds-finance-pay-actions">
+                      <>
                         <Button variant="subtle" icon="paymentCard" loading={busy} disabled={busy}
                           onClick={() => void recordPayment("POS")} data-testid="finance-drawer-pay-pos">دریافت کارت‌خوان</Button>
                         <Button variant="subtle" icon="banknote" loading={busy} disabled={busy}
                           onClick={() => void recordPayment("CASH")} data-testid="finance-drawer-pay-cash">دریافت نقدی</Button>
                         <Button variant="subtle" icon="transfer" loading={busy} disabled={busy}
                           onClick={() => void recordPayment("MANUAL_CARD_TRANSFER")} data-testid="finance-drawer-pay-card-transfer">دریافت کارت‌به‌کارت</Button>
-                      </div>
+                      </>
                     ) : null}
                     {showPost ? (
                       <Button

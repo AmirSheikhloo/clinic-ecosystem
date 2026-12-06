@@ -49,20 +49,26 @@ test("actual 750,000 IRR receipt reconciles through dashboard, invoice and drawe
   })) {
     await expect(drawer.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
   }
-  const accounting = drawer.getByTestId("finance-drawer-accounting");
-  await expect(accounting).not.toHaveAttribute("open", "");
-  for (const [label, amount] of Object.entries({ received:"75,000", "net-received":"69,300", allocated:"0" })) {
-    await expect(accounting.getByTestId(`finance-drawer-${label}`)).toHaveText(`${amount} تومان`);
-  }
+  await expect(drawer.getByTestId("finance-drawer-accounting")).toHaveCount(0);
   await expect(drawer.getByTestId("finance-drawer-refund")).toHaveText("ثبت بازپرداخت باقی‌مانده");
   await drawer.getByTestId("finance-drawer-pending").scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath("after-refund-reconciliation.png")});
-  await accounting.locator("summary").click();
-  await expect(accounting.getByTestId("finance-drawer-net-received")).toBeVisible();
-  await page.screenshot({path:info.outputPath("advanced-accounting.png")});
   await expect(drawer.getByTestId("finance-timeline-amount").filter({hasText:"-5,700"})).toBeVisible();
   await drawer.getByTestId("finance-drawer-payments").scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath("transaction-timeline.png")});
+  const allocations = detail.body?.allocations as { receipt_number: string }[];
+  await expect(drawer.getByText(allocations[0].receipt_number, { exact: true })).toHaveCount(0);
+  await drawer.getByTestId("finance-drawer-full-invoice").click();
+  const accounting = page.getByTestId("finance-invoice-accounting");
+  for (const [label, amount] of Object.entries({
+    "دریافت مستقیم برای صورتحساب":"75,000", "خالص وجه پس از بازپرداخت":"69,300", "مبلغ تسویه‌شدهٔ صورتحساب":"0",
+  })) {
+    await expect(accounting.locator("div").filter({ has: page.getByText(label, { exact: true }) })).toContainText(`${amount} تومان`);
+  }
+  await expect(page.getByTestId("finance-receipt-history").getByText(allocations[0].receipt_number).first()).toBeVisible();
+  await page.screenshot({path:info.outputPath("advanced-accounting.png")});
+  const byReceipt = await bff(page, "GET", `/api/v1/finance/invoices?reference=${encodeURIComponent(allocations[0].receipt_number)}`);
+  expect(byReceipt.body?.items).toEqual([expect.objectContaining({ id: invoice.id })]);
 });
 
 test("refund presentation distinguishes full, partial and a no-charge service", async ({ page }, info) => {
@@ -78,11 +84,15 @@ test("refund presentation distinguishes full, partial and a no-charge service", 
     await expect(drawer.getByTestId("finance-drawer-status")).toHaveText(label);
     if (id === "FIN-13") {
       await expect(drawer.getByTestId("finance-drawer-pending")).toHaveText("0 تومان");
-      await expect(drawer.getByTestId("finance-drawer-net-received")).toHaveText("0 تومان");
     }
     if (id === "FIN-14") await expect(drawer.getByTestId("finance-drawer-payments")).toHaveCount(0);
     await drawer.getByTestId("finance-drawer-status").scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath(`${shot}.png`)});
+    if (id === "FIN-13") {
+      await drawer.getByTestId("finance-drawer-full-invoice").click();
+      await expect(page.getByTestId("finance-invoice-accounting").locator("div")
+        .filter({ has: page.getByText("خالص وجه پس از بازپرداخت", { exact: true }) })).toContainText("0 تومان");
+    }
   }
 });
 
@@ -218,6 +228,19 @@ test("a missing draft is resolved once for a future appointment, while historica
   await drawer.getByTestId("finance-drawer-post").click();
   const payment = drawer.getByTestId("finance-drawer-pay-card-transfer");
   await expect(payment).toBeEnabled();
+  await expect(drawer.getByTestId("finance-drawer-payments")).toHaveCount(0);
+  const controls = ["pay-pos", "pay-cash", "pay-card-transfer", "adjust"].map(name =>
+    drawer.getByTestId(`finance-drawer-${name}`));
+  const [pos, cash, card, discount] = await Promise.all(controls.map(control => control.boundingBox()));
+  expect(pos!.x).toBeGreaterThan(cash!.x);
+  expect(card!.x).toBeGreaterThan(discount!.x);
+  expect(Math.abs(pos!.y - cash!.y)).toBeLessThan(1);
+  expect(Math.abs(card!.y - discount!.y)).toBeLessThan(1);
+  expect(card!.y).toBeGreaterThan(pos!.y);
+  for (const box of [cash!, card!, discount!]) {
+    expect(Math.abs(box.width - pos!.width)).toBeLessThan(1);
+    expect(Math.abs(box.height - pos!.height)).toBeLessThan(1);
+  }
   await page.screenshot({ path: info.outputPath("future-invoice-posted.png") });
   await payment.click();
   await expect(drawer.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");

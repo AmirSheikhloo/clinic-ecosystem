@@ -171,6 +171,7 @@ async def list_invoices(
     status: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
+    reference: Annotated[str | None, Query(max_length=160)] = None,
 ) -> dict:
     granted = await load_granted(principal, uow)
     require(granted, perm.FINANCE_INVOICE_VIEW)
@@ -184,6 +185,7 @@ async def list_invoices(
         patient_id=patient_id,
         appointment_id=appointment_id,
         status=status,
+        reference=reference.strip() if reference else None,
     )
     # Unrestricted ALL scopes: authoritative SQL count + true OFFSET pagination.
     if SqlPermissionService(session=None).is_unrestricted(scopes):  # type: ignore[arg-type]
@@ -203,6 +205,15 @@ async def list_invoices(
             service_key="service_id",
             provider_key="provider_resource_id",
         )
+        if reference and reference.strip():
+            visibility = SqlPermissionService(uow.session)
+            scoped = [
+                row for row in scoped
+                if all(visibility.allows(
+                    scopes, department_id=line.get("department_id") or row.get("department_id"),
+                    service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"),
+                ) for line in await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=row["id"]))
+            ]
         total = len(scoped)
         page = scoped[offset : offset + limit]
     balances = await finance.balances_for_invoices(
