@@ -188,16 +188,37 @@
   @media (min-width: 64rem) {
     .ds-toast-region { inset-block-start: calc(var(--ds-header-height) + .75rem); }
   }
-  .ds-dialog-toast-slot { flex: none; }
+  .ds-dialog:has(.ds-toast-region-in-dialog) { position: relative; overflow: visible; }
+  .ds-dialog-toast-slot {
+    position: absolute;
+    inset-inline: .75rem;
+    inset-block-end: .75rem;
+    z-index: var(--ds-z-toast);
+    pointer-events: none;
+  }
   .ds-toast-region-in-dialog {
     position: static;
-    max-width: none;
-    max-height: min(25dvh, 12rem);
+    max-width: 100%;
+    max-height: min(48dvh, 20rem);
     overflow: auto;
     align-items: flex-end;
-    padding: .5rem .75rem;
+    padding: .25rem;
+    pointer-events: none;
   }
-  .ds-toast-region-in-dialog > .ds-toast { width: min(100%, 26rem); }
+  .ds-toast-region-in-dialog > .ds-toast {
+    width: min(100%, 26rem);
+    pointer-events: auto;
+  }
+  @media (min-width: 64rem) {
+    .ds-drawer > .ds-dialog-toast-slot {
+      inset: 1rem auto auto calc(100% + .75rem);
+      width: min(26rem, calc(100dvw - 32rem - var(--ds-sidebar-width)));
+    }
+    .ds-drawer-start > .ds-dialog-toast-slot {
+      inset: 1rem calc(100% + .75rem) auto auto;
+      width: min(26rem, calc(100dvw - 20rem));
+    }
+  }
   .ds-toast-close {
     flex: none;
     display: grid;
@@ -213,13 +234,16 @@
   }
 
   .ds-toast {
+    position: relative;
+    overflow: hidden;
+    --toast-fg: var(--ds-info);
+    --toast-bg: var(--ds-info-soft);
     display: flex;
     align-items: flex-start;
     gap: 0.65rem;
-    border: 1px solid var(--ds-border-strong);
-    border-inline-start-width: 4px;
+    border: 1px solid color-mix(in srgb, var(--toast-fg) 25%, var(--ds-border));
     border-radius: var(--ds-radius-md);
-    background: var(--ds-surface);
+    background: var(--toast-bg);
     box-shadow: var(--ds-shadow);
     padding: 0.7rem 0.9rem;
     font-size: var(--ds-font-size-sm);
@@ -231,18 +255,30 @@
   }
 
   .ds-toast-ok {
-    border-inline-start-color: var(--ds-success);
+    --toast-fg: var(--ds-success);
+    --toast-bg: var(--ds-success-soft);
   }
 
   .ds-toast-danger {
-    border-inline-start-color: var(--ds-danger);
+    --toast-fg: var(--ds-danger);
+    --toast-bg: var(--ds-danger-soft);
   }
 
-  .ds-toast-info {
-    border-inline-start-color: var(--ds-info);
+  .ds-toast-warning {
+    --toast-fg: var(--ds-warning);
+    --toast-bg: var(--ds-warning-soft);
   }
 
-  .ds-toast-warning { border-inline-start-color: var(--ds-finance-review-fg); }
+  .ds-toast-icon { flex: none; margin-block-start: .2rem; color: var(--toast-fg); }
+  .ds-toast-progress {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--toast-fg);
+    transform: scaleX(0);
+    transform-origin: right;
+    pointer-events: none;
+  }
   @media (prefers-reduced-motion: reduce) {
     .ds-toast, .ds-toast-leaving { animation: none; }
     .ds-toast-leaving { visibility: hidden; }

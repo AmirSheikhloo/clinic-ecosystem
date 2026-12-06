@@ -7,10 +7,12 @@ import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 
 export type ToastTone = "ok" | "danger" | "info" | "warning";
-type ToastItem = { id: number; tone: ToastTone; message: string; href?: string; action?: { label: string; run: () => void }; leaving: boolean };
+type ToastOptions = { href?: string; action?: { label: string; run: () => void } };
+type ToastClock = { total: number; remaining: number };
+type ToastItem = ToastOptions & { id: number; tone: ToastTone; message: string; clock?: ToastClock; leaving: boolean };
 
 type ToastApi = {
-  notify: (tone: ToastTone, message: string, opts?: { href?: string; action?: { label: string; run: () => void } }) => void;
+  notify: (tone: ToastTone, message: string, opts?: ToastOptions) => void;
   success: (message: string) => void;
   failure: (message: string) => void;
 };
@@ -18,35 +20,35 @@ type ToastApi = {
 const NOOP: ToastApi = { notify: () => {}, success: () => {}, failure: () => {} };
 const ToastContext = createContext<ToastApi>(NOOP);
 
-const LIFETIME_MS: Record<ToastTone, number> = { ok: 5000, info: 5000, danger: 9000, warning: 9000 };
-const LEAVE_MS = 180;
+const LIFETIME_MS: Record<ToastTone, number | undefined> = { ok: 3000, info: 4500, danger: undefined, warning: 7500 };
+const LEAVE_MS = 200;
 const MAX_VISIBLE = 4;
 const ICON: Record<ToastTone, IconName> = { ok: "success", danger: "alert", info: "info", warning: "alert" };
 const TONE_CLASS: Record<ToastTone, string> = { ok: "ds-toast-ok", danger: "ds-toast-danger", info: "ds-toast-info", warning: "ds-toast-warning" };
-const TONE_COLOR: Record<ToastTone, string> = {
-  ok: "text-[var(--ds-success)]",
-  danger: "text-[var(--ds-danger)]",
-  info: "text-[var(--ds-info)]",
-  warning: "text-[var(--ds-finance-review-fg)]",
-};
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const slot = useDialogToastSlot();
 
-  const dismiss = useCallback((id: number) => {
+  const dismiss = useCallback((id: number, immediate = false) => {
+    const remove = () => setItems((current) => current.filter((item) => item.id !== id));
+    if (immediate) {
+      remove();
+      return;
+    }
     setItems((current) => current.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
-    window.setTimeout(() => setItems((current) => current.filter((item) => item.id !== id)), LEAVE_MS);
+    window.setTimeout(remove, LEAVE_MS);
   }, []);
 
   const notify = useCallback(
-    (tone: ToastTone, message: string, opts?: { href?: string; action?: { label: string; run: () => void } }) => {
+    (tone: ToastTone, message: string, opts?: ToastOptions) => {
       const id = nextId.current++;
+      const duration = opts?.action ? 10000 : LIFETIME_MS[tone];
       setItems((current) => [
         ...current.filter((item) => item.tone !== tone || item.message !== message || item.href !== opts?.href)
           .slice(-(MAX_VISIBLE - 1)),
-        { id, tone, message, href: opts?.href, action: opts?.action, leaving: false },
+        { id, tone, message, ...opts, clock: duration ? { total: duration, remaining: duration } : undefined, leaving: false },
       ]);
     },
     [],
@@ -74,43 +76,78 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number) => void }) {
+function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, immediate?: boolean) => void }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const remaining = useRef(item.action ? 10000 : LIFETIME_MS[item.tone]);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const progress = useRef<HTMLSpanElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const paused = hovered || focused;
+  const { clock, id, leaving } = item;
+
   useEffect(() => {
-    if (hovered || focused || item.leaving) return;
+    const bar = progress.current;
+    if (!bar || !clock) return;
+    const fraction = leaving ? 1 : 1 - clock.remaining / clock.total;
+    bar.style.transform = `scaleX(${fraction})`;
+    if (paused || leaving) return;
     const start = performance.now();
-    const timer = window.setTimeout(() => dismiss(item.id), Math.max(0, remaining.current));
+    const animation = bar.animate(
+      [{ transform: `scaleX(${fraction})` }, { transform: "scaleX(1)" }],
+      { duration: clock.remaining, fill: "forwards",
+        easing: matchMedia("(prefers-reduced-motion: reduce)").matches ? "steps(3, end)" : "linear" },
+    );
+    const timer = window.setTimeout(() => dismiss(id), clock.remaining);
     return () => {
       window.clearTimeout(timer);
-      remaining.current -= performance.now() - start;
+      animation.cancel();
+      clock.remaining = Math.max(0, clock.remaining - (performance.now() - start));
     };
-  }, [dismiss, focused, hovered, item.id, item.leaving]);
+  }, [clock, dismiss, id, leaving, paused]);
+
+  function close() {
+    const card = cardRef.current;
+    if (card?.contains(document.activeElement)) {
+      const previous = previousFocus.current;
+      const dialog = card.closest<HTMLElement>('[role="dialog"]');
+      if (previous?.isConnected && (!dialog || dialog.contains(previous))) previous.focus({ preventScroll: true });
+      else dialog?.focus({ preventScroll: true });
+    }
+    dismiss(id, true);
+  }
 
   return (
     <div
+      ref={cardRef}
       data-testid="toast-item"
       className={`ds-toast ${TONE_CLASS[item.tone]}${item.leaving ? " ds-toast-leaving" : ""}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
+      data-toast-tone={item.tone}
+      onFocus={(event) => {
+        if (event.relatedTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget)) {
+          previousFocus.current = event.relatedTarget;
+        }
+        setFocused(true);
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      <Icon name={ICON[item.tone]} size="sm" className={`mt-1 ${TONE_COLOR[item.tone]}`} />
+      <Icon name={ICON[item.tone]} size="sm" className="ds-toast-icon" />
       <span className="min-w-0 flex-1 break-words" role={item.tone === "danger" ? "alert" : "status"}>
         {item.href ? (
           <a href={item.href} className="underline-offset-2 hover:underline" data-testid="toast-link"
-            onClick={() => dismiss(item.id)}>{item.message}</a>
+            onClick={() => dismiss(id, true)}>{item.message}</a>
         ) : item.message}
       </span>
       {item.action ? <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" disabled={item.leaving}
-        onClick={() => { item.action?.run(); dismiss(item.id); }}>{item.action.label}</button> : null}
-      <button type="button" className="ds-toast-close" aria-label="بستن اعلان" onClick={() => dismiss(item.id)}>
+        onClick={() => { item.action?.run(); close(); }}>{item.action.label}</button> : null}
+      <button type="button" className="ds-toast-close" aria-label="بستن اعلان"
+        onClick={close}>
         <Icon name="close" size="sm" />
       </button>
+      {clock ? <span className="ds-toast-progress" ref={progress} aria-hidden="true" data-testid="toast-progress" /> : null}
     </div>
   );
 }

@@ -77,6 +77,12 @@ The appointment finance drawer keeps the operational balance, warnings, recent f
 
 The action grid follows the order POS, cash, card transfer and discount on desktop. A final unpaired action spans the row. Narrow screens stack the actions. Empty timelines emit no element. The Chromium acceptance verifies the 2×2 positions and matching dimensions, checks totals after navigation and searches by a complete receipt number.
 
+### Shared notifications (UX-48)
+
+The previous in-dialog notification region was a static flex child. Its insertion reduced the available scrolling body height. The shared region now uses an absolutely positioned slot inside the dialog's accessible focus boundary. Wide drawers place the notification next to the panel. Narrow drawers overlay their lower content. The notification card keeps the assigned semantic color and status or alert announcement.
+
+Success, information and warning display for 3, 4.5 and 7.5 seconds respectively. Actions get 10 seconds. Error notices have a manual close and stay present without a countdown. A single elapsed duration drives the progress bar and dismissal. It pauses on mouse hover and focus, retains elapsed time when the dialog changes, and uses stepped progress under reduced motion. Browser checks compare the finance drawer body bounds before, during and after a timed notice, preserve scroll position, and verify adjacent placement, focus pause and the ordinary dashboard undo notification.
+
 | Requirement | Current evidence | Compatible choices and recommendation |
 | --- | --- | --- |
 | Historical invoice amount for a service already provided | Specification clauses 711, 718 and 726 preserve historical evidence. A former price of 750,000 IRR and the current tariff of 850,000 IRR cannot be reconciled from a service record alone. | Approve a signed original quote or an original checkout record with appointment, patient, service, amount and agreement timestamp. Record provenance and authorized reviewer. Otherwise retain the evidence hold. Prefer original contemporaneous evidence. |
