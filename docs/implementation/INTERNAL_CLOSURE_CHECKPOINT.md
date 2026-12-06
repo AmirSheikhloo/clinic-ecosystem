@@ -87,6 +87,14 @@ The previous in-dialog notification region was a static flex child. Its insertio
 
 Success, information and warning display for 3, 4.5 and 7.5 seconds respectively. Actions get 10 seconds. Error notices have a manual close and stay present without a countdown. A single elapsed duration drives the progress bar and dismissal. It pauses on mouse hover and focus, retains elapsed time when the dialog changes, and uses stepped progress under reduced motion. Browser checks compare the finance drawer body bounds before, during and after a timed notice, preserve scroll position, and verify adjacent placement, focus pause and the ordinary dashboard undo notification.
 
+### Operational note history (UX-51/53/55)
+
+«یادداشت‌های نوبت» presents the latest five notes. «تاریخچه و گزارش یادداشت‌ها» offers 25 per page, server-side search across active content, an explicit report selection, CSV and print. The compact case NOTE-HIGH has 31 distinct operational notes on the same existing appointment. Its first note «کد رهگیری تماس اولیه» can be found from the first page of the complete history.
+
+The shared «عملیات یادداشت» menu offers «ویرایش یادداشت» and «پس‌گرفتن یادداشت» where authorized. A note author with scoped booking write access or a scoped appointment correction moderator can edit an active operational note. The reason and expected version are required. The appointment lock serializes revisions and retractions. The original author, text, kind, reporting decision and creation time remain intact. The revision row records editor, time, reason and the new content. Reports and filters read the current eligible version. «نسخه‌های یادداشت» lets moderators and the authorized active-note author inspect earlier versions. A withdrawn note uses the existing visibility rules. Clinical and invoice notes use their existing independent contracts.
+
+The disposable schema adds an append-only tenant-scoped relation. `test_round3_appointment_notes_pg.py` verifies denied access, concurrent edit contention, replay, latest-version reporting, the original note, and edit rejection after withdrawal. The Chromium test opens the same revision and retraction controls from the full history. The owner guide identifies the 31-note example and the actual role.
+
 | Requirement | Current evidence | Compatible choices and recommendation |
 | --- | --- | --- |
 | Historical invoice amount for a service already provided | Specification clauses 711, 718 and 726 preserve historical evidence. A former price of 750,000 IRR and the current tariff of 850,000 IRR cannot be reconciled from a service record alone. | Approve a signed original quote or an original checkout record with appointment, patient, service, amount and agreement timestamp. Record provenance and authorized reviewer. Otherwise retain the evidence hold. Prefer original contemporaneous evidence. |

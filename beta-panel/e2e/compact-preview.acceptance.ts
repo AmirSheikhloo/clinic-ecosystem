@@ -114,6 +114,38 @@ test("the Persian guide opens the seeded reception note and returns to its appoi
   await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
 });
 
+test("the note workspace paginates 31 notes and searches beyond the first page", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  await page.goto(await caseTarget("NOTE-HIGH"));
+  await page.getByTestId("appointment-notes-toggle").click();
+  const recent = page.getByTestId("appointment-note-row");
+  await expect(recent).toHaveCount(5);
+  await expect(recent.getByText("کد رهگیری تماس اولیه", { exact: false })).toHaveCount(0);
+  await page.getByTestId("appointment-note-history-link").click();
+  await expect(recent).toHaveCount(25);
+  await page.getByRole("button", { name: "صفحهٔ بعد" }).click();
+  await expect(recent).toHaveCount(6);
+  await expect(recent.getByText("کد رهگیری تماس اولیه", { exact: false })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("appointment-note-history-page-two.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "صفحهٔ قبل" }).click();
+  await page.getByRole("button", { name: "جست‌وجوی یادداشت‌ها" }).click();
+  await page.getByRole("searchbox", { name: "جست‌وجوی متن یادداشت" }).fill("کد رهگیری تماس اولیه");
+  await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+  await expect(recent).toHaveCount(1);
+  await expect(recent).toContainText("کد رهگیری تماس اولیه");
+  await recent.getByRole("button", { name: "عملیات یادداشت" }).click();
+  await expect(page.getByRole("menuitem", { name: "ویرایش یادداشت" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("appointment-note-menu-fa.png"), animations: "disabled" });
+  await page.getByTestId("appointment-note-edit").click();
+  await page.getByTestId("appointment-note-edit-body").fill("کد رهگیری تماس اولیه با برگهٔ بایگانی تطبیق داده شد.");
+  await page.getByTestId("appointment-note-edit-reason").fill("تطبیق با برگهٔ الکترونیکی");
+  await page.screenshot({ path: info.outputPath("appointment-note-edit-fa.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "ثبت نسخهٔ جدید" }).click();
+  await expect(recent).toContainText("ویرایش‌شده");
+  await recent.getByRole("button", { name: "نسخه‌های یادداشت" }).click();
+  await expect(recent.getByText("نسخهٔ اصلی", { exact: false })).toBeVisible();
+});
+
 test("the guide's scheduled appointment offers outcomes without independent attendance", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 940 });
   await loginAs(page, receptionistCreds());

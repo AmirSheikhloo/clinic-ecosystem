@@ -1,6 +1,8 @@
 """PostgreSQL 15 evidence for operational note scope, display and retraction."""
 
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -69,9 +71,36 @@ def test_appointment_note_authorization_report_marker_and_immutable_retraction(o
     assert client.get(route,headers=calendar_only,params=search).status_code == 403
     assert [row["id"] for row in client.get(route,headers=owner,params=search).json()["items"]] == [note_id]
     assert client.get(route,headers=owner,params={"q":"%"}).json()["items"] == []
+    revision_path = route + f"/{note_id}/revisions"
+    revision = {"body": "تأخیر اصلاح‌شدهٔ آزمایشی", "reason": "تطبیق زمان تماس", "expected_version": 0}
+    assert client.post(revision_path, headers={**calendar_only, "Idempotency-Key": str(uuid4())}, json=revision).status_code == 403
+    barrier = Barrier(2)
+
+    def edit(revision_key):
+        barrier.wait(timeout=10)
+        return client.post(revision_path, headers={**owner, "Idempotency-Key": revision_key}, json=revision)
+
+    edit_keys = [str(uuid4()), str(uuid4())]
+    with ThreadPoolExecutor(2) as executor:
+        edits = list(executor.map(edit, edit_keys))
+    assert sorted(response.status_code for response in edits) == [200, 409], [response.text for response in edits]
+    accepted = next(i for i, response in enumerate(edits) if response.status_code == 200)
+    assert client.post(revision_path, headers={**owner, "Idempotency-Key": edit_keys[accepted]}, json=revision).json() == {
+        "id": note_id, "version": 1, "replayed": True,
+    }
+    history = client.get(revision_path, headers=owner).json()["items"]
+    assert [(row["version"], row["body"], row["reason"]) for row in history] == [
+        (1, revision["body"], revision["reason"]), (0, payload["body"], None),
+    ]
+    current_report = client.get(route, headers=owner, params={"report_only": "true", "q": "تأخیر اصلاح‌شده"}).json()["items"]
+    assert [(row["id"], row["body"], row["version"]) for row in current_report] == [(note_id, revision["body"], 1)]
+    assert client.get(route, headers=owner, params=search).json()["items"] == []
     reason = {"reason":"Synthetic retraction for an input error"}
     retracted = client.post(route+f"/{note_id}/retract",headers={**owner,"Idempotency-Key":str(uuid4())},json=reason)
     assert retracted.status_code == 200,retracted.text
+    stale_revision = client.post(revision_path, headers={**owner, "Idempotency-Key": str(uuid4())},
+                                 json={**revision, "expected_version": 1})
+    assert stale_revision.status_code == 409 and stale_revision.json()["error"] == "appointment_note_retracted"
     assert not calendar(owner)["has_operational_notes"]
     assert client.get(route,headers=owner,params={"report_only":"true"}).json()["items"] == []
     assert client.get(route,headers=owner,params=search).json()["items"] == []
