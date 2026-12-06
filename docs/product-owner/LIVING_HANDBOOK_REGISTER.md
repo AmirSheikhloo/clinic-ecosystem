@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.1 — 2026-12-06
+**Revision:** H0.2 — 2026-12-06
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -29,7 +29,7 @@ For ordinary positive gross G, eligible discount D, and patient payable P = G - 
 - P=0 with positive contractual share is a separate approved product direction, not division by zero. Determine performance recognition, reversals, reporting and idempotency in a compatible amendment before executable implementation.
 - Clinic-funded share means an obligation/calculation, not proof of actual payout. For partially funded cases distinguish discount impact on share from actual subsidy required beyond eligible patient funding.
 
-### 1.2 New practitioner-requested free service exception (PROPOSED, awaiting explicit approval)
+### 1.2 Practitioner-requested free service exception (APPROVED DIRECTION, implementation pending)
 
 Owner asks whether a practitioner can sponsor ten free sessions by changing the discount policy and returning it afterward. Recommended: never toggle a clinic-wide setting to implement a local exception. Keep clinic default; allow authorized, reasoned service-line-specific override when recording a discount, with default inherited / clinic-funded / discount affects share choices. If a provider requests it, record that request and applicable consent/reference; avoid exposing authority to change clinic-wide policy. Freeze effective policy and scope in the relevant service facts. Do not retroactively change finalized historical shares; use authorized adjustments. Prefer individual scoped overrides initially; no campaign/quota engine unless separately approved. Report baseline policy, effective policy, reason, requester/actor, original share, discount-adjusted share, recognized amount, clinic funding, reversals and dates. For shared services, do not change other beneficiaries' terms without authority. Exact override permission and point of freezing must be settled by approved contract.
 
@@ -94,7 +94,7 @@ The following initial entries are sourced from the reported acceptance guide and
 | W21 | Package/course billing | Proposed patient profile → دوره‌های درمانی → associated financial package → invoice → installments/receipt → performed session consumes entitlement | Independent charge identity, frozen allocation terms, no fictitious appointment or duplicate charge; refund subject to terms | APPROVED DIRECTION, not implemented: PO-D04 |
 | W22 | Referral source report | Proposed verified patient source field and authorized management report | No medical referral commission until legal/contract clearance; SRC-10 separate | APPROVED DIRECTION, exact UI/path not verified |
 | W23 | Dashboard cards and pagination | dashboard → daily summary, department outcome table, waiting list, cash/receivables links | No attendance metrics; daily net cash flow not profit; scoped counts, balanced heights, accessible tooltips | REPORTED TESTED: UX-24..27/39 |
-| W24 | Practitioner-requested discount override | Proposed invoice/service discount confirmation → effective policy → reason → confirmation | Scoped only, frozen facts, no global toggle, no payout. Exact role/route pending approval and implementation | PROPOSED: section 1.2 |
+| W24 | Practitioner-requested discount override | Proposed invoice/service discount confirmation → effective policy → reason → confirmation | Scoped only, frozen facts, no global toggle, no payout. Exact role/route pending contract and implementation | APPROVED DIRECTION: section 1.2 |
 
 ### Financial example for handbook
 
@@ -121,3 +121,31 @@ For every workflow, record: task ID; role and required permission; entry route a
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-06 | H0.1 | Initial living register: eight approved product directions; warning versus hard-guard policy; existing fixed-share formula; proposed scoped practitioner-sponsored discount exception; initial 24-workflow inventory; evidence and handbook generation rules. No application code change. |
+
+
+## 8. Product Owner Windows feedback — 2026-12-06 (H0.2)
+
+Implementation reference remains `3f0c313c401b689f3b90f84a48f438a5b9c94768`. Owner explicitly approved service-line-specific discount policy override in subsequent discussion; no global temporary toggle. All eight original directions remain approved. No new implementation claim.
+
+### Acceptance dataset amendment (owner request; pending implementation)
+Preserve compact profile. Ordinary appointments should have coherent actionable financial records or valid authoritative agreed price enabling invoice creation. Do not seed a pervasive UNKNOWN condition merely by omitting invoices. Include a small deliberately labeled set of historical missing evidence, missing invoice with evidence, permission limitations, future not-yet-billed appointments and other exceptional cases. Never fabricate past prices in actual production data; synthetic dataset may construct coherent synthetic historical evidence. Preserve deliberate negative acceptance cases. Ensure newly approved commission, package, correction, permissions and refund workflows have suitable synthetic cases. Provide exact record/date/role/path/expected result. Inspect actual seed code and counts; no local DB inspection performed.
+
+### New dashboard/common-component feedback (observed by owner; implementation pending)
+
+| ID | Owner request / observed defect | Proposed acceptance direction |
+|---|---|---|
+| UX-48 | Toast low salience and in-drawer layout jumps | Shared semantic tinted toast, close control, same-tone bottom countdown filling over actual timeout, smooth exit. Short success 3s; longer/readable actionable or important errors, pause on hover/focus, reduced motion. Out-of-flow overlay near active workspace with no overlap of key controls, preserve accessible announcement and modal focus. Source: Toast.tsx + overlays.css currently static inside dialog. |
+| UX-49 | Full invoice button awkward above summary | Place clear full invoice navigation directly below/within summary footer; remove redundant technical accounting disclosure from drawer per PO-D08. Keep essential distinct amounts and warnings. No nested controls; preserve return context. |
+| UX-50 | Long invoice/receipt references clutter quick drawer | Remove raw long identifiers from quick view; retain true full references, search, copy and print in dedicated invoice/receipt detail. UI uses API invoice_number and receipt_number; exact generator and numbering contract not yet established. A human-readable official reference scheme is a proposal only; no cosmetic truncation used as unique identifier, no historical renumbering. |
+| UX-51 | Note overflow menu looks split; no edit | One anchored menu surface, aligned full-width rows; add authorized edit using append-only revisions, original author/version and audit, update reason where required; withdrawal remains non-destructive. Do not rewrite signed clinical notes. Scope operational appointment notes initially; permissions and version conflict tests. |
+| UX-52 | Disliked pencil note marker beside patient name | Use speech bubble/text-lines icon with small red dot, next to operational outcome cell, without altering its existing warning icon. Show only if active authorized note exists. Tooltip and access to correct notes; integrate drawer title icon, avoid duplicated markers. |
+| UX-53 | Extra top line in full notes workspace | Remove redundant top border in full variant; preserve separation in drawer. Shared overflow menu applies to both. |
+| UX-54 | Explicit return to history leads to table instead of exact drawer; patient profile has no equivalent return | Generalize same-tab navigation context for both invoice and appointment drawers, history and patient profile, dashboard/appointments/other relevant origins. Preserve source route, filters/page/scroll, appointment ID, drawer kind and intended subview; re-open same authorized record and fresh data, restore focus; safe fallback on stale or unauthorized context; avoid arbitrary external URLs. Source workspace-return.ts only accepts dashboard/appointments and uses limited origin; patient links lack rememberWorkspace. Reproduce actual Windows path and test both origins, page >1, direct entry, expiry and permissions. |
+| UX-55 | Question about 30 notes in drawer | Existing code requests 5 drawer / 25 full; no infinite scroll in drawer. Recommended latest 5 with clear more/history link, full scoped search and pagination (25), optionally explicit load more only if justified. Test 30+ notes and search beyond first page, stable sort and no duplicates. Do not load all notes into drawer by default. |
+| UX-56 | Two adjacent separators and blank space in unpaid financial drawer | Conditional sections should not leave empty borders/spacing; one section boundary only. Test no history, paid, partial, refund, unknown and missing permission variants. |
+| UX-57 | Unpaid quick finance buttons 3+1 misaligned | RTL 2×2 grid when all four actions available: top-right POS, top-left cash; bottom-right card transfer, bottom-left discount. Equal heights/widths; responsive, no blank placeholders for unavailable actions, preserve existing eligibility and action effects. |
+| UX-58 | Reception desk visually crowded and inconsistent | Separate major design review after shared dashboard/components. Proposed staged patient identification, service/booking, checkout; search first, new patient form on demand, patient context and compact cart summary, financial inputs only in appropriate stage. Preserve multi-patient/multi-service booking, draft state, conflicts, resources, insurance informational, permissions, partial payment/credit and existing business rules. No independent attendance tracking. No implementation approval for a specific new layout yet. |
+
+Reference benchmarks: Microsoft Fluent Toast, IBM Carbon notifications, Apple feedback; Jane appointment notes and invoice links; Stripe invoice numbering and dashboard search, QuickBooks transaction numbering, Cliniko outstanding invoices and audit logs; Jira and LinkedIn edit/delete menu patterns; NN/g progressive disclosure and infinite scrolling research, GOV.UK pagination. Product design choices are recommendations, not claims that all vendors implement identical patterns.
+
+Change log H0.2: recorded PO-D02 scoped override approval, compact synthetic dataset correction, UX-48–58 observations and proposed acceptance direction. Pending owner review of suggested details. No changes to application code, PR #10, migration or production.
