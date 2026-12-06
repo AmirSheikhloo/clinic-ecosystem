@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.2 — 2026-12-06
+**Revision:** H0.3 — 2026-12-06
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -144,8 +144,25 @@ Preserve compact profile. Ordinary appointments should have coherent actionable 
 | UX-55 | Question about 30 notes in drawer | Existing code requests 5 drawer / 25 full; no infinite scroll in drawer. Recommended latest 5 with clear more/history link, full scoped search and pagination (25), optionally explicit load more only if justified. Test 30+ notes and search beyond first page, stable sort and no duplicates. Do not load all notes into drawer by default. |
 | UX-56 | Two adjacent separators and blank space in unpaid financial drawer | Conditional sections should not leave empty borders/spacing; one section boundary only. Test no history, paid, partial, refund, unknown and missing permission variants. |
 | UX-57 | Unpaid quick finance buttons 3+1 misaligned | RTL 2×2 grid when all four actions available: top-right POS, top-left cash; bottom-right card transfer, bottom-left discount. Equal heights/widths; responsive, no blank placeholders for unavailable actions, preserve existing eligibility and action effects. |
-| UX-58 | Reception desk visually crowded and inconsistent | Separate major design review after shared dashboard/components. Proposed staged patient identification, service/booking, checkout; search first, new patient form on demand, patient context and compact cart summary, financial inputs only in appropriate stage. Preserve multi-patient/multi-service booking, draft state, conflicts, resources, insurance informational, permissions, partial payment/credit and existing business rules. No independent attendance tracking. No implementation approval for a specific new layout yet. |
+| UX-58 | Reception desk visually crowded and inconsistent | Separate major design review after shared dashboard/components. Proposed staged patient identification, service/booking, checkout; search first, new patient form on demand, patient context and compact cart summary, financial inputs only in appropriate stage. Preserve multi-patient/multi-service booking, draft state, conflicts, resources, insurance informational, permissions, partial payment/credit and existing business rules. No independent attendance tracking. Owner approved the proposed staged direction; full reception-specific layout design and implementation are deferred until dashboard/common-component acceptance, with shared fixes applicable now. |
 
 Reference benchmarks: Microsoft Fluent Toast, IBM Carbon notifications, Apple feedback; Jane appointment notes and invoice links; Stripe invoice numbering and dashboard search, QuickBooks transaction numbering, Cliniko outstanding invoices and audit logs; Jira and LinkedIn edit/delete menu patterns; NN/g progressive disclosure and infinite scrolling research, GOV.UK pagination. Product design choices are recommendations, not claims that all vendors implement identical patterns.
 
-Change log H0.2: recorded PO-D02 scoped override approval, compact synthetic dataset correction, UX-48–58 observations and proposed acceptance direction. Pending owner review of suggested details. No changes to application code, PR #10, migration or production.
+Change log H0.2: recorded PO-D02 scoped override approval, compact synthetic dataset correction, UX-48–58 observations and proposed acceptance direction. At H0.2 the suggested details awaited owner review. No changes to application code, PR #10, migration or production.
+
+## 9. Owner approval and consolidated execution boundary — 2026-12-06 (H0.3)
+
+The Product Owner explicitly approves all proposed UX-48 through UX-58 directions from the preceding review, the eight PO-D01..08 decisions, the per-service discount policy override, pragmatic warning/confirmation controls and the compact financial acceptance dataset amendment. The latest request authorizes a consolidated Work handoff, not a claim of completed implementation.
+
+- Implement UX-48..57 and close outstanding UX-22..47 / prior 21-item corrections where still applicable. Keep OPS-01 independent attendance tracking retired. Preserve verified behavior and all historical evidence.
+- UX-58: follow the agreed sequencing: complete dashboard/common components and remaining functional work first; perform the separate detailed three-stage reception redesign after dashboard acceptance. Do not interpret this as authorization for unrelated full-panel redesign. Shared improvements and fixes necessary for financial correctness apply to reception now.
+- The original 71 operational criteria remain traceable. Eight approved product directions authorize compatible implementation and contract drafting, not silent frozen-spec amendments or invented historical evidence. Formal architecture/migration gates remain separate. Report genuine blockers and any officially deferred items distinctly from verified items.
+- Historical charge evidence may include an original signed quote, original checkout record or contemporaneous documented agreement whose provenance and links are verified by an authorized reviewer. No current tariff substitution; no invented receipts.
+- The commission scope exception is per affected service/beneficiary contract, not a global policy toggle. Distinguish discount-adjusted share, clinic-funded obligation and actual payout (out of scope). Preserve existing ordinary fixed/percentage formulas, cumulative settlement and linked reversals. Exact new compensation, allocation and entitlement contracts must be source-grounded and reviewed.
+- Toast, note editing, navigation return and numbering require shared reusable components; do not treat demo examples as real document numbers or delete immutable history. User explicitly approved the speech-bubble note marker, latest-five drawer approach, 25-item history pagination and 2×2 finance action order. Numbering changes are conditional on authoritative numbering and migration rules.
+- The living register is maintained by ChatGPT on this documentation branch; Work reads it as a product input and returns actual verified workflow paths, changed rules, examples and evidence for later updates. Do not create the final handbook yet.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-06 | H0.2 | Recorded scoped discount approval, synthetic dataset amendment and UX-48..58 feedback. |
+| 2026-12-06 | H0.3 | Recorded explicit approval of the proposed refinements and agreed dashboard-before-reception sequencing; consolidated execution boundary. Documentation only. |
