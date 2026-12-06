@@ -95,6 +95,40 @@ test("a second therapist reads the course team's seeded note from their own appo
   await page.screenshot({path: test.info().outputPath("acceptance-shared-course.png")});
 });
 
+test("the Persian guide opens the seeded reception note and returns to its appointment", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await loginAs(page, receptionistCreds());
+  await page.goto(await caseTarget("NOTE-OPS"));
+  await page.getByTestId("appointment-notes-toggle").click();
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
+  const note = "پیش از مراجعه برای تأیید ساعت تماس بگیرید.";
+  await expect(page.getByTestId("appointment-note-list")).toContainText(note);
+  const history = page.getByTestId("appointment-note-history-link");
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("appointment-drawer-active-note.png") });
+  await history.click();
+  await expect(page.getByTestId("appointment-notes-workspace")).toContainText("تمرین‌درمانی");
+  await expect(page.getByTestId("appointment-note-list")).toContainText(note);
+  await page.screenshot({ path: info.outputPath("round3-appointment-operational-note.png") });
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(page.getByTestId("appointment-drawer-note-marker")).toBeVisible();
+});
+
+test("the guide's scheduled appointment offers outcomes without independent attendance", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await loginAs(page, receptionistCreds());
+  const target = new URL(await caseTarget("OUTCOME-01"), "http://localhost");
+  const appointment = target.searchParams.get("open");
+  await page.goto("/dashboard");
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${appointment}"]`));
+  await row.getByTestId("ops-status-trigger").click();
+  const menu = page.getByTestId("ops-status-panel");
+  await expect(menu.getByTestId("ops-action-not-performed")).toBeVisible();
+  await expect(menu.getByTestId("ops-action-cancel")).toBeVisible();
+  await expect(menu.getByTestId("ops-action-check-in")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("appointment-direct-outcome.png") });
+});
+
 test("the guide links to the existing cash credit and reconciles a 500 toman application", async ({ page }) => {
   await loginAs(page, login("cashier"));
   const target = await caseTarget("FIN-CREDIT");
@@ -142,6 +176,7 @@ test.describe("dashboard channel and pagination controls", () => {
     await web.hover();
     await expect(tip).toHaveText("نوبت از طریق سایت گرفته شده است.");
     await expect(tip).toHaveCSS("background-color", "rgb(239, 246, 255)");
+    await page.screenshot({ path: info.outputPath("booking-website-tooltip.png") });
     await page.keyboard.press("Escape");
     await expect(tip).toBeHidden();
     await bot.focus();

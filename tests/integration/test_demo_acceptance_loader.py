@@ -1,6 +1,8 @@
 """Verify the compact preview on the same PostgreSQL 15 schema as the browser stack."""
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import asyncpg
 import pytest
@@ -113,6 +115,16 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
         guide = render_scenario_index(demo.manifest)
         assert "1405/09/12" in guide and "87,500" in guide and "desk.multi" in guide
         assert "FIN-07" in guide and "COURSE-NEXT" in guide
+        note_case = next(case for case in demo.manifest["acceptance_cases"] if case["id"] == "NOTE-OPS")
+        note_appointment = UUID(parse_qs(urlsplit(note_case["target"]).query)["open"][0])
+        assert await conn.fetchval("""
+            SELECT n.body FROM appointment_operational_notes n
+            WHERE n.tenant_id=$1 AND n.appointment_id=$2 AND n.retracts_note_id IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM appointment_operational_notes r
+                WHERE r.tenant_id=n.tenant_id AND r.appointment_id=n.appointment_id AND r.retracts_note_id=n.id
+            )
+        """, tenant, note_appointment) == "پیش از مراجعه برای تأیید ساعت تماس بگیرید."
         assert "Clinic123!" not in guide
         assert demo.counts["ops"]["today_appointment_linked_invoices"] == 7
         assert await conn.fetchval("""
