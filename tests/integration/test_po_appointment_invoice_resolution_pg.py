@@ -70,6 +70,28 @@ def test_concurrent_draft_creation_keeps_one_invoice_and_valid_receipt(ops):
                               json={"patient_id": patient, "expected_price_irr": price + 10})
     assert wrong_price.status_code == 409
     assert wrong_price.json()["error"] == "price_mismatch"
+    agreement_path = f"{FINANCE}/appointments/{appointment}/agree-tariff"
+    agreement_headers = {**headers, "Idempotency-Key": str(uuid4())}
+    agreement_body = {"patient_id": patient, "expected_price_irr": price}
+    agreement = client.post(agreement_path, headers=agreement_headers, json=agreement_body)
+    assert agreement.status_code == 200, agreement.text
+    assert agreement.json()["agreed_amount_irr"] == price
+    assert client.post(agreement_path, headers=agreement_headers, json=agreement_body).json()["replayed"] is True
+
+    async def update_tariff():
+        conn = await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.execute("UPDATE services SET default_price_irr=850000 WHERE tenant_id=$1 AND id=$2",
+                               seed.tenant_a_id, seed.service_a_id)
+        finally:
+            await conn.close()
+
+    asyncio.run(update_tariff())
+    assert price != 850_000
+    assert quote(appointment, headers).json() == {
+        "price_irr": price, "state": "AVAILABLE", "price_source": "AGREEMENT", "service_id": str(seed.service_a_id),
+    }
 
     barrier = Barrier(2)
 

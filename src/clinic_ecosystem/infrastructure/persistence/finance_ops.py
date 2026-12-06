@@ -28,6 +28,12 @@ INVOICE_REFERENCE_FILTER = """
     )
 """
 
+BOOKING_AGREEMENT_SQL = """
+    SELECT 1 FROM appointment_agreed_charges c
+    WHERE c.tenant_id=a.tenant_id AND c.appointment_id=a.id
+      AND c.service_id=a.service_id AND c.patient_id=a.beneficiary_patient_id
+"""
+
 
 # Fixed SQL fragment; callers use the literal appointments alias a.
 # Conservative absence of appointment-linked facts, not general patient debt.
@@ -1117,6 +1123,22 @@ class SqlFinanceOps:
                     AND l.line_status='ACTIVE' AND d.status IN ('DRAFT','POSTED')
             )
         """), {"tenant": tenant_id, "appointments": appointment_ids}))
+
+    async def booking_agreements_ready(self) -> bool:
+        return bool(await self._session.scalar(text(
+            "SELECT to_regclass('public.appointment_agreed_charges') IS NOT NULL"
+        )))
+
+    async def agreed_booking_prices(self, *, tenant_id: UUID, appointment_ids: list[UUID]) -> dict[UUID, int]:
+        if not appointment_ids or not await self.booking_agreements_ready():
+            return {}
+        rows = (await self._session.execute(text("""
+            SELECT a.id,c.agreed_amount_irr FROM appointment_agreed_charges c
+            JOIN appointments a ON a.tenant_id=c.tenant_id AND a.id=c.appointment_id
+              AND a.service_id=c.service_id AND a.beneficiary_patient_id=c.patient_id
+            WHERE c.tenant_id=:tenant AND c.appointment_id=ANY(:appointments)
+        """), {"tenant": tenant_id, "appointments": appointment_ids})).mappings().all()
+        return {row["id"]: int(row["agreed_amount_irr"]) for row in rows}
 
     async def in_reception_group(self, *, tenant_id: UUID, appointment_id: UUID) -> bool:
         return bool(await self._session.scalar(text("""

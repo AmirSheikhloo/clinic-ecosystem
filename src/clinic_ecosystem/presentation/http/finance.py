@@ -908,8 +908,14 @@ async def create_draft(
         draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
         discount_scopes = await load_scopes(principal, uow, perm.FINANCE_DISCOUNT) if any(
             line.discount_amount for line in body.lines) else []
+        agreed = await finance.agreed_booking_prices(
+            tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts),
+        )
         for line in body.lines:
             _require_charge_line_scope(draft_scopes, dept, line, contexts)
+            if line.appointment_id in agreed and (line.unit_price_irr != agreed[line.appointment_id]
+                    or line.quantity_scaled != 1 or line.quantity_scale != 0 or line.line_kind != "SERVICE"):
+                raise Conflict("A draft must use the agreed service charge", code="price_mismatch")
             if line.discount_amount:
                 _require_charge_line_scope(discount_scopes, dept, line, contexts)
         if await finance.has_shared_checkout(tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts)):
@@ -1909,7 +1915,7 @@ async def create_adjustment(
 
 class AppointmentInvoiceDraftIn(BaseModel):
     patient_id: UUID
-    expected_price_irr: int = Field(ge=0)
+    expected_price_irr: int = Field(ge=0, le=9_007_199_254_740_991)
 
 
 class HistoricalAppointmentChargeIn(BaseModel):
@@ -1967,6 +1973,10 @@ async def _standalone_invoice_quote(
         return {"state": "CANCELLED"}
     if await finance.in_reception_group(tenant_id=tenant, appointment_id=appointment_id):
         return {"state": "RECEPTION_GROUP"}
+    agreed = await finance.agreed_booking_prices(tenant_id=tenant, appointment_ids=[appointment_id])
+    if appointment_id in agreed and row["status"] in {"CONFIRMED", "COMPLETED", "CHECKED_IN"}:
+        return {"state": "AVAILABLE", "price_irr": agreed[appointment_id], "service_id": row["service_id"],
+                "price_source": "AGREEMENT"}
     if row["status"] != "CONFIRMED" or row["scheduled_start_at_utc"] <= datetime.now(timezone.utc):
         evidence_scopes = await load_scopes(principal, uow, perm.FINANCE_ADJUSTMENT)
         if perm.FINANCE_ADJUSTMENT in grants and row["status"] in {"CONFIRMED", "COMPLETED"}:
@@ -1991,7 +2001,8 @@ async def _standalone_invoice_quote(
     service = await SqlServicesCatalogRepository(uow.session).get_by_id(tenant_id=tenant, service_id=row["service_id"])
     if service is None or not service.is_active or service.default_price_irr is None:
         return {"state": "TARIFF_UNAVAILABLE"}
-    return {"state": "AVAILABLE", "price_irr": int(service.default_price_irr), "service_id": row["service_id"]}
+    return {"state": "AVAILABLE", "price_irr": int(service.default_price_irr), "service_id": row["service_id"],
+            "can_freeze_tariff": await finance.booking_agreements_ready()}
 
 
 @router.get("/appointments/{appointment_id}/draft-quote")
@@ -1999,6 +2010,59 @@ async def appointment_draft_quote(
     principal: Principal, uow: Uow, appointment_id: UUID, patient_id: UUID,
 ) -> dict:
     return await _standalone_invoice_quote(principal, uow, appointment_id, patient_id)
+
+
+@router.post("/appointments/{appointment_id}/agree-tariff")
+async def agree_appointment_tariff(
+    principal: Principal, uow: Uow, appointment_id: UUID, body: AppointmentInvoiceDraftIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    await _require_appointment_invoice_lookup(principal, uow)
+    tenant = principal.claims.tenant_id
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    contexts = await finance.booked_charge_context(
+        tenant_id=tenant, patient_id=body.patient_id, appointment_ids=[appointment_id],
+    )
+    row = contexts.get(appointment_id)
+    if row is None:
+        raise NotFound("Appointment not found", code="appointment_not_found")
+    line = DeskCheckoutLineIn(service_id=row["service_id"], appointment_id=appointment_id)
+    department = row["department_id"] or await finance.default_department(tenant_id=tenant)
+    for permission in (perm.APPOINTMENTS_VIEW_DETAILS, perm.FINANCE_INVOICE_DRAFT):
+        _require_charge_line_scope(await load_scopes(principal, uow, permission), department, line, contexts)
+
+    async def action() -> dict:
+        quote = await _standalone_invoice_quote(principal, uow, appointment_id, body.patient_id)
+        if not quote.get("can_freeze_tariff"):
+            raise Conflict("Cannot record an agreement for this appointment", code="appointment_agreement_unavailable")
+        tariff = await uow.session.scalar(sql_text("""
+            SELECT default_price_irr FROM services WHERE tenant_id=:tenant AND id=:service
+              AND is_active FOR SHARE
+        """), {"tenant": tenant, "service": row["service_id"]})
+        if tariff is None or tariff != body.expected_price_irr:
+            raise Conflict("Service tariff has changed", code="price_mismatch")
+        now = datetime.now(timezone.utc)
+        await uow.session.execute(sql_text("""
+            INSERT INTO appointment_agreed_charges (
+                tenant_id, appointment_id, service_id, patient_id, agreed_amount_irr, agreed_at_utc, recorded_by_user_id
+            ) VALUES (:tenant,:appointment,:service,:patient,:amount,:now,:actor)
+        """), {"tenant": tenant, "appointment": appointment_id, "service": row["service_id"],
+               "patient": body.patient_id, "amount": tariff, "now": now, "actor": principal.account.id})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+            operation="finance.appointment_tariff_agreed", target_type="appointment", target_id=appointment_id,
+            details={"service_id": str(row["service_id"]), "agreed_amount_irr": tariff},
+        )
+        return {"appointment_id": str(appointment_id), "agreed_amount_irr": tariff}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=tenant, principal_id=principal.claims.principal_id,
+        scope="finance.appointment_tariff_agreement", key=key,
+        request_payload={"appointment_id": str(appointment_id), **body.model_dump(mode="json")}, action=action,
+    )
+    return {**result, "replayed": replayed}
 
 
 @router.post("/appointments/{appointment_id}/draft")
@@ -2147,17 +2211,18 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
             tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
         )
     draft_lines = []
+    agreed = await finance.agreed_booking_prices(tenant_id=tenant, appointment_ids=list(contexts))
     for ln in body.lines:
         svc = await catalog.get_by_id(
             tenant_id=principal.claims.tenant_id, service_id=ln.service_id
         )
-        if svc is None or not svc.is_active:
+        if svc is None or (not svc.is_active and ln.appointment_id not in agreed):
             raise NotFound("Service not found", code="service_not_found")
         _require_charge_line_scope(scopes, dept, ln, contexts)
         for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
             if required_scopes is not None:
                 _require_charge_line_scope(required_scopes, dept, ln, contexts)
-        server_price = int(svc.default_price_irr)
+        server_price = agreed.get(ln.appointment_id, int(svc.default_price_irr))
         if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
             raise ValidationFailed(
                 "Client price does not match server tariff",

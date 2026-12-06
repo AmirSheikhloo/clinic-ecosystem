@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.infrastructure.persistence.finance_ops import (
+    BOOKING_AGREEMENT_SQL,
     APPOINTMENT_FINANCE_TOTALS_SQL,
     NO_RECORDED_APPOINTMENT_FINANCE_SQL,
 )
@@ -202,6 +203,7 @@ class SqlOverviewQueries:
         service_id: UUID | None = None,
         financial_status: str | None = None,
         allow_no_payment_projection: bool = False,
+        allow_agreement_projection: bool = False,
         ops_status: str | None = None,
         patient_profile_ids: list[UUID] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -266,14 +268,21 @@ class SqlOverviewQueries:
             if not allow_no_payment_projection:
                 return [], 0
             extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE",
+        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
                                 "REFUND_PENDING", "PARTIAL_REFUND", "FULL_REFUND"}:
             finance_totals = APPOINTMENT_FINANCE_TOTALS_SQL.replace(
                 ":tenant_id", "a.tenant_id",
             ).replace(":appointment_id", "a.id")
+            agreed_cases = f"""
+                WHEN line_count=0 AND a.status IN ('CONFIRMED','CHECKED_IN','COMPLETED')
+                    AND EXISTS ({BOOKING_AGREEMENT_SQL}) THEN 'INVOICE_REQUIRED'
+                WHEN line_count=0 AND a.status='NO_SHOW'
+                    AND EXISTS ({BOOKING_AGREEMENT_SQL} AND c.agreed_amount_irr=0) THEN 'ZERO_PAYABLE'
+            """ if allow_agreement_projection else ""
             extra_clause += f"""
                 AND EXISTS (SELECT 1 FROM ({finance_totals}) totals
                     WHERE (CASE
+                        {agreed_cases}
                         WHEN line_count=0 THEN 'UNKNOWN'
                         WHEN pending>0 THEN 'REFUND_PENDING'
                         WHEN refunded>0 AND refunded=received THEN 'FULL_REFUND'

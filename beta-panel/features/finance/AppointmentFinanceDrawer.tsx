@@ -104,20 +104,22 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
   const quotePath = target && status === "ready" && allowed && canQuote && invoices.data &&
     !invoices.refreshing && !invoices.error && !linked.length
     ? `/api/v1/finance/appointments/${target.appointmentId}` : null;
-  const quote = useApiQuery<{state: string; price_irr?: number; evidence_review?: EvidenceReview}>(
+  const quote = useApiQuery<{
+    state: string; price_irr?: number; evidence_review?: EvidenceReview; price_source?: string; can_freeze_tariff?: boolean;
+  }>(
     quotePath && target ? `${quotePath}/draft-quote${buildQuery({ patient_id: target.patientId })}` : null,
     "بررسی امکان ایجاد صورتحساب ناموفق بود", refresh,
   );
 
-  async function createDraft() {
+  async function saveQuotedPrice(operation: "draft" | "agree-tariff") {
     if (!target || !quotePath || quote.data?.state !== "AVAILABLE" || quote.data.price_irr === undefined ||
         quote.loading || quote.refreshing || busy) return;
     setBusy(true);
     setError(null);
     const body = { patient_id: target.patientId, expected_price_irr: quote.data.price_irr };
     try {
-      const result = await apiJson(quotePath + "/draft", {
-        method: "POST", body, idempotencyKey: idem.keyFor({ appointment: target.appointmentId, body }),
+      const result = await apiJson(quotePath + "/" + operation, {
+        method: "POST", body, idempotencyKey: idem.keyFor({ operation, appointment: target.appointmentId, body }),
         fallbackMessage: "ایجاد پیش‌نویس ناموفق بود. صورتحساب و تعرفه را دوباره بررسی کنید.",
       });
       if (!result.ok) {
@@ -129,7 +131,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       idem.reset();
       setRefresh((value) => value + 1);
       onChanged?.();
-      toast.success("پیش‌نویس صورتحساب ایجاد شد");
+      toast.success(operation === "draft" ? "پیش‌نویس صورتحساب ایجاد شد" : "مبلغ توافق‌شده ثبت شد");
     } finally {
       setBusy(false);
     }
@@ -365,9 +367,15 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 </p> : null}
                 {quote.data?.state === "AVAILABLE" && quote.data.price_irr !== undefined && !quote.refreshing ? (
                   <div className="space-y-2" data-testid="finance-draft-quote">
-                    <p>تعرفهٔ قابل تأیید برای این پیش‌نویس · <Toman value={quote.data.price_irr} /></p>
-                    <Button icon="plus" loading={busy} disabled={busy} onClick={() => void createDraft()}
-                      data-testid="finance-drawer-create-draft">ایجاد پیش‌نویس صورتحساب</Button>
+                    <p>{quote.data.price_source === "AGREEMENT" ? "مبلغ توافق‌شده" : "تعرفهٔ قابل تأیید"} · <Toman value={quote.data.price_irr} /></p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button icon="plus" loading={busy} disabled={busy} onClick={() => void saveQuotedPrice("draft")}
+                        data-testid="finance-drawer-create-draft">ایجاد پیش‌نویس صورتحساب</Button>
+                      {quote.data.can_freeze_tariff ? <Button variant="subtle" disabled={busy}
+                        onClick={() => void saveQuotedPrice("agree-tariff")} data-testid="finance-drawer-agree-tariff">
+                        ثبت مبلغ توافق‌شده
+                      </Button> : null}
+                    </div>
                   </div>
                 ) : null}
               </div>

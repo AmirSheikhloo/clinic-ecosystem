@@ -127,6 +127,24 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
         """, tenant, note_appointment) == "پیش از مراجعه برای تأیید ساعت تماس بگیرید."
         assert "Clinic123!" not in guide
         assert demo.counts["ops"]["today_appointment_linked_invoices"] == 7
+        missing_documents, number_frozen = await conn.fetchrow("""
+            SELECT count(*) FILTER (WHERE n.id IS NULL AND c.appointment_id IS NULL),
+                   count(*) FILTER (WHERE c.appointment_id IS NOT NULL)
+            FROM appointments a
+            LEFT JOIN invoice_lines n ON n.tenant_id=a.tenant_id AND n.appointment_id=a.id AND n.line_status='ACTIVE'
+            LEFT JOIN appointment_agreed_charges c ON c.tenant_id=a.tenant_id AND c.appointment_id=a.id
+            WHERE a.tenant_id=$1 AND a.status IN ('CONFIRMED','COMPLETED','NO_SHOW')
+        """, tenant)
+        assert missing_documents == 2 == demo.counts["ops"]["missing_invoice_or_agreement_after"]
+        assert number_frozen == demo.counts["ops"]["booking_charge_agreements"] > 4000
+        preserved = next(case for case in demo.manifest["acceptance_cases"] if case["id"] == "FIN-PRESERVED-PRICE")
+        preserved_id = UUID(parse_qs(urlsplit(preserved["target"]).query)["open"][0])
+        amounts = await conn.fetchrow("""
+            SELECT c.agreed_amount_irr,s.default_price_irr FROM appointment_agreed_charges c
+            JOIN services s ON s.tenant_id=c.tenant_id AND s.id=c.service_id
+            WHERE c.tenant_id=$1 AND c.appointment_id=$2
+        """, tenant, preserved_id)
+        assert amounts[0] == 750_000 and amounts[1] != amounts[0]
         assert await conn.fetchval("""
             SELECT count(*) FROM appointment_waitlist_entries WHERE tenant_id=$1 AND
                 preferred_resource_id IS NOT NULL AND preferred_end_utc > preferred_start_utc

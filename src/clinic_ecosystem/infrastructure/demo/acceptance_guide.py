@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from clinic_ecosystem.domain.treatment_courses import to_jalali
-from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHRAN
+from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHRAN, acceptance_agreement_cases
 from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle
 from clinic_ecosystem.infrastructure.demo.builders_catalog import CatalogBundle
 from clinic_ecosystem.infrastructure.demo.builders_people import PeopleBundle
@@ -162,22 +162,25 @@ def build_scenario_index(
     add("STK-04", "هشدار کمبود و ورود کالا", "stock", f"پیکربندی عملیات ({INVENTORY}) ← انبار و موجودی",
         "2 عدد گاز استریل در برابر نقطه سفارش 5.", "ابتدا هشدار را ببینید. در نسخهٔ تازه 6 عدد با مشخصات بچ و تاریخ معتبر دریافت کنید.",
         "موجودی 8 و هشدار کمبود برطرف می‌شود.", record="گاز استریل")
-    future_draft = next(a for a in schedule.appointments if a.case_key is None and a.status == "CONFIRMED"
-        and a.start_utc.astimezone(TEHRAN).date() > now.astimezone(TEHRAN).date())
+    unknown, preserved_price, future_draft = acceptance_agreement_cases(schedule.appointments, now)
     add("FIN-FUTURE-DRAFT", "ایجاد پیش‌نویس صورتحساب نوبت آینده", "owner",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
         "نوبت تأییدشدهٔ آینده بدون صورتحساب.",
-        "تعرفه را بررسی کنید. پیش‌نویس را ایجاد و در صورت داشتن مجوز آن را ثبت نهایی کنید.",
+        "تعرفه را بررسی کنید. پس از توافق، «ثبت مبلغ توافق‌شده» را انتخاب کنید. سپس پیش‌نویس را ایجاد و در صورت داشتن مجوز ثبت نهایی کنید.",
         "فقط یک صورتحساب ساخته می‌شود. دریافت پس از ثبت نهایی و مطابق مجوز و صندوق قابل انجام است.",
         appointment=future_draft)
-    unknown = next(a for a in schedule.appointments
-        if a.case_key is None and a.status == "COMPLETED" and a.start_utc.astimezone(TEHRAN).date() < now.astimezone(TEHRAN).date())
     add("FIN-UNKNOWN", "بررسی نوبت انجام‌شده بدون ردیف مالی", "receptionist",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
         "نوبت انجام شده است و ردیف صورتحساب مرتبط ندارد.",
         "روی آیکون هشدار نشان مالی مکث کنید یا با Tab به آن برسید. جزئیات مالی را باز کنید.",
         "علت و مسیر بررسی مدرک در دسترس‌اند. گزینهٔ بازپرداخت بدون رسید معتبر نمایش داده نمی‌شود. برای ثبت مبلغ گذشته، سند مبلغ توافق‌شده لازم است.",
         appointment=unknown)
+    add("FIN-PRESERVED-PRICE", "صدور صورتحساب بر اساس توافق ثبت‌شده", "owner",
+        f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← مالی",
+        f"توافق {750_000:,} ریالی قبلاً ثبت شده است. تعرفهٔ فعلی {service[preserved_price.service_id].price_irr:,} ریال است.",
+        "مبلغ توافق‌شده را در دراور بررسی و پیش‌نویس بسازید. جزئیات صورتحساب را باز کنید.",
+        "پیش‌نویس با مبلغ 750,000 ریال ثبت می‌شود. تا زمان ثبت دریافت واقعی، رسیدی ایجاد نمی‌شود.",
+        appointment=preserved_price)
     completed = next(a for a in schedule.appointments if a.case_key == "FIN-04")
     add("COR-01", "محافظت از سابقهٔ انجام‌شده", "owner",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← اصلاح وضعیت",

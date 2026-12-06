@@ -8,7 +8,9 @@ from uuid import UUID
 
 import asyncpg
 
-from clinic_ecosystem.infrastructure.demo.acceptance import DEPARTMENTS, ITEMS, PAST_DAYS, department_id
+from clinic_ecosystem.infrastructure.demo.acceptance import (
+    DEPARTMENTS, ITEMS, PAST_DAYS, acceptance_agreement_cases, department_id,
+)
 from clinic_ecosystem.infrastructure.demo.acceptance_ops import (
     persist_acceptance_course, persist_acceptance_roles_and_hours,
     persist_acceptance_share_rules, persist_acceptance_stock_cases,
@@ -450,6 +452,30 @@ async def persist_ops_demo(
     receipts_made = 0
     patients_by_id = {p.id: p for p in people.patients}
     services_by_id = {s.id: s for s in catalog.services}
+
+    agreement_count = before_missing = after_missing = 0
+    if acceptance:
+        missing, preserved, future = acceptance_agreement_cases(appts.appointments, now)
+        invoiced = {appointment.id for appointment in invoice_plan}
+        ordinary = [appointment for appointment in appts.appointments
+                    if appointment.id not in invoiced and appointment.status in {"CONFIRMED", "COMPLETED", "NO_SHOW"}]
+        before_missing = len(ordinary)
+        agreements = [
+            (
+                tenant_id, appointment.id, appointment.service_id, appointment.patient_id,
+                0 if appointment.status == "NO_SHOW" else 750_000 if appointment.id == preserved.id
+                else services_by_id[appointment.service_id].price_irr,
+                appointment.created_at, operator_account_id,
+            )
+            for appointment in ordinary if appointment.id not in {missing.id, future.id}
+        ]
+        await conn.executemany("""
+            INSERT INTO appointment_agreed_charges (
+              tenant_id,appointment_id,service_id,patient_id,agreed_amount_irr,agreed_at_utc,recorded_by_user_id
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        """, agreements)
+        agreement_count = len(agreements)
+        after_missing = before_missing - agreement_count
 
     for i in range(invoice_n):
         appointment = invoice_plan[i] if i < len(invoice_plan) else None
@@ -959,6 +985,8 @@ async def persist_ops_demo(
         "invoices": invoice_n,
         "appointment_linked_invoices": len(invoice_plan),
         "today_appointment_linked_invoices": sum(a.start_utc.astimezone(TEHRAN).date() == today for a in invoice_plan),
+        **({"booking_charge_agreements": agreement_count, "missing_invoice_or_agreement_before": before_missing,
+            "missing_invoice_or_agreement_after": after_missing} if acceptance else {}),
         "discounts": discounts_made,
         "receipts": receipts_made,
         "refunds": refunds_made,

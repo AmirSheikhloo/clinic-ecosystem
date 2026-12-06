@@ -33,7 +33,7 @@ from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPe
 from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, financial_review_reason
 from clinic_ecosystem.presentation.http.appointment_notes import appointments_with_notes
 from clinic_ecosystem.presentation.http.common import load_granted
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
@@ -57,6 +57,7 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "PARTIAL_REFUND": "بازپرداخت جزئی",
     "REFUND_PENDING": "نیازمند بازپرداخت",
     "UNKNOWN": "وضعیت مالی نامشخص",
+    "INVOICE_REQUIRED": "مبلغ توافق‌شده · آماده صدور",
     "NONE": "وضعیت مالی نامشخص",
 }
 
@@ -452,6 +453,7 @@ async def dashboard_day(
     if financial_status and (not can_view_finance or not await finance_ops.schema_ready()):
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
     allow_no_payment_projection = can_view_finance and await finance_ops.no_payment_evidence_ready()
+    allow_agreement_projection = can_view_finance and await finance_ops.booking_agreements_ready()
     rows, total = await queries.list_operational_day(
         tenant_id=tenant_id,
         start_at_utc=start,
@@ -473,6 +475,7 @@ async def dashboard_day(
         service_id=service_id,
         financial_status=financial_status,
         allow_no_payment_projection=allow_no_payment_projection,
+        allow_agreement_projection=allow_agreement_projection,
         ops_status=ops_status,
         patient_profile_ids=patient_ids,
     )
@@ -494,11 +497,15 @@ async def dashboard_day(
             tenant_id=tenant_id,
             appointment_ids=[r["appointment_id"] for r in rows if r["status"] == "CANCELLED"],
         )
+    agreed_amounts = await finance_ops.agreed_booking_prices(
+        tenant_id=tenant_id, appointment_ids=[r["appointment_id"] for r in rows if r["appointment_id"] not in finance_by_appt],
+    ) if allow_agreement_projection else {}
     with_notes = await appointments_with_notes(principal, uow, [r["appointment_id"] for r in rows])
     items: list[dict] = []
     for r in rows:
         resources = list(r.get("resource_names") or [])
         fin = finance_by_appt.get(r["appointment_id"])
+        agreement_status = booked_agreement_status(r["status"], agreed_amounts.get(r["appointment_id"]))
         item: dict = {
             "appointment_id": str(r["appointment_id"]),
             "patient_profile_id": str(r["patient_profile_id"]),
@@ -541,6 +548,9 @@ async def dashboard_day(
             item["financial_status_code"] = "NO_PAYMENT"
             item["financial_status_label"] = FINANCIAL_STATUS_FA["NO_PAYMENT"]
             item["outstanding_irr"] = 0
+        elif agreement_status:
+            item["financial_status_code"] = agreement_status
+            item["financial_status_label"] = FINANCIAL_STATUS_FA[agreement_status]
         elif r["status"] == "COMPLETED":
             item["finance_review_required"] = True
             item["financial_status_code"] = "UNKNOWN"

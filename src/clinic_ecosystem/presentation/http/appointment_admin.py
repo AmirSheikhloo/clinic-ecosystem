@@ -22,7 +22,7 @@ from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
     SqlResourcesCatalogRepository,
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, financial_review_reason
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
@@ -302,13 +302,19 @@ async def management_list(
     if items and SqlPermissionService(uow.session).is_unrestricted(finance_scopes) and await finance.schema_ready():
         ids = [row["appointment_id"] for row in page]
         balances = await finance.balances_for_appointments(tenant_id=tenant_id, appointment_ids=ids)
+        agreements = await finance.agreed_booking_prices(
+            tenant_id=tenant_id, appointment_ids=[appointment for appointment in ids if appointment not in balances],
+        )
         cancelled = await finance.cancelled_without_recorded_finance(
             tenant_id=tenant_id,
             appointment_ids=[row["appointment_id"] for row in page if row["status"] == "CANCELLED"],
         ) if await finance.no_payment_evidence_ready() else set()
         for row, item in zip(page, items, strict=True):
             balance = balances.get(row["appointment_id"])
-            code = balance["financial_status"] if balance else "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
+            agreement_status = booked_agreement_status(row["status"], agreements.get(row["appointment_id"]))
+            code = balance["financial_status"] if balance else agreement_status or (
+                "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
+            )
             outstanding = balance["outstanding"] if balance else None
             reason = financial_review_reason(item["status"], code, outstanding)
             item.update(

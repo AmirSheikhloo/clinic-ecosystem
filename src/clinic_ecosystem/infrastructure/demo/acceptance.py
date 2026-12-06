@@ -86,6 +86,18 @@ FINANCE_CASES = (
 WORK_STARTS = (8, 9, 8, 9, 8, 9, 8, 9, 9, 10)
 
 
+def acceptance_agreement_cases(appointments: list[AppointmentRow], now: datetime) -> tuple[AppointmentRow, AppointmentRow, AppointmentRow]:
+    today = now.astimezone(TEHRAN).date()
+    past = (appointment for appointment in appointments
+            if appointment.case_key is None and appointment.status == "COMPLETED"
+            and appointment.start_utc.astimezone(TEHRAN).date() < today)
+    missing_evidence, preserved_price = next(past), next(past)
+    future_confirmation = next(appointment for appointment in appointments
+                               if appointment.case_key is None and appointment.status == "CONFIRMED"
+                               and appointment.start_utc.astimezone(TEHRAN).date() > today)
+    return missing_evidence, preserved_price, future_confirmation
+
+
 def department_id(seed: int, index: int) -> UUID:
     return demo_uuid(seed, "acceptance_department", index)
 

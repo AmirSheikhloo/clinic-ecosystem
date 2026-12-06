@@ -210,6 +210,9 @@ test("a missing draft is resolved once for a future appointment, while historica
   const drawer = await openFinancialDrawer(page, "FIN-FUTURE-DRAFT");
   const create = drawer.getByTestId("finance-drawer-create-draft");
   await expect(create).toBeEnabled();
+  await drawer.getByTestId("finance-drawer-agree-tariff").click();
+  await expect(drawer.getByTestId("finance-draft-quote")).toContainText("مبلغ توافق‌شده");
+  await expect(drawer.getByTestId("finance-drawer-agree-tariff")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("future-invoice-quote.png") });
   const creation = page.waitForResponse((response) => response.url().endsWith(`/finance/appointments/${entry.appointment}/draft`));
   await create.click();
@@ -271,6 +274,19 @@ test("a missing draft is resolved once for a future appointment, while historica
   expect(Math.abs(afterToast!.height - duringToast!.height)).toBeLessThan(.5);
   const read = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
   expect(read.body?.items).toEqual([expect.objectContaining({ id: invoice.id, status: "POSTED", outstanding: 0 })]);
+});
+
+test("a seeded ordinary historical appointment invoices its frozen amount", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const entry = await seededAppointment("FIN-PRESERVED-PRICE");
+  const drawer = await openFinancialDrawer(page, "FIN-PRESERVED-PRICE");
+  await expect(drawer.getByTestId("finance-draft-quote")).toContainText("75,000 تومان");
+  await page.screenshot({ path: info.outputPath("appointment-frozen-charge.png"), animations: "disabled" });
+  await drawer.getByTestId("finance-drawer-create-draft").click();
+  await expect(drawer.getByTestId("finance-drawer-post")).toBeEnabled();
+  const found = await bff(page, "GET", `/api/v1/finance/invoices?appointment_id=${entry.appointment}`);
+  expect(found.body?.items).toEqual([expect.objectContaining({ status: "DRAFT", patient_payable_total: 750_000,
+    received_attributed_total: 0 })]);
 });
 
 test("linked financial facts open for review while exceptional appointment correction stays blocked", async ({ page }) => {
