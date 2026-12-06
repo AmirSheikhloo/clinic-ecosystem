@@ -32,12 +32,12 @@ type EditDraft = { id: string; version: number; original: string; content: strin
 type NoteRevision = { version: number; body: string; reason: string | null; actor_name: string; recorded_at_utc: string };
 const kindLabel = (kind: string) => kinds.find(option=>option.value===kind)?.label ?? "یادداشت";
 
-export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full = false, hasActiveNotes }: {
+export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full = false, hasActiveNotes, initialOpen }: {
   appointmentId: string; onChanged: () => void; onDraftChange?: (dirty: boolean) => void;
-  full?: boolean; hasActiveNotes?: boolean;
+  full?: boolean; hasActiveNotes?: boolean; initialOpen?: boolean;
 }) {
   const { me } = useSession();
-  const [open,setOpen] = useState(full);
+  const [open,setOpen] = useState(full || initialOpen === true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const searchId = useId();
@@ -156,11 +156,11 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   return <section className={`space-y-3${full ? "" : " border-t border-[var(--ds-border)] pt-3"}`} data-testid="appointment-notes">
     <div className="flex flex-wrap items-center justify-between gap-2">
       {full ? <h2 className="ds-section-title">همهٔ یادداشت‌های نوبت</h2> : <h3 className="flex items-center gap-2">
-        <Button size="sm" variant="subtle" icon="list" aria-expanded={open} data-testid="appointment-notes-toggle" disabled={dirty || busy}
+        <Button size="sm" variant="subtle" aria-expanded={open} data-testid="appointment-notes-toggle" disabled={dirty || busy}
           onClick={() => { if (open && searchOpen) closeSearch(); setOpen(!open); }}>
+          {hasActiveNotes ? <span data-testid="appointment-drawer-note-marker"><AppointmentNoteMarker /></span> : <Icon name="note" size="sm" />}
           یادداشت‌های نوبت
         </Button>
-        {hasActiveNotes ? <span data-testid="appointment-drawer-note-marker"><AppointmentNoteMarker /></span> : null}
       </h3>}
       {open ? <Button ref={searchButton} size="sm" variant="ghost" icon="search"
         aria-label="جست‌وجوی یادداشت‌ها" aria-expanded={searchOpen} aria-controls={searchId}
@@ -261,7 +261,8 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
         data-testid="appointment-note-history-link"
         onClick={(event) => {
           if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-            rememberWorkspace(me?.account_id, `/appointments/notes/${appointmentId}`, appointmentId);
+            rememberWorkspace(me?.account_id, `/appointments/notes/${appointmentId}`, appointmentId,
+              { kind: "appointment", notes: true }, event.currentTarget);
           }
         }}>تاریخچه و گزارش یادداشت‌ها <Icon name="chevronLeft" size="sm" /></Link> : null}
       {full && report && rows.length ? <div className="flex flex-wrap gap-2">

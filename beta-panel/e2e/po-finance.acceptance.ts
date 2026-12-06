@@ -413,6 +413,10 @@ test("returning from the full invoice restores list search, page size, scroll an
   await page.getByRole("link", {name: "بازگشت به نمای قبلی"}).click();
   await expect(search).toHaveValue(searchName);
   await expect(page.getByTestId("list-limit")).toHaveValue("25");
+  const reopened = page.getByTestId("appointment-finance-drawer");
+  await expect(reopened.getByTestId("finance-drawer-pending")).toHaveText("69,300 تومان");
+  await page.screenshot({ path: test.info().outputPath("restored-finance-drawer.png"), animations: "disabled" });
+  await reopened.getByRole("button", { name: "بستن", exact: true }).click();
   await expect(opener).toBeFocused();
   await expect.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scroll)).toBeLessThan(2);
 });
@@ -440,6 +444,9 @@ test("returning from the full invoice restores dashboard filters and selection",
   await expect(search).toHaveValue(name);
   await expect(size).toHaveText("20");
   await expect(page.getByTestId("filter-toggle")).toHaveAttribute("aria-expanded", "true");
+  const reopened = page.getByTestId("appointment-finance-drawer");
+  await expect(reopened.getByTestId("finance-drawer-pending")).toHaveText("69,300 تومان");
+  await reopened.getByRole("button", { name: "بستن", exact: true }).click();
   await expect(opener).toBeFocused();
 });
 
@@ -472,5 +479,42 @@ test("returning from the invoice preserves a dashboard page after the first", as
   await page.getByTestId("finance-drawer-full-invoice").click();
   await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
   await expect(active).toHaveText(String(pageNumber));
+  const reopened = page.getByTestId("appointment-finance-drawer");
+  await expect(reopened.getByTestId("finance-drawer-pending")).toHaveText("69,300 تومان");
+  await reopened.getByRole("button", { name: "بستن", exact: true }).click();
   await expect(opener).toBeFocused();
+});
+
+test("dashboard note and patient navigation reopen the same authorized appointment", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("OUTCOME-01");
+  const noteText = "یادداشت آزمایشی برای بازگشت به نوبت";
+  const added = await bff(page, "POST", `/api/v1/appointments/${entry.appointment}/operational-notes`, {
+    headers: { "Idempotency-Key": "dashboard-return-note-" + entry.appointment },
+    body: { body: noteText, show_in_report: true },
+  });
+  expect(added.status).toBe(200);
+  await page.goto("/dashboard#dash-today");
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const marker = row.getByTestId("appointment-note-marker");
+  await marker.hover();
+  await expect(page.getByTestId("appointment-note-tooltip")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("dashboard-note-marker.png"), animations: "disabled" });
+  await marker.click();
+  const drawer = page.getByTestId("appointment-dialog");
+  await expect(drawer.getByTestId("appointment-notes-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
+  await drawer.getByTestId("appointment-note-history-link").click();
+  await expect(page.getByTestId("appointment-notes-workspace")).toBeVisible();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
+  await page.screenshot({ path: info.outputPath("dashboard-restored-appointment-notes.png"), animations: "disabled" });
+  await drawer.getByTestId("appointment-patient-link").click();
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
+  await drawer.getByTestId("appointment-patient-link").click();
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await page.goBack();
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
 });

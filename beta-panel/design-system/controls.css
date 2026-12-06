@@ -1352,6 +1352,22 @@
   .ds-finance-cell-btn.is-editable {
     cursor: pointer;
   }
+  .ds-appointment-note-slot { width: 1.75rem; flex: none; display: inline-grid; place-items: center; }
+  .ds-appointment-note-icon { position: relative; display: inline-grid; place-items: center; flex: none; color: var(--ds-primary); }
+  .ds-appointment-note-icon::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: -.1rem;
+    width: .375rem;
+    height: .375rem;
+    border-radius: 50%;
+    background: var(--ds-danger);
+  }
+  .ds-appointment-note-button { height: 1.75rem; width: 1.75rem; border-radius: .375rem; }
+  .ds-appointment-note-button::after { inset-block-start: .2rem; inset-inline-end: .25rem; }
+  .ds-appointment-note-button:hover { background: var(--ds-surface-muted); }
+  .ds-appointment-note-button:focus-visible { outline: 2px solid var(--ds-primary); outline-offset: 1px; }
   .ds-ops-menu-trigger.is-editable:hover .ds-ops-badge,
   .ds-finance-status-label[data-editable="true"]:hover,
   .ds-finance-status-label[data-open="true"] {

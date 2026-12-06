@@ -18,6 +18,7 @@ import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali
 import { identityTypeFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { PatientCoursesPanel } from "@/features/courses/PatientCoursesPanel";
 import { PatientDossierOps } from "./PatientDossierOps";
 import { PatientEditForm } from "./PatientEditForm";
@@ -31,7 +32,8 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
 }
 
 function PatientProfileContent({ patientId }: { patientId: string }) {
-  const { can, status } = useSession();
+  const { can, status, me } = useSession();
+  const returnHref = workspaceReturnHref(me?.account_id);
   const toast = useToast();
   const [override, setOverride] = useState<PatientRow | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -104,7 +106,9 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
               }
               actions={
                 <>
-                  <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>
+                  {returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
+                    onClick={() => startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link>
+                    : <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>}
                   {can(P.appointmentsList) && (
                     <Link
                       href={appointmentsPatientListHref(patient.patient_profile_id)}

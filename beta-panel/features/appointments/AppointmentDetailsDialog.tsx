@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
@@ -24,6 +24,7 @@ import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { failureMessage } from "./action-errors";
 import type { FinanceDrawerTarget } from "@/features/finance/AppointmentFinanceDrawer";
+import { rememberWorkspace, restoreDrawerScroll } from "@/lib/workspace-return";
 import { CancelPanel } from "./CancelPanel";
 import { ClinicalEncounter } from "./ClinicalEncounter";
 import { AppointmentNotes } from "./AppointmentNotes";
@@ -32,7 +33,8 @@ import type { AppointmentDetails } from "./types";
 
 type Props = {
   appointmentId: string;
-  initialMode?: "view" | "reschedule" | "cancel" | "outcome";
+  initialMode?: "view" | "reschedule" | "cancel" | "outcome" | "notes";
+  restoreScrollTop?: number;
   onClose: () => void;
   onChanged: () => void;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
@@ -69,11 +71,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", onClose, onChanged, onOpenFinance }: Props) {
-  const { can } = useSession();
+export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", restoreScrollTop, onClose, onChanged, onOpenFinance }: Props) {
+  const { can, me } = useSession();
   const now = useNow();
   const toast = useToast();
-  const [mode, setMode] = useState<Mode>(initialMode === "outcome" ? "view" : initialMode);
+  const [mode, setMode] = useState<Mode>(initialMode === "outcome" || initialMode === "notes" ? "view" : initialMode);
   const [outcomeHint, setOutcomeHint] = useState(initialMode === "outcome");
   const [busy, setBusy] = useState<LifecycleAction | null>(null);
   const [failure, setFailure] = useState<ApiFail | null>(null);
@@ -92,6 +94,13 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
   const detail = query.data;
+  const didRestoreScroll = useRef(false);
+  useEffect(() => {
+    if (detail && !query.loading && !query.error && restoreScrollTop && !didRestoreScroll.current) {
+      didRestoreScroll.current = true;
+      return restoreDrawerScroll("appointment-dialog", restoreScrollTop);
+    }
+  }, [detail, query.loading, query.error, restoreScrollTop]);
   const impact = useApiQuery<CorrectionImpact>(mode === "correct" && correctTarget
     ? `/api/v1/appointments/${appointmentId}/correction-impact${buildQuery({ target_status: correctTarget })}`
     : null, "بارگذاری آثار اصلاح وضعیت ناموفق بود", detail?.aggregate_version ?? 0);
@@ -194,7 +203,14 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   }
 
   return (
-    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={() => { if (draftDirty) setConfirmDiscard(true); else onClose(); }} testId="appointment-dialog" headerActions={detail && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
+    <Dialog open placement="drawer" size="lg" title="جزئیات نوبت" closeTone="danger" onClose={() => { if (draftDirty) setConfirmDiscard(true); else onClose(); }} testId="appointment-dialog" headerActions={detail && can(P.patientsViewProfile) && !draftDirty
+      ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${detail.patient_profile_id}`} data-testid="appointment-patient-link"
+        onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const notes = event.currentTarget.closest('[role="dialog"]')?.querySelector('[data-testid="appointment-notes-toggle"]');
+          rememberWorkspace(me?.account_id, `/patients/${detail.patient_profile_id}`, appointmentId,
+            { kind: "appointment", notes: notes?.getAttribute("aria-expanded") === "true" }, event.currentTarget);
+        }}>پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
       <QueryBoundary loading={query.loading} error={query.error} deniedWhat="مشاهدهٔ جزئیات نوبت" onRetry={query.reload}>
         {detail ? (
           <div className="space-y-3">
@@ -334,6 +350,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             ) : null}
             <div hidden={mode !== "view"}>
               <AppointmentNotes appointmentId={detail.appointment_id}
+                initialOpen={initialMode === "notes"}
                 hasActiveNotes={detail.has_operational_notes}
                 onChanged={() => { query.reload(); onChanged(); }} onDraftChange={setDraftDirty} />
             </div>

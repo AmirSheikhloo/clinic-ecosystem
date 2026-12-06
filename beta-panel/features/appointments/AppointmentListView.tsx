@@ -65,6 +65,7 @@ type Props = {
   resources: Option[];
   canOpen: boolean;
   onOpen: (item: CalendarItem) => void;
+  onOpenNotes: (item: CalendarItem) => void;
   refreshKey: number;
   onTotalChange: (total: number | null) => void;
   onLoadingChange: (loading: boolean) => void;
@@ -116,6 +117,7 @@ function AppointmentListContent({
   resources,
   canOpen,
   onOpen,
+  onOpenNotes,
   refreshKey,
   onTotalChange,
   onLoadingChange,
@@ -457,10 +459,7 @@ function AppointmentListContent({
                   ),
                 },
                 { key: "patient", header: "بیمار", className: "font-medium", cell: (row) => (
-                  <span className="inline-flex items-center gap-1">
-                    {`${row.patient_first_name} ${row.patient_last_name}`}
-                    {row.has_operational_notes ? <AppointmentNoteMarker /> : null}
-                  </span>
+                  <span>{`${row.patient_first_name} ${row.patient_last_name}`}</span>
                 ) },
                 { key: "service", header: "خدمت", cell: (row) => row.service_name },
                 {
@@ -469,7 +468,12 @@ function AppointmentListContent({
                   width: "8rem",
                   // Terminal (and all) rows use a read-only badge — no ordinary status dropdown in the list.
                   cell: (row) => (
-                    <OperationalStatusBadge appointmentId={row.appointment_id} status={row.status} />
+                    <span className="inline-flex items-center gap-1">
+                      <OperationalStatusBadge appointmentId={row.appointment_id} status={row.status} />
+                      <span className="ds-appointment-note-slot">
+                        {row.has_operational_notes && canOpen ? <AppointmentNoteMarker onOpen={() => onOpenNotes(row)} /> : null}
+                      </span>
+                    </span>
                   ),
                 },
                 { key: "channel", header: "کانال", width: "6.5rem", cell: (row) => bookingChannelLabel(row.booking_channel) },

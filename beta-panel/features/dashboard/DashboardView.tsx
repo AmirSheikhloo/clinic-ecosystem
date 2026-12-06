@@ -17,6 +17,7 @@ import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { readWorkspaceReturn, useWorkspaceReturn } from "@/lib/workspace-return";
 import { AppointmentDetailsDialog } from "@/features/appointments/AppointmentDetailsDialog";
+import { useReturnedDrawer } from "@/features/appointments/use-returned-drawer";
 import type { ManagementResponse } from "@/features/appointments/types";
 import {
   AppointmentFinanceDrawer,
@@ -73,7 +74,8 @@ export function DashboardView() {
   const [adv, setAdv] = useState<DashboardAdvFilters>(previous?.adv ?? EMPTY_ADV_FILTERS);
   const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(previous?.adv ?? EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
-  const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome">("view");
+  const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome" | "notes">("view");
+  const [detailScrollTop, setDetailScrollTop] = useState<number>();
   const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return parseDashboardHash(window.location.hash).openId;
@@ -206,6 +208,17 @@ export function DashboardView() {
   useWorkspaceReturn("dashboard", me?.account_id, {
     activeFilter, pageSize, offset, search, onlineReview, filtersOpen, adv,
   }, restored, !!day.data && !day.stale && !day.loading && !day.refreshing);
+  useReturnedDrawer({
+    sourcePath: "/dashboard",
+    baseReady: (!!day.data && !day.stale && !day.loading && !day.refreshing) || Boolean(day.error),
+    onAppointment: (id, notes, scrollTop) => {
+      setFinanceTarget(null);
+      setDetailMode(notes ? "notes" : "view");
+      setDetailScrollTop(scrollTop);
+      setDetailAppointmentId(id);
+    },
+    onFinance: target => { setDetailAppointmentId(null); setFinanceTarget(target); },
+  });
 
   const bump = useCallback(() => setRefresh((value) => value + 1), []);
 
@@ -372,7 +385,7 @@ export function DashboardView() {
             setDetailAppointmentId(null);
             setFinanceTarget(target);
           }}
-          onOpenAppointment={(id, mode = "view") => { setDetailMode(mode); setDetailAppointmentId(id); }}
+          onOpenAppointment={(id, mode = "view") => { setDetailScrollTop(undefined); setDetailMode(mode); setDetailAppointmentId(id); }}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
           hasActiveFilters={hasActiveFilters}
@@ -398,9 +411,11 @@ export function DashboardView() {
         <AppointmentDetailsDialog
           key={`${detailAppointmentId}:${detailMode}`}
           initialMode={detailMode}
+          restoreScrollTop={detailScrollTop}
           appointmentId={detailAppointmentId}
           onClose={() => {
             setDetailAppointmentId(null);
+            setDetailScrollTop(undefined);
             // Drop open= from hash so refresh does not reopen the same drawer.
             const raw = window.location.hash.replace(/^#/, "");
             if (raw.startsWith("dash-") && raw.includes("open=")) {

@@ -22,6 +22,8 @@ import {
   type FinanceDrawerTarget,
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { AppointmentDetailsDialog } from "./AppointmentDetailsDialog";
+import { useReturnedDrawer } from "./use-returned-drawer";
+import { readWorkspaceDrawer } from "@/lib/workspace-return";
 import { AppointmentListView } from "./AppointmentListView";
 import { AppointmentTable } from "./AppointmentTable";
 import { groupByTehranDay, rangeDays, sortAppointments } from "./calendar-model";
@@ -67,7 +69,7 @@ function parseDateParam(value: string | null): string {
 }
 
 export function AppointmentsView() {
-  const { can, status } = useSession();
+  const { can, status, me } = useSession();
   const router = useRouter();
   const params = useSearchParams();
   const requestedDate = params.get("date");
@@ -95,6 +97,11 @@ export function AppointmentsView() {
   const [openId, setOpenId] = useState<string | null>(() =>
     parseUuidQueryParam(requestedOpen),
   );
+  const [drawerMode, setDrawerMode] = useState<"view" | "notes">(() => {
+    const saved = readWorkspaceDrawer(me?.account_id, "/appointments");
+    return saved?.drawer.kind === "appointment" && saved.drawer.notes ? "notes" : "view";
+  });
+  const [drawerScrollTop, setDrawerScrollTop] = useState<number>();
   if (seenUrlKey !== urlKey) {
     setSeenUrlKey(urlKey);
     setMode(parseMode(requestedView));
@@ -170,6 +177,18 @@ export function AppointmentsView() {
     "بارگذاری نوبت‌ها ناموفق بود",
     refresh,
   );
+  useReturnedDrawer({
+    sourcePath: "/appointments",
+    baseReady: calendarMode ? !calendar.loading && Boolean(calendar.data || calendar.error)
+      : !listLoading && listTotal !== null,
+    onAppointment: (id, notes, scrollTop) => {
+      setFinanceTarget(null);
+      setDrawerMode(notes ? "notes" : "view");
+      setDrawerScrollTop(scrollTop);
+      setOpenId(id);
+    },
+    onFinance: target => { setOpenId(null); setFinanceTarget(target); },
+  });
   const services = useApiQuery<{ items: ServiceDto[] }>(
     allowed && can(P.catalogServicesRead) ? "/api/catalog/services" : null,
     undefined,
@@ -189,7 +208,11 @@ export function AppointmentsView() {
   const serviceOptions: Option[] = (services.data?.items ?? []).map((s) => ({ id: s.id, label: s.service_name }));
   const resourceOptions: Option[] = (resources.data?.items ?? []).map((r) => ({ id: r.id, label: r.resource_name }));
   const canOpen = can(P.appointmentsDetails);
-  const open = (item: { appointment_id: string }) => setOpenId(item.appointment_id);
+  const open = (item: { appointment_id: string }) => {
+    setDrawerMode("view");
+    setDrawerScrollTop(undefined);
+    setOpenId(item.appointment_id);
+  };
   const onListTotal = useCallback((total: number | null) => setListTotal(total), []);
   const onListLoading = useCallback((loading: boolean) => setListLoading(loading), []);
   const listStatus = (CALENDAR_STATUSES as readonly string[]).includes(requestedStatus) ? requestedStatus : "";
@@ -259,6 +282,7 @@ export function AppointmentsView() {
           resources={resourceOptions}
           canOpen={canOpen}
           onOpen={open}
+          onOpenNotes={item => { setDrawerMode("notes"); setDrawerScrollTop(undefined); setOpenId(item.appointment_id); }}
           refreshKey={refresh}
           onTotalChange={onListTotal}
           onLoadingChange={onListLoading}
@@ -322,9 +346,11 @@ export function AppointmentsView() {
       )}
       {openId && (
         <AppointmentDetailsDialog
-          key={openId}
+          key={`${openId}:${drawerMode}`}
           appointmentId={openId}
-          onClose={() => setOpenId(null)}
+          initialMode={drawerMode}
+          restoreScrollTop={drawerScrollTop}
+          onClose={() => { setOpenId(null); setDrawerMode("view"); setDrawerScrollTop(undefined); }}
           onChanged={() => setRefresh((v) => v + 1)}
           onOpenFinance={(target) => {
             setOpenId(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
@@ -19,7 +19,7 @@ import {
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import { rememberWorkspace } from "@/lib/workspace-return";
+import { rememberWorkspace, restoreDrawerScroll } from "@/lib/workspace-return";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
 import { refundableForApply } from "./receipt-allocation";
@@ -43,6 +43,7 @@ export type FinanceDrawerTarget = {
   intent?: "view" | "refund" | "pay";
   invoiceId?: string;
   lineId?: string;
+  restoreScrollTop?: number;
 };
 
 type FinanceOp = "discount" | "adjust" | "refund";
@@ -143,6 +144,14 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     ? detail.data?.lines.filter((line) => line.appointment_id === target?.appointmentId && line.line_status === "ACTIVE") ?? []
     : [];
   const serviceLine = appointmentLines.find((line) => line.id === selectedLine) ?? appointmentLines[0];
+  const lastRestoredTarget = useRef("");
+  useEffect(() => {
+    if (!targetKey) lastRestoredTarget.current = "";
+    if (detailReady && target?.restoreScrollTop && lastRestoredTarget.current !== targetKey) {
+      lastRestoredTarget.current = targetKey;
+      return restoreDrawerScroll("appointment-finance-drawer", target.restoreScrollTop);
+    }
+  }, [detailReady, targetKey, target?.restoreScrollTop]);
   const history = detail.data?.allocations.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const refundHistory = detail.data?.refunds?.filter((item) => item.invoice_line_id === serviceLine?.id) ?? [];
   const settlement = serviceLine ? readSettlementState(serviceLine, history) : null;
@@ -328,7 +337,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
         onClose();
       }}
       testId="appointment-finance-drawer"
-      headerActions={target && !busy && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${target.patientId}`} data-testid="finance-drawer-patient-link">پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}
+      headerActions={target && !busy && !op && can(P.patientsViewProfile) ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={`/patients/${target.patientId}`} data-testid="finance-drawer-patient-link"
+        onClick={event => {
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            rememberWorkspace(me?.account_id, `/patients/${target.patientId}`, target.appointmentId,
+              { kind: "finance", patientId: target.patientId, invoiceId, lineId: serviceLine?.id }, event.currentTarget);
+          }
+        }}>پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}
     >
       {target && onOpenAppointment && can(P.appointmentsDetails) ? (
         <Button variant="navigation" icon="list" className="mb-2 w-full" disabled={busy} onClick={() => onOpenAppointment(target.appointmentId)} data-testid="finance-drawer-open-appointment">جزئیات نوبت</Button>
@@ -405,7 +420,8 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                     href={`/finance?invoice=${detail.data.id}`}
                     onClick={(event) => {
                       if (target && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                        rememberWorkspace(me?.account_id, `/finance?invoice=${detail.data!.id}`, target.appointmentId);
+                        rememberWorkspace(me?.account_id, `/finance?invoice=${detail.data!.id}`, target.appointmentId,
+                          { kind: "finance", patientId: target.patientId, invoiceId: detail.data!.id, lineId: serviceLine.id }, event.currentTarget);
                       }
                     }}>
                     <Icon name="list" size="sm" /> مشاهدهٔ صورتحساب کامل <Icon name="chevronLeft" size="sm" />

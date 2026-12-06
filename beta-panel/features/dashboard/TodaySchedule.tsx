@@ -47,7 +47,7 @@ type Props = {
   onOffsetChange: (value: number) => void;
   filtersPending: boolean;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
-  onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule" | "cancel" | "outcome") => void;
+  onOpenAppointment?: (appointmentId: string, mode?: "view" | "reschedule" | "cancel" | "outcome" | "notes") => void;
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
@@ -213,7 +213,6 @@ export function TodaySchedule({
                       {row.patient_first_name} {row.patient_last_name}
                     </Link>
                     <BookingChannelIndicator channel={row.booking_channel} />
-                    {row.has_operational_notes ? <AppointmentNoteMarker /> : null}
                   </span>
                   {row.patient_phone_masked ? (
                     <span className="ltr-isolate text-xs text-[var(--ds-text-muted)]" dir="ltr">
@@ -313,6 +312,7 @@ export function TodaySchedule({
               className: "ds-cell-center",
               cell: (row) => (
                 <span className="ds-cell-stack gap-1">
+                  <span className="inline-flex items-center justify-center gap-1">
                   <OpsStatusMenu
                     appointmentId={row.appointment_id}
                     aggregateVersion={row.aggregate_version}
@@ -325,6 +325,11 @@ export function TodaySchedule({
                     onChanged={onMutated}
                     onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode ?? "view") : undefined}
                   />
+                  <span className="ds-appointment-note-slot">
+                    {row.has_operational_notes && can(P.appointmentsDetails) && onOpenAppointment
+                      ? <AppointmentNoteMarker onOpen={() => onOpenAppointment(row.appointment_id, "notes")} /> : null}
+                  </span>
+                  </span>
                   {isOnline && row.online_reviewed === true ? (
                     <span className="ds-badge ds-badge-ok" data-testid="online-reviewed-chip">
                       بررسی‌شده
