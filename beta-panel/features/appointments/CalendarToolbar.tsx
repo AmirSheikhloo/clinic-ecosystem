@@ -69,9 +69,8 @@ export function CalendarToolbar(props: Props) {
             {props.aggregates ? (
               <span className="ms-2 text-xs text-[var(--ds-text-muted)]" data-testid="calendar-aggregates">
                 تکمیل {formatCount(props.aggregates.completed_count ?? 0)} · لغو{" "}
-                {formatCount(props.aggregates.cancelled_count ?? 0)} · عدم‌حضور{" "}
+                {formatCount(props.aggregates.cancelled_count ?? 0)} · انجام‌نشده{" "}
                 {formatCount(props.aggregates.no_show_count ?? 0)}
-                {props.aggregates.period ? ` · ${props.aggregates.period}` : ""}
               </span>
             ) : null}
           </>

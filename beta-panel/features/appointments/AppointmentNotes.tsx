@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
+import { useSession } from "@/components/session/SessionProvider";
+import { rememberWorkspace } from "@/lib/workspace-return";
 import { useToast } from "@/components/feedback/Toast";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Collapsible } from "@/components/ui/Collapsible";
@@ -31,6 +33,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   appointmentId: string; onChanged: () => void; onDraftChange?: (dirty: boolean) => void;
   full?: boolean; hasActiveNotes?: boolean;
 }) {
+  const { me } = useSession();
   const [open,setOpen] = useState(full);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -169,7 +172,12 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
       </ul> : null}
       {full ? <NotePages search={search} hasMore={query.data?.has_more} disabled={!ready || reportExport.busy} /> : null}
       {!full && !body.trim() ? <Link href={`/appointments/notes/${appointmentId}`} className="ds-btn ds-btn-ghost ds-btn-sm"
-        data-testid="appointment-note-history-link">تاریخچه و گزارش یادداشت‌ها <Icon name="chevronLeft" size="sm" /></Link> : null}
+        data-testid="appointment-note-history-link"
+        onClick={(event) => {
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            rememberWorkspace(me?.account_id, `/appointments/notes/${appointmentId}`, appointmentId);
+          }
+        }}>تاریخچه و گزارش یادداشت‌ها <Icon name="chevronLeft" size="sm" /></Link> : null}
       {full && report && rows.length ? <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌ها</Button>
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌ها</Button>

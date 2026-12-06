@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSession } from "@/components/session/SessionProvider";
+import { readWorkspaceReturn, useWorkspaceReturn } from "@/lib/workspace-return";
 import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import Link from "next/link";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -87,6 +89,14 @@ export function AppointmentListView(props: Props) {
   return <AppointmentListContent key={props.patientProfileId || "all"} {...props} />;
 }
 
+type AppointmentListLocation = {
+  forceCustom: boolean;
+  sort: SortKey;
+  limit: (typeof LIST_PAGE_SIZES)[number];
+  offset: number;
+  qDraft: string;
+};
+
 function AppointmentListContent({
   dateYmd,
   onDateChange,
@@ -112,18 +122,21 @@ function AppointmentListContent({
   onOpenFinance,
   canFinance,
 }: Props) {
+  const { me } = useSession();
+  const [restored] = useState(() => readWorkspaceReturn<AppointmentListLocation>("appointment-list", me?.account_id));
+  const previous = restored?.state;
   const today = tehranTodayYmd();
-  const [forceCustom, setForceCustom] = useState(false);
+  const [forceCustom, setForceCustom] = useState(previous?.forceCustom ?? false);
   const preset: DatePreset = forceCustom ? "custom" : resolvePreset(dateYmd, today);
   const [status, setStatus] = useState(initialStatus);
   const [serviceId, setServiceId] = useState(initialServiceId);
   const [resourceId, setResourceId] = useState(initialResourceId);
   const [bookingChannel, setBookingChannel] = useState(initialBookingChannel);
   const [capacityPool, setCapacityPool] = useState(initialCapacityPool);
-  const [sort, setSort] = useState<SortKey>("time");
-  const [limit, setLimit] = useState<(typeof LIST_PAGE_SIZES)[number]>(50);
-  const [offset, setOffset] = useState(0);
-  const [qDraft, setQDraft] = useState("");
+  const [sort, setSort] = useState<SortKey>(previous?.sort ?? "time");
+  const [limit, setLimit] = useState<(typeof LIST_PAGE_SIZES)[number]>(previous?.limit ?? 50);
+  const [offset, setOffset] = useState(previous?.offset ?? 0);
+  const [qDraft, setQDraft] = useState(previous?.qDraft ?? "");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [opsTick, setOpsTick] = useState(0);
   const q = useDebouncedValue(qDraft.trim(), 350);
@@ -234,6 +247,9 @@ function AppointmentListContent({
       keepPrevious: true,
     },
   );
+
+  useWorkspaceReturn("appointment-list", me?.account_id, { forceCustom, sort, limit, offset, qDraft },
+    restored, !!query.data && !query.stale && !query.loading && !query.refreshing);
 
   useEffect(() => {
     onTotalChange(query.data?.total ?? null);

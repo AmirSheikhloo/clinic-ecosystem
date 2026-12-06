@@ -15,6 +15,7 @@ import { shiftTehranYmd, tehranDayBoundsUtc, tehranTodayYmd } from "@/lib/client
 import { METRIC_FILTER_LABELS } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { readWorkspaceReturn, useWorkspaceReturn } from "@/lib/workspace-return";
 import { AppointmentDetailsDialog } from "@/features/appointments/AppointmentDetailsDialog";
 import type { ManagementResponse } from "@/features/appointments/types";
 import {
@@ -38,25 +39,39 @@ const POLL_MS = 30_000;
 
 type CatalogServices = { items: Array<{ id: string; service_name: string }> };
 
+type DashboardLocation = {
+  activeFilter: string;
+  pageSize: (typeof DAY_PAGE_SIZES)[number];
+  offset: number;
+  search: string;
+  onlineReview: "all" | "unreviewed" | "reviewed";
+  filtersOpen: boolean;
+  adv: DashboardAdvFilters;
+};
+
 export function DashboardView() {
   const { can, status, me } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
+  const [restored] = useState(() => readWorkspaceReturn<DashboardLocation>("dashboard", me?.account_id));
+  const previous = restored?.state;
   const [activeFilter, setActiveFilter] = useState<string>(() => {
+    if (previous) return previous.activeFilter;
     if (typeof window === "undefined") return "today";
     return parseDashboardHash(window.location.hash).filter;
   });
-  const [pageSize, setPageSize] = useState<(typeof DAY_PAGE_SIZES)[number]>(DAY_PAGE_DEFAULT);
-  const [offset, setOffset] = useState(0);
-  const [search, setSearch] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
+  const [pageSize, setPageSize] = useState<(typeof DAY_PAGE_SIZES)[number]>(previous?.pageSize ?? DAY_PAGE_DEFAULT);
+  const [offset, setOffset] = useState(previous?.offset ?? 0);
+  const [search, setSearch] = useState(previous?.search ?? "");
+  const [debouncedQ, setDebouncedQ] = useState(previous?.search.trim() ?? "");
   const [onlineReview, setOnlineReview] = useState<"all" | "unreviewed" | "reviewed">(() => {
+    if (previous) return previous.onlineReview;
     if (typeof window === "undefined") return "all";
     return parseDashboardHash(window.location.hash).review;
   });
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [adv, setAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
-  const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(EMPTY_ADV_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(previous?.filtersOpen ?? false);
+  const [adv, setAdv] = useState<DashboardAdvFilters>(previous?.adv ?? EMPTY_ADV_FILTERS);
+  const [debouncedAdv, setDebouncedAdv] = useState<DashboardAdvFilters>(previous?.adv ?? EMPTY_ADV_FILTERS);
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
   const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome">("view");
   const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(() => {
@@ -187,6 +202,10 @@ export function DashboardView() {
     refresh,
     { keepPrevious: true, waitingForInput: ready && can(P.appointmentsList) && !searchReady },
   );
+
+  useWorkspaceReturn("dashboard", me?.account_id, {
+    activeFilter, pageSize, offset, search, onlineReview, filtersOpen, adv,
+  }, restored, !!day.data && !day.stale && !day.loading && !day.refreshing);
 
   const bump = useCallback(() => setRefresh((value) => value + 1), []);
 

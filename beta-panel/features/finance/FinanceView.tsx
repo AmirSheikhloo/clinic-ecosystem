@@ -38,6 +38,7 @@ import {
   paymentMethodFa,
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
+import { startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
@@ -133,7 +134,7 @@ function financeTone(fs: string): "ok" | "warn" | "danger" | "neutral" {
 const FINANCE_STATUS_VALUES = new Set(["DRAFT", "POSTED", "VOIDED"]);
 
 export function FinanceView() {
-  const { can, status } = useSession();
+  const { can, status, me } = useSession();
   const router = useRouter();
   const params = useSearchParams();
   const patientIdFilter = parseUuidQueryParam(params.get("patient")) ?? "";
@@ -147,6 +148,7 @@ export function FinanceView() {
   const [selectedId, setSelectedId] = useState<string | null>(invoiceLink);
   const invoiceHeading = useRef<HTMLHeadingElement>(null);
   const [copyStatus, setCopyStatus] = useState("");
+  const returnHref = workspaceReturnHref(me?.account_id);
   if (seenInvoiceLink!==invoiceLink) {
     setSeenInvoiceLink(invoiceLink);
     setSelectedId(invoiceLink);
@@ -537,7 +539,12 @@ export function FinanceView() {
           {detail.data && detail.data.id === selectedId && (!patientIdFilter || detail.data.patient_id === patientIdFilter) ? (
         <section className="ds-card space-y-4 p-5" data-testid="finance-invoice-detail">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 ref={invoiceHeading} tabIndex={-1} className="ds-section-title">جزئیات صورتحساب</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 ref={invoiceHeading} tabIndex={-1} className="ds-section-title">جزئیات صورتحساب</h2>
+              {returnHref ? <Link className="ds-btn ds-btn-navigation ds-btn-sm" href={returnHref} scroll={false} onClick={() => startWorkspaceReturn(me?.account_id)}>
+                بازگشت به نمای قبلی
+              </Link> : null}
+            </div>
             <StatusBadge tone={financeTone(detail.data.financial_status)}>
               {financialStatusFa(detail.data.financial_status)}
             </StatusBadge>

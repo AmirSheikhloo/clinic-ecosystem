@@ -104,7 +104,7 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
         ) : null}
         {selected.length > 0 ? (
           <span className="ms-2 text-xs tabular-nums" data-testid="bulk-eligibility-hint">
-            واجد شرایط: تکمیل {completeEligible.length} · عدم حضور {noShowEligible.length} · لغو{" "}
+            واجد شرایط: تکمیل {completeEligible.length} · ثبت انجام‌نشدن {noShowEligible.length} · لغو{" "}
             {cancelEligible.length}
           </span>
         ) : null}
@@ -132,14 +132,14 @@ export function BulkAppointmentOps({ items, selectedIds, onSelectionChange, onCh
           disabled={!noShowEligible.length || !!busy}
           title={
             selected.length && !noShowEligible.length
-              ? "هیچ نوبت انتخاب‌شده‌ای برای عدم حضور گروهی واجد شرایط نیست"
+              ? "هیچ نوبت انتخاب‌شده‌ای برای ثبت انجام‌نشدن گروهی واجد شرایط نیست"
               : undefined
           }
           loading={busy === "no-show"}
           onClick={() => void run("no-show")}
           data-testid="bulk-no-show"
         >
-          عدم حضور گروهی
+          ثبت انجام‌نشدن گروهی
         </Button>
       ) : null}
       {canCancel ? (

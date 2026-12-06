@@ -81,7 +81,8 @@ test("reception note persists, marks the calendar and exports only reportable te
   await page.getByTestId("appointment-note-reason").fill("پس‌گرفتن یادداشت آزمایشی");
   await page.getByTestId("appointment-note-confirm-retract").click();
   await expect(page.getByTestId("appointment-note-list")).toContainText("پس‌گرفتن یادداشت آزمایشی");
-  await page.goto(href);
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(page.getByTestId("appointment-notes-toggle")).toBeVisible();
   await expect(page.getByTestId("appointment-drawer-note-marker")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("appointment-note-marker")).toHaveCount(0);

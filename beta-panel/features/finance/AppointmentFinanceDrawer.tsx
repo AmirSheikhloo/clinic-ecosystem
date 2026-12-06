@@ -20,6 +20,7 @@ import {
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { rememberWorkspace } from "@/lib/workspace-return";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
 import { refundableForApply } from "./receipt-allocation";
@@ -59,7 +60,7 @@ type Props = {
  * adjustments/refunds through authorized APIs.
  */
 export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenAppointment }: Props) {
-  const { can, status } = useSession();
+  const { can, status, me } = useSession();
   const toast = useToast();
   const idem = useIdempotencyKey();
   const [refresh, setRefresh] = useState(0);
@@ -406,7 +407,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {detail.data && serviceLine && !detail.error ? (
               <section className="space-y-3" aria-label="جزئیات صورتحساب">
                 <Link className="ds-btn ds-btn-navigation ds-btn-sm" data-testid="finance-drawer-full-invoice"
-                  href={`/finance?invoice=${detail.data.id}`}>
+                  href={`/finance?invoice=${detail.data.id}`}
+                  onClick={(event) => {
+                    if (target && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                      rememberWorkspace(me?.account_id, `/finance?invoice=${detail.data!.id}`, target.appointmentId);
+                    }
+                  }}>
                   مشاهدهٔ صورتحساب کامل <Icon name="chevronLeft" size="sm" />
                 </Link>
                 {appointmentLines.length > 1 ? (

@@ -288,3 +288,95 @@ test("the full invoice opens from the drawer with an exact copyable reference", 
   await expect(detail.getByText("خالص وجه پس از بازپرداخت")).toBeVisible();
   await detail.screenshot({ path: info.outputPath("full-invoice-accounting.png") });
 });
+
+
+test("returning from the full invoice restores list search, page size, scroll and row focus", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const record = await bff(page, "GET", `/api/v1/appointments/${entry.appointment}`);
+  const searchName = String(record.body?.patient_last_name);
+  expect(searchName).not.toBe("undefined");
+  await page.setViewportSize({width: 1280, height: 560});
+  await page.goto(entry.list);
+  await page.getByTestId("list-limit").selectOption("25");
+  const search = page.getByTestId("list-search");
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith("/appointments/management") && url.searchParams.get("q") === searchName
+      && url.searchParams.get("limit") === "25" && response.ok();
+  });
+  await search.fill(searchName);
+  const matching = await (await filtered).json();
+  expect(matching.total).toBeGreaterThan(0);
+  expect(matching.total).toBeLessThan(25);
+  await expect(page.getByTestId("appointment-row")).toHaveCount(matching.total);
+  const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("list-open-finance");
+  await opener.scrollIntoViewIfNeeded();
+  await opener.click();
+  const scroll = await page.evaluate(() => window.scrollY);
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", {name: "بازگشت به نمای قبلی"}).click();
+  await expect(search).toHaveValue(searchName);
+  await expect(page.getByTestId("list-limit")).toHaveValue("25");
+  await expect(opener).toBeFocused();
+  await expect.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scroll)).toBeLessThan(2);
+});
+
+test("returning from the full invoice restores dashboard filters and selection", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const record = await bff(page, "GET", `/api/v1/appointments/${entry.appointment}`);
+  const name = String(record.body?.patient_last_name);
+  await page.goto("/dashboard#dash-today");
+  await page.getByTestId("filter-toggle").click();
+  const schedule = page.getByTestId("today-schedule");
+  const size = schedule.getByTestId("dashboard-day-page-size-select").getByRole("button");
+  await size.click();
+  await page.getByRole("option", { name: "20", exact: true }).click();
+  const search = page.getByTestId("dashboard-day-search");
+  await search.fill(name);
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("dashboard-open-finance");
+  await expect(schedule.getByTestId("pagination-footer").getByRole("navigation")).toHaveAttribute("aria-busy", "false");
+  await opener.click();
+  await page.getByTestId("finance-quick-MORE").click();
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(search).toHaveValue(name);
+  await expect(size).toHaveText("20");
+  await expect(page.getByTestId("filter-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(opener).toBeFocused();
+});
+
+test("returning from the invoice preserves a dashboard page after the first", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const entry = await seededAppointment("FIN-12");
+  const start = new Date(`${entry.day}T00:00:00+03:30`);
+  const end = new Date(start.getTime() + 86_400_000);
+  const params = new URLSearchParams({ start_at_utc: start.toISOString(), end_at_utc: end.toISOString(), limit: "50" });
+  const result = await bff(page, "GET", `/api/v1/dashboard/day?${params}`);
+  expect(result.status).toBe(200);
+  const rows = result.body?.items as { appointment_id: string }[];
+  const pageNumber = Math.floor(rows.findIndex(item => item.appointment_id === entry.appointment) / 5) + 1;
+  expect(pageNumber).toBeGreaterThan(1);
+
+  await page.goto("/dashboard#dash-today");
+  const footer = page.getByTestId("pagination-footer");
+  await footer.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", { name: "5", exact: true }).click();
+  const active = footer.locator('button[aria-current="page"]');
+  for (let counter = 1; counter < pageNumber; counter++) {
+    await expect(active).toHaveText(String(counter));
+    await footer.getByTestId("pagination-next").click();
+  }
+  await expect(active).toHaveText(String(pageNumber));
+  const row = page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  const opener = row.getByTestId("dashboard-open-finance");
+  await opener.click();
+  await page.getByTestId("finance-quick-MORE").click();
+  await page.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByRole("link", { name: "بازگشت به نمای قبلی" }).click();
+  await expect(active).toHaveText(String(pageNumber));
+  await expect(opener).toBeFocused();
+});
