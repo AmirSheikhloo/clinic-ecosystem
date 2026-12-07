@@ -330,7 +330,7 @@ async def course_sessions(course_id: UUID, principal: Principal, uow: Uow) -> di
     if can_record:
         candidates = (await uow.session.execute(text("""
             SELECT sr.id, sr.appointment_id, sr.occurred_at_utc
-            FROM service_records sr
+            FROM effective_service_records sr
             WHERE sr.tenant_id=:tenant AND sr.patient_id=:patient AND sr.service_id=:service
               AND sr.record_kind='PERFORMED'
               AND NOT EXISTS (

@@ -52,6 +52,7 @@ class SqlAppointmentAdmin:
         ready = (await self._session.execute(text("""
             SELECT to_regclass('public.appointment_arrival_facts') IS NOT NULL AS arrival,
                    to_regclass('public.service_records') IS NOT NULL AS performed,
+                   to_regclass('public.effective_service_records') IS NOT NULL AS effective_view,
                    to_regclass('public.invoice_lines') IS NOT NULL AS invoice,
                    to_regclass('public.receipt_allocations') IS NOT NULL AS payment,
                    to_regclass('public.clinic_payment_refunds') IS NOT NULL AS refund,
@@ -90,8 +91,9 @@ class SqlAppointmentAdmin:
             f"EXISTS ({query}) AS {name}" if enabled[name] else f"false AS {name}"
             for name, query in tests.items()
         )
+        source_table = "effective_service_records" if ready["effective_view"] else "service_records"
         records = (
-            "SELECT id, record_kind FROM service_records WHERE tenant_id=:tenant AND appointment_id=:appt"
+            f"SELECT id, record_kind FROM {source_table} WHERE tenant_id=:tenant AND appointment_id=:appt"
             if ready["performed"] else "SELECT NULL::uuid AS id, NULL::text AS record_kind WHERE false"
         )
         lines = """

@@ -782,3 +782,102 @@ def test_independent_treatment_package_real_installments_and_cancellation(ops, c
     assert sum(int(row["delta_irr"]) for row in package_events)==(12_000_000-expected_debt)//4
     assert {row["tariff_irr"] for row in package_events}=={"4000000"}
     assert len({row["package_use_id"] for row in package_events})==3
+
+
+def test_exceptional_review_resumes_and_reconciles_charge_course_and_share(ops, clinic):
+    resource,staff=clinic
+    owner,client,seed=ops.owner(),ops.client,ops.seed.base
+    patient,service=str(seed.patient_a_id),str(seed.service_no_req_id)
+
+    def post(path,data=None,*,version=None,key=None,expected=200,headers=None):
+        request_headers={**(headers or owner),"Idempotency-Key":key or str(uuid4())}
+        if version:
+            request_headers["If-Match"]=str(version)
+        response=client.post(path,headers=request_headers,json=data)
+        assert response.status_code==expected,response.text
+        return response.json()
+
+    rule_url=f"{SHARES}/staff/{staff}/rules"
+    rules=client.get(rule_url,headers=owner).json()["items"]
+    rule=client.put(rule_url,headers=owner,json={"rule_kind":"PERCENT_BPS","rule_value":3000,
+        "discount_policy":"AFFECTS_SHARE","expected_version":rules[0]["version"] if rules else 0})
+    assert rule.status_code==200,rule.text
+    now=datetime.now(timezone.utc)
+    slot=now+timedelta(days=41)
+    booking=post("/api/v1/appointments",{"beneficiary_patient_id":patient,"service_id":service,
+        "resource_ids":[resource],"start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat()})
+    appointment=booking["appointment_id"]
+    root=f"/api/v1/appointments/{appointment}"
+    review=root+"/exceptional-review"
+    draft=post(FINANCE+"/invoices/draft",{"patient_id":patient,"lines":[{
+        "line_kind":"SERVICE","description":"ویزیت آزمایشی ثبت اشتباه","code":"CORR-TEST","service_id":service,
+        "appointment_id":appointment,"unit_price_irr":10_000_000}]})
+    invoice=FINANCE+"/invoices/"+draft["id"]
+    post(invoice+"/post",{"expected_version":1})
+    line=client.get(invoice,headers=owner).json()["lines"][0]["id"]
+    receipt=post(FINANCE+"/receipts",{"invoice_id":draft["id"],"payment_method":"CASH","amount_irr":6_000_000,
+        "allocations":[{"invoice_line_id":line,"amount_irr":6_000_000}]})
+    post(root+"/complete",version=client.get(root,headers=owner).json()["aggregate_version"])
+    source=ops.admin_query("SELECT id,occurred_at_utc FROM service_records WHERE appointment_id=$1",UUID(appointment))[0]
+    course=post("/api/v1/courses/enroll",{"patient_id":patient,"service_id":service,"planned_sessions":1,
+        "interval_kind":"FIXED_DAYS","interval_value":7})
+    course_url=f"/api/v1/courses/{course['id']}/sessions"
+    completed=post(course_url+"/complete",{"service_record_id":str(source["id"]),"idempotency_key":str(uuid4())},
+        version=client.get(course_url,headers=owner).json()["aggregate_version"])
+    assert client.get(review,headers=ops.unauthorized()).status_code==403
+
+    def plan(assessment,target):
+        response=client.get(review,headers=owner,params={"assessment":assessment,"target_status":target})
+        assert response.status_code==200,response.text
+        value=response.json()
+        return {**{key:value[key] for key in ("assessment","target_status","plan_token")},
+                "expected_version":value["appointment"]["aggregate_version"]},value
+
+    denied=client.get(review,headers=owner,params={"assessment":"ACTUAL","target_status":"CANCELLED"})
+    assert denied.status_code==400,denied.text
+    actual,_=plan("ACTUAL","COMPLETED")
+    stale,_=plan("ERRONEOUS","CANCELLED")
+    post(review,{**actual,"reason":"تأیید انجام در بررسی اولیه","evidence_reference":"پرونده آزمایشی الف"})
+    assert len(ops.admin_query("SELECT 1 FROM effective_service_records WHERE id=$1",source["id"]))==1
+    post(review,{**stale,"reason":"بررسی مستند اصلاح","evidence_reference":"پرونده آزمایشی ب"},expected=409)
+    command,before=plan("ERRONEOUS","CANCELLED")
+    assert before["charge_release_required"] and before["pending_effects"]==["FINANCE"]
+    pending=post(review,{**command,"reason":"ثبت اولیه پرونده اصلاح","evidence_reference":"پرونده آزمایشی ب"})
+    assert pending["state"]=="AWAITING_EFFECTS" and pending["pending_effects"]==["FINANCE"]
+    assert client.get(root,headers=owner).json()["status"]=="COMPLETED"
+
+    command,_=plan("ERRONEOUS","CANCELLED")
+    full={**command,"reason":"انجام به اشتباه ثبت شد و هزینه باید آزاد شود","evidence_reference":"پرونده آزمایشی ب",
+          "resume_review_id":pending["id"],"confirm_financial_release":True}
+    key=str(uuid4())
+    response=post(review,full,key=key)
+    assert response["state"]=="APPLIED" and response["pending_effects"]==[]
+    assert post(review,full,key=key)["replayed"]
+    post(review,full,expected=409)
+    result=client.get(root,headers=owner).json()
+    assert result["status"]=="CANCELLED"
+    assert list(ops.admin_query("SELECT id,occurred_at_utc FROM service_records WHERE appointment_id=$1",UUID(appointment)))==[source]
+    assert not ops.admin_query("SELECT 1 FROM effective_service_records WHERE id=$1",source["id"])
+    assert client.get(course_url,headers=owner).json()["items"][0]["status"]=="SUPERSEDED"
+    original_session=ops.admin_query("SELECT service_record_id,completion_at_utc FROM treatment_course_sessions WHERE id=$1",
+                                     UUID(completed["session_id"]))[0]
+    assert original_session["service_record_id"]==source["id"] and original_session["completion_at_utc"]==source["occurred_at_utc"]
+    financial=client.get(invoice,headers=owner).json()
+    assert (financial["outstanding"],financial["pending_refund_irr"],financial["refunds"])==(0,6_000_000,[])
+    assert [row["adjustment_kind"] for row in financial["adjustments"]]==["CHARGE_CANCELLATION"]
+    assert ops.admin_query("SELECT amount_irr FROM payment_receipts WHERE id=$1",UUID(receipt["id"]))[0]["amount_irr"]==6_000_000
+    movements=ops.admin_query("""SELECT delta_irr,event_kind,reverses_event_id,performance_review_id
+        FROM revenue_share_realization_events WHERE invoice_line_id=$1 ORDER BY position""",UUID(line))
+    assert [row["delta_irr"] for row in movements]==[1_800_000,-1_800_000]
+    assert movements[-1]["event_kind"]=="PERFORMANCE_REVERSAL" and movements[-1]["reverses_event_id"]
+    assert str(movements[-1]["performance_review_id"])==response["id"]
+    replacement_slot=slot+timedelta(hours=2)
+    replacement=post("/api/v1/appointments",{"beneficiary_patient_id":patient,"service_id":service,"resource_ids":[resource],
+       "start_at_utc":replacement_slot.isoformat(),"end_at_utc":(replacement_slot+timedelta(minutes=30)).isoformat()})
+    replace=f"/api/v1/appointments/{replacement['appointment_id']}"
+    post(replace+"/complete",version=client.get(replace,headers=owner).json()["aggregate_version"])
+    facts=client.get(course_url,headers=owner).json()
+    candidate=next(row for row in facts["candidates"] if row["appointment_id"]==replacement["appointment_id"])
+    restored=post(course_url+"/complete",{"service_record_id":candidate["id"],"idempotency_key":str(uuid4())},
+                  version=facts["aggregate_version"])
+    assert restored["session_no"]==1

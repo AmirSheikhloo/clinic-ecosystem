@@ -47,7 +47,7 @@ export function rememberWorkspace(accountId: string | undefined, destination: st
   if (!accountId || !["/appointments", "/dashboard"].includes(window.location.pathname)) return;
   const related = new URL(destination, window.location.origin);
   if (related.origin !== window.location.origin ||
-    !(related.pathname === "/finance" || /^\/(?:patients|appointments\/notes|finance\/reconstruct)\/[0-9a-f-]+$/i.test(related.pathname))) return;
+    !(related.pathname === "/finance" || /^\/(?:patients|appointments\/(?:notes|correction)|finance\/reconstruct)\/[0-9a-f-]+$/i.test(related.pathname))) return;
   snapshots.clear();
   returning = undefined;
   const dialogBody = trigger?.closest('[role="dialog"]')?.querySelector(".ds-dialog-body");

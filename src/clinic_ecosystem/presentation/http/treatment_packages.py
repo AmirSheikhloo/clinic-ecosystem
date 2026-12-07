@@ -203,7 +203,7 @@ async def eligible_services(principal: Principal, uow: Uow, package_id: UUID) ->
                  ON r.tenant_id=ra.tenant_id AND r.id=ra.resource_id
                  WHERE ra.tenant_id=s.tenant_id AND ra.appointment_id=s.appointment_id AND r.resource_type='PRACTITIONER')
             AS providers
-        FROM service_records s JOIN services c ON c.tenant_id=s.tenant_id AND c.id=s.service_id
+        FROM effective_service_records s JOIN services c ON c.tenant_id=s.tenant_id AND c.id=s.service_id
         JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
         WHERE s.tenant_id=:tenant AND s.patient_id=:patient AND a.department_id IS NOT DISTINCT FROM CAST(:dept AS uuid)
           AND (a.department_id IS NULL OR a.department_id=s.department_id)
@@ -370,7 +370,7 @@ async def redeem(principal: Principal, uow: Uow, package_id: UUID, body: RedeemI
            ON r.tenant_id=ra.tenant_id AND r.id=ra.resource_id
            WHERE ra.tenant_id=s.tenant_id AND ra.appointment_id=s.appointment_id AND r.resource_type='PRACTITIONER')
            AS providers
-        FROM service_records s JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
+        FROM effective_service_records s JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
         WHERE s.tenant_id=:tenant AND s.id=:record AND s.record_kind='PERFORMED'
     """, tenant=tenant, record=body.service_record_id)).one_or_none()
     if not record or record["appointment_id"] is None:
@@ -431,7 +431,7 @@ async def cancel(principal: Principal, uow: Uow, package_id: UUID, body: CancelI
                 reason_code="PACKAGE_CANCELLATION",reason_text=body.reason,confirm_money_out=False,
                 expected={"payable_irr":package["payable_irr"],"paid_irr":package["allocated_irr"],
                           "refundable_irr":package["refundable_irr"],"pending_irr":package["pending_refund_irr"]},
-                package_cancellation_id=cancellation_id,
+                charge_correction_id=cancellation_id,
             )
         await _audit(principal,uow,"cancelled",package_id,{"retained_irr":retained,"released_irr":released})
         return {"id":str(cancellation_id),"retained_irr":retained,"released_irr":released,"fee_irr":fee}

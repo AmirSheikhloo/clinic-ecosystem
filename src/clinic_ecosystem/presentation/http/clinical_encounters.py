@@ -163,7 +163,7 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
         return {"notes":items,"has_more":has_more,"history":[],"courses":[]}
     history = (await uow.session.execute(text(f"""
         SELECT sr.appointment_id,s.service_name,sr.occurred_at_utc
-        FROM service_records sr JOIN ({own}) own ON own.id=sr.appointment_id
+        FROM effective_service_records sr JOIN ({own}) own ON own.id=sr.appointment_id
         JOIN services s ON s.tenant_id=sr.tenant_id AND s.id=sr.service_id
         WHERE sr.tenant_id=:tenant AND sr.record_kind='PERFORMED'
         ORDER BY sr.occurred_at_utc DESC,sr.id DESC LIMIT 25
@@ -171,7 +171,7 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
     courses = (await uow.session.execute(text(f"""
         WITH related AS (
           SELECT t.course_id, count(*) AS completed FROM treatment_course_sessions t
-          JOIN service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
+          JOIN effective_service_records sr ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
           WHERE t.tenant_id=:tenant AND t.status='COMPLETED' AND sr.appointment_id IN ({own})
           GROUP BY t.course_id
         )
@@ -182,7 +182,7 @@ async def get_clinical_encounter(appointment_id: UUID, principal: Principal, uow
           CASE WHEN member.course_id IS NOT NULL THEN c.next_suggested_date_tehran END AS next_suggested_date,
           COALESCE(member.can_share_notes,false) AS can_share_notes,
           (c.status IN ('ACTIVE','REASSESSMENT_REQUIRED') AND c.service_id=:service AND EXISTS (
-            SELECT 1 FROM service_records current_record
+            SELECT 1 FROM effective_service_records current_record
             WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
               AND current_record.record_kind='PERFORMED'
               AND NOT EXISTS (SELECT 1 FROM treatment_course_sessions taken
@@ -318,7 +318,7 @@ async def record_clinical_session(appointment_id: UUID, body: ClinicalSessionIn,
         await _lock_course(uow, context, body.course_id)
         own = _own_appointments(context)
         evidence = await uow.session.scalar(text(f"""
-            SELECT current_record.id FROM service_records current_record
+            SELECT current_record.id FROM effective_service_records current_record
             WHERE current_record.tenant_id=:tenant AND current_record.appointment_id=:appointment
               AND current_record.record_kind='PERFORMED'
               AND EXISTS (
@@ -328,7 +328,7 @@ async def record_clinical_session(appointment_id: UUID, body: ClinicalSessionIn,
                     NOT EXISTS (SELECT 1 FROM current_treatment_course_team t
                                 WHERE t.tenant_id=c.tenant_id AND t.course_id=c.id)
                     AND EXISTS (
-                      SELECT 1 FROM treatment_course_sessions t JOIN service_records sr
+                      SELECT 1 FROM treatment_course_sessions t JOIN effective_service_records sr
                         ON sr.id=t.service_record_id AND sr.tenant_id=t.tenant_id
                       WHERE t.tenant_id=c.tenant_id AND t.course_id=c.id AND t.status='COMPLETED'
                         AND sr.appointment_id IN ({own})

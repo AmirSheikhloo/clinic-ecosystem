@@ -141,7 +141,9 @@ class TreatmentCourseService:
         completed = int(course["completed_session_count"])
         if completed >= int(course["planned_sessions"]):
             raise Conflict("course already complete", code="course_already_complete")
-        session_no = completed + 1
+        session_no = await self._store.first_available_completion_slot(
+            tenant_id=tenant_id,course_id=course_id,planned=int(course["planned_sessions"]),
+        )
 
         plan = compute_rolling_reminder_plan(
             completion_tehran=completion_tehran,

@@ -269,7 +269,7 @@ BEGIN
   -- The appointment lock serializes performance, posting, allocation and reversal for this service.
   PERFORM 1 FROM public.appointments WHERE tenant_id=p_tenant AND id=p_appointment FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
-  SELECT id, occurred_at_utc INTO v_record, v_performed_at FROM public.service_records
+  SELECT id, occurred_at_utc INTO v_record, v_performed_at FROM public.effective_service_records
   WHERE tenant_id=p_tenant AND appointment_id=p_appointment AND record_kind='PERFORMED';
   IF NOT EXISTS (SELECT 1 FROM public.revenue_share_performed_terms
                  WHERE tenant_id=p_tenant AND service_record_id=v_record) THEN RETURN; END IF;
@@ -542,7 +542,7 @@ BEGIN
     PERFORM 1 FROM public.appointments WHERE tenant_id=NEW.tenant_id AND id=appointment FOR UPDATE;
   END IF;
   -- The separately guarded typed package cancellation reconciles through allocation reversals.
-  IF line_kind='PACKAGE' THEN RETURN NEW; END IF;
+  IF line_kind='PACKAGE' OR NEW.reason_code='PERFORMANCE_CORRECTION' THEN RETURN NEW; END IF;
   IF EXISTS (SELECT 1 FROM public.revenue_share_realization_events
              WHERE tenant_id=NEW.tenant_id AND invoice_line_id=NEW.invoice_line_id) THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='A frozen share requires an approved posted price correction';

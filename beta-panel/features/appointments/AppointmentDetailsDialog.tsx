@@ -360,6 +360,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
                 <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
               </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
+            {mode==="view" && canCorrect && detail.status==="COMPLETED" ? <Link
+              className="ds-btn ds-btn-subtle" href={`/appointments/correction/${detail.appointment_id}`}
+              onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
+                {kind:"appointment",notes:false},event.currentTarget)}>رسیدگی به ثبت انجام خدمت</Link> : null}
             {mode === "view" && can(P.financeInvoiceView) ? <AppointmentPackageCoverage appointmentId={detail.appointment_id} patientId={detail.patient_profile_id} /> : null}
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} appointmentStatus={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
@@ -395,6 +399,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
                   {impact.data.blocker === "correction_linked_facts_require_review" ? <div className="space-y-2">
                     <p className="ds-hint">سوابق مرتبط را در بخش مربوط بررسی کنید. ثبت بازپرداخت، اصلاح انبار یا تغییر دوره به مجوز همان عملیات و دلیل معتبر نیاز دارد.</p>
+                    {detail.status==="COMPLETED" ? <Link className="ds-btn ds-btn-warning"
+                      data-testid="open-exceptional-review" href={`/appointments/correction/${detail.appointment_id}?target=${correctTarget}`}
+                      onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
+                        {kind:"appointment",notes:false},event.currentTarget)}>باز کردن رسیدگی استثنایی</Link> : null}
                     {onOpenFinance && can(P.financeInvoiceView) &&
                       (impact.data.facts.invoice || impact.data.facts.payment || impact.data.facts.refund || impact.data.facts.adjustment)
                       ? <Button size="sm" variant="subtle" icon="wallet" data-testid="correction-review-finance"

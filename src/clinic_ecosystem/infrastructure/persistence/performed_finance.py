@@ -7,7 +7,7 @@ async def performed_finance(session, *, tenant, start, end, staff, service, depa
     rows = (await session.execute(text("""
         WITH performed AS MATERIALIZED (
           SELECT p.id,p.appointment_id,p.service_id,p.department_id,p.occurred_at_utc
-          FROM service_records p
+          FROM effective_service_records p
           WHERE p.tenant_id=:tenant AND p.record_kind='PERFORMED'
             AND p.occurred_at_utc>=:start AND p.occurred_at_utc<:end
             AND (CAST(:service AS uuid) IS NULL OR p.service_id=:service)

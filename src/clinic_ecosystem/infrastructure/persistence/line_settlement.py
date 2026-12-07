@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
+CHARGE_REDUCTIONS = {"DISCOUNT", "PACKAGE_CANCELLATION", "PERFORMANCE_CORRECTION"}
 STAFF_METHODS = {"CASH", "POS", "MANUAL_CARD_TRANSFER"}
 
 
@@ -75,8 +76,8 @@ def plan_moves(
     state = settlement_state(payable, balances)
     if amount <= 0 or method not in STAFF_METHODS | {None}:
         raise ValidationFailed("Invalid settlement amount or method", code="settlement_invalid")
-    eligible = balances if operation == "PACKAGE_CANCELLATION" else [a for a in balances if a.supports(method)]
-    if operation in {"DISCOUNT", "PACKAGE_CANCELLATION"}:
+    eligible = balances if operation in CHARGE_REDUCTIONS - {"DISCOUNT"} else [a for a in balances if a.supports(method)]
+    if operation in CHARGE_REDUCTIONS:
         if amount > payable:
             raise ValidationFailed("Discount exceeds current obligation", code="discount_exceeds_payable")
         new_payable = payable - amount
@@ -124,7 +125,7 @@ class SqlLineSettlement:
         user_id: UUID, now: datetime, shift_id: UUID | None, operation: str,
         amount: int, method: str | None, reason_code: str, reason_text: str,
         expected: dict[str, int], confirm_money_out: bool,
-        package_cancellation_id: UUID | None = None,
+        charge_correction_id: UUID | None = None,
     ) -> dict[str, Any]:
         params = {"t": tenant_id, "i": invoice_id, "l": line_id}
         inv = (await self.session.execute(text("""
@@ -177,14 +178,14 @@ class SqlLineSettlement:
             """), {"t": tenant_id, "r": receipt_id})
             if guard.first() is None:
                 raise Conflict("Receipt guard unavailable", code="settlement_ledger_invalid")
-        correlation_id = package_cancellation_id or new_uuid7()
+        correlation_id = charge_correction_id or new_uuid7()
         adjustment_id = None
         refund_ids: list[str] = []
         common = {**params, "user": user_id, "now": now, "corr": correlation_id,
                   "reason": reason_code, "reason_text": reason_text,
                   "dept": inv["department_id"], "shift": shift_id}
         try:
-            if operation in {"DISCOUNT", "PACKAGE_CANCELLATION"}:
+            if operation in CHARGE_REDUCTIONS:
                 adjustment_id = new_uuid7()
                 await self.session.execute(text("""
                     INSERT INTO financial_adjustments (
@@ -195,7 +196,7 @@ class SqlLineSettlement:
                     ) VALUES (:id,:t,:i,:l,:kind,:delta,:reason,:reason_text,
                       :user,'STAFF_USER',:user,:dept,:shift,:corr,:now,:now)
                 """), {**common, "id": adjustment_id, "delta": -amount,
-                         "kind": "CHARGE_CANCELLATION" if package_cancellation_id else "POST_PAYMENT_DISCOUNT"})
+                         "kind": "CHARGE_CANCELLATION" if charge_correction_id else "POST_PAYMENT_DISCOUNT"})
             for move in moves:
                 a = move.allocation
                 if move.reverse:

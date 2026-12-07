@@ -160,7 +160,7 @@ class SqlTreatmentCourseStore:
             text(
                 """
                 SELECT id, patient_id, service_id, appointment_id, record_kind, occurred_at_utc
-                FROM service_records
+                FROM effective_service_records
                 WHERE tenant_id = :t AND id = :id
                 """
             ),
@@ -188,6 +188,17 @@ class SqlTreatmentCourseStore:
         """), {"tenant": tenant_id, "record": service_record_id})
         if result.scalar_one_or_none() is not None:
             raise Conflict("This service was already recorded as a course session", code="course_service_already_recorded")
+
+    async def first_available_completion_slot(self, *, tenant_id: UUID, course_id: UUID, planned: int) -> int:
+        value = await self._session.scalar(text("""
+            SELECT n FROM generate_series(1,:planned) n WHERE NOT EXISTS (
+                SELECT 1 FROM treatment_course_sessions
+                WHERE tenant_id=:tenant AND course_id=:course AND session_no=n AND status='COMPLETED'
+            ) ORDER BY n LIMIT 1
+        """), {"planned":planned,"tenant":tenant_id,"course":course_id})
+        if value is None:
+            raise Conflict("course already complete",code="course_already_complete")
+        return value
 
     async def insert_completed_session(
         self,

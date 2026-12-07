@@ -255,6 +255,11 @@ async def _apply_independent_treatment_packages(conn: asyncpg.Connection) -> Non
         await _exec_script(conn, (EXTRACTED / "proposed_independent_treatment_packages.sql").read_text(encoding="utf-8"))
 
 
+async def _apply_exceptional_corrections(conn: asyncpg.Connection) -> None:
+    async with conn.transaction():
+        await _exec_script(conn, (EXTRACTED / "proposed_exceptional_corrections.sql").read_text(encoding="utf-8"))
+
+
 async def apply_ops_schema(
     conn: asyncpg.Connection, *, explicit: bool = False
 ) -> dict:
@@ -273,6 +278,7 @@ async def apply_ops_schema(
         courses = await apply_treatment_courses_schema(conn, explicit=explicit)
         await _apply_course_team(conn)
         await _apply_independent_treatment_packages(conn)
+        await _apply_exceptional_corrections(conn)
         dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
         await _apply_informational_coverage(conn)
         printing = await apply_print_jobs_schema(conn, explicit=explicit)
@@ -302,6 +308,7 @@ async def apply_ops_schema(
     courses = await apply_treatment_courses_schema(conn, explicit=explicit)
     await _apply_course_team(conn)
     await _apply_independent_treatment_packages(conn)
+    await _apply_exceptional_corrections(conn)
     dashboard = await apply_dashboard_r2_schema(conn, explicit=explicit)
     await _apply_informational_coverage(conn)
     printing = await apply_print_jobs_schema(conn, explicit=explicit)

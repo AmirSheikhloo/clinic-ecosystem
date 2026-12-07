@@ -45,10 +45,12 @@ class SqlServicePerformance:
             text("SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE"),
             {"tenant": tenant_id, "appointment": appointment_id},
         )
+        effective_view = await self._session.scalar(text("SELECT to_regclass('public.effective_service_records') IS NOT NULL"))
+        source_table = "effective_service_records" if effective_view else "service_records"
         existing = await self._session.execute(
             text(
-                """
-                SELECT id FROM service_records
+                f"""
+                SELECT id FROM {source_table}
                 WHERE tenant_id = :tenant_id AND appointment_id = :appointment_id
                   AND record_kind = 'PERFORMED'
                 """
