@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.4 — 2026-12-07
+**Revision:** H0.5 — 2026-12-07
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -197,3 +197,21 @@ Reported final synthetic seed 72 patients, 12 practitioners (11 active), 10 admi
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-07 | H0.4 | Recorded independently checked Git/CI metadata, source-checked and reported workflow deltas, acceptance seed and remaining contract blockers; retained historical H0.1–H0.3 decisions. |
+
+
+## 11. Final functional closure authorization — 2026-12-07 (H0.5)
+
+The owner accepted the preceding closure recommendations and requested one final comprehensive Work execution instruction. Preserve H0.3 approvals. The following decisions resolve the product choices discussed after delivery 85a057e; implementation and independent contract verification remain pending.
+
+- D02: separate actual performance cohort from financial recognition period. Where qualifying performance precedes posting, recognize at the later authoritative event, keeping both dates. No fictional receipts or payouts; linked authorized reversals in their actual periods.
+- D03: freeze final contractual share distribution and rounding once; increasing cumulative payment must not reduce an unrelated beneficiary's recognized share. Refunds/valid corrections may reduce it. Retain exact IRR and explicit bound. Proposed technical method for shared pools: recursively split a cumulative integer pool between two fixed groups by floor(R*group_target/total_target), assign the remainder to the other group, and recurse; freeze ordering/grouping, test exact totals, individual bounds, monotonicity and full reversal. Largest remainder is suitable for the frozen initial target distribution, not repeated recalculation on installments. This is a technical candidate, not yet an approved executable schema.
+- D04: freeze commercial package terms at sale; default retained amount equals value of actually consumed sessions plus any explicitly agreed lawful cancellation charge (default zero; bounded by unused value). Paid amount, retained charge, debt, credit and actual refundable cash remain distinct. No automatic cash refund, fabricated performance or retroactive repricing. Exact unit funding and cancellation allocation contract must be made explicit and verified.
+- D05: permit scoped authorized evidence-backed correction of false performance and linked effects without repeated manager approval. No automatic refund or stock return solely from status changes. Preserve genuinely performed services and all original records; typed compensating events and effective projections must reconcile.
+- D07: owner accepts deferral of the specific SRC-10 legacy report for first internal synthetic preview, without removing mandatory frozen clauses or original denominator; monetary referral compensation remains separately blocked pending lawful authority/evidence. Informational referral report stays available. Formal scope disposition must be recorded and independently reviewed; no production/release approval.
+- Complete D06 meaningful permission combinations, remaining UX-34/40/44/45/48/54, older checklist gaps, and dataset realism. In particular, having an agreement alone is not the same as a posted invoice. Seed a compact but realistic actionable daily schedule with deliberate paid/unpaid/partial/refund cases, report actual badge distribution separately from missing-source count, and preserve documented negative cases. Verify all booking paths and actual Windows preview generator.
+- Complete outstanding toast burst handling and navigation context testing. Prevent important messages from silent eviction; preserve exact authorized return context across relevant paths, with safe fallbacks. Keep UX-58 full reception redesign deferred until dashboard acceptance. No merge, deployment, official migration, patient attendance tracking, payroll or scope expansion.
+- The new contract packet at implementation HEAD is PROPOSED. Work must audit it against authoritative clauses and actual source, revise it into a precise consistent contract before implementing in isolated preview, and identify any genuine architectural incompatibility for formal approval. Product-level authorization is not a blanket waiver of frozen architecture. Finish independent tasks even if a genuine blocker remains; do not claim all criteria verified unless evidence supports it.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-07 | H0.5 | Recorded closure recommendations accepted by owner; exact implementation methods remain candidates subject to contract verification; explicit preview-only SRC-10 disposition direction and all remaining work tracked. |
