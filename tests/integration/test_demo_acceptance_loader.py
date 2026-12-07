@@ -11,6 +11,7 @@ from clinic_ecosystem.infrastructure.demo.acceptance import DAILY_APPOINTMENTS
 from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
 from clinic_ecosystem.infrastructure.demo.crypto_hooks import preview_demo_pii_env
 from clinic_ecosystem.infrastructure.demo.loader import load_demo_dataset
+from clinic_ecosystem.infrastructure.demo.ids import demo_uuid
 from clinic_ecosystem.infrastructure.demo.validate import validate_demo_counts
 from tests.integration.alembic_runner import upgrade_tenant_plane_async
 from tests.integration.beta02_seed import seed_beta02_operations
@@ -89,8 +90,8 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
                    (array_agg(e.cumulative_irr ORDER BY e.position DESC))[1] AS paid
             FROM revenue_share_realization_events e
             JOIN invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
-            WHERE e.tenant_id=$1 GROUP BY l.id ORDER BY paid
-        """, tenant)
+            WHERE e.tenant_id=$1 AND l.id=ANY($2::uuid[]) GROUP BY l.id ORDER BY paid
+        """, tenant, [demo_uuid(demo.manifest["seed"],"inv_line",i) for i in range(8)])
         assert [r["paid"] for r in shares] == [0, 42500, 80000, 85000, 87500, 90000]
         refunds = await conn.fetch("""
             SELECT r.amount_irr, a.amount_irr AS received, d.gross_service_amount,
@@ -126,7 +127,23 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
             )
         """, tenant, note_appointment) == "پیش از مراجعه برای تأیید ساعت تماس بگیرید."
         assert "Clinic123!" not in guide
-        assert demo.counts["ops"]["today_appointment_linked_invoices"] == 7
+        assert await conn.fetchval("""
+            SELECT count(*) FROM invoice_lines l JOIN appointments a ON a.tenant_id=l.tenant_id AND a.id=l.appointment_id
+            WHERE l.tenant_id=$1 AND l.id=ANY($2::uuid[]) AND (a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date=$3
+        """,tenant,[demo_uuid(demo.manifest["seed"],"inv_line",i) for i in range(15)],today) == 7
+        assert 36 <= demo.counts["ops"]["today_appointment_linked_invoices"] < DAILY_APPOINTMENTS
+        assert demo.counts["ops"]["invoices"] < 80
+        free = await conn.fetch("""
+            SELECT l.gross_service_amount,l.discount_amount,l.patient_payable_amount,
+                sum(e.delta_irr) AS share, count(a.id) AS allocations,
+                bool_or(e.event_kind='CLINIC_ORIGIN') AS funded
+            FROM invoice_lines l LEFT JOIN revenue_share_realization_events e
+                ON e.tenant_id=l.tenant_id AND e.invoice_line_id=l.id
+            LEFT JOIN receipt_allocations a ON a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id
+            WHERE l.tenant_id=$1 AND l.id=ANY($2::uuid[])
+            GROUP BY l.id ORDER BY share
+        """,tenant,[demo_uuid(demo.manifest["seed"],"inv_line",i) for i in (15,16)])
+        assert [tuple(row) for row in free] == [(400_000,400_000,0,0,0,False),(400_000,400_000,0,85_000,0,True)]
         missing_documents, number_frozen = await conn.fetchrow("""
             SELECT count(*) FILTER (WHERE n.id IS NULL AND c.appointment_id IS NULL),
                    count(*) FILTER (WHERE c.appointment_id IS NOT NULL)

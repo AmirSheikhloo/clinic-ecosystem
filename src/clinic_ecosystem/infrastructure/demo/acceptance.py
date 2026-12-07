@@ -82,6 +82,8 @@ FINANCE_CASES = (
     (5, 1, 1, 1),  # Fixed amount, clinic-funded discount
     (6, 1, 1, 2),  # Paid with no commission
     (7, 1, 2, 0),  # Partial refund on fully collected invoice
+    (15, 2, 2, 1), # Clinic bears the full discount
+    (16, 2, 3, 0), # Full discount affects the practitioner
 )
 WORK_STARTS = (8, 9, 8, 9, 8, 9, 8, 9, 9, 10)
 

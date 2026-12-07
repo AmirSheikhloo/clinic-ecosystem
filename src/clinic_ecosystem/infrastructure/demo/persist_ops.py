@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
@@ -47,6 +48,25 @@ def demo_invoice_appointments(
         key=lambda a: (a.start_utc, a.id), reverse=True,
     )
     return today_rows + other_rows[:max(0, (invoice_budget - len(today_rows)) // 2)]
+
+
+def _acceptance_finance_additions(appointments: list[AppointmentRow], *, now: datetime) -> list[AppointmentRow]:
+    today = now.astimezone(TEHRAN).date()
+    preserved = {appointment.id for appointment in acceptance_agreement_cases(appointments, now)}
+    by_day: dict[date, list[AppointmentRow]] = {}
+    for appointment in appointments:
+        day = appointment.start_utc.astimezone(TEHRAN).date()
+        if (appointment.case_key is None and appointment.id not in preserved and day <= today
+                and appointment.status in {"COMPLETED", "CONFIRMED"}):
+            by_day.setdefault(day, []).append(appointment)
+    prior_days = sorted((day for day in by_day if day < today), reverse=True)
+    history = []
+    for day in (prior_days[3], prior_days[12], prior_days[27]):
+        representatives = {}
+        for appointment in by_day[day]:
+            representatives.setdefault(appointment.department_id, appointment)
+        history.extend(representatives.values())
+    return [*by_day.get(today, []), *history]
 
 
 async def ops_schema_present(conn: asyncpg.Connection) -> bool:
@@ -442,11 +462,13 @@ async def persist_ops_demo(
         invoice_plan = [
             *(finance_cases[f"FIN-{i:02d}"] for i in range(8)),
             *(finance_cases[f"FIN-TODAY-{i}"] for i in range(4)),
-            *(finance_cases[f"FIN-{i:02d}"] for i in range(12, 15)),
+            *(finance_cases[f"FIN-{i:02d}"] for i in range(12, 17)),
+            *_acceptance_finance_additions(appts.appointments, now=now),
         ]
     invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
     refund_budget = targets.refunds
+    primary_acceptance_cases = 17
     discounts_made = 0
     refunds_made = 0
     receipts_made = 0
@@ -495,7 +517,10 @@ async def persist_ops_demo(
         if acceptance and i in {12, 14}:
             unit_price = 750_000 if i == 12 else 0
         discount = 0
-        if acceptance and i in {0, 4, 5}:
+        if acceptance and i in {15,16}:
+            discount = unit_price
+            discounts_made += 1
+        elif acceptance and i in {0, 4, 5}:
             discount = 40_000
             discounts_made += 1
         elif not acceptance and discounts_made < discount_budget and i % max(1, invoice_n // max(1, discount_budget)) == 0:
@@ -504,12 +529,22 @@ async def persist_ops_demo(
         payable = unit_price - discount
         created = now - timedelta(days=(i % 60), hours=(i % 12))
         if acceptance:
-            created = (
-                appointment.end_utc + timedelta(minutes=5) if i < 8 else now - timedelta(minutes=90 if i in {12, 13} else 15)
-            )
+            appointment_day = appointment.start_utc.astimezone(TEHRAN).date()
+            if appointment_day < today:
+                created = appointment.end_utc + timedelta(minutes=5)
+            else:
+                created = now - timedelta(minutes=90 if i in {12, 13} else 20)
+            created = min(created, now-timedelta(minutes=6))
         invoice_department = (appointment.department_id if appointment else dept_id) or dept_id
         # Cycle: unpaid, partial, paid, paid+refund
-        mode = (0, 1, 3, 0, 7, 7, 0)[i - 8] if acceptance and i >= 8 else i % 10
+        if acceptance and i >= primary_acceptance_cases:
+            mode = (0,1,3,3,0,2,3,0)[(i-primary_acceptance_cases) % 8]
+            if svc.id == catalog.services[0].id:
+                mode = 0  # Preserve named commission fixtures on the shared test service.
+        elif acceptance and i >= 8:
+            mode = (0,1,3,0,7,7,0,0,0)[i-8]
+        else:
+            mode = i % 10
         active_shift, terminal_instrument = department_payment.get(invoice_department, (shift_id, pos_inst))
         inv_number = f"DI{str(inv_id).replace('-', '')[:30]}"
         # Guards require DRAFT birth then POST transition.
@@ -975,6 +1010,10 @@ async def persist_ops_demo(
                 now,
             )
 
+    appointment_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in appts.appointments)
+    posted_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in invoice_plan)
+    evidence_days = {day: {"appointments": appointment_days[day], "posted_invoices": count}
+                     for day,count in sorted(posted_days.items())}
     return {
         "skipped": False,
         "department_id": str(dept_id),
@@ -986,7 +1025,7 @@ async def persist_ops_demo(
         "appointment_linked_invoices": len(invoice_plan),
         "today_appointment_linked_invoices": sum(a.start_utc.astimezone(TEHRAN).date() == today for a in invoice_plan),
         **({"booking_charge_agreements": agreement_count, "missing_invoice_or_agreement_before": before_missing,
-            "missing_invoice_or_agreement_after": after_missing} if acceptance else {}),
+            "missing_invoice_or_agreement_after": after_missing, "finance_fixture_days": evidence_days} if acceptance else {}),
         "discounts": discounts_made,
         "receipts": receipts_made,
         "refunds": refunds_made,

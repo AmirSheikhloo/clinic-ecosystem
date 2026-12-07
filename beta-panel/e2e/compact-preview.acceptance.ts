@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { tehranTodayYmd } from "../lib/tehran";
 import { expect, test } from "@playwright/test";
 import { bff, loginAs, receptionistCreds } from "./ops-helpers";
 
@@ -34,8 +35,9 @@ test("cashier sees realized shares backed by recorded cases", async ({ page }) =
   await page.goto("/finance/shares");
   const report = page.getByTestId("practitioner-share-report");
   await expect(report.getByRole("cell", { name: "تمرین‌درمانی", exact: true })).toHaveCount(2);
-  await expect(report.getByRole("cell", { name: "257,500", exact: true })).toBeVisible();
-  await expect(report.getByRole("cell", { name: "127,500", exact: true })).toHaveCount(2);
+  await expect(report.getByRole("row",{name:/شادی کاشانی.*تمرین‌درمانی/}).getByRole("cell").last()).toHaveText("257,500");
+  const fixed = report.getByRole("row",{name:/امین واعظی.*تمرین‌درمانی/});
+  await expect(fixed.getByRole("cell",{name:"212,500",exact:true})).toHaveCount(2);
   await expect(report.getByRole("cell", { name: "-12,500", exact: true }).locator("bdi"))
     .toHaveAttribute("dir", "ltr");
   await page.screenshot({path: test.info().outputPath("acceptance-finance-shares.png")});
@@ -65,17 +67,63 @@ test("inventory staff can release eligible stock but cannot release expired stoc
   expect(finance.status).toBe(403);
 });
 
-test("the dashboard distinguishes unpaid, partially paid, and paid appointment invoices", async ({ page }) => {
+test("the dashboard distinguishes real invoices and records their actual badge distribution", async ({ page },info) => {
   await loginAs(page, receptionistCreds());
+  const file = path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "demo_dataset_manifest.json");
+  const manifest: {counts:{ops:{finance_fixture_days:Record<string,{appointments:number;posted_invoices:number}>}}} =
+    JSON.parse(await readFile(file, "utf8"));
+  const today = tehranTodayYmd();
+  const days = manifest.counts.ops.finance_fixture_days;
+  const range = (day:string) => {
+    const start = new Date(`${day}T00:00:00+03:30`);
+    const end = new Date(start.getTime()+86_400_000);
+    return new URLSearchParams({start_at_utc:start.toISOString(),end_at_utc:end.toISOString(),limit:"100"});
+  };
+  type StatusRow = {appointment_id:string; financial_status_code?:string;finance_review_reason?:string};
+  const distributions = [];
+  for (const day of Object.keys(days)) {
+    const endpoint = day===today ? "dashboard/day" : "appointments/management";
+    const result = await bff(page,"GET",`/api/v1/${endpoint}?${range(day)}`);
+    expect(result.status,JSON.stringify(result.body)).toBe(200);
+    const rows = result.body?.items as StatusRow[];
+    expect(rows).toHaveLength(days[day].appointments);
+    const statuses:Record<string,number> = {}, reasons:Record<string,number> = {};
+    for (const row of rows) {
+      const status = row.financial_status_code ?? "NO_VISIBLE_BADGE";
+      statuses[status] = (statuses[status]??0)+1;
+      if (status==="UNKNOWN" || status==="NO_VISIBLE_BADGE") {
+        const label = row.finance_review_reason ?? "NO_REVIEW_REASON";
+        reasons[label] = (reasons[label]??0)+1;
+      }
+    }
+    distributions.push({day,endpoint,...days[day],without_posted_invoice:rows.length-days[day].posted_invoices,statuses,reasons});
+  }
+  const snapshot = distributions.find(day=>day.day===today)!;
+  expect(snapshot.posted_invoices).toBeGreaterThanOrEqual(36);
+  for (const status of ["UNPAID","PARTIAL","PAID","REFUND_PENDING","FULL_REFUND","ZERO_PAYABLE"]) {
+    expect(snapshot.statuses[status]??0,status).toBeGreaterThan(0);
+  }
+  const unresolved = [];
+  for (const id of ["FIN-UNKNOWN","FIN-FUTURE-DRAFT"]) {
+    const params = new URL(await caseTarget(id),"http://localhost").searchParams;
+    const day = params.get("date")!;
+    const result = await bff(page,"GET",`/api/v1/appointments/management?${range(day)}`);
+    expect(result.status).toBe(200);
+    const row = (result.body?.items as StatusRow[]).find(item=>item.appointment_id===params.get("open"));
+    expect(row).toBeTruthy();
+    unresolved.push({id,day,status:row?.financial_status_code??"NO_VISIBLE_BADGE",reason:row?.finance_review_reason??null});
+  }
+  expect(unresolved[0].status).toBe("UNKNOWN");
+  await writeFile(info.outputPath("visible-financial-badge-distribution.json"),JSON.stringify({distributions,unresolved},null,2));
   await page.goto("/dashboard");
   const schedule = page.getByTestId("today-schedule");
   await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
   await page.getByRole("option", {name: "50", exact: true}).click();
   const status = schedule.getByTestId("finance-status-cell");
-  await expect(status.locator('[data-finance-tone="paid"]')).toHaveCount(1);
-  await expect(status.locator('[data-finance-tone="partial"]')).toHaveText("پرداخت ناقص");
-  await expect(status.locator('[data-finance-tone="unpaid"]')).toHaveCount(2);
-  await schedule.screenshot({path: test.info().outputPath("acceptance-dashboard-finance.png")});
+  await expect(status.locator('[data-finance-tone="paid"]')).toHaveCount(snapshot.statuses.PAID);
+  await expect(status.locator('[data-finance-tone="partial"]')).toHaveCount(snapshot.statuses.PARTIAL);
+  await expect(status.locator('[data-finance-tone="unpaid"]')).toHaveCount(snapshot.statuses.UNPAID);
+  await page.screenshot({path: info.outputPath("acceptance-dashboard-finance.png")});
 });
 
 async function caseTarget(id: string) {
