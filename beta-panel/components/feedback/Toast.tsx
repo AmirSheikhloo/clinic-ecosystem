@@ -6,23 +6,24 @@ import { useDialogToastSlot } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 
-export type ToastTone = "ok" | "danger" | "info" | "warning";
-type ToastOptions = { href?: string; action?: { label: string; run: () => void } };
+import { enqueueToast, isPersistentToast, toastWindow, type ToastTone } from "./toast-queue";
+export type { ToastTone } from "./toast-queue";
+type ToastOptions = { href?: string; dedupeKey?: string; action?: { label: string; run: () => void } };
 type ToastClock = { total: number; remaining: number };
 type ToastItem = ToastOptions & { id: number; tone: ToastTone; message: string; clock?: ToastClock; leaving: boolean };
 
 type ToastApi = {
   notify: (tone: ToastTone, message: string, opts?: ToastOptions) => void;
+  resolve: (dedupeKey: string) => void;
   success: (message: string) => void;
   failure: (message: string) => void;
 };
 
-const NOOP: ToastApi = { notify: () => {}, success: () => {}, failure: () => {} };
+const NOOP: ToastApi = { notify: () => {}, resolve: () => {}, success: () => {}, failure: () => {} };
 const ToastContext = createContext<ToastApi>(NOOP);
 
 const LIFETIME_MS: Record<ToastTone, number | undefined> = { ok: 3000, info: 4500, danger: undefined, warning: 7500 };
 const LEAVE_MS = 200;
-const MAX_VISIBLE = 4;
 const ICON: Record<ToastTone, IconName> = { ok: "success", danger: "alert", info: "info", warning: "alert" };
 const TONE_CLASS: Record<ToastTone, string> = { ok: "ds-toast-ok", danger: "ds-toast-danger", info: "ds-toast-info", warning: "ds-toast-warning" };
 
@@ -44,28 +45,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback(
     (tone: ToastTone, message: string, opts?: ToastOptions) => {
       const id = nextId.current++;
-      const duration = opts?.action ? 10000 : LIFETIME_MS[tone];
-      setItems((current) => [
-        ...current.filter((item) => item.tone !== tone || item.message !== message || item.href !== opts?.href)
-          .slice(-(MAX_VISIBLE - 1)),
-        { id, tone, message, ...opts, clock: duration ? { total: duration, remaining: duration } : undefined, leaving: false },
-      ]);
+      const event = { id, tone, message, ...opts, leaving: false };
+      const duration = isPersistentToast(event) ? undefined : LIFETIME_MS[tone];
+      setItems((current) => enqueueToast(current, {
+        ...event, clock: duration ? { total: duration, remaining: duration } : undefined,
+      }));
     },
     [],
   );
 
+  const resolve = useCallback((dedupeKey: string) => {
+    setItems(current => current.filter(item => item.dedupeKey!==dedupeKey));
+  }, []);
+
   const api = useMemo<ToastApi>(
     () => ({
-      notify,
+      notify, resolve,
       success: (message) => notify("ok", message),
       failure: (message) => notify("danger", message),
     }),
-    [notify],
+    [notify,resolve],
   );
 
-  const region = items.length > 0 ? (
+  const {visible,waiting}=toastWindow(items);
+  const region = visible.length > 0 ? (
     <div className={`ds-toast-region${slot ? " ds-toast-region-in-dialog" : ""}`} data-testid="toast-region">
-      {items.map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
+      {waiting>0 ? <p className="ds-toast-queued" role="status" data-testid="toast-queued">{waiting} اعلان دیگر در انتظار نمایش</p> : null}
+      {visible.map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
     </div>
   ) : null;
   return (

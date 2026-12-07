@@ -22,11 +22,19 @@ export function useReturnedDrawer({
   const [done, setDone] = useState(false);
   const allowed = !done && saved && me?.account_id === saved.owner && can(P.appointmentsDetails)
     && (saved.drawer.kind !== "finance" || can(P.financeInvoiceView));
+  const invoiceId = allowed && saved.drawer.kind === "finance" ? saved.drawer.invoiceId : undefined;
+  const invoice = useApiQuery<{id:string; patient_id:string; lines:{id:string}[]}>(
+    invoiceId ? `/api/v1/finance/invoices/${invoiceId}` : null,
+    "بررسی دوبارهٔ دسترسی به صورتحساب ناموفق بود",
+  );
   const query = useApiQuery<AppointmentDetails>(allowed ? `/api/v1/appointments/${saved.appointmentId}` : null,
     "بارگذاری دوبارهٔ نوبت ناموفق بود");
 
   useEffect(() => {
-    if (!saved || done || !allowed || !baseReady || query.loading || query.refreshing || (!query.data && !query.error)) return;
+    if (!saved || done || !baseReady) return;
+    if (!allowed) { finishWorkspaceDrawerReturn(); return; }
+    if (query.loading || query.refreshing || (!query.data && !query.error)) return;
+    if (invoiceId && (invoice.loading || invoice.refreshing || (!invoice.data && !invoice.error))) return;
     const frame = requestAnimationFrame(() => {
       setDone(true);
       finishWorkspaceDrawerReturn();
@@ -36,7 +44,10 @@ export function useReturnedDrawer({
       if (drawer.kind === "appointment") {
         focusWorkspaceRow(saved.appointmentId, false);
         onAppointment(data.appointment_id, drawer.notes, drawer.scrollTop);
-      } else if (data.patient_profile_id === drawer.patientId) {
+      } else if (data.patient_profile_id === drawer.patientId &&
+        (!invoiceId || (!invoice.error && invoice.data?.id === invoiceId &&
+          invoice.data.patient_id === drawer.patientId &&
+          (!drawer.lineId || invoice.data.lines.some(line=>line.id===drawer.lineId))))) {
         focusWorkspaceRow(saved.appointmentId, true);
         onFinance({
           appointmentId: data.appointment_id,
@@ -50,5 +61,5 @@ export function useReturnedDrawer({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [allowed, baseReady, done, onAppointment, onFinance, query.data, query.error, query.loading, query.refreshing, saved]);
+  }, [allowed, baseReady, done, invoice.data, invoice.error, invoice.loading, invoice.refreshing, invoiceId, onAppointment, onFinance, query.data, query.error, query.loading, query.refreshing, saved]);
 }

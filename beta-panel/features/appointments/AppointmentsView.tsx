@@ -23,7 +23,7 @@ import {
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { AppointmentDetailsDialog } from "./AppointmentDetailsDialog";
 import { useReturnedDrawer } from "./use-returned-drawer";
-import { readWorkspaceDrawer } from "@/lib/workspace-return";
+import { readWorkspaceDrawer, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { AppointmentListView } from "./AppointmentListView";
 import { AppointmentTable } from "./AppointmentTable";
 import { groupByTehranDay, rangeDays, sortAppointments } from "./calendar-model";
@@ -151,6 +151,7 @@ export function AppointmentsView() {
     params,
   ]);
   const allowed = can(P.appointmentsList);
+  const returnHref = workspaceReturnHref(me?.account_id);
   const calendarMode = mode !== "list";
 
   const range = useMemo(
@@ -222,6 +223,8 @@ export function AppointmentsView() {
 
   return (
     <main className="space-y-5" data-testid="appointments-page">
+      {returnHref ? <Link className="ds-btn ds-btn-navigation" scroll={false} href={returnHref}
+        onClick={()=>startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link> : null}
       <CalendarToolbar
         mode={mode}
         onModeChange={setMode}

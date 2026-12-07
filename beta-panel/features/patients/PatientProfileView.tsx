@@ -18,7 +18,7 @@ import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali
 import { identityTypeFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
-import { startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
+import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { PatientCoursesPanel } from "@/features/courses/PatientCoursesPanel";
 import { PatientDossierOps } from "./PatientDossierOps";
 import { PatientEditForm } from "./PatientEditForm";
@@ -113,6 +113,10 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                   {can(P.appointmentsList) && (
                     <Link
                       href={appointmentsPatientListHref(patient.patient_profile_id)}
+                      onClick={event=>{
+                        if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)
+                          continueWorkspace(me?.account_id,patient.patient_profile_id,event.currentTarget.href);
+                      }}
                       className="ds-btn ds-btn-ghost"
                       data-testid="patient-calendar"
                     >
@@ -120,7 +124,10 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                     </Link>
                   )}
                   {can(P.financeInvoiceView) && (
-                    <Link href={financePatientHref(patient.patient_profile_id)} className="ds-btn ds-btn-ghost" data-testid="patient-finance-workspace">مالی</Link>
+                    <Link href={financePatientHref(patient.patient_profile_id)} onClick={event=>{
+                      if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)
+                        continueWorkspace(me?.account_id,patient.patient_profile_id,event.currentTarget.href);
+                    }} className="ds-btn ds-btn-ghost" data-testid="patient-finance-workspace">مالی</Link>
                   )}
                   {patient.is_active && can(P.appointmentsSchedule) && (
                     <Link href={`/desk?patient=${patient.patient_profile_id}`} className="ds-btn ds-btn-primary" data-testid="patient-book">

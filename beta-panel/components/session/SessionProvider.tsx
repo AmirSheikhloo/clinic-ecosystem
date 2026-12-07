@@ -165,6 +165,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ? absoluteExpiry : idleExpiry || accessExpiry;
 
   useEffect(() => {
+    if (warnedFor.current && warnedFor.current !== deadline) toast.resolve("session-idle-warning");
     if (!deadline || warnedFor.current === deadline) return;
     const remaining = Date.parse(deadline) - Date.now();
     if (!(remaining > 0)) return;
@@ -172,7 +173,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       warnedFor.current = deadline;
       if (idleExpiry && idleExpiry !== absoluteExpiry) {
         toast.notify("warning", "نشست در آستانه پایان به دلیل عدم فعالیت است.", {
-          action: { label: "ادامه کار", run: () => void markActivity(true) },
+          dedupeKey: "session-idle-warning", action: { label: "ادامه کار", run: () => void markActivity(true) },
         });
       } else {
         toast.notify("warning", "زمان ورود رو به پایان است. تغییرات باز را ذخیره کنید.");

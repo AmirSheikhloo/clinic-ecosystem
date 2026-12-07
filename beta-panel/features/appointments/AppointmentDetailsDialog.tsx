@@ -210,7 +210,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           const notes = event.currentTarget.closest('[role="dialog"]')?.querySelector('[data-testid="appointment-notes-toggle"]');
           rememberWorkspace(me?.account_id, `/patients/${detail.patient_profile_id}`, appointmentId,
-            { kind: "appointment", notes: notes?.getAttribute("aria-expanded") === "true" }, event.currentTarget);
+            { kind: "appointment", notes: notes?.getAttribute("aria-expanded") === "true", patientId: detail.patient_profile_id }, event.currentTarget);
         }}>پرونده بیمار <Icon name="chevronLeft" size="sm" /></Link> : undefined}>
       <QueryBoundary loading={query.loading} error={query.error} deniedWhat="مشاهدهٔ جزئیات نوبت" onRetry={query.reload}>
         {detail ? (
@@ -363,7 +363,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             {mode==="view" && canCorrect && detail.status==="COMPLETED" ? <Link
               className="ds-btn ds-btn-subtle" href={`/appointments/correction/${detail.appointment_id}`}
               onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
-                {kind:"appointment",notes:false},event.currentTarget)}>رسیدگی به ثبت انجام خدمت</Link> : null}
+                {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>رسیدگی به ثبت انجام خدمت</Link> : null}
             {mode === "view" && can(P.financeInvoiceView) ? <AppointmentPackageCoverage appointmentId={detail.appointment_id} patientId={detail.patient_profile_id} /> : null}
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} appointmentStatus={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
@@ -402,7 +402,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     {detail.status==="COMPLETED" ? <Link className="ds-btn ds-btn-warning"
                       data-testid="open-exceptional-review" href={`/appointments/correction/${detail.appointment_id}?target=${correctTarget}`}
                       onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
-                        {kind:"appointment",notes:false},event.currentTarget)}>باز کردن رسیدگی استثنایی</Link> : null}
+                        {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>باز کردن رسیدگی استثنایی</Link> : null}
                     {onOpenFinance && can(P.financeInvoiceView) &&
                       (impact.data.facts.invoice || impact.data.facts.payment || impact.data.facts.refund || impact.data.facts.adjustment)
                       ? <Button size="sm" variant="subtle" icon="wallet" data-testid="correction-review-finance"

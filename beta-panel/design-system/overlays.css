@@ -219,6 +219,14 @@
       width: min(26rem, calc(100dvw - 20rem));
     }
   }
+  .ds-toast-queued {
+    align-self: flex-end;
+    padding: .25rem .6rem;
+    border-radius: .45rem;
+    background: var(--ds-surface);
+    color: var(--ds-text-muted);
+    font-size: .75rem;
+  }
   .ds-toast-close {
     flex: none;
     display: grid;

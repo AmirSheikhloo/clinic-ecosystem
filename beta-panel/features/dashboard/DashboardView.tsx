@@ -252,7 +252,10 @@ export function DashboardView() {
 
   const filterSnapshot = JSON.stringify([activeFilter,onlineReview,search,adv]);
   const latestFilterSnapshot = useRef(filterSnapshot);
-  useEffect(()=>{latestFilterSnapshot.current=filterSnapshot;},[filterSnapshot]);
+  useEffect(() => {
+    latestFilterSnapshot.current = filterSnapshot;
+    if (filterSnapshot !== JSON.stringify(["today","all","",EMPTY_ADV_FILTERS])) toast.resolve("dashboard-filter-undo");
+  }, [filterSnapshot,toast]);
 
   if (status === "loading" || (!management && !canBook && schedule.loading)) return <PageSkeleton />;
   const loading = summary.loading;
@@ -296,7 +299,7 @@ export function DashboardView() {
   function clearAll() {
     const previous={activeFilter,onlineReview,search,adv};
     const cleared=JSON.stringify(["today","all","",EMPTY_ADV_FILTERS]);
-    if(filterSnapshot!==cleared) toast.notify("info","فیلترها پاک شدند",{action:{label:"بازگردانی",run:()=>{
+    if(filterSnapshot!==cleared) toast.notify("info","فیلترها پاک شدند",{dedupeKey:"dashboard-filter-undo",action:{label:"بازگردانی",run:()=>{
       if(latestFilterSnapshot.current!==cleared) return;
       setActiveFilter(previous.activeFilter);setOnlineReview(previous.onlineReview);setSearch(previous.search);setDebouncedQ(previous.search);setAdv(previous.adv);setDebouncedAdv(previous.adv);setOffset(0);writeDashHash(previous.activeFilter,previous.onlineReview);
     }}});

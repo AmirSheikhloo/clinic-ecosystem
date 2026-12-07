@@ -41,7 +41,7 @@ import {
   paymentMethodFa,
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
-import { startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
+import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { allocateOutstanding, refundableForApply } from "./receipt-allocation";
@@ -378,9 +378,13 @@ export function FinanceView() {
         title="امور مالی"
         description="صورتحساب‌ها، دریافت‌ها، تخفیف و استرداد. ثبت پرداخت در محیط آزمایشی است و به درگاه زنده متصل نیست."
         actions={
+          <>
+          {returnHref&&!selectedId?<Link className="ds-btn ds-btn-navigation" scroll={false} href={returnHref}
+            onClick={()=>startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link>:null}
           <Button variant="ghost" icon="refresh" disabled={busy || invoices.refreshing || detail.refreshing || summary.refreshing} onClick={() => setRefresh((v) => v + 1)} data-testid="finance-refresh">
             به‌روزرسانی
           </Button>
+          </>
         }
       />
       {patientIdFilter ? (
@@ -543,7 +547,11 @@ export function FinanceView() {
                     >
                       جزئیات
                     </Button>
-                    {can(P.patientsViewProfile) ? <Link href={`/patients/${inv.patient_id}`} className="ds-btn ds-btn-sm ds-btn-navigation">
+                    {can(P.patientsViewProfile) ? <Link href={`/patients/${inv.patient_id}`}
+                      onClick={event=>{
+                        if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)
+                          continueWorkspace(me?.account_id,inv.patient_id,event.currentTarget.href);
+                      }} className="ds-btn ds-btn-sm ds-btn-navigation">
                       پرونده بیمار
                     </Link> : null}
                   </div>

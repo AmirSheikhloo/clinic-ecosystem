@@ -43,7 +43,16 @@ test("the patient-reported source updates the management count without a financi
   await expect(stale.getByRole("alert")).toBeVisible();
   await expect(stale.getByTestId("toast-progress")).toHaveCount(0);
   await expect(source.getByTestId("referral-source-select")).toContainText("شبکه‌های اجتماعی");
-  await page.screenshot({ path: info.outputPath("persistent-error-toast.png"), animations: "disabled" });
+  const beforeNotices = await source.boundingBox();
+  await source.getByTestId("referral-source-select").click();
+  await page.getByRole("option", { name: "جستجو یا وب‌سایت" }).click();
+  await source.getByRole("button", { name: "ذخیرهٔ منبع مراجعه" }).click();
+  const success = page.getByTestId("toast-item").filter({ hasText: "منبع مراجعه ذخیره شد" });
+  await expect(success).toBeVisible();
+  await expect(stale.getByRole("alert")).toBeVisible();
+  const duringNotices = await source.boundingBox();
+  expect(duringNotices?.y).toBe(beforeNotices?.y);
+  await page.screenshot({ path: info.outputPath("persistent-and-success-toasts.png"), animations: "disabled" });
   await stale.getByRole("button", { name: "بستن اعلان" }).click();
   await expect(stale).toHaveCount(0);
 });

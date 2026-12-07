@@ -515,6 +515,17 @@ test("dashboard note and patient navigation reopen the same authorized appointme
   await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
   await drawer.getByTestId("appointment-patient-link").click();
   await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await page.getByTestId("patient-finance-workspace").click();
+  await expect(page.getByTestId("finance-patient-filter")).toBeVisible();
+  const multiHop = page.getByRole("link", {name:"بازگشت به نمای قبلی"});
+  await expect(multiHop).toBeVisible();
+  await page.screenshot({path:info.outputPath("patient-finance-return-origin.png"),animations:"disabled"});
   await page.goBack();
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await page.goBack();
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
+  await drawer.getByTestId("appointment-patient-link").click();
+  await page.getByTestId("patient-finance-workspace").click();
+  await page.getByRole("link",{name:"بازگشت به نمای قبلی"}).click();
   await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
 });

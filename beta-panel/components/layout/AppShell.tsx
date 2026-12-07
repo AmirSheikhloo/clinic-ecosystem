@@ -1,23 +1,27 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { usePreferences } from "@/components/feedback/ThemeProvider";
 import { SessionProvider, useSession } from "@/components/session/SessionProvider";
 import { NAV_ITEMS, visibleNav } from "@/lib/permissions";
+import { reconcileWorkspaceAccount } from "@/lib/workspace-return";
 import { MobileNav } from "./MobileNav";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
 function ShellFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { permissions, reload, status } = useSession();
+  const { permissions, reload, status, me } = useSession();
   const { preferences, setPreference } = usePreferences();
   const [navOpen, setNavOpen] = useState(false);
   const collapsed = preferences.sidebar === "collapsed";
   const ready = status === "ready";
+  useEffect(() => {
+    if (ready) reconcileWorkspaceAccount(me?.account_id);
+  }, [ready,me?.account_id]);
   const items = ready ? visibleNav(permissions) : NAV_ITEMS.filter((item) => item.anyOf.length === 0);
 
   return (

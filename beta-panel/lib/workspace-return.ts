@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 type WorkspaceKey = "dashboard" | "appointment-list";
 type DrawerContext =
-  | { kind: "appointment"; notes: boolean }
+  | { kind: "appointment"; notes: boolean; patientId?: string }
   | { kind: "finance"; patientId: string; invoiceId?: string; lineId?: string };
 type SavedDrawer = DrawerContext & { scrollTop: number };
 type Location = {
@@ -12,7 +12,8 @@ type Location = {
   appointmentId: string;
   owner: string;
   href: string;
-  destination: string;
+  related: Set<string>;
+  patientId?: string;
   scrollTop: number;
   expires: number;
   drawer?: SavedDrawer;
@@ -21,6 +22,9 @@ type Snapshot<T> = { location: Location; state: T };
 const eventName = "clinic-workspace-departure";
 const returnEventName = "clinic-workspace-return";
 const entryKey = "clinicWorkspaceEntry";
+const EXPIRY_MS = 15 * 60_000;
+const MAX_RELATED_ROUTES = 6;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const snapshots = new Map<WorkspaceKey, Snapshot<unknown>>();
 let origin: Location | undefined;
 let returning: Location | undefined;
@@ -31,7 +35,7 @@ function currentHref() { return window.location.pathname + window.location.searc
 
 function returningLocation() {
   if (typeof window === "undefined") return undefined;
-  if (returning) return returning;
+  if (returning?.href === currentHref()) return returning;
   // The router can mount the source before its popstate notification reaches us.
   if (origin && window.history.state?.[entryKey] === origin.entry && currentHref() === origin.href) return origin;
   return undefined;
@@ -42,19 +46,48 @@ export function subscribeWorkspaceReturn(listener: () => void) {
   return () => window.removeEventListener(returnEventName, listener);
 }
 
+function parseRelated(href: string): URL | undefined {
+  try {
+    const parsed = new URL(href, window.location.origin);
+    if (parsed.origin !== window.location.origin || parsed.username || parsed.password || parsed.hash) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+function resetWorkspace() {
+  origin = undefined;
+  returning = undefined;
+  restoredDrawer = undefined;
+  snapshots.clear();
+}
+
+export function reconcileWorkspaceAccount(accountId: string | undefined) {
+  if (origin && (accountId !== origin.owner || origin.expires <= Date.now())) resetWorkspace();
+}
+
 export function rememberWorkspace(accountId: string | undefined, destination: string, appointmentId: string,
   drawer?: DrawerContext, trigger?: HTMLElement) {
-  if (!accountId || !["/appointments", "/dashboard"].includes(window.location.pathname)) return;
-  const related = new URL(destination, window.location.origin);
-  if (related.origin !== window.location.origin ||
-    !(related.pathname === "/finance" || /^\/(?:patients|appointments\/(?:notes|correction)|finance\/reconstruct)\/[0-9a-f-]+$/i.test(related.pathname))) return;
-  snapshots.clear();
-  returning = undefined;
+  if (!accountId || !uuid.test(appointmentId) || !["/appointments", "/dashboard"].includes(window.location.pathname)) return;
+  const related = parseRelated(destination);
+  if (!related) return;
+  const patientMatch = related.pathname.match(/^\/patients\/([^/]+)$/)?.[1];
+  const allowable = (
+    related.pathname === "/finance" && uuid.test(related.searchParams.get("invoice") ?? "") ||
+    related.pathname === `/appointments/notes/${appointmentId}` ||
+    related.pathname === `/appointments/correction/${appointmentId}` ||
+    related.pathname === `/finance/reconstruct/${appointmentId}` ||
+    Boolean(patientMatch && uuid.test(patientMatch))
+  );
+  if (!allowable || (drawer?.patientId && patientMatch && patientMatch!==drawer.patientId)) return;
+  resetWorkspace();
   const dialogBody = trigger?.closest('[role="dialog"]')?.querySelector(".ds-dialog-body");
   origin = {
-    entry: crypto.randomUUID(),
-    appointmentId, owner: accountId, href: currentHref(), destination: related.pathname + related.search,
-    scrollTop: window.scrollY, expires: Date.now() + 15 * 60_000,
+    entry: crypto.randomUUID(), appointmentId, owner: accountId, href: currentHref(),
+    related: new Set([related.pathname + related.search]),
+    patientId: drawer?.patientId ?? patientMatch,
+    scrollTop: window.scrollY, expires: Date.now() + EXPIRY_MS,
     drawer: drawer ? { ...drawer, scrollTop: dialogBody?.scrollTop ?? 0 } : undefined,
   };
   window.history.replaceState({ ...window.history.state, [entryKey]: origin.entry }, "");
@@ -70,12 +103,22 @@ export function rememberWorkspace(accountId: string | undefined, destination: st
   const departure = origin;
   window.dispatchEvent(new CustomEvent(eventName, { detail: departure }));
   window.setTimeout(() => {
-    if (origin !== departure) return;
-    origin = undefined;
-    returning = undefined;
-    restoredDrawer = undefined;
-    snapshots.clear();
-  }, 15 * 60_000);
+    if (origin === departure) resetWorkspace();
+  }, EXPIRY_MS);
+}
+
+export function continueWorkspace(accountId: string | undefined, patientId: string, destination: string, invoiceId?: string) {
+  if (!origin || !workspaceReturnHref(accountId) || patientId !== origin.patientId || !uuid.test(patientId)) return;
+  const related = parseRelated(destination);
+  if (!related || origin.related.size >= MAX_RELATED_ROUTES) return;
+  const patientPath = `/patients/${patientId}`;
+  const samePatientRoute = (related.pathname === "/finance" || related.pathname === "/appointments")
+    && related.searchParams.get("patient") === patientId;
+  const sameInvoice = related.pathname === "/finance" && invoiceId && uuid.test(invoiceId)
+    && related.searchParams.get("invoice") === invoiceId;
+  if (related.pathname === patientPath || samePatientRoute || sameInvoice) {
+    origin.related.add(related.pathname + related.search);
+  }
 }
 
 export function readWorkspaceDrawer(accountId: string | undefined, sourcePath: "/appointments" | "/dashboard") {
@@ -107,11 +150,24 @@ export function restoreDrawerScroll(testId: string, scrollTop: number | undefine
 
 export function workspaceReturnHref(accountId: string | undefined): string | null {
   if (typeof window === "undefined" || !origin || origin.owner !== accountId || origin.expires <= Date.now()) return null;
-  return window.location.pathname + window.location.search === origin.destination ? origin.href : null;
+  if (currentHref() === origin.href) return null;
+  const here = window.location.pathname + window.location.search;
+  if (origin.related.has(here)) return origin.href;
+  const patientId = origin.patientId;
+  const currentPatient = new URLSearchParams(window.location.search).get("patient");
+  if (!patientId || currentPatient !== patientId) return null;
+  for (const href of origin.related) {
+    const url = parseRelated(href);
+    if (url?.pathname === window.location.pathname && url.searchParams.get("patient") === patientId) return origin.href;
+  }
+  return null;
 }
 
 export function startWorkspaceReturn(accountId: string | undefined) {
-  if (workspaceReturnHref(accountId)) returning = origin;
+  if (workspaceReturnHref(accountId)) {
+    returning = origin;
+    window.dispatchEvent(new Event(returnEventName));
+  }
 }
 
 export function readWorkspaceReturn<T>(key: WorkspaceKey, accountId: string | undefined): Snapshot<T> | undefined {
