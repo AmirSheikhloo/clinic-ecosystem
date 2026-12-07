@@ -1690,9 +1690,9 @@ async def correct_receipt_method(
         """), {"t":tenant,"r":receipt_id})).mappings().one_or_none()
         if row is None:
             raise NotFound("Receipt not found", code="receipt_not_found")
+        await authorize_scope()
         if row["actor_type"] != "STAFF_USER" or row["payment_method"] not in {"CASH","POS","MANUAL_CARD_TRANSFER"}:
             raise Conflict("Externally verified receipt cannot be reclassified", code="payment_method_unsupported")
-        await authorize_scope()
         if int(row["method_revision"]) != body.expected_revision:
             raise Conflict("Receipt method changed", code="receipt_method_conflict")
         if row["effective_payment_method"] == body.payment_method:

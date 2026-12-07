@@ -147,8 +147,20 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
           <li key={share.id}>شناسهٔ سهم <bdi>{share.id}</bdi> · ماندهٔ ثبت‌شده {formatToman(share.net)} تومان</li>)}</ul>
           <label><span className="ds-field-label">مرجع بایگانی سند سهم</span><input className="ds-input" maxLength={200}
             value={shareArchive} disabled={busy} onChange={event=>setShareArchive(event.target.value)}/></label>
-          <label><span className="ds-field-label">فایل سند اصلی سهم</span><input className="ds-input" type="file"
-            disabled={busy} onChange={event=>setShareDocument(event.target.files?.[0]??null)}/></label>
+          <div className="space-y-1">
+            <span className="ds-field-label">فایل سند اصلی سهم</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <label className={`relative inline-flex ${busy?"opacity-60":""}`}>
+                <input aria-label="فایل سند اصلی سهم" type="file" disabled={busy}
+                  className="peer absolute inset-0 z-10 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                  onChange={event=>setShareDocument(event.target.files?.[0]??null)}/>
+                <span aria-hidden="true" className="ds-btn ds-btn-subtle ds-btn-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">
+                  انتخاب فایل
+                </span>
+              </label>
+              <span className="ds-hint min-w-0 break-all" dir="auto">{shareDocument?.name??"فایلی انتخاب نشده است"}</span>
+            </div>
+          </div>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={shareVerified} disabled={busy}
             onChange={event=>setShareVerified(event.target.checked)}/> شناسه‌ها، خدمت و سهم شناسایی‌شده را با سند اصلی تطبیق دادم.</label>
         </>:<p className="ds-hint">در دفتر، پیوند معتبری بین سهم تاریخی، درمانگر نوبت و کاهش هزینهٔ ردیف یافت نشد. پرونده را برای پیگیری منبع اصلی باز نگه دارید.</p>}
