@@ -43,6 +43,7 @@ class AppointmentRow:
     device_resource_id: UUID | None = None
     department_id: UUID | None = None
     case_key: str | None = None
+    assisting_practitioner_resource_id: UUID | None = None
 
 
 @dataclass

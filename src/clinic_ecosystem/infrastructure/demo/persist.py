@@ -281,7 +281,7 @@ async def persist_appointments(
             and a.practitioner_resource_id != a.resource_id
             and (has_departments or a.capacity_pool == "MANUAL" or a.resource_id is None)
         )
-        resources = [a.resource_id, a.device_resource_id]
+        resources = [a.resource_id, a.device_resource_id, a.assisting_practitioner_resource_id]
         if add_practitioner:
             resources.append(a.practitioner_resource_id)
         if not any(resources):

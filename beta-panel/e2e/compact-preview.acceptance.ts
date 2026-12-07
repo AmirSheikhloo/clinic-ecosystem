@@ -147,6 +147,32 @@ async function caseTarget(id: string) {
   return entry.target;
 }
 
+test("the Persian guide leads to a real shared draft and freezes the two contractual shares", async ({ page }, info) => {
+  await loginAs(page, login("owner"));
+  await page.goto(await caseTarget("FIN-SHARED-EXERCISE"));
+  await page.getByTestId("appointment-open-finance").click();
+  await page.getByTestId("finance-drawer-create-draft").click();
+  await page.getByRole("link", { name: "مشاهدهٔ صورتحساب کامل" }).click();
+  const basis = page.getByTestId("shared-share-basis");
+  await basis.getByText("مبنای سهم خدمت مشترک", { exact: true }).click();
+  await basis.getByLabel(/شادی کاشانی.*وزن مبنا/).fill("3");
+  await basis.getByLabel(/امین واعظی.*وزن مبنا/).fill("2");
+  await basis.getByLabel("دلیل تعیین سهم مشترک").fill("تقسیم زمان اجرای تمرین بین دو درمانگر");
+  await basis.getByRole("button", { name: "پیش‌نمایش سهم مشترک" }).click();
+  const distribution = basis.getByTestId("shared-basis-distribution");
+  await expect(distribution.getByRole("listitem").filter({ hasText: "شادی کاشانی" })).toContainText("24,000 · سهم 6,000");
+  await expect(distribution.getByRole("listitem").filter({ hasText: "امین واعظی" })).toContainText("16,000 · سهم 8,500");
+  await basis.getByRole("button", { name: "تثبیت مبنای سهم" }).click();
+  await expect(basis.getByRole("button", { name: "پیش‌نمایش سهم مشترک" })).toHaveCount(0);
+  await expect(distribution.getByRole("listitem")).toHaveCount(2);
+  const invoiceId = new URL(page.url()).searchParams.get("invoice");
+  expect(invoiceId).toBeTruthy();
+  const invoice = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
+  expect(invoice.status).toBe(200);
+  expect(invoice.body?.allocations).toEqual([]);
+  await basis.screenshot({ path: info.outputPath("acceptance-frozen-shared-basis.png") });
+});
+
 test("a second therapist reads the course team's seeded note from their own appointment", async ({ page }) => {
   await loginAs(page, login("clinician.peer"));
   const noteTarget = await caseTarget("NOTE-PEER");

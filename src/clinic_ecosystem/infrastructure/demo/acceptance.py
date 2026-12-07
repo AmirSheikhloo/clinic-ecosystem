@@ -191,8 +191,11 @@ def build_acceptance_appointments(
                 if stock_slot:
                     service_index = 2
                 course_slot = day == next_working_day and (wave, provider) == (0, 1)
+                shared_slot = day == next_working_day and (wave, provider) == (1, 0)
                 if course_slot:
                     patient = finance_patients[0]
+                    service_index = 0
+                if shared_slot:
                     service_index = 0
                 service = catalog.services[service_index]
                 start, end = tehran_day_window(day, start_hour, 0, service.duration_minutes)
@@ -235,6 +238,8 @@ def build_acceptance_appointments(
                     case_key = "OUTCOME-01"
                 if course_slot:
                     case_key = "COURSE-NEXT"
+                if shared_slot:
+                    case_key = "FIN-SHARED-EXERCISE"
                 if stock_slot:
                     case_key = "STOCK-APPOINTMENT"
                 # Reuse scheduled visits without adding patients or capacity.
@@ -264,5 +269,6 @@ def build_acceptance_appointments(
                     device_resource_id=device,
                     department_id=department_id(targets.seed, specialty),
                     case_key=case_key,
+                    assisting_practitioner_resource_id=staff.staff[1].resource_id if shared_slot else None,
                 ))
     return bundle
