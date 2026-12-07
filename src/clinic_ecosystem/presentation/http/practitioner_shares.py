@@ -164,21 +164,22 @@ async def recorded_shares(
     )
     realized_union = """
         UNION ALL
-        SELECT t.staff_profile_id, concat_ws(' ',p.first_name,p.last_name), l.service_id,
+        SELECT t.staff_profile_id, concat_ws(' ',p.first_name,p.last_name), sr.service_id,
           s.service_name, COALESCE(l.department_id,i.department_id), d.department_name,
           greatest(e.delta_irr,0), least(e.delta_irr,0)
         FROM revenue_share_realization_events e
         JOIN revenue_share_performed_terms t ON t.tenant_id=e.tenant_id AND t.id=e.terms_id
         JOIN staff_profiles sp ON sp.tenant_id=t.tenant_id AND sp.id=t.staff_profile_id
         JOIN tenant_persons p ON p.tenant_id=sp.tenant_id AND p.id=sp.person_id
+        JOIN service_records sr ON sr.tenant_id=t.tenant_id AND sr.id=t.service_record_id
         JOIN invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
         JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
-        JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
+        JOIN services s ON s.tenant_id=sr.tenant_id AND s.id=sr.service_id
         LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)
         WHERE e.tenant_id=:tenant AND e.occurred_at_utc>=:start AND e.occurred_at_utc<:end
           AND e.delta_irr<>0 AND (NOT :own OR sp.person_id=CAST(:person AS uuid))
           AND (CAST(:staff AS uuid) IS NULL OR t.staff_profile_id=:staff)
-          AND (CAST(:service AS uuid) IS NULL OR l.service_id=:service)
+          AND (CAST(:service AS uuid) IS NULL OR sr.service_id=:service)
           AND (CAST(:department AS uuid) IS NULL OR COALESCE(l.department_id,i.department_id)=:department)
     """ if has_realization else ""
     rows = (await uow.session.execute(text(f"""
@@ -248,7 +249,8 @@ async def share_realizations(
           SELECT e.*, c.service_record_id,c.staff_profile_id,c.rule_id,c.policy_override_id,c.shared_plan_id,
             concat_ws(' ',person.first_name,person.last_name) AS staff_name,
             sr.occurred_at_utc AS performed_at_utc,s.service_name,d.department_name,
-            l.gross_service_amount,l.discount_amount,l.patient_payable_amount
+            coalesce(pu.value_irr,l.gross_service_amount) AS gross_service_amount,l.discount_amount,
+            coalesce(pu.value_irr,l.patient_payable_amount) AS patient_payable_amount
           FROM revenue_share_realization_events e
           JOIN revenue_share_performed_terms c ON c.tenant_id=e.tenant_id AND c.id=e.terms_id
           JOIN service_records sr ON sr.tenant_id=c.tenant_id AND sr.id=c.service_record_id
@@ -256,7 +258,9 @@ async def share_realizations(
           JOIN tenant_persons person ON person.tenant_id=p.tenant_id AND person.id=p.person_id
           JOIN invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
           JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
-          JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
+          JOIN services s ON s.tenant_id=sr.tenant_id AND s.id=sr.service_id
+          LEFT JOIN treatment_package_uses u ON u.tenant_id=e.tenant_id AND u.id=e.package_use_id
+          LEFT JOIN treatment_package_units pu ON pu.tenant_id=u.tenant_id AND pu.package_id=u.package_id AND pu.ordinal=u.unit_ordinal
           LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)
           WHERE e.tenant_id=:tenant AND (
             (:date_basis='recognition' AND e.occurred_at_utc>=:start AND e.occurred_at_utc<:end)
@@ -264,16 +268,17 @@ async def share_realizations(
           )
             AND (NOT :own OR p.person_id=CAST(:person AS uuid))
             AND (CAST(:staff AS uuid) IS NULL OR c.staff_profile_id=:staff)
-            AND (CAST(:service AS uuid) IS NULL OR l.service_id=:service)
+            AND (CAST(:service AS uuid) IS NULL OR sr.service_id=:service)
             AND (CAST(:department AS uuid) IS NULL OR COALESCE(l.department_id,i.department_id)=:department)
           ORDER BY e.occurred_at_utc DESC,e.position DESC LIMIT :limit OFFSET :offset
         )
         SELECT e.id,e.staff_name,e.service_name,e.department_name,e.occurred_at_utc,e.performed_at_utc,
           CASE WHEN e.event_kind<>'ORDINARY' THEN e.event_kind
                WHEN a.id IS NOT NULL THEN a.allocation_kind
+               WHEN e.package_use_id IS NOT NULL THEN 'PACKAGE_REDEMPTION'
                WHEN e.correlation_id=e.service_record_id THEN 'PERFORMED' ELSE 'POSTED' END AS source_kind,
           COALESCE(a.id,e.correlation_id) AS source_id,
-          e.event_kind,e.reverses_event_id,
+          e.event_kind,e.reverses_event_id,e.package_use_id,
           r.version AS rule_version,r.created_at_utc AS rule_valid_from_utc,r.rule_kind,
           r.rule_value::text AS rule_value,coalesce(p.selected_policy,r.discount_policy) AS discount_policy,
           coalesce(p.default_policy,r.discount_policy) AS default_discount_policy,e.policy_override_id,
@@ -295,6 +300,7 @@ async def share_realizations(
           SELECT sum(peer.cumulative_irr) AS total FROM revenue_share_realization_events peer
           WHERE NOT :own AND peer.event_kind='ORDINARY' AND peer.tenant_id=e.tenant_id AND peer.invoice_line_id=e.invoice_line_id
             AND peer.source_allocation_id IS NOT DISTINCT FROM e.source_allocation_id
+            AND peer.package_use_id IS NOT DISTINCT FROM e.package_use_id
         ) others ON true
         ORDER BY e.occurred_at_utc DESC,e.position DESC
     """),params)).mappings().all()

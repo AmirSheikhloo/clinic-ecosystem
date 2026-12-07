@@ -664,3 +664,121 @@ def test_combined_ceiling_and_separate_clinic_funding(ops,clinic,with_second):
         ORDER BY contractual_irr
     """, UUID(line))
     assert [tuple(row) for row in rows] == ([(10,80,10,0),(16,80,16,0)] if with_second else [(90,80,90,10)])
+
+
+@pytest.mark.parametrize("payments,expected_debt,expected_pending", [
+    ((4_000_000,6_000_000),2_000_000,0),
+    ((20_000_000,20_000_000),0,28_000_000),
+])
+def test_independent_treatment_package_real_installments_and_cancellation(ops, clinic, payments, expected_debt, expected_pending):
+    resource,staff=clinic
+    owner,client=ops.owner(),ops.client
+    seed=ops.seed.base
+    package_path=FINANCE+"/treatment-packages"
+    service=str(seed.service_no_req_id)
+    starts=datetime.now(timezone.utc)
+
+    def request(path,data=None,*,key=None,version=None):
+        headers={**owner,"Idempotency-Key":key or str(uuid4())}
+        if version is not None:
+            headers["If-Match"]=str(version)
+        return client.post(path,headers=headers,json=data)
+
+    def post(path,data=None,*,expected=200,**kwargs):
+        response=request(path,data,**kwargs)
+        assert response.status_code==expected,response.text
+        return response.json()
+
+    def get(path,**params):
+        response=client.get(path,headers=owner,params=params)
+        assert response.status_code==200,response.text
+        return response.json()
+
+    rule_url=f"{SHARES}/staff/{staff}/rules"
+    rules=get(rule_url)["items"]
+    rule_result=client.put(rule_url,headers=owner,json={
+        "rule_kind":"PERCENT_BPS","rule_value":2500,"discount_policy":"AFFECTS_SHARE",
+        "expected_version":rules[0]["version"] if rules else 0,
+    })
+    assert rule_result.status_code==200,rule_result.text
+    body={"patient_id":str(seed.patient_a_id),"reference":f"توافق-{uuid4()}","title":"بسته ده‌جلسه‌ای بازتوانی",
+          "price_irr":40_000_000,"services":[{"service_id":service,"count":10}]}
+    options=get(package_path+"/purchase-options",patient_id=str(seed.patient_a_id))
+    assert service in {row["id"] for row in options["services"]}
+    purchase_key=str(uuid4())
+    draft=post(package_path,body,expected=201,key=purchase_key)
+    assert post(package_path,body,expected=201,key=purchase_key)["replayed"]
+    post(package_path,body,expected=409)
+    pkg=f"{package_path}/{draft['id']}"
+    invoice=f"{FINANCE}/invoices/{draft['invoice_id']}"
+    detail=get(pkg)
+    assert detail["invoice_status"]=="DRAFT" and len(detail["units"])==10
+    assert all(u["value_irr"]==4_000_000 and u["service_record_id"] is None for u in detail["units"])
+    assert client.get(pkg,headers=ops.unauthorized()).status_code==403
+    assert post(invoice+"/post",{"expected_version":1})["status"]=="POSTED"
+    assert get(invoice)["lines"][0]["line_kind"]=="PACKAGE"
+
+    def receive(amount):
+        return post(FINANCE+"/receipts",{"invoice_id":draft["invoice_id"],"amount_irr":amount,"payment_method":"CASH",
+             "allocations":[{"invoice_line_id":draft["invoice_line_id"],"amount_irr":amount}]})
+
+    receipt=receive(payments[0])
+    assert ops.admin_query("SELECT 1 FROM revenue_share_realization_events WHERE invoice_line_id=$1",
+                           UUID(draft["invoice_line_id"]))==[]
+    initial_receipt_count=ops.admin_query("SELECT count(*) AS n FROM payment_receipts WHERE tenant_id=$1",seed.tenant_a_id)[0]["n"]
+    for index in range(3):
+        slot=starts+timedelta(days=(33 if expected_pending else 30)+index)
+        booking=post("/api/v1/appointments",{"beneficiary_patient_id":str(seed.patient_a_id),"service_id":service,
+             "resource_ids":[resource],"start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat()})
+        appointment=booking["appointment_id"]
+        route="/api/v1/appointments/"+appointment
+        coverage=get(f"{package_path}/appointment/{appointment}")["items"]
+        assert any(row["id"]==draft["id"] and row["unit_ordinal"] is None for row in coverage), coverage
+        post(route+"/complete",version=get(route)["aggregate_version"])
+        record=ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1 AND record_kind='PERFORMED'",UUID(appointment))[0]["id"]
+        redemption={"service_record_id":str(record)}
+        eligible=get(pkg+"/eligible-services")["items"]
+        assert str(record) in {row["id"] for row in eligible}
+        if index==0:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                outcomes=list(executor.map(lambda _: request(pkg+"/redeem",redemption),range(2)))
+            assert sorted(r.status_code for r in outcomes)==[200,409],[r.text for r in outcomes]
+            assert sum(row["service_record_id"] is not None for row in get(pkg)["units"])==1
+        else:
+            post(pkg+"/redeem",redemption)
+        assert get(pkg)["used_irr"]==(index+1)*4_000_000
+        coverage=get(f"{package_path}/appointment/{appointment}")["items"]
+        assert any(row["id"]==draft["id"] and row["unit_ordinal"]==index+1 for row in coverage), coverage
+        post(FINANCE+"/invoices/draft",{"patient_id":str(seed.patient_a_id),"lines":[{
+            "line_kind":"SERVICE","description":"شارژ تکراری خدمت","code":"DUP","unit_price_irr":4_000_000,
+            "service_id":service,"appointment_id":appointment}]},expected=409)
+    assert ops.admin_query("SELECT count(*) AS n FROM payment_receipts WHERE tenant_id=$1",seed.tenant_a_id)[0]["n"]==initial_receipt_count
+    second=receive(payments[1])
+    detail=get(pkg)
+    assert detail["allocated_irr"]==sum(payments)
+    assert detail["unused_contract_irr"]==28_000_000
+    assert detail["used_irr"]==12_000_000
+    close_body={"reason":"درخواست بیمار برای لغو جلسات باقیمانده","expected_used_irr":12_000_000,
+                "expected_allocated_irr":sum(payments),"expected_pending_refund_irr":0}
+    post(pkg+"/cancel",{**close_body,"expected_allocated_irr":0},expected=409)
+    closed=post(pkg+"/cancel",close_body)
+    assert closed["retained_irr"]==12_000_000 and closed["released_irr"]==28_000_000
+    after_close=get(pkg)
+    assert (after_close["outstanding_irr"],after_close["pending_refund_irr"],after_close["refunded_irr"])==(expected_debt,expected_pending,0)
+    if expected_pending:
+        allocations={a["receipt_id"]:a["id"] for a in get(invoice)["allocations"] if a["allocation_kind"]=="APPLY"}
+        for source,amount in ((second,8_000_000),(receipt,5_000_000)):
+            post(FINANCE+"/refunds",{"invoice_id":draft["invoice_id"],"invoice_line_id":draft["invoice_line_id"],
+                "original_receipt_id":source["id"],"original_allocation_id":allocations[source["id"]],
+                "amount_irr":amount,"refund_method":"CASH","reason_code":"OTHER","reason_text":"بازپرداخت توافق بسته"})
+        after_cash=get(pkg)
+        assert (after_cash["refunded_irr"],after_cash["pending_refund_irr"],after_cash["allocated_irr"])==(13_000_000,15_000_000,12_000_000)
+    ledger=ops.admin_query("""SELECT sum(delta_irr) AS amount, count(DISTINCT package_use_id) AS units
+                                FROM revenue_share_realization_events WHERE invoice_line_id=$1""",UUID(draft["invoice_line_id"]))[0]
+    assert (ledger["amount"],ledger["units"])==((12_000_000-expected_debt)//4,3)
+    movements=get(SHARES+"/realizations",staff_id=staff,service_id=service,
+                  start_at_utc=starts.isoformat(),end_at_utc=(starts+timedelta(minutes=10)).isoformat())["items"]
+    package_events=[row for row in movements if row["package_use_id"]]
+    assert sum(int(row["delta_irr"]) for row in package_events)==(12_000_000-expected_debt)//4
+    assert {row["tariff_irr"] for row in package_events}=={"4000000"}
+    assert len({row["package_use_id"] for row in package_events})==3

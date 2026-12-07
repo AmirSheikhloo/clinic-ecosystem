@@ -23,6 +23,7 @@ import { resourceTypeLabel } from "@/lib/resources";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { failureMessage } from "./action-errors";
+import { AppointmentPackageCoverage } from "@/features/finance/TreatmentPackages";
 import type { FinanceDrawerTarget } from "@/features/finance/AppointmentFinanceDrawer";
 import { rememberWorkspace, restoreDrawerScroll } from "@/lib/workspace-return";
 import { CancelPanel } from "./CancelPanel";
@@ -359,6 +360,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
                 <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
               </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
+            {mode === "view" && can(P.financeInvoiceView) ? <AppointmentPackageCoverage appointmentId={detail.appointment_id} patientId={detail.patient_profile_id} /> : null}
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} appointmentStatus={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
             {mode === "reschedule" && detail.can_reschedule ? <ReschedulePanel appointment={detail} onDone={done} onStale={() => backToView(true)} onCancel={() => backToView(false)} /> : null}

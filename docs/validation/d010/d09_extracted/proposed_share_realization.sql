@@ -532,14 +532,17 @@ END $$;
 CREATE OR REPLACE FUNCTION public.ops_guard_frozen_share_price() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
 DECLARE appointment uuid;
+DECLARE line_kind text;
 BEGIN
-  SELECT COALESCE(l.appointment_id,s.appointment_id) INTO appointment
+  SELECT COALESCE(l.appointment_id,s.appointment_id),l.line_kind INTO appointment,line_kind
   FROM public.invoice_lines l LEFT JOIN public.service_records s
     ON s.tenant_id=l.tenant_id AND s.id=l.service_record_id
   WHERE l.tenant_id=NEW.tenant_id AND l.id=NEW.invoice_line_id;
   IF appointment IS NOT NULL THEN
     PERFORM 1 FROM public.appointments WHERE tenant_id=NEW.tenant_id AND id=appointment FOR UPDATE;
   END IF;
+  -- The separately guarded typed package cancellation reconciles through allocation reversals.
+  IF line_kind='PACKAGE' THEN RETURN NEW; END IF;
   IF EXISTS (SELECT 1 FROM public.revenue_share_realization_events
              WHERE tenant_id=NEW.tenant_id AND invoice_line_id=NEW.invoice_line_id) THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='A frozen share requires an approved posted price correction';

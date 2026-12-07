@@ -260,3 +260,80 @@ test("freezes a shared funded service with explicit beneficiary bases", async ({
   await expect(page.getByTestId("invoice-share-funding").getByRole("listitem")).toHaveCount(2);
   await page.screenshot({path:info.outputPath("shared-share-funded-obligations.png")});
 });
+
+test("purchases a package before booking, redeems a performed unit, and records only actual refunds", async ({page}) => {
+  await loginAs(page,credsFromEnv("OWNER"),"owner");
+  const marker=Date.now().toString();
+  const finance="/api/v1/finance";
+  const call=async(method:string,path:string,body?:unknown,code=200,version?:number)=>{
+    const result=await bff(page,method,path,{body,headers:method==="POST"?{
+      "Idempotency-Key":crypto.randomUUID(),...(version?{"If-Match":String(version)}:{})
+    }:undefined});
+    expect(result.status,JSON.stringify(result.body)).toBe(code);
+    return result.body;
+  };
+  await call("POST",finance+"/shifts",{label:"صندوق آزمایشی بسته درمان",opening_cash_irr:0});
+  const resource=await call("POST","/api/v1/catalog/admin/resources",{
+    resource_type:"PRACTITIONER",resource_name:`درمانگر بسته ${marker}`,
+  },201);
+  const staff=await call("POST","/api/v1/staff",{first_name:"درمانگر بسته",last_name:marker,staff_kind:"DOCTOR"},201);
+  await call("POST","/api/v1/ops/practitioner-mappings",{staff_profile_id:staff?.staff_profile_id,resource_id:resource?.resource_id});
+  const patient=await call("POST","/api/v1/patients",{first_name:"نیلوفر",last_name:`نمونه ${marker}`,
+    identity_type:"EXCEPTION",identity_exception_reason:"پرونده مصنوعی بسته درمان"},201);
+  const patientId=String(patient?.patient_profile_id);
+  const packageTitle=`بسته آزمایشی بازتوانی ${marker}`;
+  await page.goto(`/finance?patient=${patientId}`);
+  await page.getByText("بسته‌های تجاری درمان",{exact:true}).click();
+  await page.getByRole("button",{name:"ثبت توافق خرید بسته"}).click();
+  await page.getByLabel("عنوان بسته").fill(packageTitle);
+  await page.getByLabel("شماره یا مرجع توافق").fill(`توافق ${marker}`);
+  await page.getByLabel("مبلغ توافق‌شده (تومان)").fill("4000000");
+  await page.getByRole("button",{name:"خدمت 1",exact:true}).click();
+  const serviceOption=page.getByRole("option",{name:"No Requirement Service",exact:true});
+  await serviceOption.click();
+  await page.getByLabel("تعداد جلسه").fill("10");
+  await page.getByRole("button",{name:"ثبت پیش‌نویس توافق"}).click();
+  const ledger=page.getByTestId("treatment-package-ledger");
+  await expect(ledger).toContainText(packageTitle);
+  await ledger.getByRole("button",{name:"باز کردن صورتحساب بسته"}).click();
+  await page.getByTestId("finance-post-invoice").click();
+  const readPackages=await call("GET",finance+`/treatment-packages?patient_id=${patientId}`);
+  const item=(readPackages?.items as {id:string;invoice_id:string}[])[0];
+  await expect.poll(async()=>(await call("GET",finance+`/invoices/${item.invoice_id}`))?.status).toBe("POSTED");
+  const invoice=`${finance}/invoices/${item.invoice_id}`;
+  const posted=await call("GET",invoice);
+  const line=(posted?.lines as {id:string}[])[0];
+  await page.getByTestId("finance-pay-amount").fill("4000000");
+  await page.getByTestId("finance-pay-cash").click();
+  await expect(ledger.getByText("وجه تخصیص‌یافته",{exact:true}).locator("..")).toContainText("4,000,000");
+  const options=await call("GET",finance+`/treatment-packages/purchase-options?patient_id=${patientId}`);
+  const service=(options?.services as {id:string;service_name:string}[]).find(row=>row.service_name==="No Requirement Service");
+  const date=new Date(`${tehranTodayYmd()}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate()+17);
+  const ymd=date.toISOString().slice(0,10);
+  const booked=await call("POST","/api/v1/appointments",{beneficiary_patient_id:patientId,
+    service_id:service?.id,resource_ids:[resource?.resource_id],start_at_utc:`${ymd}T20:00:00+03:30`,end_at_utc:`${ymd}T20:30:00+03:30`});
+  const appt=`/api/v1/appointments/${booked?.appointment_id}`;
+  const state=await call("GET",appt);
+  await call("POST",appt+"/complete",undefined,200,Number(state?.aggregate_version));
+  await page.getByTestId("finance-refresh").click();
+  await ledger.getByRole("button",{name:"جلسه انجام‌شده",exact:true}).click();
+  await page.getByRole("option",{name:/No Requirement Service/}).click();
+  await ledger.getByRole("button",{name:"ثبت مصرف جلسه",exact:true}).click();
+  await expect(ledger.getByText("ارزش جلسات مصرف‌شده").locator("..")).toContainText("400,000");
+  await ledger.getByText("جلسه‌های بسته (10)").click();
+  await ledger.screenshot({path:test.info().outputPath("package-performed-unit.png")});
+  await ledger.getByRole("button",{name:"لغو جلسه‌های باقی‌مانده"}).click();
+  await ledger.getByLabel("دلیل لغو").fill("درخواست بیمار برای لغو جلسات باقیمانده");
+  await ledger.getByRole("button",{name:"تأیید لغو بسته"}).click();
+  await expect(ledger.getByText("نیازمند بازپرداخت").locator("..")).toContainText("3,600,000");
+  const afterCancel=await call("GET",invoice);
+  expect(afterCancel?.refunds).toEqual([]);
+  const apply=(afterCancel?.allocations as {id:string;receipt_id:string;allocation_kind:string}[]).find(a=>a.allocation_kind==="APPLY");
+  await call("POST",finance+"/refunds",{invoice_id:item.invoice_id,invoice_line_id:line.id,original_receipt_id:apply?.receipt_id,
+    original_allocation_id:apply?.id,amount_irr:1_000_000,refund_method:"CASH",reason_code:"OTHER",reason_text:"بازپرداخت بخشی از توافق"});
+  await page.getByTestId("finance-refresh").click();
+  await expect(ledger.getByText("نیازمند بازپرداخت").locator("..")).toContainText("3,500,000");
+  await expect(ledger.getByText("بازپرداخت ثبت‌شده").locator("..")).toContainText("100,000");
+  await ledger.screenshot({path:test.info().outputPath("package-cancellation-partial-refund.png")});
+});

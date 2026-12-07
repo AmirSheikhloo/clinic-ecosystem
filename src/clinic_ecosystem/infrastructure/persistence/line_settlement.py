@@ -75,8 +75,8 @@ def plan_moves(
     state = settlement_state(payable, balances)
     if amount <= 0 or method not in STAFF_METHODS | {None}:
         raise ValidationFailed("Invalid settlement amount or method", code="settlement_invalid")
-    eligible = [a for a in balances if a.supports(method)]
-    if operation == "DISCOUNT":
+    eligible = balances if operation == "PACKAGE_CANCELLATION" else [a for a in balances if a.supports(method)]
+    if operation in {"DISCOUNT", "PACKAGE_CANCELLATION"}:
         if amount > payable:
             raise ValidationFailed("Discount exceeds current obligation", code="discount_exceeds_payable")
         new_payable = payable - amount
@@ -124,6 +124,7 @@ class SqlLineSettlement:
         user_id: UUID, now: datetime, shift_id: UUID | None, operation: str,
         amount: int, method: str | None, reason_code: str, reason_text: str,
         expected: dict[str, int], confirm_money_out: bool,
+        package_cancellation_id: UUID | None = None,
     ) -> dict[str, Any]:
         params = {"t": tenant_id, "i": invoice_id, "l": line_id}
         inv = (await self.session.execute(text("""
@@ -176,14 +177,14 @@ class SqlLineSettlement:
             """), {"t": tenant_id, "r": receipt_id})
             if guard.first() is None:
                 raise Conflict("Receipt guard unavailable", code="settlement_ledger_invalid")
-        correlation_id = new_uuid7()
+        correlation_id = package_cancellation_id or new_uuid7()
         adjustment_id = None
         refund_ids: list[str] = []
         common = {**params, "user": user_id, "now": now, "corr": correlation_id,
                   "reason": reason_code, "reason_text": reason_text,
                   "dept": inv["department_id"], "shift": shift_id}
         try:
-            if operation == "DISCOUNT":
+            if operation in {"DISCOUNT", "PACKAGE_CANCELLATION"}:
                 adjustment_id = new_uuid7()
                 await self.session.execute(text("""
                     INSERT INTO financial_adjustments (
@@ -191,9 +192,10 @@ class SqlLineSettlement:
                       patient_delta_irr,reason_code,reason_text,operator_user_id,
                       actor_type,actor_id,department_id,shift_id,correlation_id,
                       occurred_at_utc,created_at_utc
-                    ) VALUES (:id,:t,:i,:l,'POST_PAYMENT_DISCOUNT',:delta,:reason,:reason_text,
+                    ) VALUES (:id,:t,:i,:l,:kind,:delta,:reason,:reason_text,
                       :user,'STAFF_USER',:user,:dept,:shift,:corr,:now,:now)
-                """), {**common, "id": adjustment_id, "delta": -amount})
+                """), {**common, "id": adjustment_id, "delta": -amount,
+                         "kind": "CHARGE_CANCELLATION" if package_cancellation_id else "POST_PAYMENT_DISCOUNT"})
             for move in moves:
                 a = move.allocation
                 if move.reverse:

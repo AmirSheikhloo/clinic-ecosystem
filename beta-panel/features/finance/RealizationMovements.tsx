@@ -13,7 +13,7 @@ import { useFullReportExport } from "./use-full-report-export";
 
 type Movement = {
   id:string; staff_name:string; service_name:string; department_name:string|null;
-  source_kind:string; source_id:string; occurred_at_utc:string; performed_at_utc:string;
+  package_use_id:string|null; source_kind:string; source_id:string; occurred_at_utc:string; performed_at_utc:string;
   rule_version:number; rule_valid_from_utc:string; rule_kind:ShareKind; rule_value:string; discount_policy:string;
   tariff_irr:string; discount_irr:string; payable_irr:string; collected_irr:string;
   contractual_irr:string; realized_irr:string; delta_irr:string; clinic_funded_irr:string; clinic_remainder_irr:string|null;
@@ -23,7 +23,7 @@ type Movement = {
 };
 const kinds:Record<string,string> = {
   APPLY:"تخصیص وصول", REVERSE:"برگشت تخصیص", PERFORMED:"انجام خدمت", POSTED:"ثبت صورتحساب",
-  CLINIC_ORIGIN:"شناسایی تعهد کلینیک", CLINIC_REVERSAL:"برگشت تعهد کلینیک",
+  PACKAGE_REDEMPTION:"مصرف جلسه از بسته", CLINIC_ORIGIN:"شناسایی تعهد کلینیک", CLINIC_REVERSAL:"برگشت تعهد کلینیک",
 };
 const number = new Intl.NumberFormat("en-US");
 const amount = (value:string) => number.format(BigInt(value));
@@ -33,14 +33,14 @@ const PATH = "/api/v1/finance/practitioner-shares/realizations";
 const headings = ["درمانگر","خدمت","بخش","رویداد","شناسه منبع","زمان انجام","زمان رویداد","نسخه قاعده","اعتبار از",
   "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک",
   "تأمین از وصول بیمار","مانده کلینیک","شناسهٔ تعهد اصلی","سیاست پیش‌فرض","سیاست اعمال‌شده",
-  "وزن مبنا","مبنای تعرفه مشترک","مبنای قابل پرداخت مشترک"];
+  "وزن مبنا","مبنای تعرفه مشترک","مبنای قابل پرداخت مشترک","شناسهٔ مصرف بسته"];
 const movementOutput = (row:Movement) => [
   row.staff_name,row.service_name,row.department_name??"",kinds[row.source_kind]??"",row.source_id,
   formatJalaliDateTime(row.performed_at_utc),formatJalaliDateTime(row.occurred_at_utc),String(row.rule_version),
   formatJalaliDateTime(row.rule_valid_from_utc),row.tariff_irr,row.discount_irr,row.payable_irr,row.collected_irr,
   row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.patient_funded_irr,row.clinic_remainder_irr??"",
   row.reverses_event_id??"",policyName(row.default_discount_policy),policyName(row.discount_policy),
-  row.basis_weight??"",row.gross_basis_irr??"",row.payable_basis_irr??"",
+  row.basis_weight??"",row.gross_basis_irr??"",row.payable_basis_irr??"",row.package_use_id??"",
 ];
 
 export function RealizationMovements({filters,period}: { filters:Record<string,string|boolean|undefined>; period:string }) {

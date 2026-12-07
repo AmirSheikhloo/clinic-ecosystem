@@ -2,6 +2,7 @@
 
 import { InvoiceNotes } from "./InvoiceNotes";
 import { InvoiceShareFunding } from "./InvoiceShareFunding";
+import { TreatmentPackages } from "./TreatmentPackages";
 import { SharedShareBasis } from "./SharedShareBasis";
 
 import { CashierShifts } from "./CashierShifts";
@@ -100,6 +101,7 @@ type InvoiceDetail = {
   lines: Array<{
     id: string;
     line_status: string;
+    line_kind?: string;
     description: string;
     appointment_id?: string | null;
     gross_service_amount?: number;
@@ -166,6 +168,7 @@ export function FinanceView() {
   const { can, status, me } = useSession();
   const router = useRouter();
   const params = useSearchParams();
+  const packageLink = parseUuidQueryParam(params.get("package")) ?? null;
   const patientIdFilter = parseUuidQueryParam(params.get("patient")) ?? "";
   const urlStatus = params.get("status") ?? "";
   const initialStatus = FINANCE_STATUS_VALUES.has(urlStatus) ? urlStatus : "";
@@ -388,6 +391,11 @@ export function FinanceView() {
           </Link>
         </Alert>
       ) : null}
+      {patientIdFilter && allowed ? <TreatmentPackages key={`${patientIdFilter}:${packageLink ?? ""}`}
+        patientId={patientIdFilter} packageId={packageLink} selectedInvoice={selectedId} refresh={refresh}
+        canDraft={can(P.financeInvoiceDraft)} canAdjust={can(P.financeAdjustment)}
+        canRedeem={can(P.appointmentsDetails) && can(P.appointmentsComplete)}
+        onOpenInvoice={setSelectedId} onChanged={()=>setRefresh(v=>v+1)}/> : null}
       {summary.error ? <Alert>{summary.error.message}</Alert> : null}
       {invoices.error ? <Alert testId="finance-error">{invoices.error.message}</Alert> : null}
       {actionError ? <Alert testId="finance-action-error">{actionError}</Alert> : null}
@@ -654,12 +662,12 @@ export function FinanceView() {
               </div>
             ) : null)}
           </dl>
-          {can(P.practitionerShareConfigure)&&can(P.financeDiscount) ? <SharedShareBasis key={detail.data.id}
+          {can(P.practitionerShareConfigure)&&can(P.financeDiscount) ? <SharedShareBasis key={`shared:${detail.data.id}`}
             invoiceId={detail.data.id} lines={detail.data.lines.filter(line=>line.line_status==="ACTIVE"&&line.appointment_id)}
             onSaved={()=>setRefresh(value=>value+1)}/> : null}
           {can(P.financeAdjustment) && detail.data.status === "POSTED" && detail.data.lines.some(line=>
             line.line_status==="ACTIVE" && (line.gross_service_amount??0)>0 && line.patient_payable_amount===0)
-            ? <InvoiceShareFunding key={detail.data.id} invoiceId={detail.data.id} /> : null}
+            ? <InvoiceShareFunding key={`funding:${detail.data.id}`} invoiceId={detail.data.id} /> : null}
           <section aria-label="سوابق دریافت و استرداد" className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="finance-receipt-history">
             <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
             {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (
@@ -765,9 +773,9 @@ export function FinanceView() {
             <section className="space-y-3 border-t border-[var(--ds-border)] pt-3">
               <h3 className="ds-section-title">تخفیف و استرداد</h3>
               <SelectField label="ردیف خدمت" value={settlementLine.id} disabled={busy} onChange={e=>{setAdjLineId(e.target.value);setSettlementOpen(null);}} data-testid="finance-adj-line">{activeLines.map(line=><option key={line.id} value={line.id}>{line.description}</option>)}</SelectField>
-              {settlementOpen ? <LineSettlementForm key={`${selectedId}:${settlementLine.id}:${settlementOpen}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={settlementLine.id} state={settlement} initialOperation={settlementOpen} canDiscount={can(P.financeAdjustment)} canRefund={can(P.financeRefund)} allowPos={detail.data.allocations.filter(a=>a.invoice_line_id===settlementLine.id&&refundableForApply(a)>0).every(a=>(a.original_payment_method??a.payment_method)==="POS")} disabled={busy} onBusy={setBusy} onDone={message=>{setSettlementOpen(null);setActionMsg(message);setRefresh(v=>v+1);}} onCancel={()=>setSettlementOpen(null)} testPrefix="finance-settlement" /> : <div className="ds-drawer-actions">
-                {can(P.financeAdjustment) && settlement.payable_irr > 0 && settlement.pending_irr===0 && !(settlement.paid_irr===settlement.payable_irr && settlement.refundable_irr>0 && can(P.financeRefund)) ? <Button disabled={busy} variant="subtle" data-testid="finance-adjust" onClick={()=>setSettlementOpen("DISCOUNT")}>تخفیف</Button>:null}
-                {can(P.financeRefund) && settlement.refundable_irr>0 ? <Button disabled={busy} variant="warning" data-testid="finance-refund" onClick={()=>setSettlementOpen("REFUND")}>{settlement.pending_irr?"ثبت بازپرداخت باقی‌مانده":"استرداد / تخفیف پس از پرداخت"}</Button>:null}
+              {settlementOpen ? <LineSettlementForm key={`${selectedId}:${settlementLine.id}:${settlementOpen}:${JSON.stringify(settlement)}`} invoiceId={detail.data.id} lineId={settlementLine.id} state={settlement} initialOperation={settlementOpen} canDiscount={can(P.financeAdjustment)&&settlementLine.line_kind!=="PACKAGE"} canRefund={can(P.financeRefund)} allowPos={detail.data.allocations.filter(a=>a.invoice_line_id===settlementLine.id&&refundableForApply(a)>0).every(a=>(a.original_payment_method??a.payment_method)==="POS")} disabled={busy} onBusy={setBusy} onDone={message=>{setSettlementOpen(null);setActionMsg(message);setRefresh(v=>v+1);}} onCancel={()=>setSettlementOpen(null)} testPrefix="finance-settlement" /> : <div className="ds-drawer-actions">
+                {can(P.financeAdjustment) && settlementLine.line_kind!=="PACKAGE" && settlement.payable_irr > 0 && settlement.pending_irr===0 && !(settlement.paid_irr===settlement.payable_irr && settlement.refundable_irr>0 && can(P.financeRefund)) ? <Button disabled={busy} variant="subtle" data-testid="finance-adjust" onClick={()=>setSettlementOpen("DISCOUNT")}>تخفیف</Button>:null}
+                {can(P.financeRefund) && settlement.refundable_irr>0 ? <Button disabled={busy} variant="warning" data-testid="finance-refund" onClick={()=>setSettlementOpen("REFUND")}>{settlement.pending_irr?"ثبت بازپرداخت باقی‌مانده":settlementLine.line_kind==="PACKAGE"?"ثبت بازپرداخت":"بازپرداخت / تخفیف پس از پرداخت"}</Button>:null}
               </div>}
             </section>
           ):null}
