@@ -957,7 +957,8 @@ def test_exceptional_review_releases_only_erroneous_draft_lines(ops, clinic, has
         post(invoice + "/post", {"expected_version": after["aggregate_version"]}, expected=409)
 
 
-def test_exceptional_review_restores_an_active_package_unit_and_rebalances_real_funds(ops, clinic):
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_exceptional_review_reconciles_package_capacity_and_real_funds(ops, clinic, cancelled):
     resource,staff=clinic
     owner,client,seed=ops.owner(),ops.client,ops.seed.base
     patient,service=str(seed.patient_a_id),str(seed.service_no_req_id)
@@ -988,11 +989,12 @@ def test_exceptional_review_restores_an_active_package_unit_and_rebalances_real_
     invoice=FINANCE+"/invoices/"+agreement["invoice_id"]
     package=FINANCE+"/treatment-packages/"+agreement["id"]
     send(invoice+"/post",{"expected_version":1})
-    send(FINANCE+"/receipts",{"invoice_id":agreement["invoice_id"],"payment_method":"CASH","amount_irr":4_000_000,
-        "allocations":[{"invoice_line_id":agreement["invoice_line_id"],"amount_irr":4_000_000}]})
+    received = 12_000_000 if cancelled else 4_000_000
+    receipt = send(FINANCE+"/receipts",{"invoice_id":agreement["invoice_id"],"payment_method":"CASH","amount_irr":received,
+        "allocations":[{"invoice_line_id":agreement["invoice_line_id"],"amount_irr":received}]})
     observed=[]
     for index in range(3):
-        slot=now+timedelta(days=44,hours=index)
+        slot=now+timedelta(days=44,hours=index+4*cancelled)
         book=send("/api/v1/appointments",{"beneficiary_patient_id":patient,"service_id":service,"resource_ids":[resource],
             "start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat()})
         path="/api/v1/appointments/"+book["appointment_id"]
@@ -1001,18 +1003,41 @@ def test_exceptional_review_restores_an_active_package_unit_and_rebalances_real_
         observed.append((path,fact))
         if index<2:
             send(package+"/redeem",{"service_record_id":str(fact)})
+    if cancelled:
+        send(package+"/cancel", {"reason":"لغو جلسات مصرف‌نشده", "expected_used_irr":8_000_000,
+             "expected_allocated_irr":received, "expected_pending_refund_irr":0})
+        allocation = next(row for row in get(invoice)["allocations"] if row["allocation_kind"]=="APPLY")
+        send(FINANCE+"/refunds", {"invoice_id":agreement["invoice_id"],"invoice_line_id":agreement["invoice_line_id"],
+             "original_receipt_id":receipt["id"],"original_allocation_id":allocation["id"],
+             "amount_irr":1_000_000,"refund_method":"CASH","reason_code":"OTHER","reason_text":"استرداد واقعی آزمایشی"})
+    before=get(package)
+    original_refunds = get(invoice)["refunds"]
+    assert before["used_irr"]==8_000_000 and before["allocated_irr"]==(8_000_000 if cancelled else received)
     review=observed[0][0]+"/exceptional-review"
     plan=get(review,target_status="CANCELLED",assessment="ERRONEOUS")
-    before=get(package)
-    assert before["used_irr"]==8_000_000 and before["allocated_irr"]==4_000_000
+    assert plan["charge_release_required"] is cancelled
     approval=send(review,{"assessment":"ERRONEOUS","target_status":"CANCELLED",
         "expected_version":plan["appointment"]["aggregate_version"],"plan_token":plan["plan_token"],
-        "reason":"جلسه به بیمار دیگری تعلق داشت","evidence_reference":"مدرک ثبت اشتباه آزمایشی"})
+        "reason":"جلسه به بیمار دیگری تعلق داشت","evidence_reference":"مدرک ثبت اشتباه آزمایشی",
+        "confirm_financial_release":cancelled})
     assert approval["state"]=="APPLIED"
     after=get(package)
-    assert (after["used_irr"],after["allocated_irr"],after["outstanding_irr"])==(4_000_000,4_000_000,8_000_000)
-    assert get(invoice)["refunds"]==[]
+    assert (after["used_irr"],after["allocated_irr"],after["outstanding_irr"])==(4_000_000,4_000_000,0 if cancelled else 8_000_000)
+    assert get(invoice)["refunds"] == original_refunds
     assert get(observed[0][0])["status"]=="CANCELLED"
+    adjustments = get(invoice)["adjustments"]
+    if cancelled:
+        assert after["cancellation"] == before["cancellation"]
+        assert (after["payable_irr"],after["refunded_irr"],after["pending_refund_irr"],after["matched_receipts_irr"]) == (
+            4_000_000,1_000_000,7_000_000,12_000_000)
+        assert [(item["reason_code"], item["patient_delta_irr"]) for item in adjustments] == [
+            ("PACKAGE_PERFORMANCE_CORRECTION",-4_000_000), ("PACKAGE_CANCELLATION",-4_000_000)]
+        send(package+"/redeem",{"service_record_id":str(observed[2][1])},code=409)
+        shares=ops.admin_query("SELECT SUM(delta_irr) AS n FROM revenue_share_realization_events WHERE invoice_line_id=$1",
+                               UUID(agreement["invoice_line_id"]))
+        assert shares[0]["n"]==1_000_000
+        return
+    assert adjustments == []
     renewed=send(package+"/redeem",{"service_record_id":str(observed[2][1])})
     assert renewed["unit_ordinal"]==1
     assert ops.admin_query("""SELECT count(*) AS n FROM treatment_package_uses

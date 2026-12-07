@@ -356,20 +356,50 @@ CREATE TRIGGER package_guard_cancellation BEFORE INSERT ON public.treatment_pack
 
 CREATE OR REPLACE FUNCTION public.ops_guard_package_adjustment() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE
+  package public.treatment_package_agreements%ROWTYPE;
+  used bigint;
+  payable bigint;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.invoice_lines WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_line_id AND line_kind='PACKAGE')
-    AND (NEW.adjustment_kind<>'CHARGE_CANCELLATION' OR NEW.reason_code<>'PACKAGE_CANCELLATION'
-      OR NEW.basic_insurer_delta_irr<>0 OR NEW.supplementary_insurer_delta_irr<>0
-      OR NOT EXISTS (SELECT 1 FROM public.treatment_package_agreements p JOIN public.treatment_package_cancellations c
-        ON c.tenant_id=p.tenant_id AND c.package_id=p.id WHERE p.tenant_id=NEW.tenant_id AND p.invoice_line_id=NEW.invoice_line_id
-        AND c.id=NEW.correlation_id AND c.released_irr=-NEW.patient_delta_irr AND c.operator_user_id=NEW.operator_user_id
-        AND c.recorded_at_utc=NEW.occurred_at_utc)) THEN
-    RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package charges can only be changed by the agreed cancellation';
+  IF NOT EXISTS (SELECT 1 FROM public.invoice_lines WHERE tenant_id=NEW.tenant_id
+                 AND id=NEW.invoice_line_id AND line_kind='PACKAGE') THEN RETURN NEW; END IF;
+  SELECT * INTO STRICT package FROM public.treatment_package_agreements p
+    WHERE p.tenant_id=NEW.tenant_id AND p.invoice_line_id=NEW.invoice_line_id;
+  IF NEW.adjustment_kind<>'CHARGE_CANCELLATION' OR NEW.patient_delta_irr>=0
+     OR NEW.basic_insurer_delta_irr<>0 OR NEW.supplementary_insurer_delta_irr<>0 THEN
+    RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Invalid package charge release';
   END IF;
-  RETURN NEW;
+  IF NEW.reason_code='PACKAGE_CANCELLATION' AND EXISTS (
+    SELECT 1 FROM public.treatment_package_cancellations c
+    WHERE c.tenant_id=NEW.tenant_id AND c.package_id=package.id AND c.id=NEW.correlation_id
+      AND c.released_irr=-NEW.patient_delta_irr AND c.operator_user_id=NEW.operator_user_id
+      AND c.recorded_at_utc=NEW.occurred_at_utc
+  ) THEN RETURN NEW; END IF;
+  IF NEW.reason_code='PACKAGE_PERFORMANCE_CORRECTION' AND EXISTS (
+    SELECT 1 FROM public.appointment_performance_reviews r JOIN public.treatment_package_uses u
+      ON u.tenant_id=r.tenant_id AND u.service_record_id=r.source_service_record_id
+    JOIN public.treatment_package_cancellations c ON c.tenant_id=u.tenant_id AND c.package_id=u.package_id
+    WHERE r.tenant_id=NEW.tenant_id AND r.id=NEW.correlation_id AND r.state='APPLIED' AND r.assessment='ERRONEOUS'
+      AND u.package_id=package.id AND r.recorded_by_user_id=NEW.operator_user_id
+      AND r.recorded_at_utc=NEW.occurred_at_utc AND c.recorded_at_utc<=r.recorded_at_utc
+  ) THEN
+    PERFORM id FROM public.invoice_documents WHERE tenant_id=NEW.tenant_id AND id=package.invoice_id FOR UPDATE;
+    SELECT coalesce(sum(unit.value_irr),0) INTO used FROM public.effective_package_uses u
+    JOIN public.treatment_package_units unit
+      ON unit.tenant_id=u.tenant_id AND unit.package_id=u.package_id AND unit.ordinal=u.unit_ordinal
+    WHERE u.tenant_id=NEW.tenant_id AND u.package_id=package.id;
+    SELECT package.agreed_irr+coalesce(sum(a.patient_delta_irr),0) INTO payable
+    FROM public.financial_adjustments a WHERE a.tenant_id=NEW.tenant_id AND a.invoice_line_id=NEW.invoice_line_id;
+    IF payable+NEW.patient_delta_irr=used+least(package.maximum_cancellation_fee_irr,package.agreed_irr-used) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package charge release lacks matching cancellation or review';
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS package_cancellation_single_adjustment
   ON public.financial_adjustments(tenant_id,invoice_line_id) WHERE reason_code='PACKAGE_CANCELLATION';
+CREATE UNIQUE INDEX IF NOT EXISTS package_performance_correction_single_adjustment
+  ON public.financial_adjustments(tenant_id,invoice_line_id,correlation_id) WHERE reason_code='PACKAGE_PERFORMANCE_CORRECTION';
 DROP TRIGGER IF EXISTS package_guard_adjustment ON public.financial_adjustments;
 CREATE TRIGGER package_guard_adjustment BEFORE INSERT ON public.financial_adjustments
   FOR EACH ROW EXECUTE FUNCTION public.ops_guard_package_adjustment();

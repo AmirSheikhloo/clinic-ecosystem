@@ -65,6 +65,7 @@ async def _related_financial_lines(uow, params):
           COALESCE((SELECT sum(CASE WHEN a.allocation_kind='APPLY' THEN a.amount_irr ELSE -a.amount_irr END)
                     FROM receipt_allocations a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id),0) AS allocated,
           b.refundable,b.pending,l.charge_without_service_reason,covered.package_id,covered.cancelled,
+          covered.package_services,covered.corrected_package_payable,
           ARRAY(SELECT a.id FROM receipt_allocations a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS allocations,
           ARRAY(SELECT a.id FROM financial_adjustments a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS adjustments,
           ARRAY(SELECT a.id FROM clinic_payment_refunds a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS refunds
@@ -80,9 +81,19 @@ async def _related_financial_lines(uow, params):
             AND p.actor_type='STAFF_USER' AND p.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
         ) b
         LEFT JOIN LATERAL (
-          SELECT p.id AS package_id,c.id IS NOT NULL AS cancelled
+          SELECT p.id AS package_id,c.id IS NOT NULL AS cancelled,
+            ARRAY(SELECT DISTINCT unit.service_id FROM treatment_package_units unit
+                  WHERE unit.tenant_id=p.tenant_id AND unit.package_id=p.id ORDER BY unit.service_id) AS package_services,
+            CASE WHEN c.id IS NOT NULL THEN remaining.value_irr
+              + least(p.maximum_cancellation_fee_irr,p.agreed_irr-remaining.value_irr) END AS corrected_package_payable
           FROM treatment_package_uses u JOIN treatment_package_agreements p ON p.tenant_id=u.tenant_id AND p.id=u.package_id
           LEFT JOIN treatment_package_cancellations c ON c.tenant_id=p.tenant_id AND c.package_id=p.id
+          CROSS JOIN LATERAL (
+            SELECT coalesce(sum(unit.value_irr),0) AS value_irr
+            FROM effective_package_uses active JOIN treatment_package_units unit
+              ON unit.tenant_id=active.tenant_id AND unit.package_id=active.package_id AND unit.ordinal=active.unit_ordinal
+            WHERE active.tenant_id=p.tenant_id AND active.package_id=p.id AND active.id<>u.id
+          ) remaining
           WHERE u.tenant_id=l.tenant_id AND u.service_record_id=:service_record AND p.invoice_line_id=l.id
         ) covered ON true
         WHERE l.tenant_id=:tenant AND (
@@ -203,6 +214,10 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
             for department in departments:
                 for provider in command["providers"] or [None]:
                     require_object_scope(allowed,department_id=department,service_id=service,provider_resource_id=provider)
+            if component=="finance":
+                for row in lines:
+                    for package_service in row["package_services"] or []:
+                        require_object_scope(allowed,department_id=row["department_id"],service_id=package_service)
     stored=[dict(row) for row in (await _rows(uow,"""
         SELECT id,requested_status,assessment,state,evidence_reference,recorded_at_utc
         FROM appointment_performance_reviews WHERE tenant_id=:tenant AND source_service_record_id=:service_record
@@ -225,12 +240,19 @@ def _draft_line_releases(plan):
             and not row["charge_without_service_reason"]]
 
 
+def _package_charge_releases(plan):
+    return [row for row in plan["facts"]["finance"] if row["cancelled"]
+            and row["obligation"]>row["corrected_package_payable"]]
+
+
+def _financial_confirmation_required(plan):
+    return bool(_charge_releases(plan) or _draft_line_releases(plan) or _package_charge_releases(plan))
+
+
 def _pending(plan, stock_attestation, *, financial_confirmation=False):
     facts=plan["facts"]
     pending=[]
-    if any(row["line_kind"]=="PACKAGE" and row["cancelled"] for row in facts["finance"]):
-        pending.append("PACKAGE")
-    if not financial_confirmation and (_charge_releases(plan) or _draft_line_releases(plan)):
+    if not financial_confirmation and _financial_confirmation_required(plan):
         pending.append("FINANCE")
     if any(row["net"] for row in facts["historical_share"]):
         pending.append("SHARE")
@@ -267,13 +289,18 @@ async def _apply_draft_line_releases(uow, tenant, actor, plan, reason, now):
 async def _apply_charge_releases(uow, tenant, review_id, actor, plan, reason, now):
     await _apply_draft_line_releases(uow, tenant, actor, plan, reason, now)
     finance=SqlFinanceOps(uow.session)
-    for row in _charge_releases(plan):
+    for row in _charge_releases(plan) + _package_charge_releases(plan):
         department=UUID(row["department_id"]) if row["department_id"] else None
         shift=await finance.current_shift(tenant_id=tenant,department_id=department,required=True)
+        amount=row["obligation"]
+        reason_code="PERFORMANCE_CORRECTION"
+        if row["cancelled"]:
+            amount-=row["corrected_package_payable"]
+            reason_code="PACKAGE_PERFORMANCE_CORRECTION"
         await SqlLineSettlement(uow.session).execute(
             tenant_id=tenant,invoice_id=UUID(row["invoice_id"]),line_id=UUID(row["id"]),user_id=actor,now=now,
-            shift_id=shift,operation="PERFORMANCE_CORRECTION",amount=row["obligation"],method=None,
-            reason_code="PERFORMANCE_CORRECTION",reason_text=reason,confirm_money_out=False,
+            shift_id=shift,operation="PERFORMANCE_CORRECTION",amount=amount,method=None,
+            reason_code=reason_code,reason_text=reason,confirm_money_out=False,
             expected={"payable_irr":row["obligation"],"paid_irr":row["allocated"],
                       "refundable_irr":row["refundable"],"pending_irr":row["pending"]},
             charge_correction_id=review_id,
@@ -328,7 +355,7 @@ async def exceptional_impact(appointment_id:UUID,principal:Principal,uow:Uow,
     await _review_scope(principal,uow,appointment_id)
     plan=await _plan(principal,uow,appointment_id,target_status,assessment)
     return {**plan,"pending_effects":_pending(plan,None) if assessment=="ERRONEOUS" else [],
-            "charge_release_required":assessment=="ERRONEOUS" and bool(_charge_releases(plan) or _draft_line_releases(plan))}
+            "charge_release_required":assessment=="ERRONEOUS" and _financial_confirmation_required(plan)}
 
 
 @router.post("/{appointment_id}/exceptional-review")

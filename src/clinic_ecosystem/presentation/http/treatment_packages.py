@@ -88,8 +88,11 @@ async def _ledger(principal, uow, package):
         ) a
     """, tenant=principal.claims.tenant_id, line=package["invoice_line_id"])).one()
     used = sum(unit["value_irr"] for unit in package["units"] if unit["service_record_id"] is not None)
-    cancellation = package["cancellation"]
-    payable = cancellation["retained_irr"] if cancellation else package["agreed_irr"]
+    payable = package["agreed_irr"] + await uow.session.scalar(text("""
+        SELECT coalesce(sum(patient_delta_irr),0) FROM financial_adjustments
+        WHERE tenant_id=:tenant AND invoice_line_id=:line
+    """), {"tenant": principal.claims.tenant_id, "line": package["invoice_line_id"]})
+    payable = int(payable)
     return {
         "used_irr": used, "unused_contract_irr": package["agreed_irr"]-used,
         "payable_irr": payable, "allocated_irr": int(balance["allocated"]),

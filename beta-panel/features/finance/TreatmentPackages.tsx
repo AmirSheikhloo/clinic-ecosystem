@@ -185,8 +185,9 @@ function PackageLedger({packageId,refresh,canAdjust,canRedeem,onOpenInvoice,onCh
       {amounts.map(([label,value])=><div key={label}><dt className="ds-hint">{label}</dt>
         <dd className="text-sm font-medium tabular-nums">{formatToman(value)} تومان</dd></div>)}
     </dl>
-    {item.cancellation?<Alert tone="info">بسته لغو شده است. مبلغ نگه‌داشته‌شده {formatToman(item.cancellation.retained_irr)} تومان
-      و ارزش آزادشده {formatToman(item.cancellation.released_irr)} تومان است. دلیل ثبت‌شده {item.cancellation.reason}</Alert>:null}
+    {item.cancellation?<Alert tone="info">مبلغ نگه‌داشته‌شده در زمان لغو {formatToman(item.cancellation.retained_irr)} تومان
+      و ارزش آزادشده در همان زمان {formatToman(item.cancellation.released_irr)} تومان بود. دلیل لغو {item.cancellation.reason}
+      {item.payable_irr!==item.cancellation.retained_irr?<>. تعهد فعلی پس از رسیدگی {formatToman(item.payable_irr)} تومان است.</>:null}</Alert>:null}
     <details className="space-y-2"><summary className="cursor-pointer font-medium">جلسه‌های بسته ({item.units.length})</summary>
       <ol className="divide-y divide-[var(--ds-border)] text-sm">{item.units.map(unit=><li key={unit.ordinal}
         className="flex flex-wrap justify-between gap-2 py-2"><span>{unit.ordinal}. {unit.service_name}</span>

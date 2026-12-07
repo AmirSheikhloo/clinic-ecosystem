@@ -71,6 +71,34 @@ DROP TRIGGER IF EXISTS performance_review_source_guard ON public.appointment_per
 CREATE TRIGGER performance_review_source_guard BEFORE INSERT ON public.appointment_performance_reviews
   FOR EACH ROW EXECUTE FUNCTION public.ops_guard_performance_review();
 
+CREATE OR REPLACE FUNCTION public.ops_reconcile_cancelled_package_review() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE mismatch boolean;
+BEGIN
+  IF NEW.state<>'APPLIED' OR NEW.assessment<>'ERRONEOUS' THEN RETURN NEW; END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM public.treatment_package_uses u
+    JOIN public.treatment_package_agreements p ON p.tenant_id=u.tenant_id AND p.id=u.package_id
+    JOIN public.treatment_package_cancellations c ON c.tenant_id=p.tenant_id AND c.package_id=p.id
+    CROSS JOIN LATERAL (
+      SELECT coalesce(sum(unit.value_irr),0) AS total
+      FROM public.effective_package_uses active JOIN public.treatment_package_units unit
+        ON unit.tenant_id=active.tenant_id AND unit.package_id=active.package_id AND unit.ordinal=active.unit_ordinal
+      WHERE active.tenant_id=p.tenant_id AND active.package_id=p.id
+    ) usage
+    CROSS JOIN LATERAL (
+      SELECT p.agreed_irr+coalesce(sum(a.patient_delta_irr),0) AS payable
+      FROM public.financial_adjustments a WHERE a.tenant_id=p.tenant_id AND a.invoice_line_id=p.invoice_line_id
+    ) balance
+    WHERE u.tenant_id=NEW.tenant_id AND u.service_record_id=NEW.source_service_record_id
+      AND balance.payable<>usage.total+least(p.maximum_cancellation_fee_irr,p.agreed_irr-usage.total)
+  ) INTO mismatch;
+  IF mismatch THEN
+    RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Corrected cancelled package does not reconcile';
+  END IF;
+  RETURN NEW;
+END $$;
+
 CREATE INDEX IF NOT EXISTS performed_records_by_appointment
   ON public.service_records(tenant_id,appointment_id) WHERE appointment_id IS NOT NULL AND record_kind='PERFORMED';
 
@@ -108,6 +136,10 @@ CREATE OR REPLACE VIEW public.effective_package_uses WITH (security_invoker=true
   JOIN public.effective_service_records s ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id;
 REVOKE ALL ON public.effective_package_uses FROM PUBLIC,db_app_runtime;
 GRANT SELECT ON public.effective_package_uses TO db_app_runtime;
+
+DROP TRIGGER IF EXISTS cancelled_package_review_reconcile ON public.appointment_performance_reviews;
+CREATE CONSTRAINT TRIGGER cancelled_package_review_reconcile AFTER INSERT ON public.appointment_performance_reviews
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.ops_reconcile_cancelled_package_review();
 
 DO $$
 DECLARE old_unique text;

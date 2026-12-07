@@ -25,7 +25,7 @@ type Review={
 type Plan={
   plan_token:string;appointment:{aggregate_version:number};performance:{occurred_at_utc:string};
   facts:{
-    finance:{id:string;invoice_id:string;line_kind:string;obligation:number;allocated:number}[];
+    finance:{id:string;invoice_id:string;line_kind:string;obligation:number;allocated:number;corrected_package_payable:number|null}[];
     course:{id:string;course_id:string;session_no:number}[];
     stock:{id:string;quantity:number;returned:number}[];
     share:{id:string;net:number}[];
@@ -96,7 +96,9 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
         <p className="font-medium">انجام ثبت‌شده در {formatJalaliDateTime(plan.performance.occurred_at_utc)}</p>
         {plan.facts.finance.map(row=><p className="text-sm" key={row.id}>
           <Link className="underline" href={`/finance?invoice=${row.invoice_id}`}>مشاهده صورتحساب مرتبط</Link>
-          {" · "}تعهد {formatToman(row.obligation)} تومان · تخصیص {formatToman(row.allocated)} تومان</p>)}
+          {" · "}تعهد {formatToman(row.obligation)} تومان · تخصیص {formatToman(row.allocated)} تومان
+          {assessment==="ERRONEOUS"&&row.corrected_package_payable!=null?
+            <> · تعهد بسته پس از اصلاح {formatToman(row.corrected_package_payable)} تومان</>:null}</p>)}
         {plan.facts.course.map(row=><p className="text-sm" key={row.id}>جلسهٔ {row.session_no} دوره درمانی</p>)}
         {plan.facts.stock.length?<p className="text-sm">{plan.facts.stock.length} گردش مصرف انبار</p>:null}
         {plan.facts.share.length||plan.facts.historical_share.length?<p className="text-sm">سوابق سهم درمانگر</p>:null}
