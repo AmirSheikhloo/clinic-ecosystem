@@ -85,6 +85,7 @@ export function DayTimeline({ items, dateYmd, onOpen }: Props) {
                   className="ds-day-event"
                   data-tone={appointmentStatusTone(item.status)}
                   data-testid="timeline-event"
+                  data-calendar-appointment={item.appointment_id}
                   data-lanes={place.lanes}
                   aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${label}، ${item.service_name}، ${appointmentStatusLabel(item.status)}${overlapHint}${item.has_operational_notes ? "، یادداشت نوبت دارد" : ""}`}
                   title={`${label} — ${item.service_name}${overlapHint}`}

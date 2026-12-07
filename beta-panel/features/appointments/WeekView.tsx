@@ -48,6 +48,7 @@ export function WeekView({ days, groups, todayYmd, onOpen }: Props) {
                         type="button"
                         disabled={!onOpen}
                         onClick={() => onOpen?.(item)}
+                        data-calendar-appointment={item.appointment_id}
                         aria-label={aria}
                         title={`${label} — ${item.service_name}${overlapHint}`}
                         className="block w-full min-w-0 space-y-1 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] px-2 py-1.5 text-start text-xs transition-colors hover:border-[var(--ds-primary)] hover:bg-[var(--ds-surface-muted)] disabled:cursor-default"

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-type WorkspaceKey = "dashboard" | "appointment-list";
+type WorkspaceKey = "dashboard" | "appointment-list" | "appointment-calendar";
 type DrawerContext =
   | { kind: "appointment"; notes: boolean; patientId?: string }
   | { kind: "finance"; patientId: string; invoiceId?: string; lineId?: string };
@@ -77,24 +77,31 @@ export function rememberWorkspace(accountId: string | undefined, destination: st
   const related = parseRelated(destination);
   if (!related) return;
   const patientMatch = related.pathname.match(/^\/patients\/([^/]+)$/)?.[1];
+  const financePatient = related.searchParams.get("patient");
   const allowable = (
     related.pathname === "/finance" && uuid.test(related.searchParams.get("invoice") ?? "") ||
+    related.pathname === "/finance" && !!drawer?.patientId && financePatient === drawer.patientId &&
+      uuid.test(related.searchParams.get("package") ?? "") ||
     related.pathname === `/appointments/notes/${appointmentId}` ||
     related.pathname === `/appointments/correction/${appointmentId}` ||
     related.pathname === `/finance/reconstruct/${appointmentId}` ||
     Boolean(patientMatch && uuid.test(patientMatch))
   );
   if (!allowable || (drawer?.patientId && patientMatch && patientMatch!==drawer.patientId)) return;
+  if (related.pathname.startsWith("/finance/reconstruct/") && (!drawer?.patientId || financePatient !== drawer.patientId)) return;
   resetWorkspace();
   const dialogBody = trigger?.closest('[role="dialog"]')?.querySelector(".ds-dialog-body");
+  const source = new URL(window.location.href);
+  if (drawer && source.pathname === "/appointments") source.searchParams.delete("open");
+  const href = source.pathname + source.search + source.hash;
   origin = {
-    entry: crypto.randomUUID(), appointmentId, owner: accountId, href: currentHref(),
+    entry: crypto.randomUUID(), appointmentId, owner: accountId, href,
     related: new Set([related.pathname + related.search]),
     patientId: drawer?.patientId ?? patientMatch,
     scrollTop: window.scrollY, expires: Date.now() + EXPIRY_MS,
     drawer: drawer ? { ...drawer, scrollTop: dialogBody?.scrollTop ?? 0 } : undefined,
   };
-  window.history.replaceState({ ...window.history.state, [entryKey]: origin.entry }, "");
+  window.history.replaceState({ ...window.history.state, [entryKey]: origin.entry }, "", href);
   if (!listeningForBack) {
     listeningForBack = true;
     window.addEventListener("popstate", () => {
@@ -132,15 +139,18 @@ export function readWorkspaceDrawer(accountId: string | undefined, sourcePath: "
   return saved as Location & { drawer: SavedDrawer };
 }
 
-export function finishWorkspaceDrawerReturn() {
-  restoredDrawer = returningLocation();
+export function finishWorkspaceDrawerReturn(entry: string) {
+  const current = returningLocation();
+  if (current?.entry === entry) restoredDrawer = current;
 }
 
 export function focusWorkspaceRow(appointmentId: string, finance: boolean) {
   const row = document.querySelector(`[data-row-key="${CSS.escape(appointmentId)}"]`);
   const selector = finance ? '[data-testid="dashboard-open-finance"], [data-testid="list-open-finance"]' :
     '[data-testid="appointment-note-marker"], [data-testid="appointment-open"], [data-testid="dashboard-open-appointment"]';
-  row?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+  (row?.querySelector<HTMLButtonElement>(selector)
+    ?? document.querySelector<HTMLButtonElement>(`[data-calendar-appointment="${CSS.escape(appointmentId)}"]`))
+    ?.focus({ preventScroll: true });
 }
 
 export function restoreDrawerScroll(testId: string, scrollTop: number | undefined) {
@@ -160,6 +170,8 @@ export function workspaceReturnHref(accountId: string | undefined): string | nul
   const patientId = origin.patientId;
   const currentPatient = new URLSearchParams(window.location.search).get("patient");
   if (!patientId || currentPatient !== patientId) return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("invoice") || params.has("package") || params.has("open")) return null;
   for (const href of origin.related) {
     const url = parseRelated(href);
     if (url?.pathname === window.location.pathname && url.searchParams.get("patient") === patientId) return origin.href;
@@ -197,12 +209,8 @@ export function useWorkspaceReturn<T>(
   useEffect(() => {
     if (!ready || !restored || snapshots.get(key) !== restored || restored.location.owner !== accountId) return;
     const frame = window.requestAnimationFrame(() => {
-      const row = document.querySelector(`[data-row-key="${CSS.escape(restored.location.appointmentId)}"]`);
-      const control = row?.querySelector<HTMLButtonElement>(
-        '[data-testid="dashboard-open-finance"], [data-testid="list-open-finance"], [data-testid="appointment-open"]',
-      );
       const locked = document.documentElement.hasAttribute("data-scroll-locked");
-      if (!locked) control?.focus({ preventScroll: true });
+      if (!locked) focusWorkspaceRow(restored.location.appointmentId, restored.location.drawer?.kind === "finance");
       window.scrollTo({ top: restored.location.scrollTop, behavior: "instant" });
       snapshots.delete(key);
     });

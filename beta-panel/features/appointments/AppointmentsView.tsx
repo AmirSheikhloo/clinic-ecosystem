@@ -23,7 +23,7 @@ import {
 } from "@/features/finance/AppointmentFinanceDrawer";
 import { AppointmentDetailsDialog } from "./AppointmentDetailsDialog";
 import { useReturnedDrawer } from "./use-returned-drawer";
-import { readWorkspaceDrawer, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
+import { readWorkspaceDrawer, readWorkspaceReturn, startWorkspaceReturn, useWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 import { AppointmentListView } from "./AppointmentListView";
 import { AppointmentTable } from "./AppointmentTable";
 import { groupByTehranDay, rangeDays, sortAppointments } from "./calendar-model";
@@ -93,7 +93,8 @@ export function AppointmentsView() {
   const [listPool, setListPool] = useState(() => parsePoolParam(requestedPool));
   const [listPatientId, setListPatientId] = useState(() => parseUuidQueryParam(requestedPatient) ?? "");
   const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
-  const [sortKey, setSortKey] = useState<SortKey>("time");
+  const [calendarReturn] = useState(() => readWorkspaceReturn<{ sortKey: SortKey }>("appointment-calendar", me?.account_id));
+  const [sortKey, setSortKey] = useState<SortKey>(calendarReturn?.state.sortKey ?? "time");
   const [openId, setOpenId] = useState<string | null>(() =>
     parseUuidQueryParam(requestedOpen),
   );
@@ -178,6 +179,8 @@ export function AppointmentsView() {
     "بارگذاری نوبت‌ها ناموفق بود",
     refresh,
   );
+  useWorkspaceReturn("appointment-calendar", me?.account_id, { sortKey }, calendarReturn,
+    calendarMode && !calendar.loading && Boolean(calendar.data));
   useReturnedDrawer({
     sourcePath: "/appointments",
     baseReady: calendarMode ? !calendar.loading && Boolean(calendar.data || calendar.error)

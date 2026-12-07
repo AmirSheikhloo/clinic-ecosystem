@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { tehranTodayYmd } from "../lib/tehran";
+import { tehranTodayYmd, tehranYmdOf } from "../lib/tehran";
 import { expect, test } from "@playwright/test";
 import { bff, loginAs, receptionistCreds } from "./ops-helpers";
 
@@ -347,4 +347,24 @@ test("a seeded commercial package shows its performed unit, installment and exac
   expect(list.body?.items).toEqual(expect.arrayContaining([
     expect.objectContaining({appointment_id:appointment,financial_status_code:"PACKAGE_COVERED"}),
   ]));
+
+  const day=tehranYmdOf(source.scheduled_start_at_utc);
+  await page.goto(`/appointments?view=day&date=${day}`);
+  const opener=page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${appointment}"]`))
+    .getByTestId("appointment-open");
+  await opener.click();
+  const drawer=page.getByTestId("appointment-dialog");
+  async function openPackage(){
+    await drawer.getByRole("link",{name:"بسته دو جلسه‌ای مراقبت"}).click();
+    await expect(ledger).toContainText("بسته دو جلسه‌ای مراقبت");
+  }
+  await openPackage();
+  await page.getByRole("link",{name:"بازگشت به نمای قبلی"}).click();
+  await expect(page).toHaveURL(new RegExp(`view=day&date=${day}`));
+  await expect(drawer).toBeVisible();
+  await openPackage();
+  await page.goBack();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button",{name:"بستن",exact:true}).click();
+  await expect(opener).toBeFocused();
 });

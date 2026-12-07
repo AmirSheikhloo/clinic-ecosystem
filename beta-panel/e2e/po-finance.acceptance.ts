@@ -337,6 +337,9 @@ test("a historical draft uses the reviewed document amount and creates no receip
   expect(recorded.body?.allocations).toEqual([]);
   expect(recorded.body?.historical_evidence).toMatchObject({ agreed_amount_irr: 750_000,
     source_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  await page.getByRole("link",{name:"بازگشت به نمای قبلی"}).click();
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("link",{name:"مشاهدهٔ صورتحساب کامل"})).toHaveAttribute("href",`/finance?invoice=${id}`);
 });
 
 test("the financial menu offers only ledger-backed refund sources", async ({ page }, info) => {
@@ -529,4 +532,22 @@ test("dashboard note and patient navigation reopen the same authorized appointme
   await page.getByTestId("patient-finance-workspace").click();
   await page.getByRole("link",{name:"بازگشت به نمای قبلی"}).click();
   await expect(drawer.getByTestId("appointment-note-list")).toContainText(noteText);
+});
+
+test("an expired return offers the ordinary profile and cannot reopen a stale appointment drawer", async ({page})=>{
+  await loginAs(page,receptionistCreds());
+  const entry=await seededAppointment("OUTCOME-01");
+  await page.goto(entry.list);
+  const row=page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${entry.appointment}"]`));
+  await row.getByTestId("appointment-open").click();
+  const drawer=page.getByTestId("appointment-dialog");
+  await drawer.getByTestId("appointment-patient-link").click();
+  await expect(page.getByRole("link",{name:"بازگشت به نمای قبلی"})).toBeVisible();
+  await page.clock.setFixedTime(new Date(Date.now()+16*60_000));
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+  await page.goForward();
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await expect(page.getByRole("link",{name:"بازگشت به نمای قبلی"})).toHaveCount(0);
 });

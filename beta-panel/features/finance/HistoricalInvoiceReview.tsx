@@ -18,6 +18,7 @@ import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 
 export const HISTORICAL_SOURCE_LABELS: Record<string, string> = {
   SIGNED_QUOTE: "پیشنهاد قیمت امضاشده",
@@ -31,7 +32,8 @@ export type EvidenceReview = {
 
 export function HistoricalInvoiceReview({ appointmentId, patientId }: { appointmentId: string; patientId: string }) {
   const router = useRouter();
-  const { can, status } = useSession();
+  const { can, me, status } = useSession();
+  const returnHref = workspaceReturnHref(me?.account_id);
   const intent = useIdempotencyKey();
   const amountId = useId();
   const [source, setSource] = useState("");
@@ -74,7 +76,9 @@ export function HistoricalInvoiceReview({ appointmentId, patientId }: { appointm
         return;
       }
       intent.reset();
-      router.replace(`/finance?invoice=${result.data.id}`);
+      const invoiceHref = `/finance?invoice=${result.data.id}`;
+      continueWorkspace(me?.account_id, patientId, invoiceHref, result.data.id);
+      router.replace(invoiceHref);
     } catch {
       setError("خواندن سند ناموفق بود. فایل را دوباره انتخاب کنید.");
     } finally {
@@ -85,8 +89,9 @@ export function HistoricalInvoiceReview({ appointmentId, patientId }: { appointm
   return <main className="space-y-4" data-testid="historical-charge-review">
       <PageHeader title="بازسازی صورتحساب نوبت گذشته" description={evidence
         ? `${evidence.patient_name} · ${evidence.service_name} · ${formatJalaliDateTime(evidence.scheduled_at)}`
-        : undefined} actions={<Link href="/finance"
-      className="ds-btn ds-btn-navigation ds-btn-sm">امور مالی</Link>} />
+        : undefined} actions={<Link href={returnHref ?? "/finance"} scroll={false}
+      onClick={()=>startWorkspaceReturn(me?.account_id)}
+      className="ds-btn ds-btn-navigation ds-btn-sm">{returnHref ? "بازگشت به نمای قبلی" : "امور مالی"}</Link>} />
     <QueryBoundary loading={status !== "ready" || quote.loading} error={quote.error} onRetry={quote.reload}>
       {!evidence ? <Alert tone="warn">بازسازی صورتحساب از این مسیر برای نوبت و محدودهٔ دسترسی فعلی در دسترس نیست.</Alert>
         : <form className="ds-card max-w-3xl space-y-4 p-4 sm:p-5" onSubmit={submit}>

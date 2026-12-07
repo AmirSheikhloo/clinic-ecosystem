@@ -14,7 +14,7 @@ import { formatToman } from "@/lib/format/money";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
-import { startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
+import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 
 type Target="COMPLETED"|"CANCELLED"|"NO_SHOW";
 type Effect="FINANCE"|"COURSE"|"SHARE"|"STOCK"|"PACKAGE";
@@ -23,7 +23,7 @@ type Review={
   requested_status:Target;recorded_at_utc:string;
 };
 type Plan={
-  plan_token:string;appointment:{aggregate_version:number};performance:{occurred_at_utc:string};
+  plan_token:string;appointment:{aggregate_version:number;patient_id:string};performance:{occurred_at_utc:string};
   facts:{
     finance:{id:string;invoice_id:string;line_kind:string;obligation:number;allocated:number;corrected_package_payable:number|null}[];
     course:{id:string;course_id:string;session_no:number}[];
@@ -78,7 +78,7 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   }
   return <main className="space-y-5" data-testid="exceptional-correction-page">
     <PageHeader title="اصلاح استثنایی نوبت" description="ثبت نتیجه رسیدگی با بررسی سوابق مالی، انبار و درمان."
-      actions={<Link className="ds-btn ds-btn-navigation" href={returnHref??"/appointments"} onClick={()=>startWorkspaceReturn(me?.account_id)}>
+      actions={<Link className="ds-btn ds-btn-navigation" href={returnHref??"/appointments"} scroll={false} onClick={()=>startWorkspaceReturn(me?.account_id)}>
         {returnHref?"بازگشت به نمای قبلی":"مدیریت نوبت‌ها"}</Link>}/>
     {status==="loading"?<p role="status">در حال بررسی دسترسی…</p>:!allowed?<Alert>مجوز بررسی استثنایی نوبت لازم است.</Alert>:null}
     {allowed&&result?.state==="APPLIED"?<Alert tone="ok">نتیجه بررسی ثبت شد و سوابق اولیه حفظ شدند.</Alert>:null}
@@ -95,7 +95,10 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
       {plan&&!query.error?<><div className="space-y-2" data-testid="exceptional-plan-facts">
         <p className="font-medium">انجام ثبت‌شده در {formatJalaliDateTime(plan.performance.occurred_at_utc)}</p>
         {plan.facts.finance.map(row=><p className="text-sm" key={row.id}>
-          <Link className="underline" href={`/finance?invoice=${row.invoice_id}`}>مشاهده صورتحساب مرتبط</Link>
+          <Link className="underline" href={`/finance?invoice=${row.invoice_id}`} onClick={event=>{
+            if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+            continueWorkspace(me?.account_id,plan.appointment.patient_id,event.currentTarget.href,row.invoice_id);
+          }}>مشاهده صورتحساب مرتبط</Link>
           {" · "}تعهد {formatToman(row.obligation)} تومان · تخصیص {formatToman(row.allocated)} تومان
           {assessment==="ERRONEOUS"&&row.corrected_package_payable!=null?
             <> · تعهد بسته پس از اصلاح {formatToman(row.corrected_package_payable)} تومان</>:null}</p>)}

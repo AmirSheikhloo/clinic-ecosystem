@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Alert } from "@/components/feedback/Alert";
+import { useSession } from "@/components/session/SessionProvider";
 import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
 import { MoneyInput } from "@/components/forms/MoneyInput";
 import { SelectMenu } from "@/components/forms/SelectMenu";
@@ -13,6 +14,7 @@ import { formatJalaliDateTime, formatJalaliFromTehranYmd } from "@/lib/format/ja
 import { formatToman } from "@/lib/format/money";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { rememberWorkspace } from "@/lib/workspace-return";
 
 const PATH = "/api/v1/finance/treatment-packages";
 const optionsBoth = (label: string) => ({value:"",label});
@@ -221,11 +223,17 @@ export function useAppointmentPackageCoverage(appointmentId?:string,refresh=0) {
 }
 
 export function AppointmentPackageCoverage({appointmentId,patientId}:{appointmentId:string;patientId:string}){
+  const {me}=useSession();
   const result=useAppointmentPackageCoverage(appointmentId);
   if(!result.data?.items.length)return null;
   return <section className="space-y-2" aria-label="پوشش بسته درمان">
     {result.data.items.map(item=><p className="text-sm" key={item.id}><Link className="underline"
-      href={`/finance?patient=${patientId}&package=${item.id}`}>{item.title}</Link>{" · "}
+      href={`/finance?patient=${patientId}&package=${item.id}`} onClick={event=>{
+        if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+        const notes=event.currentTarget.closest('[role="dialog"]')?.querySelector('[data-testid="appointment-notes-toggle"]');
+        rememberWorkspace(me?.account_id,event.currentTarget.href,appointmentId,
+          {kind:"appointment",patientId,notes:notes?.getAttribute("aria-expanded")==="true"},event.currentTarget);
+      }}>{item.title}</Link>{" · "}
       {item.unit_ordinal?`جلسه ${item.unit_ordinal} ثبت شده · ${formatToman(item.value_irr??0)} تومان`:"واجد شرایط استفاده هنگام ثبت جلسه"}</p>)}
   </section>;
 }

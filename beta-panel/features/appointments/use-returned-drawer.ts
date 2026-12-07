@@ -19,7 +19,8 @@ export function useReturnedDrawer({
   const { can, me } = useSession();
   const saved = useSyncExternalStore(subscribeWorkspaceReturn,
     () => readWorkspaceDrawer(me?.account_id, sourcePath), () => undefined);
-  const [done, setDone] = useState(false);
+  const [finishedEntry, setFinishedEntry] = useState<string>();
+  const done = saved?.entry === finishedEntry;
   const allowed = !done && saved && me?.account_id === saved.owner && can(P.appointmentsDetails)
     && (saved.drawer.kind !== "finance" || can(P.financeInvoiceView));
   const invoiceId = allowed && saved.drawer.kind === "finance" ? saved.drawer.invoiceId : undefined;
@@ -32,16 +33,17 @@ export function useReturnedDrawer({
 
   useEffect(() => {
     if (!saved || done || !baseReady) return;
-    if (!allowed) { finishWorkspaceDrawerReturn(); return; }
+    if (!allowed) { finishWorkspaceDrawerReturn(saved.entry); return; }
     if (query.loading || query.refreshing || (!query.data && !query.error)) return;
     if (invoiceId && (invoice.loading || invoice.refreshing || (!invoice.data && !invoice.error))) return;
     const frame = requestAnimationFrame(() => {
-      setDone(true);
-      finishWorkspaceDrawerReturn();
+      setFinishedEntry(saved.entry);
+      finishWorkspaceDrawerReturn(saved.entry);
       const data = query.data;
       if (query.error || !data || data.appointment_id !== saved.appointmentId) return;
       const drawer = saved.drawer;
       if (drawer.kind === "appointment") {
+        if (drawer.patientId && drawer.patientId !== data.patient_profile_id) return;
         focusWorkspaceRow(saved.appointmentId, false);
         onAppointment(data.appointment_id, drawer.notes, drawer.scrollTop);
       } else if (data.patient_profile_id === drawer.patientId &&

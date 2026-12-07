@@ -366,7 +366,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
             {error ? <Alert tone="danger" testId="finance-drawer-action-error">{error}</Alert> : null}
             {redeemedPackage && target ? <section className="space-y-2" aria-label="پوشش مالی بسته درمان">
               <Alert tone="info">این جلسه در بستهٔ درمان ثبت شده است. دریافت و بازپرداخت از صورتحساب بسته انجام می‌شود.</Alert>
-              <Link className="ds-btn ds-btn-navigation" href={`/finance?patient=${target.patientId}&package=${redeemedPackage.id}`}>
+              <Link className="ds-btn ds-btn-navigation" href={`/finance?patient=${target.patientId}&package=${redeemedPackage.id}`}
+                onClick={event=>{
+                  if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+                  rememberWorkspace(me?.account_id,event.currentTarget.href,target.appointmentId,
+                    {kind:"finance",patientId:target.patientId},event.currentTarget);
+                }}>
                 مشاهدهٔ دفتر بسته درمان</Link>
             </section> : null}
             {!redeemedPackage && !coverage.loading && linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
@@ -380,7 +385,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                 {quote.data?.state === "HISTORICAL_PRICE_REQUIRED" ? <>
                   <p className="ds-hint">برای این نوبت مبلغ مورد توافق در زمان ارائهٔ خدمت باید از سند معتبر تأیید شود.</p>
                   {quote.data.evidence_review && target ? <Link className="ds-btn ds-btn-navigation ds-btn-sm"
-                    href={`/finance/reconstruct/${target.appointmentId}?patient=${target.patientId}`}>
+                    href={`/finance/reconstruct/${target.appointmentId}?patient=${target.patientId}`}
+                    onClick={event=>{
+                      if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+                      rememberWorkspace(me?.account_id,event.currentTarget.href,target.appointmentId,
+                        {kind:"finance",patientId:target.patientId},event.currentTarget);
+                    }}>
                     بررسی سند و بازسازی صورتحساب
                   </Link> : null}
                 </> : null}

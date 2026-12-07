@@ -142,6 +142,7 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
     args={"tenant":tenant,"appointment":appointment_id}
     command=(await _rows(uow,"""
         SELECT a.id,a.aggregate_version,a.status,a.department_id,a.service_id,a.capacity_pool,a.scheduled_start_at_utc,
+          a.beneficiary_patient_id AS patient_id,
           ARRAY(SELECT ar.resource_id FROM appointment_resource_allocations ar
             JOIN bookable_resources r ON r.tenant_id=ar.tenant_id AND r.id=ar.resource_id
             WHERE ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id AND r.resource_type='PRACTITIONER'

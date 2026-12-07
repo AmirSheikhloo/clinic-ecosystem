@@ -60,6 +60,7 @@ export function MonthView({ range, anchor, groups, dayCounts, todayYmd, onPickDa
                         type="button"
                         className="w-full truncate text-start hover:text-[var(--ds-primary)]"
                         data-testid="month-preview-open"
+                        data-calendar-appointment={item.appointment_id}
                         aria-label={`${formatTehranTime(item.scheduled_start_at_utc)} ${item.patient_first_name} ${item.patient_last_name}، ${appointmentStatusLabel(item.status)}${item.has_operational_notes ? "، یادداشت نوبت دارد" : ""}`}
                         onClick={(ev) => {
                           ev.stopPropagation();
