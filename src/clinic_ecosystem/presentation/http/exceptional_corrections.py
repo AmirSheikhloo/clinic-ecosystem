@@ -33,6 +33,13 @@ REF = Annotated[str, StringConstraints(strip_whitespace=True,min_length=1,max_le
 Reason = Annotated[str, StringConstraints(strip_whitespace=True,min_length=1,max_length=500)]
 
 
+class HistoricalShareEvidence(BaseModel):
+    original_share_ids: list[UUID] = Field(min_length=1, max_length=100)
+    archive_reference: REF
+    document_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    verified_original: Literal[True]
+
+
 class ReviewIn(BaseModel):
     target_status: Target
     assessment: Assessment
@@ -42,6 +49,7 @@ class ReviewIn(BaseModel):
     evidence_reference: REF
     confirm_financial_release: bool = False
     stock_movement_evidence: REF | None = None
+    historical_share_evidence: HistoricalShareEvidence | None = None
     resume_review_id: UUID | None = None
 
 
@@ -211,7 +219,18 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
         WHERE t.tenant_id=:tenant AND t.service_record_id=:service_record ORDER BY t.id
     """,**args)).all()]
     legacy_shares=[dict(row) for row in (await _rows(uow,"""
-        SELECT a.id,a.invoice_line_id,a.amount_irr+coalesce(sum(x.delta_irr),0) AS net
+        SELECT a.id,a.invoice_line_id,a.beneficiary_kind,a.amount_irr+coalesce(sum(x.delta_irr),0) AS net,
+          EXISTS (
+            SELECT 1 FROM staff_practitioner_resources m JOIN appointment_resource_allocations ar
+              ON ar.tenant_id=m.tenant_id AND ar.resource_id=m.bookable_resource_id
+            WHERE m.tenant_id=a.tenant_id AND m.staff_profile_id=a.staff_profile_id AND ar.appointment_id=:appointment
+          ) AS assigned,
+          (SELECT f.id FROM financial_adjustments f
+           WHERE f.tenant_id=a.tenant_id AND f.invoice_line_id=a.invoice_line_id AND f.invoice_id=a.invoice_id
+             AND f.adjustment_kind='CHARGE_CANCELLATION' AND f.patient_delta_irr<0
+           ORDER BY f.occurred_at_utc DESC,f.id DESC LIMIT 1) AS existing_release_id,
+          ARRAY(SELECT y.id FROM revenue_share_adjustments y
+                WHERE y.tenant_id=a.tenant_id AND y.original_share_id=a.id ORDER BY y.id) AS adjustment_ids
         FROM revenue_share_allocations a LEFT JOIN revenue_share_adjustments x ON x.tenant_id=a.tenant_id AND x.original_share_id=a.id
         WHERE a.tenant_id=:tenant AND a.invoice_line_id=ANY(CAST(:lines AS uuid[]))
         GROUP BY a.id,a.invoice_line_id,a.amount_irr ORDER BY a.id
@@ -226,6 +245,12 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
         provider_resource_id=command["providers"][0] if command["providers"] else None,
     )
     fields={"finance":lines,"course":course,"stock":stock,"share":shares,"historical_share":legacy_shares,"clinical":bool(notes) if show_clinical else False}
+    released_lines = {row["id"] for row in _charge_releases({"facts": fields})}
+    for row in legacy_shares:
+        row["evidence_eligible"] = (
+            row["net"] > 0 and row["beneficiary_kind"] in {"DOCTOR", "SPECIALIST"} and row["assigned"]
+            and (row["invoice_line_id"] in released_lines or row["existing_release_id"] is not None)
+        )
 
     await _require_effect_scopes(principal, uow, assessment=assessment, facts=fields,
                                  department_id=record["department_id"], service_id=command["service_id"],
@@ -261,16 +286,53 @@ def _financial_confirmation_required(plan):
     return bool(_charge_releases(plan) or _draft_line_releases(plan) or _package_charge_releases(plan))
 
 
-def _pending(plan, stock_attestation, *, financial_confirmation=False):
+def _pending(plan, stock_attestation, *, financial_confirmation=False, share_evidence=None):
     facts=plan["facts"]
     pending=[]
     if not financial_confirmation and _financial_confirmation_required(plan):
         pending.append("FINANCE")
-    if any(row["net"] for row in facts["historical_share"]):
+    verified = {str(share) for share in share_evidence.original_share_ids} if share_evidence else set()
+    if any(row["net"] and row["id"] not in verified for row in facts["historical_share"]):
         pending.append("SHARE")
     if not stock_attestation and any(row["returned"]!=row["quantity"] for row in facts["stock"]):
         pending.append("STOCK")
     return pending
+
+
+def _validate_historical_evidence(plan, evidence):
+    if evidence is None:
+        return
+    eligible = {row["id"] for row in plan["facts"]["historical_share"] if row["evidence_eligible"]}
+    supplied = {str(share) for share in evidence.original_share_ids}
+    if plan["assessment"] != "ERRONEOUS" or supplied != eligible or len(supplied) != len(evidence.original_share_ids):
+        raise ValidationFailed("Historical source must match the eligible original share records",
+                               code="historical_share_evidence_mismatch")
+
+
+async def _reverse_reviewed_historical_shares(uow, tenant, review, actor, plan, evidence, now):
+    if evidence is None:
+        return
+    for row in plan["facts"]["historical_share"]:
+        if not row["evidence_eligible"]:
+            continue
+        inserted = await _rows(uow, """
+            INSERT INTO revenue_share_adjustments (
+                id,tenant_id,original_share_id,financial_adjustment_id,delta_irr,reason_code,operator_user_id,
+                actor_type,actor_id,department_id,shift_id,correlation_id,occurred_at_utc,created_at_utc
+            )
+            SELECT :id,:tenant,:share, f.id,:delta,'PERFORMANCE_CORRECTION',:actor,
+                'STAFF_USER',:actor,f.department_id,f.shift_id,:review,:now,:now
+            FROM financial_adjustments f
+            WHERE f.tenant_id=:tenant AND f.invoice_line_id=:line
+              AND f.adjustment_kind='CHARGE_CANCELLATION' AND f.patient_delta_irr<0
+              AND (f.correlation_id=:review OR f.id=CAST(:existing AS uuid))
+            ORDER BY (f.correlation_id=:review) DESC,f.occurred_at_utc DESC,f.id DESC LIMIT 1
+            RETURNING id
+        """, id=new_uuid7(), tenant=tenant, share=UUID(row["id"]), delta=-int(row["net"]), actor=actor,
+             review=review, now=now, line=UUID(row["invoice_line_id"]), existing=row["existing_release_id"])
+        if inserted.one_or_none() is None:
+            raise Conflict("A linked financial release is required for the historical share",
+                           code="historical_share_evidence_mismatch")
 
 
 async def _apply_draft_line_releases(uow, tenant, actor, plan, reason, now):
@@ -384,13 +446,17 @@ async def apply_exceptional_review(appointment_id:UUID,body:ReviewIn,principal:P
                                              and row["evidence_reference"]==body.evidence_reference
                                              for row in plan["history"]):
             raise Conflict("Pending review does not match the evidence",code="exceptional_evidence_stale")
-        pending=(_pending(plan,body.stock_movement_evidence,financial_confirmation=body.confirm_financial_release)
+        _validate_historical_evidence(plan, body.historical_share_evidence)
+        pending=(_pending(plan,body.stock_movement_evidence,financial_confirmation=body.confirm_financial_release,
+                          share_evidence=body.historical_share_evidence)
                  if body.assessment=="ERRONEOUS" else [])
         review_id=new_uuid7()
         now=datetime.now(timezone.utc)
         state="AWAITING_EFFECTS" if pending else "APPLIED"
         effects={"facts":plan["facts"],"pending":pending,"stock_movement_evidence":body.stock_movement_evidence,
                  "confirmed_financial_release":body.confirm_financial_release,"providers":plan["appointment"]["providers"]}
+        if body.historical_share_evidence:
+            effects["historical_share_evidence"] = body.historical_share_evidence.model_dump(mode="json")
         await _rows(uow,"""
             INSERT INTO appointment_performance_reviews (
               id,tenant_id,appointment_id,expected_version,source_service_record_id,requested_status,
@@ -404,6 +470,8 @@ async def apply_exceptional_review(appointment_id:UUID,body:ReviewIn,principal:P
         version=body.expected_version
         if state=="APPLIED" and body.assessment=="ERRONEOUS":
             await _apply_charge_releases(uow,tenant,review_id,principal.account.id,plan,body.reason,now)
+            await _reverse_reviewed_historical_shares(uow,tenant,review_id,principal.account.id,plan,
+                                                      body.historical_share_evidence,now)
             await _reverse_recognized_shares(uow,tenant,review_id,principal.account.id,UUID(plan["performance"]["id"]),
                                              body.reason,body.evidence_reference,now)
             for row in plan["facts"]["finance"]:

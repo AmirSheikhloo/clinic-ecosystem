@@ -29,7 +29,7 @@ type Plan={
     course:{id:string;course_id:string;session_no:number}[];
     stock:{id:string;quantity:number;returned:number}[];
     share:{id:string;net:number}[];
-    historical_share:{id:string}[];clinical:boolean;
+    historical_share:{id:string;net:number;evidence_eligible:boolean}[];clinical:boolean;
   };
   pending_effects:Effect[];history:Review[];charge_release_required:boolean;
 };
@@ -37,7 +37,7 @@ type Result={id:string;state:Review["state"];pending_effects:Effect[]};
 const copy:Record<Effect,string>={
   FINANCE:"تعیین تکلیف صورتحساب و تخصیص‌های واقعی",
   COURSE:"بازبینی جلسه و بازگرداندن ظرفیت دوره در صورت ثبت اشتباه",
-  SHARE:"برگشت سهم شناسایی‌شده با اتصال به منبع",
+  SHARE:"مدرک شناسایی سهم تاریخی و پیوند آن به کاهش هزینهٔ همین ردیف لازم است.",
   STOCK:"ثبت برگشت موجودی یا مستندکردن مصرف واقعی",
   PACKAGE:"تعیین تکلیف واحد مصرف‌شده و گردش بسته",
 };
@@ -52,6 +52,9 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   const [evidence,setEvidence]=useState("");
   const [confirmRelease,setConfirmRelease]=useState(false);
   const [stockEvidence,setStockEvidence]=useState("");
+  const [shareArchive,setShareArchive]=useState("");
+  const [shareDocument,setShareDocument]=useState<File|null>(null);
+  const [shareVerified,setShareVerified]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [result,setResult]=useState<Result|null>(null);
@@ -63,18 +66,29 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   const query=useApiQuery<Plan>(allowed&&result?.state!=="APPLIED"?path+buildQuery({assessment,target_status:targetStatus}):null,
     "بارگذاری طرح اصلاح ناموفق بود");
   const plan=query.data;
+  const eligibleShares=plan?.facts.historical_share.filter(share=>share.evidence_eligible)??[];
+  const shareEvidenceStarted=assessment==="ERRONEOUS"&&eligibleShares.length>0&&!!(shareArchive.trim()||shareDocument||shareVerified);
+  const shareEvidenceReady=Boolean(shareArchive.trim()&&shareDocument?.size&&shareVerified);
   const returnHref=workspaceReturnHref(me?.account_id);
   async function submit(){
-    if(busy||!plan||query.loading||query.refreshing||query.error||!reason.trim()||!evidence.trim())return;
+    if(busy||!plan||query.loading||query.refreshing||query.error||!reason.trim()||!evidence.trim()
+        ||(shareEvidenceStarted&&!shareEvidenceReady))return;
     setBusy(true);setError("");
-    const body={target_status:targetStatus,assessment,expected_version:plan.appointment.aggregate_version,plan_token:plan.plan_token,
-      reason:reason.trim(),evidence_reference:evidence.trim(),confirm_financial_release:confirmRelease,stock_movement_evidence:stockEvidence.trim()||null,resume_review_id:resume?.id??null};
     try{
+      const hash=shareEvidenceStarted&&shareDocument?await crypto.subtle.digest("SHA-256",await shareDocument.arrayBuffer()):null;
+      const shareEvidence=hash?{
+        original_share_ids:eligibleShares.map(share=>share.id),archive_reference:shareArchive.trim(),
+        document_sha256:Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join(""),
+        verified_original:true,
+      }:null;
+      const body={target_status:targetStatus,assessment,expected_version:plan.appointment.aggregate_version,plan_token:plan.plan_token,
+        reason:reason.trim(),evidence_reference:evidence.trim(),confirm_financial_release:confirmRelease,
+        stock_movement_evidence:stockEvidence.trim()||null,resume_review_id:resume?.id??null,historical_share_evidence:shareEvidence};
       const response=await apiJson<Result>(path,{method:"POST",body,idempotencyKey:idem.keyFor(body),fallbackMessage:"ثبت اصلاح ناموفق بود"});
       if(response.ok){
         setResult(response.data);idem.reset();query.reload();
       }else setError(response.message);
-    }finally{setBusy(false);}
+    }catch{setError("خواندن مدرک سهم ناموفق بود. فایل را دوباره انتخاب کنید.");}finally{setBusy(false);}
   }
   return <main className="space-y-5" data-testid="exceptional-correction-page">
     <PageHeader title="اصلاح استثنایی نوبت" description="ثبت نتیجه رسیدگی با بررسی سوابق مالی، انبار و درمان."
@@ -126,9 +140,23 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
         <input type="checkbox" checked={confirmRelease} disabled={busy} onChange={event=>setConfirmRelease(event.target.checked)}/>
         تأیید می‌کنم هزینه برای این انجامِ اشتباه ثبت شده و باید آزاد شود. وجه برگشتی جداگانه ثبت می‌شود.
       </label>:null}
+      {assessment==="ERRONEOUS"&&plan.facts.historical_share.some(row=>row.net!==0)?<div className="space-y-3 border-t border-[var(--ds-border)] pt-4">
+        <h2 className="font-medium">بازبینی سند سهم تاریخی</h2>
+        <p className="ds-hint">سند اصلی باید شناسایی سهم همین درمانگر برای همین خدمت را ثابت کند. با ثبت پروندهٔ ناقص، مبلغ‌های دفتر و نتیجهٔ نوبت حفظ می‌شوند.</p>
+        {eligibleShares.length?<><ul className="list-disc ps-5 text-sm">{eligibleShares.map(share=>
+          <li key={share.id}>شناسهٔ سهم <bdi>{share.id}</bdi> · ماندهٔ ثبت‌شده {formatToman(share.net)} تومان</li>)}</ul>
+          <label><span className="ds-field-label">مرجع بایگانی سند سهم</span><input className="ds-input" maxLength={200}
+            value={shareArchive} disabled={busy} onChange={event=>setShareArchive(event.target.value)}/></label>
+          <label><span className="ds-field-label">فایل سند اصلی سهم</span><input className="ds-input" type="file"
+            disabled={busy} onChange={event=>setShareDocument(event.target.files?.[0]??null)}/></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={shareVerified} disabled={busy}
+            onChange={event=>setShareVerified(event.target.checked)}/> شناسه‌ها، خدمت و سهم شناسایی‌شده را با سند اصلی تطبیق دادم.</label>
+        </>:<p className="ds-hint">در دفتر، پیوند معتبری بین سهم تاریخی، درمانگر نوبت و کاهش هزینهٔ ردیف یافت نشد. پرونده را برای پیگیری منبع اصلی باز نگه دارید.</p>}
+      </div>:null}
       {error?<Alert>{error} <Button size="sm" variant="ghost" onClick={query.reload}>تازه‌کردن طرح</Button></Alert>:null}
       <div className="flex flex-wrap gap-2">
-        <Button variant="warning" loading={busy} disabled={busy||query.refreshing||!reason.trim()||!evidence.trim()}
+        <Button variant="warning" loading={busy} disabled={busy||query.refreshing||!reason.trim()||!evidence.trim()
+          ||(shareEvidenceStarted&&!shareEvidenceReady)}
           onClick={()=>void submit()}>{assessment==="ACTUAL"?"ثبت تأیید انجام واقعی":"ثبت نتیجه طرح اصلاح"}</Button>
         {resume?<Button variant="ghost" disabled={busy} onClick={()=>{setResume(null);setEvidence("");}}>بستن ادامه رسیدگی</Button>:null}
       </div></>:null}
