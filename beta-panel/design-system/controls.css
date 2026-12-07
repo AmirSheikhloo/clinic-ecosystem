@@ -312,6 +312,9 @@
     text-align: center;
     vertical-align: middle;
   }
+  .ds-schedule-table .ds-table .ds-schedule-status-cell {
+    padding-inline: .5rem;
+  }
 
   .ds-cell-stack {
     display: inline-flex;

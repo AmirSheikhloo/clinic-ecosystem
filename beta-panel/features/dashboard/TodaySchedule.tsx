@@ -183,7 +183,7 @@ export function TodaySchedule({
           keepEmptyTable
           stale={transitioning}
           refreshing={query.refreshing || transitioning || query.loading}
-          minWidth="56rem"
+          minWidth="60rem"
           className="ds-schedule-table"
           empty={
             initialLoad ? <p className="ds-hint p-6" role="status">در حال دریافت نوبت‌ها…</p> :
@@ -205,7 +205,7 @@ export function TodaySchedule({
               key: "patient",
               header: "نام بیمار",
               className: "ds-cell-center",
-              width: "16%",
+              width: "15%",
               cell: (row) => (
                 <span className="ds-cell-stack">
                   <span className="inline-flex items-center justify-center gap-1.5">
@@ -226,7 +226,7 @@ export function TodaySchedule({
               key: "identity",
               header: "کد ملی و بیمه",
               className: "ds-cell-center",
-              width: "16%",
+              width: "14%",
               cell: (row) => (
                 <span className="ds-cell-stack text-sm">
                   <span className="ltr-isolate tabular-nums" dir="ltr">
@@ -239,7 +239,7 @@ export function TodaySchedule({
             {
               key: "time",
               header: "ساعت",
-              width: "9%",
+              width: "8%",
               className: "ds-cell-center tabular-nums whitespace-nowrap",
               cell: (row) => (
                 <span className="ds-cell-stack" title={formatTehran(row.scheduled_start_at_utc)}>
@@ -256,7 +256,7 @@ export function TodaySchedule({
               key: "service",
               header: "خدمت درمانی",
               className: "ds-cell-center",
-              width: "19%",
+              width: "17%",
               cell: (row) => (
                 <span className="ds-cell-stack">
                   <span>{row.service_name}</span>
@@ -269,8 +269,8 @@ export function TodaySchedule({
             {
               key: "finance",
               header: "وضعیت مالی",
-              className: "ds-cell-center",
-              width: "20%",
+              className: "ds-cell-center ds-schedule-status-cell",
+              width: "24%",
               cell: (row) => (
                 <FinanceStatusPopover
                   appointmentId={row.appointment_id}
@@ -308,11 +308,11 @@ export function TodaySchedule({
             {
               key: "ops",
               header: "عملیات پذیرش",
-              width: "20%",
-              className: "ds-cell-center",
+              width: "22%",
+              className: "ds-cell-center ds-schedule-status-cell",
               cell: (row) => (
                 <span className="ds-cell-stack gap-1">
-                  <span className="inline-flex items-center justify-center gap-1">
+                  <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-1">
                   <OpsStatusMenu
                     appointmentId={row.appointment_id}
                     aggregateVersion={row.aggregate_version}

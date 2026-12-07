@@ -123,6 +123,19 @@ test("the dashboard distinguishes real invoices and records their actual badge d
   await expect(status.locator('[data-finance-tone="paid"]')).toHaveCount(snapshot.statuses.PAID);
   await expect(status.locator('[data-finance-tone="partial"]')).toHaveCount(snapshot.statuses.PARTIAL);
   await expect(status.locator('[data-finance-tone="unpaid"]')).toHaveCount(snapshot.statuses.UNPAID);
+  for (const width of [1280, 1024, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const clipped = await schedule.getByTestId("dashboard-row").evaluateAll(rows => rows.flatMap(row => {
+      const badges = row.querySelectorAll(".ds-finance-status-label, .ds-ops-badge");
+      return Array.from(badges).flatMap(badge => {
+        const cell = badge.closest("td")!.getBoundingClientRect();
+        const bounds = badge.getBoundingClientRect();
+        return bounds.left < cell.left + 2 || bounds.right > cell.right - 2 ? [badge.textContent] : [];
+      });
+    }));
+    expect(clipped, `statuses fit their columns at ${width}px`).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({path: info.outputPath("acceptance-dashboard-finance.png")});
 });
 
