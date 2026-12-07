@@ -947,14 +947,15 @@ async def reverse_share_funding(
         raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
 
     async def action():
-        await _share_funding_invoice(principal, uow, invoice_id, lock=True)
         origins = await _share_funding_origins(principal, uow, params, body.origin_id)
         if not origins:
             raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
         origin = origins[0]
+        # Performance corrections take the appointment before the invoice.
         await uow.session.execute(sql_text("""
             SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE
         """), {**params, "appointment": origin["appointment_id"]})
+        await _share_funding_invoice(principal, uow, invoice_id, lock=True)
         current_rows = await _share_funding_origins(principal, uow, params, body.origin_id)
         if not current_rows:
             raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
