@@ -204,7 +204,9 @@ async def eligible_services(principal: Principal, uow: Uow, package_id: UUID) ->
                  WHERE ra.tenant_id=s.tenant_id AND ra.appointment_id=s.appointment_id AND r.resource_type='PRACTITIONER')
             AS providers
         FROM service_records s JOIN services c ON c.tenant_id=s.tenant_id AND c.id=s.service_id
-        WHERE s.tenant_id=:tenant AND s.patient_id=:patient AND s.department_id IS NOT DISTINCT FROM CAST(:dept AS uuid)
+        JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
+        WHERE s.tenant_id=:tenant AND s.patient_id=:patient AND a.department_id IS NOT DISTINCT FROM CAST(:dept AS uuid)
+          AND (a.department_id IS NULL OR a.department_id=s.department_id)
           AND s.record_kind='PERFORMED' AND s.appointment_id IS NOT NULL AND s.service_id=ANY(:services)
           AND (CAST(:expiry AS date) IS NULL OR (s.occurred_at_utc AT TIME ZONE 'Asia/Tehran')::date<=:expiry)
           AND (CAST(:course AS uuid) IS NULL OR EXISTS (SELECT 1 FROM treatment_course_sessions cs
@@ -363,12 +365,13 @@ async def redeem(principal: Principal, uow: Uow, package_id: UUID, body: RedeemI
     tenant = principal.claims.tenant_id
     await _package(principal,uow,package_id,perm.FINANCE_INVOICE_VIEW)
     record = (await _rows(uow, """
-        SELECT s.id,s.appointment_id,s.patient_id,s.service_id,s.department_id,
+        SELECT s.id,s.appointment_id,s.patient_id,s.service_id,a.department_id,
          ARRAY(SELECT ra.resource_id FROM appointment_resource_allocations ra JOIN bookable_resources r
            ON r.tenant_id=ra.tenant_id AND r.id=ra.resource_id
            WHERE ra.tenant_id=s.tenant_id AND ra.appointment_id=s.appointment_id AND r.resource_type='PRACTITIONER')
            AS providers
-        FROM service_records s WHERE s.tenant_id=:tenant AND s.id=:record AND s.record_kind='PERFORMED'
+        FROM service_records s JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
+        WHERE s.tenant_id=:tenant AND s.id=:record AND s.record_kind='PERFORMED'
     """, tenant=tenant, record=body.service_record_id)).one_or_none()
     if not record or record["appointment_id"] is None:
         raise NotFound("Performed appointment not found", code="package_performance_not_found")

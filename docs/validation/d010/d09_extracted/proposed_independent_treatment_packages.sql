@@ -182,17 +182,19 @@ DECLARE
   package public.treatment_package_agreements%ROWTYPE;
   performed public.service_records%ROWTYPE;
   invoice_status text;
+  booking_department uuid;
 BEGIN
   SELECT * INTO STRICT package FROM public.treatment_package_agreements
     WHERE tenant_id=NEW.tenant_id AND id=NEW.package_id;
   SELECT status INTO STRICT invoice_status FROM public.invoice_documents
     WHERE tenant_id=NEW.tenant_id AND id=package.invoice_id FOR UPDATE;
   SELECT * INTO STRICT performed FROM public.service_records WHERE tenant_id=NEW.tenant_id AND id=NEW.service_record_id;
-  IF performed.appointment_id IS NOT NULL THEN
-    PERFORM id FROM public.appointments WHERE tenant_id=NEW.tenant_id AND id=performed.appointment_id FOR UPDATE;
-  END IF;
+  SELECT department_id INTO booking_department FROM public.appointments
+    WHERE tenant_id=NEW.tenant_id AND id=performed.appointment_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package use requires a performed appointment'; END IF;
   IF invoice_status<>'POSTED' OR performed.record_kind<>'PERFORMED'
-    OR performed.patient_id<>package.patient_id OR performed.department_id IS DISTINCT FROM package.department_id
+    OR performed.patient_id<>package.patient_id OR booking_department IS DISTINCT FROM package.department_id
+    OR (booking_department IS NOT NULL AND performed.department_id IS DISTINCT FROM booking_department)
     OR performed.occurred_at_utc>NEW.recorded_at_utc
     OR (package.expires_on_tehran IS NOT NULL AND
         (performed.occurred_at_utc AT TIME ZONE 'Asia/Tehran')::date>package.expires_on_tehran)
