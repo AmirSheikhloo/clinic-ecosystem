@@ -175,10 +175,10 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
     lines=await _related_financial_lines(uow,args)
     if lock:
         invoices=sorted({row["invoice_id"] for row in lines})
+        await _rows(uow,"SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE",**args)
         await _rows(uow,"""
             SELECT id FROM invoice_documents WHERE tenant_id=:tenant AND id=ANY(CAST(:invoices AS uuid[])) ORDER BY id FOR UPDATE
         """,**args,invoices=invoices)
-        await _rows(uow,"SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE",**args)
         await _rows(uow,"""
             SELECT c.id FROM treatment_courses c WHERE c.tenant_id=:tenant AND EXISTS (
                 SELECT 1 FROM treatment_course_sessions s WHERE s.tenant_id=c.tenant_id AND s.course_id=c.id

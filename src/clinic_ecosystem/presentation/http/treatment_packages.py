@@ -403,6 +403,11 @@ async def redeem(principal: Principal, uow: Uow, package_id: UUID, body: RedeemI
                                  provider_resource_id=resource)
 
     async def action():
+        locked = await _rows(uow, """
+            SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE
+        """, tenant=tenant, appointment=record["appointment_id"])
+        if locked.one_or_none() is None:
+            raise NotFound("Performed appointment not found", code="package_performance_not_found")
         package = await _package(principal,uow,package_id,perm.FINANCE_INVOICE_VIEW,lock=True)
         unit = next((u for u in package["units"] if u["service_record_id"] is None and u["service_id"]==record["service_id"]),None)
         if not unit:

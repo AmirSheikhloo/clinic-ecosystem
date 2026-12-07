@@ -1263,6 +1263,7 @@ async def record_receipt(
     async def _action() -> dict:
         if inv["status"] != "POSTED":
             raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
+        await finance.lock_invoice_postings(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
         lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
         active = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
         for allocation in body.allocations:
@@ -1344,9 +1345,11 @@ async def _lock_refund_scope(uow: Uow, tenant: UUID, invoice: UUID, lines: list[
           WHERE l.tenant_id=:tenant AND l.invoice_id=:invoice AND l.id=ANY(CAST(:lines AS uuid[]))
         ) ORDER BY a.id FOR UPDATE
     """), params)
-    await uow.session.execute(text("""
-        SELECT id FROM invoice_documents WHERE tenant_id=:tenant AND id=:invoice FOR UPDATE
-    """),params)
+    document = (await uow.session.execute(text("""
+        SELECT department_id FROM invoice_documents WHERE tenant_id=:tenant AND id=:invoice FOR UPDATE
+    """),params)).mappings().one_or_none()
+    if document is not None:
+        await SqlFinanceOps(uow.session).current_shift(tenant_id=tenant, department_id=document["department_id"])
     await uow.session.execute(text("""
         SELECT receipt_id FROM ledger_receipt_guards
         WHERE tenant_id=:tenant AND receipt_id=ANY(CAST(:receipts AS uuid[]))
@@ -1778,7 +1781,10 @@ async def _draft_discount_invoice(principal, uow, invoice_id, *, lock=False, che
     if check_view:
         require(granted,perm.FINANCE_INVOICE_VIEW)
     await _require_ops(finance)
-    invoice = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id, lock=lock)
+    tenant = principal.claims.tenant_id
+    if lock:
+        await finance.lock_invoice_postings(tenant_id=tenant, invoice_id=invoice_id)
+    invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=invoice_id)
     if invoice is None:
         raise NotFound("Invoice not found", code="invoice_not_found")
     await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_DISCOUNT,invoice)
@@ -2238,6 +2244,7 @@ async def settle_invoice_line(
 
     async def action() -> dict:
         finance, invoice = await authorized_settlement()
+        await finance.lock_invoice_postings(tenant_id=tenant, invoice_id=body.invoice_id)
         reasons = {"MANAGER_APPROVED","STAFF_COURTESY","PACKAGE_ADJUST","OTHER"} if body.operation == "DISCOUNT" else {
             "SERVICE_NOT_RENDERED","DUPLICATE_PAYMENT","PATIENT_WITHDRAWAL","PATIENT_REQUEST","OTHER"}
         if body.reason_code not in reasons or (body.reason_code == "OTHER" and not body.reason_text.strip()):
@@ -2278,6 +2285,7 @@ async def create_adjustment(
     async def _action() -> dict:
         from sqlalchemy import text
 
+        await finance.lock_invoice_postings(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
         if inv["status"] != "POSTED":
             raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
         if body.patient_delta_irr == 0:

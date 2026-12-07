@@ -711,6 +711,20 @@ class SqlFinanceOps:
             )
         return invoice_id
 
+    async def lock_invoice_postings(self, *, tenant_id: UUID, invoice_id: UUID) -> None:
+        """Use the same appointment → document order as service and allocation transitions."""
+        params = {"tenant": tenant_id, "invoice": invoice_id}
+        await self._session.execute(text("""
+            SELECT a.id FROM appointments a WHERE a.tenant_id=:tenant AND a.id IN (
+              SELECT coalesce(l.appointment_id,s.appointment_id) FROM invoice_lines l
+              LEFT JOIN service_records s ON s.tenant_id=l.tenant_id AND s.id=l.service_record_id
+              WHERE l.tenant_id=:tenant AND l.invoice_id=:invoice AND l.line_status='ACTIVE'
+            ) ORDER BY a.id FOR UPDATE
+        """), params)
+        await self._session.execute(text("""
+            SELECT id FROM invoice_documents WHERE tenant_id=:tenant AND id=:invoice FOR UPDATE
+        """), params)
+
     async def post_invoice(
         self,
         *,
@@ -720,6 +734,7 @@ class SqlFinanceOps:
         now: datetime,
         expected_version: int | None = None,
     ) -> str:
+        await self.lock_invoice_postings(tenant_id=tenant_id, invoice_id=invoice_id)
         number = f"I{str(invoice_id).replace('-', '')[:31]}"
         version_clause = ""
         params: dict[str, Any] = {

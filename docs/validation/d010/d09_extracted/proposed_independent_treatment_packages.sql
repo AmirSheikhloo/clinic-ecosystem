@@ -186,12 +186,12 @@ DECLARE
 BEGIN
   SELECT * INTO STRICT package FROM public.treatment_package_agreements
     WHERE tenant_id=NEW.tenant_id AND id=NEW.package_id;
-  SELECT status INTO STRICT invoice_status FROM public.invoice_documents
-    WHERE tenant_id=NEW.tenant_id AND id=package.invoice_id FOR UPDATE;
   SELECT * INTO STRICT performed FROM public.service_records WHERE tenant_id=NEW.tenant_id AND id=NEW.service_record_id;
   SELECT department_id INTO booking_department FROM public.appointments
     WHERE tenant_id=NEW.tenant_id AND id=performed.appointment_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package use requires a performed appointment'; END IF;
+  SELECT status INTO STRICT invoice_status FROM public.invoice_documents
+    WHERE tenant_id=NEW.tenant_id AND id=package.invoice_id FOR UPDATE;
   IF invoice_status<>'POSTED' OR performed.record_kind<>'PERFORMED'
     OR performed.patient_id<>package.patient_id OR booking_department IS DISTINCT FROM package.department_id
     OR (booking_department IS NOT NULL AND performed.department_id IS DISTINCT FROM booking_department)
