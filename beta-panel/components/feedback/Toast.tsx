@@ -29,6 +29,7 @@ const TONE_CLASS: Record<ToastTone, string> = { ok: "ds-toast-ok", danger: "ds-t
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const [showQueue, setShowQueue] = useState(false);
   const nextId = useRef(1);
   const slot = useDialogToastSlot();
 
@@ -69,9 +70,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const {visible,waiting}=toastWindow(items);
   const region = visible.length > 0 ? (
-    <div className={`ds-toast-region${slot ? " ds-toast-region-in-dialog" : ""}`} data-testid="toast-region">
-      {waiting>0 ? <p className="ds-toast-queued" role="status" data-testid="toast-queued">{waiting} اعلان دیگر در انتظار نمایش</p> : null}
-      {visible.map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
+    <div className={`ds-toast-region${slot ? " ds-toast-region-in-dialog" : ""}`} data-testid="toast-region"
+      data-expanded={showQueue || undefined} role="region" aria-label="اعلان‌ها" tabIndex={showQueue ? 0 : undefined}>
+      {waiting>0 || showQueue ? <button type="button" className="ds-toast-queued" aria-expanded={showQueue}
+        data-testid="toast-queued" onClick={()=>setShowQueue(open=>!open)}>
+        {showQueue ? "نمایش اعلان‌های کمتر" : `نمایش ${waiting} اعلان دیگر`}
+      </button> : null}
+      {(showQueue ? items : visible).map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
     </div>
   ) : null;
   return (
@@ -150,7 +155,7 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, i
       {item.action ? <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" disabled={item.leaving}
         onClick={() => { item.action?.run(); close(); }}>{item.action.label}</button> : null}
       <button type="button" className="ds-toast-close" aria-label="بستن اعلان"
-        onClick={close}>
+        onClick={close} disabled={item.leaving}>
         <Icon name="close" size="sm" />
       </button>
       {clock ? <span className="ds-toast-progress" ref={progress} aria-hidden="true" data-testid="toast-progress" /> : null}

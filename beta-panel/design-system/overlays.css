@@ -221,11 +221,28 @@
   }
   .ds-toast-queued {
     align-self: flex-end;
+    flex: none;
     padding: .25rem .6rem;
     border-radius: .45rem;
     background: var(--ds-surface);
-    color: var(--ds-text-muted);
+    color: var(--ds-text);
+    border: 1px solid var(--ds-border);
     font-size: .75rem;
+    pointer-events: auto;
+  }
+  .ds-toast-queued:focus-visible,
+  .ds-toast-region[data-expanded="true"]:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: -2px;
+  }
+  .ds-toast-region[data-expanded="true"] {
+    max-height: min(48dvh, 20rem);
+    overflow: auto;
+    pointer-events: auto;
+    overscroll-behavior: contain;
+  }
+  .ds-toast-region[data-expanded="true"] > .ds-toast {
+    flex: none;
   }
   .ds-toast-close {
     flex: none;
