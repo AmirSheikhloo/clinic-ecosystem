@@ -483,6 +483,120 @@ def test_discount_election_is_frozen_for_one_beneficiary(ops,clinic,kind,value,d
     assert client.get(invoice,headers=owner).json()["allocations"]==[]
 
 
+def test_shared_allocator_is_exact_and_individually_monotone_in_postgresql(ops):
+    result=ops.admin_query("""
+      WITH inputs AS (
+        SELECT ARRAY[a::bigint,b::bigint,c::bigint] AS targets,a+b+c AS total
+        FROM generate_series(0,6) a,generate_series(0,6) b,generate_series(0,6) c
+      ), pools AS (
+        SELECT targets,total,r,ops_allocate_frozen_pool(r::bigint,targets) AS distribution
+        FROM inputs CROSS JOIN LATERAL generate_series(0,total) r
+      ), compared AS (
+        SELECT *,lag(distribution) OVER (PARTITION BY targets ORDER BY r) AS previous FROM pools
+      )
+      SELECT count(*) AS cases,count(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM unnest(distribution) WITH ORDINALITY AS values(amount,ordinal)
+        WHERE amount>targets[ordinal] OR amount<0 OR (previous IS NOT NULL AND amount<previous[ordinal])
+      ) OR (SELECT sum(x) FROM unnest(distribution) x)<>r
+        OR (r=total AND distribution<>targets)) AS violations,
+        ops_freeze_weighted_pool(100000,ARRAY[1,1,1]::bigint[]) AS residual
+      FROM compared
+    """)[0]
+    assert tuple(result)==(3430,0,[33334,33333,33333])
+
+
+@pytest.mark.parametrize("free", [True,False])
+def test_shared_service_posts_frozen_terms_and_exact_monotone_collections(ops,clinic,free):
+    first_resource,first_staff=clinic
+    seed=ops.seed.base
+    client,owner=ops.client,ops.owner()
+
+    def post(path,body=None,*,expected=200,headers=None):
+        response=client.post(path,json=body,headers={**owner,"Idempotency-Key":str(uuid4()),**(headers or {})})
+        assert response.status_code==expected,response.text
+        return response.json()
+
+    async def resources_for(group):
+        conn=await asyncpg.connect(ops.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            await conn.execute("SET ROLE db_migrator")
+            await conn.executemany("""
+              INSERT INTO bookable_resources(id,tenant_id,resource_type,resource_name,is_active,created_at_utc)
+              VALUES ($1,$2,'PRACTITIONER','Synthetic explicit shared service',true,now())
+            """,[(resource,seed.tenant_a_id) for resource in group])
+        finally:
+            await conn.close()
+
+    weights,values = ([60,40],[3000,4000]) if free else ([5,3,1],[5,3,1])
+    extra=[uuid4() for _ in range(len(weights)-1)]
+    asyncio.run(resources_for(extra))
+    recipients=[first_staff]
+    for resource in extra:
+        staff=post("/api/v1/staff",{"first_name":"Synthetic","last_name":"Shared plan","staff_kind":"DOCTOR"},
+                   expected=201)["staff_profile_id"]
+        post("/api/v1/ops/practitioner-mappings",{"staff_profile_id":staff,"resource_id":str(resource)})
+        recipients.append(staff)
+    for staff,value in zip(recipients,values,strict=True):
+        endpoint=f"{SHARES}/staff/{staff}/rules"
+        old=client.get(endpoint,headers=owner).json()["items"]
+        response=client.put(endpoint,headers=owner,json={"rule_kind":"PERCENT_BPS" if free else "FIXED_IRR",
+            "rule_value":value,"discount_policy":"CLINIC_FUNDED","expected_version":old[0]["version"] if old else 0})
+        assert response.status_code==200,response.text
+    at=datetime.now(timezone.utc)+timedelta(days=30 if free else 31)
+    appointment=post("/api/v1/appointments",{"beneficiary_patient_id":str(seed.patient_a_id),
+        "service_id":str(seed.service_no_req_id),"resource_ids":[str(first_resource),*map(str,extra)],
+        "start_at_utc":at.isoformat(),"end_at_utc":(at+timedelta(minutes=30)).isoformat()})["appointment_id"]
+    gross=10_000_000 if free else 9
+    draft=post(FINANCE+"/invoices/draft",{"patient_id":str(seed.patient_a_id),"lines":[{
+        "line_kind":"SERVICE","description":"Explicit shared service","code":"SHARED-PO","unit_price_irr":gross,
+        "discount_amount":gross if free else 0,"service_id":str(seed.service_no_req_id),"appointment_id":appointment,
+    }]})["id"]
+    invoice=f"{FINANCE}/invoices/{draft}"
+    line=client.get(invoice,headers=owner).json()["lines"][0]["id"]
+    route=invoice+f"/lines/{line}/shared-basis"
+    response=client.get(route,headers=owner)
+    assert response.status_code==200,response.text
+    options={item["staff_profile_id"]:item["rule_id"] for item in response.json()["options"]}
+    payload={"expected_version":1,"reason":"Authorized synthetic shared service",
+             "members":[{"staff_profile_id":staff,"weight":weight,"rule_id":options[staff]}
+                        for staff,weight in zip(recipients,weights,strict=True)]}
+    result=post(route+"-preview",payload)
+    target=[1_800_000,1_600_000] if free else values
+    assert [int(row["contractual_irr"]) for row in result["items"]]==target
+    if free:
+        assert result["clinic_limit_irr"]=="3400000"
+    assert client.post(route,json=payload,headers={**ops.unauthorized(),"Idempotency-Key":str(uuid4())}).status_code==403
+    assert post(route,payload)["invoice_version"]==2
+    post(FINANCE+"/discounts",{"invoice_id":draft,"invoice_line_id":line,"discount_scope":"LINE",
+                              "reason_code":"SYNTHETIC","calculation_kind":"FIXED_IRR","requested_value":1},expected=409)
+    post(invoice+"/post",{"expected_version":2})
+    appt=f"/api/v1/appointments/{appointment}"
+    post(appt+"/complete",headers={"If-Match":str(client.get(appt,headers=owner).json()["aggregate_version"])})
+    current=lambda: [row["cumulative_irr"] for row in ops.admin_query("""
+        SELECT DISTINCT ON (m.ordinal) m.ordinal,e.cumulative_irr FROM revenue_share_realization_events e
+        JOIN revenue_share_performed_terms t ON t.tenant_id=e.tenant_id AND t.id=e.terms_id
+        JOIN invoice_shared_share_members m ON m.tenant_id=t.tenant_id AND m.plan_id=t.shared_plan_id
+          AND m.staff_profile_id=t.staff_profile_id
+        WHERE e.tenant_id=$1 AND e.invoice_line_id=$2 ORDER BY m.ordinal,e.position DESC
+    """,seed.tenant_a_id,UUID(line))]
+    if free:
+        assert current()==target
+        assert client.get(invoice,headers=owner).json()["allocations"]==[]
+        return
+    assert current()==[0,0,0]
+    records=[]
+    for received,want in [(4,[2,1,1]),(1,[2,2,1]),(4,target)]:
+        rec=post(FINANCE+"/receipts",{"invoice_id":draft,"amount_irr":received,"payment_method":"CASH",
+                  "allocations":[{"invoice_line_id":line,"amount_irr":received}]})
+        records.append((rec["id"],received))
+        assert current()==want
+    allocations={a["receipt_id"]:a["id"] for a in client.get(invoice,headers=owner).json()["allocations"]}
+    for receipt,amount in reversed(records):
+        post(FINANCE+"/refunds",{"invoice_id":draft,"invoice_line_id":line,"original_receipt_id":receipt,
+            "original_allocation_id":allocations[receipt],"amount_irr":amount,"refund_method":"CASH","reason_code":"SYNTHETIC"})
+    assert current()==[0,0,0]
+
+
 @pytest.mark.parametrize("with_second", [True,False])
 def test_combined_ceiling_and_separate_clinic_funding(ops,clinic,with_second):
     first_resource,first_staff=clinic

@@ -1682,7 +1682,7 @@ class DiscountIn(BaseModel):
     share_policy: DraftSharePolicyIn | None = None
 
 
-async def _draft_share_options(principal, uow, invoice, line, *, lock=False):
+async def _draft_share_options(principal, uow, invoice, line, *, lock=False, require_all=False):
     if line["line_kind"] != "SERVICE" or not line["appointment_id"] or line["line_status"] != "ACTIVE":
         return []
     params = {"tenant": principal.claims.tenant_id, "appointment": line["appointment_id"],
@@ -1695,7 +1695,9 @@ async def _draft_share_options(principal, uow, invoice, line, *, lock=False):
         SELECT a.department_id,a.service_id,m.bookable_resource_id AS provider_resource_id,
           m.staff_profile_id,concat_ws(' ',p.first_name,p.last_name) AS staff_name,
           r.id AS rule_id,r.version AS rule_version,r.rule_kind,r.rule_value::text AS rule_value,
-          r.discount_policy AS default_policy,prior.selected_policy AS recorded_policy
+          r.discount_policy AS default_policy,prior.selected_policy AS recorded_policy,
+          prior.id AS recorded_policy_id,prior.rule_id AS recorded_rule_id,
+          prior.rule_kind AS recorded_rule_kind,prior.rule_value AS recorded_rule_value
         FROM appointments a
         JOIN appointment_resource_allocations ar ON ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id
         JOIN staff_practitioner_resources m ON m.tenant_id=ar.tenant_id AND m.bookable_resource_id=ar.resource_id
@@ -1705,9 +1707,11 @@ async def _draft_share_options(principal, uow, invoice, line, *, lock=False):
         JOIN LATERAL ops_effective_share_rule(a.tenant_id,m.staff_profile_id,a.service_id,clock_timestamp()) r
           ON r.rule_value>0
         LEFT JOIN LATERAL (
-          SELECT selected_policy FROM invoice_line_share_policies
-          WHERE tenant_id=a.tenant_id AND invoice_line_id=:line AND staff_profile_id=m.staff_profile_id
-          ORDER BY recorded_at_utc DESC,id DESC LIMIT 1
+          SELECT e.id,e.selected_policy,e.rule_id,pinned.rule_kind,pinned.rule_value::text AS rule_value
+          FROM invoice_line_share_policies e
+          JOIN practitioner_share_rule_versions pinned ON pinned.tenant_id=e.tenant_id AND pinned.id=e.rule_id
+          WHERE e.tenant_id=a.tenant_id AND e.invoice_line_id=:line AND e.staff_profile_id=m.staff_profile_id
+          ORDER BY e.recorded_at_utc DESC,e.id DESC LIMIT 1
         ) prior ON true
         WHERE a.tenant_id=:tenant AND a.id=:appointment AND a.status IN ('CONFIRMED','CHECKED_IN')
           AND NOT EXISTS (SELECT 1 FROM service_records sr
@@ -1717,6 +1721,8 @@ async def _draft_share_options(principal, uow, invoice, line, *, lock=False):
     options = [{**row, "department_id": row["department_id"] or invoice["department_id"]} for row in rows]
     for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_DISCOUNT):
         options = filter_rows_by_scope(await load_scopes(principal,uow,permission), options)
+    if require_all and len(options)!=len(rows):
+        raise Forbidden("Shared plan requires scope over every beneficiary")
     return options
 
 
@@ -1747,6 +1753,159 @@ async def draft_discount_share_terms(principal: Principal, uow: Uow, invoice_id:
         raise NotFound("Invoice line not found", code="line_not_found")
     return {"items": await _draft_share_options(principal,uow,invoice,line),
             "invoice_version": invoice["aggregate_version"]}
+
+
+class SharedBasisMemberIn(BaseModel):
+    staff_profile_id: UUID
+    rule_id: UUID
+    weight: int = Field(strict=True, gt=0, le=9_223_372_036_854_775_807)
+
+
+class SharedBasisIn(BaseModel):
+    expected_version: int = Field(ge=1)
+    members: list[SharedBasisMemberIn] = Field(min_length=2,max_length=16)
+    reason: str = Field(min_length=1,max_length=500)
+
+
+async def _shared_basis_context(principal,uow,invoice_id,line_id,*,lock=False):
+    require_object_scope(await load_scopes(principal,uow,perm.PRACTITIONER_SHARE_CONFIGURE))
+    invoice,finance = await _draft_discount_invoice(principal,uow,invoice_id,lock=lock,check_view=True)
+    lines = await finance.list_lines(tenant_id=principal.claims.tenant_id,invoice_id=invoice_id)
+    line = next((item for item in lines if item["id"]==line_id and item["line_status"]=="ACTIVE"
+                 and item["line_kind"]=="SERVICE" and item["appointment_id"]), None)
+    if line is None:
+        raise NotFound("Appointment service line not found",code="line_not_found")
+    return invoice,line
+
+
+@router.get("/invoices/{invoice_id}/lines/{line_id}/shared-basis")
+async def get_shared_basis(principal: Principal,uow: Uow,invoice_id: UUID,line_id: UUID) -> dict:
+    invoice,line = await _shared_basis_context(principal,uow,invoice_id,line_id)
+    params = {"tenant":principal.claims.tenant_id,"line":line_id}
+    frozen = (await uow.session.execute(sql_text("""
+      SELECT p.id,p.gross_irr::text,p.payable_irr::text,p.clinic_limit_irr::text,p.recorded_at_utc,p.reason,
+        m.staff_profile_id,m.weight::text,m.gross_basis_irr::text,m.payable_basis_irr::text,m.contractual_irr::text,
+        concat_ws(' ',person.first_name,person.last_name) AS staff_name
+      FROM invoice_shared_share_plans p
+      JOIN invoice_shared_share_members m ON m.tenant_id=p.tenant_id AND m.plan_id=p.id
+      JOIN staff_profiles sp ON sp.tenant_id=m.tenant_id AND sp.id=m.staff_profile_id
+      JOIN tenant_persons person ON person.tenant_id=sp.tenant_id AND person.id=sp.person_id
+      WHERE p.tenant_id=:tenant AND p.invoice_line_id=:line ORDER BY m.ordinal
+    """), params)).mappings().all()
+    options = await _draft_share_options(principal,uow,invoice,line) if not frozen and invoice["status"]=="DRAFT" else []
+    return {"items":[dict(row) for row in frozen],"options":options,"invoice_version":invoice["aggregate_version"]}
+
+
+async def _calculate_shared_basis(principal,uow,invoice,line,body,*,lock=False):
+    if invoice["status"]!="DRAFT":
+        raise Conflict("Shared terms require a draft invoice",code="invoice_not_draft")
+    if invoice["aggregate_version"]!=body.expected_version:
+        raise Conflict("Invoice version changed",code="version_conflict")
+    if not body.reason.strip():
+        raise ValidationFailed("Shared allocation requires a reason",code="shared_basis_reason_required")
+    options = await _draft_share_options(principal,uow,invoice,line,lock=lock,require_all=True)
+    by_staff = {row["staff_profile_id"]:row for row in options}
+    staff_ids = [member.staff_profile_id for member in body.members]
+    if len(staff_ids)!=len(set(staff_ids)) or set(staff_ids)!=set(by_staff):
+        raise Conflict("Select the complete eligible beneficiary set",code="shared_basis_beneficiaries_changed")
+    gross,payable = line["gross_service_amount"],line["patient_payable_amount"]
+    if gross<=0 or payable!=gross-line["discount_amount"]:
+        raise ValidationFailed("Shared basis requires a supported positive service charge",code="shared_basis_invalid")
+    weights = [member.weight for member in body.members]
+    shares = (await uow.session.execute(sql_text("""
+        SELECT frozen,ops_allocate_frozen_pool(:payable,frozen) AS funded
+        FROM (SELECT ops_freeze_weighted_pool(:gross,CAST(:weights AS bigint[])) AS frozen) totals
+    """), {"payable":payable,"gross":gross,"weights":weights})).mappings().one()
+    rows=[]
+    for ordinal,(member,gross_basis,net_basis) in enumerate(zip(body.members,shares["frozen"],shares["funded"],strict=True),1):
+        option=by_staff[member.staff_profile_id]
+        explicit=option["recorded_policy"] not in {None,"INHERIT"}
+        rule=option["recorded_rule_id"] if explicit else option["rule_id"]
+        kind=option["recorded_rule_kind"] if explicit else option["rule_kind"]
+        value=int(option["recorded_rule_value"] if explicit else option["rule_value"])
+        policy=option["recorded_policy"] if explicit else option["default_policy"]
+        if rule!=member.rule_id:
+            raise Conflict("Practitioner rule changed",code="shared_basis_beneficiaries_changed")
+        eligible=gross_basis if policy=="CLINIC_FUNDED" else net_basis
+        if kind=="FIXED_IRR" and value>gross_basis:
+            raise ValidationFailed("Fixed share exceeds the frozen gross basis",code="shared_basis_ceiling")
+        denominator=gross_basis if kind=="FIXED_IRR" else 10_000
+        contract=(2*value*eligible+denominator)//(2*denominator) if denominator else 0
+        rows.append({"ordinal":ordinal,"staff_profile_id":member.staff_profile_id,"resource_id":option["provider_resource_id"],
+                     "staff_name":option["staff_name"],"rule_id":rule,"policy_id":option["recorded_policy_id"] if explicit else None,
+                     "weight":member.weight,"gross_basis_irr":gross_basis,"payable_basis_irr":net_basis,"contractual_irr":contract})
+    combined=sum(row["contractual_irr"] for row in rows)
+    if combined>gross or (payable>0 and combined>payable):
+        raise ValidationFailed("Combined shares exceed the permitted ceiling",code="shared_basis_ceiling")
+    return rows,combined if payable==0 else 0
+
+
+def _shared_basis_response(rows,clinic_limit):
+    money=("weight","gross_basis_irr","payable_basis_irr","contractual_irr")
+    return {"items":[{**row,**{key:str(row[key]) for key in money}} for row in rows],"clinic_limit_irr":str(clinic_limit)}
+
+
+@router.post("/invoices/{invoice_id}/lines/{line_id}/shared-basis-preview")
+async def preview_shared_basis(principal: Principal,uow: Uow,invoice_id: UUID,line_id: UUID,body: SharedBasisIn) -> dict:
+    invoice,line = await _shared_basis_context(principal,uow,invoice_id,line_id)
+    rows,limit = await _calculate_shared_basis(principal,uow,invoice,line,body)
+    return _shared_basis_response(rows,limit)
+
+
+@router.post("/invoices/{invoice_id}/lines/{line_id}/shared-basis")
+async def freeze_shared_basis(
+    principal: Principal,uow: Uow,invoice_id: UUID,line_id: UUID,body: SharedBasisIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key=validate_key(idempotency_key)
+    tenant=principal.claims.tenant_id
+    await _shared_basis_context(principal,uow,invoice_id,line_id)
+
+    async def action():
+        invoice,line=await _shared_basis_context(principal,uow,invoice_id,line_id,lock=True)
+        if await uow.session.scalar(sql_text("""
+            SELECT 1 FROM invoice_shared_share_plans WHERE tenant_id=:tenant AND invoice_line_id=:line
+        """),{"tenant":tenant,"line":line_id}):
+            raise Conflict("Share plan is already frozen",code="shared_basis_already_frozen")
+        rows,limit=await _calculate_shared_basis(principal,uow,invoice,line,body,lock=True)
+        plan=new_uuid7()
+        resources = (await uow.session.scalars(sql_text("""
+            SELECT a.resource_id FROM appointment_resource_allocations a
+            JOIN bookable_resources r ON r.tenant_id=a.tenant_id AND r.id=a.resource_id
+            WHERE a.tenant_id=:tenant AND a.appointment_id=:appointment AND r.resource_type='PRACTITIONER'
+            ORDER BY a.resource_id
+        """),{"tenant":tenant,"appointment":line["appointment_id"]})).all()
+        params={"id":plan,"tenant":tenant,"line":line_id,"gross":line["gross_service_amount"],
+                "payable":line["patient_payable_amount"],"clinic_limit":limit,"reason":body.reason.strip(),
+                "actor":principal.account.id,"member_count":len(rows),"resources":list(resources)}
+        await uow.session.execute(sql_text("""
+            INSERT INTO invoice_shared_share_plans
+              (id,tenant_id,invoice_line_id,gross_irr,payable_irr,clinic_limit_irr,reason,actor_id,recorded_at_utc,
+               member_count,provider_resources)
+            VALUES (:id,:tenant,:line,:gross,:payable,:clinic_limit,:reason,:actor,clock_timestamp(),
+                    :member_count,CAST(:resources AS uuid[]))
+        """),params)
+        await uow.session.execute(sql_text("""
+            INSERT INTO invoice_shared_share_members
+              (tenant_id,plan_id,ordinal,staff_profile_id,resource_id,rule_id,policy_override_id,
+               weight,gross_basis_irr,payable_basis_irr,contractual_irr)
+            VALUES (:tenant,:plan,:ordinal,:staff_profile_id,:resource_id,:rule_id,:policy_id,:weight,
+                    :gross_basis_irr,:payable_basis_irr,:contractual_irr)
+        """),[{**row,"tenant":tenant,"plan":plan} for row in rows])
+        await uow.session.execute(sql_text("""
+            UPDATE invoice_documents SET aggregate_version=aggregate_version+1,updated_at_utc=clock_timestamp()
+            WHERE tenant_id=:tenant AND id=:invoice
+        """),{"tenant":tenant,"invoice":invoice_id})
+        await SqlAuditStore(uow.session).append(tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="finance.shared_share_basis_frozen",target_type="invoice",target_id=invoice_id,
+            details={"plan_id":str(plan),"line_id":str(line_id),"members":len(rows),"reason":params["reason"]})
+        # Idempotency stores a JSON-compatible result rather than UUID-bearing previews.
+        return {"id":str(plan),"invoice_version":invoice["aggregate_version"]+1,"clinic_limit_irr":str(limit)}
+
+    result,replayed=await run_idempotent(uow,tenant_id=tenant,principal_id=principal.claims.principal_id,
+        scope="finance.share_basis.freeze",key=key,request_payload={"invoice_id":str(invoice_id),"line_id":str(line_id),
+        **body.model_dump(mode="json")},action=action)
+    return {**result,"replayed":replayed}
 
 
 class AdjustmentIn(BaseModel):
@@ -1817,6 +1976,13 @@ async def apply_discount(
             raise ValidationFailed("Share policy requires a service line", code="share_policy_line_required")
         if election and election.expected_invoice_version != inv["aggregate_version"]:
             raise Conflict("Invoice version changed", code="version_conflict")
+        if await uow.session.scalar(sql_text("""
+            SELECT 1 FROM invoice_shared_share_plans p
+            JOIN invoice_lines l ON l.tenant_id=p.tenant_id AND l.id=p.invoice_line_id
+            WHERE l.tenant_id=:tenant AND l.invoice_id=:invoice
+              AND (CAST(:line AS uuid) IS NULL OR l.id=:line)
+        """),{"tenant":principal.claims.tenant_id,"invoice":body.invoice_id,"line":body.invoice_line_id}):
+            raise Conflict("Use the frozen totals on this shared service",code="shared_basis_already_frozen")
 
         selected = None
         reference = (election.authorization_reference or "").strip() if election else ""

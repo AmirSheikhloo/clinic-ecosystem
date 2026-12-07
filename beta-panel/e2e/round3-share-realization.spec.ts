@@ -193,3 +193,70 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await expect(page.getByTestId("finance-receipt-history")).toContainText("تخصیص پرداخت ثبت نشده است.");
   await page.screenshot({path:test.info().outputPath("clinic-funded-reversal.png")});
 });
+
+test("freezes a shared funded service with explicit beneficiary bases", async ({page},info) => {
+  await loginAs(page,credsFromEnv("OWNER"));
+  const finance="/api/v1/finance";
+  const tag=Date.now().toString().slice(-6);
+  const names=[`سهم اول ${tag}`,`سهم دوم ${tag}`];
+  const call=async(method:string,path:string,body?:unknown,code=200,headers:Record<string,string>={})=>{
+    const result=await bff(page,method,path,{body,headers:{"Idempotency-Key":crypto.randomUUID(),...headers}});
+    expect(result.status,JSON.stringify(result.body)).toBe(code);
+    return result.body;
+  };
+  const resources=[];
+  for(const [index,name] of names.entries()){
+    const resource=await call("POST","/api/v1/catalog/admin/resources",{
+      resource_type:"PRACTITIONER",resource_name:name,
+    },201);
+    const staff=await call("POST","/api/v1/staff",{
+      first_name:name.slice(0,-7),last_name:tag,staff_kind:"DOCTOR",
+    },201);
+    await call("POST","/api/v1/ops/practitioner-mappings",{
+      staff_profile_id:staff?.staff_profile_id,resource_id:resource?.resource_id,
+    });
+    await call("PUT",`${finance}/practitioner-shares/staff/${staff?.staff_profile_id}/rules`,{
+      rule_kind:"PERCENT_BPS",rule_value:index===0?3000:4000,discount_policy:"CLINIC_FUNDED",expected_version:0,
+    });
+    resources.push(resource?.resource_id);
+  }
+  const patient=await call("POST","/api/v1/patients",{
+    first_name:"بیمار مصنوعی",last_name:tag,identity_type:"EXCEPTION",
+  },201);
+  const catalog=await call("GET","/api/v1/catalog/services");
+  const services=(Array.isArray(catalog)?catalog:catalog?.items) as {id:string;service_name:string}[];
+  const service=services.find(item=>item.service_name==="No Requirement Service");
+  expect(service).toBeTruthy();
+  const day=new Date(`${tehranTodayYmd()}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate()+13);
+  const ymd=day.toISOString().slice(0,10);
+  const booking=await call("POST","/api/v1/appointments",{
+    beneficiary_patient_id:patient?.patient_profile_id,service_id:service?.id,resource_ids:resources,
+    start_at_utc:`${ymd}T21:30:00+03:30`,end_at_utc:`${ymd}T22:00:00+03:30`,
+  });
+  const draft=await call("POST",finance+"/invoices/draft",{patient_id:patient?.patient_profile_id,
+    lines:[{appointment_id:booking?.appointment_id,service_id:service?.id,line_kind:"SERVICE",
+      description:"خدمت مشترک آزمایشی",code:"E2E-SHARED",unit_price_irr:10_000_000,discount_amount:10_000_000}],
+  });
+  await page.goto(`/finance?invoice=${draft?.id}`);
+  const basis=page.getByTestId("shared-share-basis");
+  await basis.getByText("مبنای سهم خدمت مشترک").click();
+  await basis.getByLabel(`${names[0]} · وزن مبنا`).fill("60");
+  await basis.getByLabel(`${names[1]} · وزن مبنا`).fill("40");
+  await basis.getByLabel("دلیل تعیین سهم مشترک").fill("توافق مستند آزمایشی");
+  await basis.getByRole("button",{name:"پیش‌نمایش سهم مشترک"}).click();
+  const preview=basis.getByTestId("shared-basis-distribution");
+  await expect(preview.getByRole("listitem").filter({hasText:names[0]})).toContainText("180,000 تومان");
+  await expect(preview.getByRole("listitem").filter({hasText:names[1]})).toContainText("160,000 تومان");
+  await page.screenshot({path:info.outputPath("shared-share-frozen-weights.png")});
+  const saved=page.waitForResponse(response=>response.url().endsWith("/shared-basis")&&response.request().method()==="POST");
+  await basis.getByRole("button",{name:"تثبیت مبنای سهم"}).click();
+  expect((await saved).ok()).toBe(true);
+  await call("POST",`${finance}/invoices/${draft?.id}/post`,{expected_version:2});
+  const appointment=`/api/v1/appointments/${booking?.appointment_id}`;
+  const actual=await call("GET",appointment);
+  await call("POST",appointment+"/complete",null,200,{"If-Match":String(actual?.aggregate_version)});
+  await page.reload();
+  await expect(page.getByTestId("invoice-share-funding").getByRole("listitem")).toHaveCount(2);
+  await page.screenshot({path:info.outputPath("shared-share-funded-obligations.png")});
+});

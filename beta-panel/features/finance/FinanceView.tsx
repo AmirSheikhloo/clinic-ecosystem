@@ -2,6 +2,7 @@
 
 import { InvoiceNotes } from "./InvoiceNotes";
 import { InvoiceShareFunding } from "./InvoiceShareFunding";
+import { SharedShareBasis } from "./SharedShareBasis";
 
 import { CashierShifts } from "./CashierShifts";
 
@@ -100,6 +101,7 @@ type InvoiceDetail = {
     id: string;
     line_status: string;
     description: string;
+    appointment_id?: string | null;
     gross_service_amount?: number;
     discount_amount?: number;
     patient_payable_amount: number;
@@ -652,6 +654,9 @@ export function FinanceView() {
               </div>
             ) : null)}
           </dl>
+          {can(P.practitionerShareConfigure)&&can(P.financeDiscount) ? <SharedShareBasis key={detail.data.id}
+            invoiceId={detail.data.id} lines={detail.data.lines.filter(line=>line.line_status==="ACTIVE"&&line.appointment_id)}
+            onSaved={()=>setRefresh(value=>value+1)}/> : null}
           {can(P.financeAdjustment) && detail.data.status === "POSTED" && detail.data.lines.some(line=>
             line.line_status==="ACTIVE" && (line.gross_service_amount??0)>0 && line.patient_payable_amount===0)
             ? <InvoiceShareFunding key={detail.data.id} invoiceId={detail.data.id} /> : null}
