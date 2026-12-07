@@ -899,13 +899,16 @@ def test_exceptional_review_resumes_and_reconciles_charge_course_and_share(ops, 
 
 @pytest.mark.parametrize("has_other_line", [False, True])
 def test_exceptional_review_releases_only_erroneous_draft_lines(ops, clinic, has_other_line):
+    from clinic_ecosystem.domain.access import permissions as perm
+    from tests.integration.beta02_seed import TARGET_PASSWORD
+
     resource, _ = clinic
     owner, client, seed = ops.owner(), ops.client, ops.seed.base
     patient, service = str(seed.patient_a_id), str(seed.service_no_req_id)
     start = datetime.now(timezone.utc) + timedelta(days=45)
 
-    def post(path, body=None, *, version=None, expected=200):
-        headers = {**owner, "Idempotency-Key": str(uuid4())}
+    def post(path, body=None, *, version=None, expected=200, account=None, key=None):
+        headers = {**(account or owner), "Idempotency-Key": key or str(uuid4())}
         if version is not None:
             headers["If-Match"] = str(version)
         response = client.post(path, headers=headers, json=body)
@@ -938,9 +941,41 @@ def test_exceptional_review_releases_only_erroneous_draft_lines(ops, clinic, has
     assert pending["state"] == "AWAITING_EFFECTS"
     assert client.get(invoice, headers=owner).json()["lines"][0]["line_status"] == "ACTIVE"
     plan = client.get(review, params=query, headers=owner).json()
-    result = post(review, {**request, "plan_token": plan["plan_token"], "resume_review_id": pending["id"],
-                           "confirm_financial_release": True})
+    scoped = owner
+    if has_other_line:
+        permissions = [perm.APPOINTMENTS_VIEW_DETAILS,perm.APPOINTMENTS_CORRECT_STATUS,
+                       perm.FINANCE_INVOICE_VIEW,perm.FINANCE_ADJUSTMENT]
+        custom = post("/api/v1/access/roles", {"role_code":"H05_REVIEW_TEST",
+            "role_name":"مسئول آزمایشی رسیدگی", "permissions":permissions}, expected=201)
+        scope_url = f"/api/v1/access/roles/{custom['role_id']}/permission-scopes"
+
+        def change_scope(permission, scopes):
+            entries = client.get(scope_url,headers=owner).json()["permissions"]
+            revision = next(row["revision"] for row in entries if row["code"]==permission)
+            changed = client.put(scope_url+"/"+permission,headers=owner,json={
+                "expected_revision":revision,"scopes":scopes,
+            })
+            assert changed.status_code==200,changed.text
+
+        for permission in permissions:
+            change_scope(permission,[{"scope_mode":"ALL"}])
+        assert client.put(f"/api/v1/access/accounts/{ops.seed.target_account_id}/roles",headers=owner,
+                          json={"role_ids":[custom["role_id"]]}).status_code==200
+        scoped = ops.login(ops.seed.target_login,TARGET_PASSWORD)
+        authorized_plan = client.get(review, params=query, headers=scoped)
+        assert authorized_plan.status_code==200,authorized_plan.text
+        plan = authorized_plan.json()
+    full = {**request, "plan_token": plan["plan_token"], "resume_review_id": pending["id"],
+            "confirm_financial_release": True}
+    key = str(uuid4())
+    result = post(review, full, account=scoped, key=key)
     assert result["state"] == "APPLIED"
+    if has_other_line:
+        assert post(review, full, account=scoped, key=key)["replayed"]
+        change_scope(perm.FINANCE_ADJUSTMENT,[])
+        post(review, full, account=scoped, key=key, expected=403)
+        change_scope(perm.FINANCE_ADJUSTMENT,[{"scope_mode":"ALL"}])
+        assert post(review, full, account=scoped, key=key)["id"] == result["id"]
     after = client.get(invoice, headers=owner).json()
     assert after["status"] == ("DRAFT" if has_other_line else "VOIDED")
     assert after["aggregate_version"] == before["aggregate_version"] + 1

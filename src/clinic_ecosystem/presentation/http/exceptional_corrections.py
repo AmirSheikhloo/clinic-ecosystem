@@ -107,6 +107,36 @@ async def _related_financial_lines(uow, params):
     """,**params)).all()]
 
 
+def _scope_id(value):
+    return UUID(str(value)) if value is not None else None
+
+
+async def _require_effect_scopes(principal, uow, *, assessment, facts, department_id, service_id, providers):
+    effects = {
+        "finance": (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_ADJUSTMENT),
+        "course": (perm.COURSES_VIEW, perm.COURSES_MANAGE),
+        "stock": (perm.INVENTORY_VIEW, perm.INVENTORY_ADJUST),
+        "share": (perm.PRACTITIONER_SHARE_REPORT, perm.FINANCE_ADJUSTMENT),
+        "historical_share": (perm.PRACTITIONER_SHARE_REPORT, perm.FINANCE_ADJUSTMENT),
+    }
+    service = _scope_id(service_id)
+    for component, permissions in effects.items():
+        if not facts[component]:
+            continue
+        for permission in permissions if assessment == "ERRONEOUS" else permissions[:1]:
+            allowed = await load_scopes(principal, uow, permission)
+            departments = {row["department_id"] for row in facts["finance"]} if component == "finance" else {department_id}
+            for department in departments:
+                for provider in providers or [None]:
+                    require_object_scope(allowed, department_id=_scope_id(department), service_id=service,
+                                         provider_resource_id=_scope_id(provider))
+            if component == "finance":
+                for row in facts["finance"]:
+                    for package_service in row.get("package_services") or []:
+                        require_object_scope(allowed, department_id=_scope_id(row["department_id"]),
+                                             service_id=_scope_id(package_service))
+
+
 async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
     tenant=principal.claims.tenant_id
     args={"tenant":tenant,"appointment":appointment_id}
@@ -196,28 +226,9 @@ async def _plan(principal,uow,appointment_id,target,assessment,*,lock=False):
     )
     fields={"finance":lines,"course":course,"stock":stock,"share":shares,"historical_share":legacy_shares,"clinical":bool(notes) if show_clinical else False}
 
-    effective_dept=record["department_id"]
-    service=command["service_id"]
-    scopes={
-      "finance":(perm.FINANCE_INVOICE_VIEW,perm.FINANCE_ADJUSTMENT),
-      "course":(perm.COURSES_VIEW,perm.COURSES_MANAGE),
-      "stock":(perm.INVENTORY_VIEW,perm.INVENTORY_ADJUST),
-      "share":(perm.PRACTITIONER_SHARE_REPORT,perm.FINANCE_ADJUSTMENT),
-      "historical_share":(perm.PRACTITIONER_SHARE_REPORT,perm.FINANCE_ADJUSTMENT),
-    }
-    for component,names in scopes.items():
-        if not fields[component]:
-            continue
-        for permission in names if assessment=="ERRONEOUS" else names[:1]:
-            allowed=await load_scopes(principal,uow,permission)
-            departments={row["department_id"] for row in lines} if component=="finance" else {effective_dept}
-            for department in departments:
-                for provider in command["providers"] or [None]:
-                    require_object_scope(allowed,department_id=department,service_id=service,provider_resource_id=provider)
-            if component=="finance":
-                for row in lines:
-                    for package_service in row["package_services"] or []:
-                        require_object_scope(allowed,department_id=row["department_id"],service_id=package_service)
+    await _require_effect_scopes(principal, uow, assessment=assessment, facts=fields,
+                                 department_id=record["department_id"], service_id=command["service_id"],
+                                 providers=command["providers"])
     stored=[dict(row) for row in (await _rows(uow,"""
         SELECT id,requested_status,assessment,state,evidence_reference,recorded_at_utc
         FROM appointment_performance_reviews WHERE tenant_id=:tenant AND source_service_record_id=:service_record
@@ -378,7 +389,7 @@ async def apply_exceptional_review(appointment_id:UUID,body:ReviewIn,principal:P
         now=datetime.now(timezone.utc)
         state="AWAITING_EFFECTS" if pending else "APPLIED"
         effects={"facts":plan["facts"],"pending":pending,"stock_movement_evidence":body.stock_movement_evidence,
-                 "confirmed_financial_release":body.confirm_financial_release}
+                 "confirmed_financial_release":body.confirm_financial_release,"providers":plan["appointment"]["providers"]}
         await _rows(uow,"""
             INSERT INTO appointment_performance_reviews (
               id,tenant_id,appointment_id,expected_version,source_service_record_id,requested_status,
@@ -414,7 +425,28 @@ async def apply_exceptional_review(appointment_id:UUID,body:ReviewIn,principal:P
             details={"review_id":str(review_id),"state":state,"assessment":body.assessment,"pending_effects":pending})
         return {"id":str(review_id),"state":state,"pending_effects":pending,"aggregate_version":version}
 
+    async def authorize_replay(result):
+        review = (await _rows(uow, """
+            SELECT r.assessment,r.effects,s.department_id,s.service_id,
+              ARRAY(SELECT ar.resource_id FROM appointment_resource_allocations ar
+                    JOIN bookable_resources b ON b.tenant_id=ar.tenant_id AND b.id=ar.resource_id
+                    WHERE ar.tenant_id=r.tenant_id AND ar.appointment_id=r.appointment_id
+                      AND b.resource_type='PRACTITIONER' ORDER BY ar.resource_id) AS historical_providers
+            FROM appointment_performance_reviews r JOIN service_records s
+              ON s.tenant_id=r.tenant_id AND s.id=r.source_service_record_id
+            WHERE r.tenant_id=:tenant AND r.id=:review AND r.appointment_id=:appointment
+              AND r.recorded_by_user_id=:actor
+        """, tenant=tenant, review=UUID(result["id"]), appointment=appointment_id,
+             actor=principal.account.id)).one_or_none()
+        if not review:
+            raise NotFound("Review not found", code="exceptional_review_source_changed")
+        await _require_effect_scopes(
+            principal, uow, assessment=review["assessment"], facts=review["effects"]["facts"],
+            department_id=review["department_id"], service_id=review["service_id"],
+            providers=review["effects"].get("providers", review["historical_providers"]),
+        )
+
     result,replayed=await run_idempotent(uow,tenant_id=tenant,principal_id=principal.claims.principal_id,
         scope=f"appointment.exceptional_review:{appointment_id}",key=key,
-        request_payload=body.model_dump(mode="json"),action=action)
+        request_payload=body.model_dump(mode="json"),action=action,authorize_replay=authorize_replay)
     return {**result,"replayed":replayed}
