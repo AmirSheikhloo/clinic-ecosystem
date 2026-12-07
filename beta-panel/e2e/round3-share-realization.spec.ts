@@ -272,7 +272,10 @@ test("purchases a package before booking, redeems a performed unit, and records 
     expect(result.status,JSON.stringify(result.body)).toBe(code);
     return result.body;
   };
-  await call("POST",finance+"/shifts",{label:"صندوق آزمایشی بسته درمان",opening_cash_irr:0});
+  const shifts=await call("GET",finance+"/shifts");
+  const active=(shifts?.items as {id:string;department_id:string|null;closed_at_utc:string|null}[])
+    .find(item=>!item.department_id&&!item.closed_at_utc);
+  const opened=active?null:await call("POST",finance+"/shifts",{label:"صندوق آزمایشی بسته درمان",opening_cash_irr:0});
   const resource=await call("POST","/api/v1/catalog/admin/resources",{
     resource_type:"PRACTITIONER",resource_name:`درمانگر بسته ${marker}`,
   },201);
@@ -336,4 +339,5 @@ test("purchases a package before booking, redeems a performed unit, and records 
   await expect(ledger.getByText("نیازمند بازپرداخت").locator("..")).toContainText("3,500,000");
   await expect(ledger.getByText("بازپرداخت ثبت‌شده").locator("..")).toContainText("100,000");
   await ledger.screenshot({path:test.info().outputPath("package-cancellation-partial-refund.png")});
+  if(opened)await call("POST",`${finance}/shifts/${opened.id}/close`,{counted_cash_irr:39_000_000});
 });

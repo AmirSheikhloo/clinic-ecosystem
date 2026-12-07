@@ -63,6 +63,7 @@ export function financialStatusFa(code: string | null | undefined): string {
     PARTIAL: "پرداخت ناقص",
     ZERO_PAYABLE: "بدون هزینه",
     NO_PAYMENT: "بدون پرداخت",
+    PACKAGE_COVERED: "ثبت در بسته درمان",
     INVOICE_REQUIRED: "مبلغ توافق‌شده · آماده صدور",
     FULL_REFUND: "بازپرداخت کامل",
     PARTIAL_REFUND: "بازپرداخت جزئی",

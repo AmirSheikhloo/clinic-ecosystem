@@ -2,7 +2,9 @@
 
 **Status:** H0.5 owner policies adopted for isolated preview contract work; implementation evidence is recorded per extension. References are Clinic Ecosystem v3.0.1 FINAL, the owner-approved H0.3 directions at `e683e0f961534e4d322e503c706c035f7d4e9635`, and the current PR #10 source. H0.5 authority: handbook commit `f5a220dc3f5db4d5965e887b0c20bd12e721287b`. Earlier proposal language below is retained for historical traceability and superseded by the dated adopted rules where applicable. It grants no migration, deployment or payroll authority.
 
-| Direction | Source constraint | Smallest approval or evidence needed |
+## Baseline findings before H0.5 approval
+
+| Direction | Original source constraint | Approval or evidence requested at baseline |
 | --- | --- | --- |
 | D02 and service discount override | Clauses 716, 718 and 720–721 require stable attributed links, frozen terms and a linked reversal. `revenue_share_realization_events` permits one null-allocation event per term and has no typed reversal source. | Approve recognition-period treatment when the qualifying invoice posts after performance and the proposed evidence-backed fee-obligation correction authority. |
 | D03 | Clauses 715–718 require a specified basis and ceiling. `ops_sync_performed_share` rejects ordinary multi-beneficiary aggregate commitments above patient payable and cumulative recognition above net patient allocation. | Approve a separately frozen clinic-funding bound and the basis of a shared charge. Previously promised amounts need authorized adjustments. |
@@ -10,7 +12,9 @@
 | D05 | Clauses 711–714, 720–721 and 726 protect original movements and service facts. The current correction gate is based on source-fact presence. | Approve the effective-outcome projection and the allowable independent evidence for service invalidation or compensation. A mistaken performance entry and later cancellation of an actually performed service are different facts. |
 | D07 historical report | Clauses 724, 731, 737–739 and 792 retain authoritative legacy report semantics. | Provide original examples with columns, filters, status and date basis, or explicitly approve the first internal preview scope disposition with the frozen requirement and original checklist denominator retained. |
 
-## D02 — Typed clinic funding and line-level policy
+## Historical engineering proposal
+
+### D02 — Typed clinic funding and line-level policy
 
 For positive eligible gross `G`, discount `D` and patient payable `P=G-D`, preserve the current percentage calculation on gross or payable depending on the policy. A fixed share uses `F` if clinic-funded or exact whole-IRR rounding of `F*P/G` if discount affects share. An eligible positive-gross service at `P=0` has independent clinic-funded obligation equal to the frozen clinic-borne contractual share. With the affected-share policy the amount is zero. Handle genuinely zero gross separately.
 
@@ -22,7 +26,7 @@ For positive eligible gross `G`, discount `D` and patient payable `P=G-D`, prese
 
 Acceptance requires a 10,000,000 IRR eligible service at 100% clinic-funded discount and 10% share to produce exactly one obligation of 1,000,000 IRR at qualifying performance, with zero receipts and allocations. Documented practitioner-sponsored service with the affected-share policy yields zero. A fixed 300,000 IRR at gross 1,000,000 IRR and payable 800,000 IRR yields 240,000 IRR when discount affects share. Parallel origins and reversals settle once. Historical/cohort/report date separation and authorized reversal must reconcile.
 
-## D03 — Shared service basis and exact whole IRR
+### D03 — Shared service basis and exact whole IRR
 
 Keep independently priced services on separate terms. One genuinely shared line needs a frozen beneficiary list, ordering, positive weights and terms. Reject incompatible promises before use. Retain the stricter ordinary limits. A separate clinic-funded bound may apply only to the approved, frozen funding components. Resolve whether it is set at line level or by a versioned clinic policy. The total contractual amounts never exceed eligible gross.
 
@@ -45,7 +49,7 @@ FROM parts ORDER BY ordinal;
 
 Acceptance includes 33,334 plus 33,333 plus 33,333 IRR, a 60/40 shared gross split with 30/40% rates (1,800,000 and 1,600,000 IRR at 10,000,000 gross), percentages and fixed combinations, subsidy at zero payable, cumulative installments and multiple refunds, full reversal, concurrency, idempotency and historical rates. Assert source reconciliation through the report and CSV.
 
-## D04 — Independent commercial package
+### D04 — Independent commercial package
 
 Use one stable package agreement and one active invoice identity with separately immutable versions and uses. The package line is explicitly typed, so a sale before booking creates no fictitious service, visit or retail stock item. Preserve the existing invoice, receipt, credit and allocation flow. A separate clinical course link may be recorded with the proper scope.
 
@@ -55,7 +59,7 @@ Expose unused contractual value, applicable cancellation charge, actually collec
 
 A ten-session 40,000,000 IRR package has 4,000,000 IRR per equal unit. Three actual uses allocate 12,000,000 IRR and seven remaining units represent 28,000,000 IRR. Refundable cash still depends on recorded payment, the frozen cancellation term, applicable adjustments and prior returns.
 
-## D05 — Effective operational outcome and source-linked compensation
+### D05 — Effective operational outcome and source-linked compensation
 
 Read the appointment version and each source fact. Identify required effects and independently effective permissions. Bind a correction plan to exact source versions. Ordinary corrections retain the focused modal. Use current server permissions, explicit reason and focused confirmation without per-action manager approval.
 
@@ -67,7 +71,7 @@ Read the appointment version and each source fact. Identify required effects and
 
 Each effect records tenant, source, evidence, actor, timestamp and correlation. A status can change after necessary corrections, current permissions and capacity are revalidated. An effect that actually occurred outside the transaction retains its independent immutable evidence. A retry resumes from proven facts. Test unauthorized writes, stale plan rejection, capacity failure, duplicate/concurrent attempts, multiple partial facts, projection dates, restricted scopes, ledger parity and restore. The presence-only terminal guard needs a compatible effective-fact amendment. Deactivation or deletion of history does not satisfy the acceptance gate.
 
-## D07 — Historical scope disposition
+### D07 — Historical scope disposition
 
 Proposed first internal preview disposition: accept independently tested ordinary internal appointment and financial reporting under their documented semantics. Retain the legacy ad-hoc appointment report (clauses 724/739 and SRC-10) as BLOCKED pending authoritative specimens, mappings and fixtures. The original requirement and acceptance denominator remain. This packet does not record final approval of the disposition. Informational referral categories, insurance and existing source-backed historical reference views retain their separate purposes.
 
@@ -114,4 +118,18 @@ The ordinary correction remains separate. The exceptional workspace takes a curr
 
 Confirmed actual treatment retains its performed record and completed status. A mistaken record is explicitly invalidated by a linked append-only review. The PostgreSQL 15 security-invoker projection excludes the ineffective performance without deleting its source. Course restoration preserves the original completion time and link, supersedes the prior completion and reminder schedule, and frees the original session slot for eligible real performance. Posted charges confirmed as based on the erroneous performance are released with the existing allocation machinery. Receipts and refunds are untouched by release. Remaining refund eligibility is shown separately and stays subject to actual, independently authorized money-out. Shares reverse against the attributed realized event or original clinic-funded obligation.
 
-A pending evidence decision keeps the case open without invalidating performance. An operator can resume the same case after an authorized, actual stock return or attest documented actual consumption, with the same inventory permission. The preview preserves draft invoice, historical outstanding share, and commercial-package cases for documented reconciliation when they cannot yet be resolved by the exceptional write path. Genuine clinical notes remain available to their originally authorized readers. The preview does not allocate an official migration.
+A pending evidence decision keeps the case open without invalidating performance. An operator can resume the same case after an authorized, actual stock return or attest documented actual consumption, with the same inventory permission. An active commercial package restores the invalid unit, retains the original redemption, and recomputes coverage using unchanged actual allocations and the remaining genuine uses. A separately signed PACKAGE_REBALANCE refers to the actual remaining unit, review, and original package charge. The refund and receipt remain unchanged. With explicit confirmation and effective adjustment scope, an unposted charge based on the erroneous service is marked REMOVED. Its amounts and review references remain available. A draft with no remaining active lines is voided and a mixed draft keeps its other lines. Legacy shares without a compatible immutable reversal source and packages already commercially cancelled remain awaiting effects. Genuine clinical notes remain available to their originally authorized readers. The preview does not allocate an official migration.
+
+### Implemented sources and runtime evidence
+
+| Behavior | Principal sources | Reproducible evidence |
+| --- | --- | --- |
+| D02 eligibility, attribution and review | `proposed_share_realization.sql`, `finance.py`, `LineSettlementForm.tsx`, `InvoiceShareFunding.tsx` | `test_round3_share_realization_pg.py` and `round3-share-realization.spec.ts` |
+| D03 freeze, bounds and monotonicity | `proposed_shared_share_basis.sql`, `proposed_share_realization.sql`, `SharedShareBasis.tsx` | PostgreSQL arithmetic, payment/refund reconciliations and Chromium shared freeze in the same suites |
+| D04 typed purchase, scope and payment | `proposed_independent_treatment_packages.sql`, `treatment_packages.py`, `finance_ops.py`, `TreatmentPackages.tsx` | Package ledger, concurrent redemption, partial and full allocations, unequal unit values, exact cancellation and scoped revocation |
+| D04 service and share reports | `performed_finance.py`, `practitioner_shares.py`, `PerformedPerformanceReport.tsx` | Package unit funding at period cutoff. Raw package receipts and refunds are retained on the whole invoice. The cohort report presents only the attributed net allocation and unit value. |
+| D05 signed correction and resumption | `proposed_exceptional_corrections.sql`, `exceptional_corrections.py`, `ExceptionalCorrectionView.tsx` | Actual review, stale and same-key outcomes, draft evidence case, authorized release, original course completion preserved, restored active package, compensating share and real Chromium flow |
+| D06 current scoped grant enforcement | `permission_scopes` routes, `schedule_validation.py`, `treatment_packages.py`, and existing object-scope functions | Scoped read/draft split, department eligibility, combined sections and revocation within one signed session in `test_round2_role_scopes_pg.py`. Full historical role and operation matrix remains subject to its original acceptance scope. |
+| Preview repeat apply and recovery | `infrastructure/ops_schema/apply.py`, disposable extracted SQL, current preview scripts | Populated baseline from `85a057ec7ad7c67a360c05756915fbcc111d1e35`, two repeated applies, and separate PG15 backup/restore comparisons |
+
+The adopted sections govern this implementation. The historical proposal describes alternatives considered before H0.5 approval. Production SQL placement remains subject to the original migration governance.

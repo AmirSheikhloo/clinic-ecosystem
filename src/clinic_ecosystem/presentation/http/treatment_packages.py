@@ -20,6 +20,7 @@ from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOp
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.presentation.http.finance import Principal, Uow, _require_ops
+from clinic_ecosystem.presentation.http.schedule_validation import require_department_eligibility
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
@@ -111,7 +112,7 @@ async def _package(principal, uow, package_id, permission, *, lock=False):
         SELECT u.ordinal,u.service_id,s.service_name,u.weight,u.value_irr,
                x.service_record_id,record.occurred_at_utc AS performed_at_utc,record.appointment_id
         FROM treatment_package_units u JOIN services s ON s.tenant_id=u.tenant_id AND s.id=u.service_id
-        LEFT JOIN treatment_package_uses x ON x.tenant_id=u.tenant_id AND x.package_id=u.package_id AND x.unit_ordinal=u.ordinal
+        LEFT JOIN effective_package_uses x ON x.tenant_id=u.tenant_id AND x.package_id=u.package_id AND x.unit_ordinal=u.ordinal
         LEFT JOIN service_records record ON record.tenant_id=x.tenant_id AND record.id=x.service_record_id
         WHERE u.tenant_id=:tenant AND u.package_id=:package ORDER BY u.ordinal
     """, tenant=tenant, package=package_id)).all()]
@@ -172,16 +173,23 @@ async def purchase_options(principal: Principal, uow: Uow, patient_id: UUID, dep
         return all(authority.allows(scope,department_id=dept,service_id=service) for scope in (view,draft))
 
     course_scope = await load_scopes(principal,uow,perm.COURSES_VIEW)
+    links = {(row["department_id"],row["service_id"]) for row in (await _rows(uow, """
+        SELECT department_id,service_id FROM department_service_links WHERE tenant_id=:tenant AND is_active
+    """,tenant=tenant)).all()}
+
+    def selectable(dept, service):
+        return (dept is None or (dept,service) in links) and allows(dept,service)
+
     courses = (await _rows(uow, """
         SELECT c.id,c.service_id,s.service_name FROM treatment_courses c
         JOIN services s ON s.tenant_id=c.tenant_id AND s.id=c.service_id
         WHERE c.tenant_id=:tenant AND c.patient_id=:patient AND c.status IN ('ACTIVE','PAUSED','REASSESSMENT_REQUIRED')
         ORDER BY c.created_at_utc DESC,c.id
     """,tenant=tenant,patient=patient_id)).all() if course_scope else []
-    return {"services":[dict(row) for row in services if allows(department_id,row["id"])],
-            "departments":[dict(row) for row in departments if any(allows(row["id"],s["id"]) for s in services)],
+    return {"services":[dict(row) for row in services if selectable(department_id,row["id"])],
+            "departments":[dict(row) for row in departments if any(selectable(row["id"],s["id"]) for s in services)],
             "allow_unassigned":any(allows(None,row["id"]) for row in services),
-            "courses":[dict(row) for row in courses if allows(department_id,row["service_id"])
+            "courses":[dict(row) for row in courses if selectable(department_id,row["service_id"])
                        and authority.allows(course_scope,department_id=department_id,service_id=row["service_id"])]}
 
 
@@ -211,7 +219,7 @@ async def eligible_services(principal: Principal, uow: Uow, package_id: UUID) ->
           AND (CAST(:expiry AS date) IS NULL OR (s.occurred_at_utc AT TIME ZONE 'Asia/Tehran')::date<=:expiry)
           AND (CAST(:course AS uuid) IS NULL OR EXISTS (SELECT 1 FROM treatment_course_sessions cs
             WHERE cs.tenant_id=s.tenant_id AND cs.course_id=:course AND cs.service_record_id=s.id AND cs.status='COMPLETED'))
-          AND NOT EXISTS (SELECT 1 FROM treatment_package_uses u JOIN service_records prior
+          AND NOT EXISTS (SELECT 1 FROM effective_package_uses u JOIN service_records prior
             ON prior.tenant_id=u.tenant_id AND prior.id=u.service_record_id WHERE u.tenant_id=s.tenant_id
             AND (u.service_record_id=s.id OR (u.package_id=:package AND
               (prior.occurred_at_utc,prior.id)>(s.occurred_at_utc,s.id))))
@@ -249,7 +257,7 @@ async def appointment_coverage(principal: Principal,uow: Uow,appointment_id: UUI
           AND p.patient_id=a.beneficiary_patient_id AND p.department_id IS NOT DISTINCT FROM a.department_id
         JOIN invoice_documents i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='POSTED'
         JOIN treatment_package_units u ON u.tenant_id=p.tenant_id AND u.package_id=p.id AND u.service_id=a.service_id
-        LEFT JOIN treatment_package_uses x ON x.tenant_id=u.tenant_id AND x.package_id=u.package_id AND x.unit_ordinal=u.ordinal
+        LEFT JOIN effective_package_uses x ON x.tenant_id=u.tenant_id AND x.package_id=u.package_id AND x.unit_ordinal=u.ordinal
         LEFT JOIN service_records performed ON performed.tenant_id=a.tenant_id AND performed.id=x.service_record_id
         WHERE a.tenant_id=:tenant AND a.id=:appointment AND (
           performed.appointment_id=a.id OR (x.id IS NULL AND a.status IN ('CONFIRMED','CHECKED_IN','COMPLETED')
@@ -320,6 +328,10 @@ async def purchase(principal: Principal, uow: Uow, body: PurchaseIn, idempotency
             SELECT id FROM departments WHERE tenant_id=:tenant AND id=:dept AND is_active
         """, tenant=tenant, dept=body.department_id)).first():
             raise ValidationFailed("Select an active department", code="package_department_invalid")
+        if body.department_id is not None:
+            for service_id in sorted(service_ids):
+                await require_department_eligibility(uow,tenant_id=tenant,department_id=body.department_id,
+                                                     service_id=service_id,practitioner_ids=[])
         if body.course_id:
             await _scope(principal,uow,perm.COURSES_VIEW,body.department_id,service_ids)
             course = (await _rows(uow, """
@@ -363,7 +375,12 @@ async def purchase(principal: Principal, uow: Uow, body: PurchaseIn, idempotency
 @router.post("/{package_id}/redeem")
 async def redeem(principal: Principal, uow: Uow, package_id: UUID, body: RedeemIn, idempotency_key: Key = None) -> dict:
     tenant = principal.claims.tenant_id
-    await _package(principal,uow,package_id,perm.FINANCE_INVOICE_VIEW)
+    package = await _package(principal,uow,package_id,perm.FINANCE_INVOICE_VIEW)
+    required = [await load_scopes(principal,uow,permission)
+                for permission in (perm.APPOINTMENTS_VIEW_DETAILS,perm.APPOINTMENTS_COMPLETE)]
+    if not all(required):
+        require_object_scope([])
+    supported = list({unit["service_id"] for unit in package["units"]})
     record = (await _rows(uow, """
         SELECT s.id,s.appointment_id,s.patient_id,s.service_id,a.department_id,
          ARRAY(SELECT ra.resource_id FROM appointment_resource_allocations ra JOIN bookable_resources r
@@ -371,12 +388,13 @@ async def redeem(principal: Principal, uow: Uow, package_id: UUID, body: RedeemI
            WHERE ra.tenant_id=s.tenant_id AND ra.appointment_id=s.appointment_id AND r.resource_type='PRACTITIONER')
            AS providers
         FROM effective_service_records s JOIN appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
-        WHERE s.tenant_id=:tenant AND s.id=:record AND s.record_kind='PERFORMED'
-    """, tenant=tenant, record=body.service_record_id)).one_or_none()
+        WHERE s.tenant_id=:tenant AND s.id=:record AND s.record_kind='PERFORMED' AND s.patient_id=:patient
+          AND a.department_id IS NOT DISTINCT FROM CAST(:department AS uuid) AND s.service_id=ANY(:services)
+    """, tenant=tenant, record=body.service_record_id,patient=package["patient_id"],
+        department=package["department_id"],services=supported)).one_or_none()
     if not record or record["appointment_id"] is None:
         raise NotFound("Performed appointment not found", code="package_performance_not_found")
-    for permission in (perm.APPOINTMENTS_VIEW_DETAILS,perm.APPOINTMENTS_COMPLETE):
-        scopes = await load_scopes(principal,uow,permission)
+    for scopes in required:
         for resource in record["providers"] or [None]:
             require_object_scope(scopes,department_id=record["department_id"],service_id=record["service_id"],
                                  provider_resource_id=resource)

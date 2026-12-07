@@ -156,7 +156,7 @@ BEGIN
     PERFORM id FROM public.appointments WHERE tenant_id=NEW.tenant_id AND id=appointment FOR UPDATE;
   END IF;
   IF EXISTS (
-    SELECT 1 FROM public.treatment_package_uses u
+    SELECT 1 FROM public.effective_package_uses u
     JOIN public.service_records s ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id
     WHERE u.tenant_id=NEW.tenant_id AND (s.id=NEW.service_record_id OR s.appointment_id=appointment)
   ) THEN RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Treatment already uses a commercial package'; END IF;
@@ -211,7 +211,9 @@ BEGIN
                WHERE l.tenant_id=NEW.tenant_id AND l.line_kind='SERVICE' AND l.line_status='ACTIVE'
                  AND i.status IN ('DRAFT','POSTED')
                  AND (l.appointment_id=performed.appointment_id OR l.service_record_id=performed.id))
-    OR EXISTS (SELECT 1 FROM public.treatment_package_uses u JOIN public.service_records s
+    OR EXISTS (SELECT 1 FROM public.effective_package_uses u
+               WHERE u.tenant_id=NEW.tenant_id AND u.package_id=NEW.package_id AND u.unit_ordinal=NEW.unit_ordinal)
+    OR EXISTS (SELECT 1 FROM public.effective_package_uses u JOIN public.service_records s
                ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id
                WHERE u.tenant_id=NEW.tenant_id AND u.package_id=NEW.package_id
                  AND (s.occurred_at_utc,s.id)>(performed.occurred_at_utc,performed.id))
@@ -223,7 +225,8 @@ CREATE TRIGGER package_validate_use BEFORE INSERT ON public.treatment_package_us
   FOR EACH ROW EXECUTE FUNCTION public.ops_guard_package_use();
 
 CREATE OR REPLACE FUNCTION public.ops_sync_package_collections(
-  tenant uuid, package_id_arg uuid, allocation uuid, actor uuid, shift uuid, correlation uuid, recognition timestamptz
+  tenant uuid, package_id_arg uuid, allocation uuid, actor uuid, shift uuid, correlation uuid, recognition timestamptz,
+  correction_review uuid
 ) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 DECLARE
   package public.treatment_package_agreements%ROWTYPE;
@@ -248,7 +251,7 @@ BEGIN
   END IF;
   FOR unit_use IN
     SELECT u.id,u.service_record_id,u.recorded_at_utc,p.value_irr,s.occurred_at_utc
-    FROM public.treatment_package_uses u
+    FROM public.effective_package_uses u
     JOIN public.treatment_package_units p ON p.tenant_id=u.tenant_id
       AND p.package_id=u.package_id AND p.ordinal=u.unit_ordinal
     JOIN public.service_records s ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id
@@ -282,19 +285,22 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='The treatment was previously recognized under a different charge';
       END IF;
       prior := coalesce(participant.cumulative_irr,0);
-      IF (participant.invoice_line_id IS NULL AND allocation IS NULL) OR distribution[idx]<>prior THEN
+      IF (participant.invoice_line_id IS NULL AND allocation IS NULL AND correction_review IS NULL) OR distribution[idx]<>prior THEN
         INSERT INTO public.revenue_share_realization_events
           (id,tenant_id,terms_id,invoice_line_id,source_allocation_id,contractual_irr,collected_irr,
-           cumulative_irr,delta_irr,clinic_funded_irr,operator_user_id,shift_id,correlation_id,occurred_at_utc,package_use_id)
+           cumulative_irr,delta_irr,clinic_funded_irr,operator_user_id,shift_id,correlation_id,occurred_at_utc,
+           package_use_id,event_kind,performance_review_id)
         VALUES (gen_random_uuid(),tenant,term_ids[idx],package.invoice_line_id,allocation,targets[idx],covered,
           distribution[idx],distribution[idx]-prior,0,actor,shift,correlation,
-          greatest(recognition,unit_use.occurred_at_utc,unit_use.recorded_at_utc),unit_use.id);
+          greatest(recognition,unit_use.occurred_at_utc,unit_use.recorded_at_utc),unit_use.id,
+          CASE WHEN correction_review IS NULL THEN 'ORDINARY' ELSE 'PACKAGE_REBALANCE' END,correction_review);
       END IF;
     END LOOP;
   END LOOP;
 END $$;
-REVOKE ALL ON FUNCTION public.ops_sync_package_collections(uuid,uuid,uuid,uuid,uuid,uuid,timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.ops_sync_package_collections(uuid,uuid,uuid,uuid,uuid,uuid,timestamptz) TO db_app_runtime;
+DROP FUNCTION IF EXISTS public.ops_sync_package_collections(uuid,uuid,uuid,uuid,uuid,uuid,timestamptz);
+REVOKE ALL ON FUNCTION public.ops_sync_package_collections(uuid,uuid,uuid,uuid,uuid,uuid,timestamptz,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ops_sync_package_collections(uuid,uuid,uuid,uuid,uuid,uuid,timestamptz,uuid) TO db_app_runtime;
 
 CREATE OR REPLACE FUNCTION public.ops_package_share_trigger() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
@@ -303,7 +309,7 @@ DECLARE shift uuid;
 BEGIN
   IF TG_TABLE_NAME='treatment_package_uses' THEN
     PERFORM public.ops_sync_package_collections(NEW.tenant_id,NEW.package_id,NULL,
-      NEW.operator_user_id,NULL,NEW.id,NEW.recorded_at_utc);
+      NEW.operator_user_id,NULL,NEW.id,NEW.recorded_at_utc,NULL);
   ELSE
     SELECT id INTO package FROM public.treatment_package_agreements
       WHERE tenant_id=NEW.tenant_id AND invoice_line_id=NEW.invoice_line_id;
@@ -312,7 +318,7 @@ BEGIN
         SELECT shift_id INTO shift FROM public.payment_receipts WHERE tenant_id=NEW.tenant_id AND id=NEW.receipt_id;
       END IF;
       PERFORM public.ops_sync_package_collections(NEW.tenant_id,package,NEW.id,
-        NEW.operator_user_id,shift,NEW.correlation_id,NEW.occurred_at_utc);
+        NEW.operator_user_id,shift,NEW.correlation_id,NEW.occurred_at_utc,NULL);
     END IF;
   END IF;
   RETURN NEW;
@@ -335,7 +341,7 @@ BEGIN
   PERFORM id FROM public.invoice_documents WHERE tenant_id=NEW.tenant_id AND id=package.invoice_id
     AND status='POSTED' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package requires a posted invoice'; END IF;
-  SELECT coalesce(sum(p.value_irr),0) INTO used FROM public.treatment_package_uses u
+  SELECT coalesce(sum(p.value_irr),0) INTO used FROM public.effective_package_uses u
     JOIN public.treatment_package_units p ON p.tenant_id=u.tenant_id AND p.package_id=u.package_id AND p.ordinal=u.unit_ordinal
     WHERE u.tenant_id=NEW.tenant_id AND u.package_id=package.id;
   IF NEW.used_irr<>used OR NEW.fee_irr<>least(package.maximum_cancellation_fee_irr,package.agreed_irr-used)

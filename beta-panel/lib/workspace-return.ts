@@ -23,11 +23,13 @@ const eventName = "clinic-workspace-departure";
 const returnEventName = "clinic-workspace-return";
 const entryKey = "clinicWorkspaceEntry";
 const EXPIRY_MS = 15 * 60_000;
+const SOFT_RETURN_MS = 10_000;
 const MAX_RELATED_ROUTES = 6;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const snapshots = new Map<WorkspaceKey, Snapshot<unknown>>();
 let origin: Location | undefined;
 let returning: Location | undefined;
+let softReturnUntil = 0;
 let restoredDrawer: Location | undefined;
 let listeningForBack = false;
 
@@ -35,7 +37,8 @@ function currentHref() { return window.location.pathname + window.location.searc
 
 function returningLocation() {
   if (typeof window === "undefined") return undefined;
-  if (returning?.href === currentHref()) return returning;
+  // A soft navigation can mount the source before Next commits its browser URL.
+  if (returning && (returning.href === currentHref() || Date.now() < softReturnUntil)) return returning;
   // The router can mount the source before its popstate notification reaches us.
   if (origin && window.history.state?.[entryKey] === origin.entry && currentHref() === origin.href) return origin;
   return undefined;
@@ -59,6 +62,7 @@ function parseRelated(href: string): URL | undefined {
 function resetWorkspace() {
   origin = undefined;
   returning = undefined;
+  softReturnUntil = 0;
   restoredDrawer = undefined;
   snapshots.clear();
 }
@@ -166,6 +170,7 @@ export function workspaceReturnHref(accountId: string | undefined): string | nul
 export function startWorkspaceReturn(accountId: string | undefined) {
   if (workspaceReturnHref(accountId)) {
     returning = origin;
+    softReturnUntil = Date.now() + SOFT_RETURN_MS;
     window.dispatchEvent(new Event(returnEventName));
   }
 }

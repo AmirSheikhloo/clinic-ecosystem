@@ -103,12 +103,27 @@ DROP TRIGGER IF EXISTS effective_outcome_guard ON public.appointments;
 CREATE CONSTRAINT TRIGGER effective_outcome_guard AFTER INSERT OR UPDATE OF status ON public.appointments
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.ops_validate_effective_outcome();
 
+CREATE OR REPLACE VIEW public.effective_package_uses WITH (security_invoker=true) AS
+  SELECT u.* FROM public.treatment_package_uses u
+  JOIN public.effective_service_records s ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id;
+REVOKE ALL ON public.effective_package_uses FROM PUBLIC,db_app_runtime;
+GRANT SELECT ON public.effective_package_uses TO db_app_runtime;
+
+DO $$
+DECLARE old_unique text;
+BEGIN
+  SELECT conname INTO old_unique FROM pg_constraint
+    WHERE conrelid='public.treatment_package_uses'::regclass AND contype='u'
+      AND pg_get_constraintdef(oid)='UNIQUE (tenant_id, package_id, unit_ordinal)';
+  IF old_unique IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.treatment_package_uses DROP CONSTRAINT %I',old_unique);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS package_use_ordinal_history ON public.treatment_package_uses(tenant_id,package_id,unit_ordinal);
+
 CREATE OR REPLACE FUNCTION public.ops_package_performance_effective() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 BEGIN
-  PERFORM 1 FROM public.service_records s JOIN public.appointments a
-    ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
-    WHERE s.tenant_id=NEW.tenant_id AND s.id=NEW.service_record_id FOR UPDATE OF a;
   IF NOT EXISTS (SELECT 1 FROM public.effective_service_records
                 WHERE tenant_id=NEW.tenant_id AND id=NEW.service_record_id AND record_kind='PERFORMED') THEN
     RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Package redemption requires effective performance';
@@ -116,7 +131,8 @@ BEGIN
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS package_validate_effective_use ON public.treatment_package_uses;
-CREATE TRIGGER package_validate_effective_use BEFORE INSERT ON public.treatment_package_uses
+DROP TRIGGER IF EXISTS package_verify_effective_use ON public.treatment_package_uses;
+CREATE TRIGGER package_verify_effective_use BEFORE INSERT ON public.treatment_package_uses
   FOR EACH ROW EXECUTE FUNCTION public.ops_package_performance_effective();
 
 -- Supersession preserves original completion fields and attaches the review that made the unit reusable.
@@ -201,6 +217,9 @@ ALTER TABLE public.revenue_share_realization_events ADD CONSTRAINT share_realiza
     AND evidence_reference IS NOT NULL AND length(btrim(evidence_reference)) BETWEEN 1 AND 200
     AND collected_irr=0 AND delta_irr<0 AND clinic_funded_irr=cumulative_irr
     AND (event_kind='CLINIC_REVERSAL' OR (performance_review_id IS NOT NULL AND cumulative_irr=0)))
+  OR (event_kind='PACKAGE_REBALANCE' AND source_allocation_id IS NULL AND reverses_event_id IS NULL
+    AND package_use_id IS NOT NULL AND performance_review_id IS NOT NULL
+    AND funding_reason IS NULL AND evidence_reference IS NULL AND delta_irr<>0 AND clinic_funded_irr=0)
 );
 
 DROP INDEX IF EXISTS public.share_realization_ordinary_source;
@@ -216,6 +235,19 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 DECLARE previous public.revenue_share_realization_events%ROWTYPE;
 BEGIN
   IF NEW.performance_review_id IS NULL THEN RETURN NEW; END IF;
+  IF NEW.event_kind='PACKAGE_REBALANCE' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.appointment_performance_reviews r
+      JOIN public.treatment_package_uses invalid ON invalid.tenant_id=r.tenant_id AND invalid.service_record_id=r.source_service_record_id
+      JOIN public.effective_package_uses kept ON kept.tenant_id=invalid.tenant_id AND kept.package_id=invalid.package_id
+      JOIN public.revenue_share_performed_terms t ON t.tenant_id=kept.tenant_id AND t.service_record_id=kept.service_record_id
+      JOIN public.treatment_package_agreements p ON p.tenant_id=kept.tenant_id AND p.id=kept.package_id
+      WHERE r.tenant_id=NEW.tenant_id AND r.id=NEW.performance_review_id AND kept.id=NEW.package_use_id AND t.id=NEW.terms_id
+        AND r.state='APPLIED' AND r.assessment='ERRONEOUS' AND NEW.correlation_id=r.id AND NEW.invoice_line_id=p.invoice_line_id
+        AND NEW.operator_user_id=r.recorded_by_user_id AND NEW.occurred_at_utc=r.recorded_at_utc
+    ) THEN RAISE EXCEPTION USING ERRCODE='CE301',MESSAGE='Rebalanced package share requires a valid remaining unit'; END IF;
+    RETURN NEW;
+  END IF;
   IF NEW.cumulative_irr<>0 OR NOT EXISTS (
        SELECT 1 FROM public.appointment_performance_reviews r JOIN public.revenue_share_performed_terms t
          ON t.tenant_id=r.tenant_id AND t.service_record_id=r.source_service_record_id

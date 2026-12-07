@@ -102,18 +102,62 @@ async def performed_finance(session, *, tenant, start, end, staff, service, depa
           LEFT JOIN refunds ON refunds.invoice_line_id=a.id LEFT JOIN shares ON shares.invoice_line_id=a.id
           LEFT JOIN adjustments ON adjustments.invoice_line_id=a.id LEFT JOIN historical ON historical.invoice_line_id=a.id
           GROUP BY a.performed_id
+        ), packaged AS (
+          SELECT p.id AS performed_id,x.id AS use_id,i.id AS invoice_id,i.invoice_number,pkg.id AS package_id,
+            u.value_irr,
+            least(u.value_irr,greatest(collections.net-prior.amount,0)) AS covered,
+            shares.contractual,shares.earned,shares.adjusted,shares.net
+          FROM page p JOIN effective_package_uses x ON x.tenant_id=:tenant AND x.service_record_id=p.id
+          JOIN treatment_package_units u ON u.tenant_id=x.tenant_id AND u.package_id=x.package_id AND u.ordinal=x.unit_ordinal
+          JOIN treatment_package_agreements pkg ON pkg.tenant_id=x.tenant_id AND pkg.id=x.package_id
+          JOIN invoice_documents i ON i.tenant_id=pkg.tenant_id AND i.id=pkg.invoice_id
+          CROSS JOIN LATERAL (
+            SELECT coalesce(sum(CASE WHEN a.allocation_kind='APPLY' THEN a.amount_irr ELSE -a.amount_irr END),0) AS net
+            FROM receipt_allocations a WHERE a.tenant_id=x.tenant_id AND a.invoice_line_id=pkg.invoice_line_id
+              AND a.occurred_at_utc<:end
+          ) collections
+          CROSS JOIN LATERAL (
+            SELECT coalesce(sum(earlier_unit.value_irr),0) AS amount
+            FROM effective_package_uses earlier JOIN treatment_package_units earlier_unit ON earlier_unit.tenant_id=earlier.tenant_id
+              AND earlier_unit.package_id=earlier.package_id AND earlier_unit.ordinal=earlier.unit_ordinal
+            JOIN effective_service_records r ON r.tenant_id=earlier.tenant_id AND r.id=earlier.service_record_id
+            WHERE earlier.tenant_id=x.tenant_id AND earlier.package_id=x.package_id AND earlier.recorded_at_utc<:end
+              AND (r.occurred_at_utc,r.id)<(p.occurred_at_utc,p.id)
+          ) prior
+          CROSS JOIN LATERAL (
+            SELECT coalesce(sum(term.contract),0) AS contractual,coalesce(sum(term.earned),0) AS earned,
+              coalesce(sum(term.adjusted),0) AS adjusted,coalesce(sum(term.net),0) AS net
+            FROM (
+              SELECT (array_agg(e.contractual_irr ORDER BY e.position DESC))[1] AS contract,
+                (array_agg(e.cumulative_irr ORDER BY e.position DESC))[1] AS net,
+                sum(greatest(e.delta_irr,0)) AS earned,sum(least(e.delta_irr,0)) AS adjusted
+              FROM revenue_share_realization_events e WHERE e.tenant_id=x.tenant_id AND e.package_use_id=x.id
+                AND e.occurred_at_utc<:end GROUP BY e.terms_id
+            ) term
+          ) shares
+          WHERE x.recorded_at_utc<:end AND i.status='POSTED' AND i.posted_at_utc<:end
         )
         SELECT p.id,p.occurred_at_utc,p.practitioners,p.total,s.service_name,d.department_name,
-          coalesce(b.invoice_lines,0) AS invoice_lines,coalesce(b.sources,'[]'::jsonb) AS sources,
-          b.gross::text AS gross_irr,b.discount::text AS discount_irr,b.other_reduction::text AS other_reduction_irr,
-          b.surcharge::text AS surcharge_irr,b.insurance::text AS insurance_irr,b.payable::text AS payable_irr,
+          coalesce(b.invoice_lines,CASE WHEN pkg.use_id IS NOT NULL THEN 1 ELSE 0 END) AS invoice_lines,
+          coalesce(b.sources,CASE WHEN pkg.use_id IS NOT NULL THEN jsonb_build_array(jsonb_build_object(
+            'invoice_id',pkg.invoice_id,'invoice_number',pkg.invoice_number,'line_id',pkg.use_id,
+            'unit_tariff_irr',pkg.value_irr::text,'package_id',pkg.package_id))
+            ELSE '[]'::jsonb END) AS sources,
+          pkg.covered::text AS package_unit_allocated_irr,
+          coalesce(b.gross,pkg.value_irr)::text AS gross_irr,b.discount::text AS discount_irr,
+          b.other_reduction::text AS other_reduction_irr,b.surcharge::text AS surcharge_irr,
+          b.insurance::text AS insurance_irr,coalesce(b.payable,pkg.value_irr)::text AS payable_irr,
           b.applied::text AS applied_irr,b.reversed::text AS reversed_irr,b.refunded::text AS refunded_irr,
-          b.contractual::text AS contractual_irr,b.earned::text AS earned_irr,b.adjusted::text AS adjusted_irr,
-          b.net::text AS net_irr,b.funded::text AS funded_irr,b.historical_net::text AS historical_net_irr,
-          CASE WHEN NOT b.has_historical THEN b.remainder::text END AS remainder_irr
+          coalesce(b.contractual,pkg.contractual)::text AS contractual_irr,
+          coalesce(b.earned,pkg.earned)::text AS earned_irr,coalesce(b.adjusted,pkg.adjusted)::text AS adjusted_irr,
+          coalesce(b.net,pkg.net)::text AS net_irr,b.funded::text AS funded_irr,
+          b.historical_net::text AS historical_net_irr,
+          CASE WHEN b.has_historical THEN NULL WHEN pkg.use_id IS NOT NULL THEN greatest(pkg.covered-pkg.net,0)::text
+            ELSE b.remainder::text END AS remainder_irr
         FROM page p JOIN services s ON s.tenant_id=:tenant AND s.id=p.service_id
         LEFT JOIN departments d ON d.tenant_id=:tenant AND d.id=p.department_id
-        LEFT JOIN billed b ON b.performed_id=p.id ORDER BY p.occurred_at_utc DESC,p.id DESC
+        LEFT JOIN billed b ON b.performed_id=p.id LEFT JOIN packaged pkg ON pkg.performed_id=p.id
+        ORDER BY p.occurred_at_utc DESC,p.id DESC
     """), {"tenant":tenant,"start":start,"end":end,"staff":staff,"service":service,
            "department":department,"limit":limit,"offset":offset})).mappings().all()
     return [dict(row) for row in rows]

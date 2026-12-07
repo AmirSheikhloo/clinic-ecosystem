@@ -3,6 +3,8 @@
 Baseline: `3581f326b0a2939fcc9a1ec944d4f94a0de6b769` on [PR #10](https://github.com/AmirSheikhloo/clinic-ecosystem/pull/10).
 The Windows preview profile uses synthetic data. The current Alembic allocation and the previous acceptance commit remain available.
 
+For the current preview contract and outstanding acceptance, use the H0.5 sections at the end of this record and the [adopted financial contract](INTERNAL_FINANCIAL_CONTRACT_AMENDMENT.md#h05-adopted-preview-contract-2026-12-07). Earlier status tables describe their original checkpoints.
+
 ## Implemented
 
 | Area | GitHub commit | Verified evidence |
@@ -147,3 +149,21 @@ D07: the historical ad-hoc report in frozen clauses 724, 739 and 792 is owner-ap
 The draft discount form provides the three approved policies for the selected appointment service and practitioner, with a live exact-IRR preview. The API checks invoice revision, current scope and rule ID. Choosing a practitioner-affected discount in place of a clinic-borne discount requires a consent/request reference. Each election is stored with the linked discount action. The election survives a later rule change; performance prevents retrospective edits. Default rates and other service lines are preserved.
 
 PostgreSQL exercised percentage practitioner sponsorship and fixed clinic funding, stale versions, replay, denied writes, missing consent, changed defaults and zero receipts. The practitioner share suite has 15 passing cases. Chromium exercises the real draft election and a linked clinic-funded reversal, with observed Toman presentation.
+
+### Stages B and C — shared shares and independent package billing
+
+A frozen shared basis persists the exact eligible practitioners, weights, discount choice and fixed or percentage terms. The stable whole-rial targets retain the agreed cap. Ordinary collections, later installments and linked reversals use the same monotonic apportionment. The PostgreSQL suite includes 3,430 bounded arithmetic cases and a real 5:3:1 case with cumulative settlements 4, 5 and 9 IRR, followed by exact reversals.
+
+A package can be purchased before booking. Its typed charge reuses normal posting, collection, credit and actual refund. A valid redemption requires a matching performed session. It links a frozen service unit and its exact attributed net coverage. The performance report shows that coverage once per performed unit and the original package document shows actual receipt and refund movements once per package. The tests include department eligibility, competing redemptions, distinct unit weights, a partial payment below retained value, and a real partial return after cancellation. Chromium exercises the package before booking through its actual partial refund.
+
+### Stage D — exceptional and ordinary correction
+
+The ordinary correction remains separate. Exceptional review distinguishes genuine performance from an erroneous recorded performance, reads versioned dependent facts, rechecks each applicable grant and records evidence with compensating entries. A documented false charge can be released and its collection made eligible for refund without creating cash-out. A false course completion retains its historical record while its unit can be restored. An active commercial package regains the invalid unit and reallocates its unchanged actual funding to genuine performance. Genuine clinical notes remain available under their original access policy.
+
+PostgreSQL and Chromium verify documented release, stale or competing writes, resumable review, source-linked share reversal, restored active package capacity and source/report parity. An authorized confirmation removes only an erroneous, unposted service line and voids the draft if it has no active lines. No receipt or refund is created. The exceptional path is PARTIAL overall. An unsupported legacy share reversal and already cancelled commercial package accounting currently leave the case awaiting effects.
+
+### Stages E and F — workspace behavior and compact acceptance
+
+Important action and persistent error feedback remains queued without affecting drawer layout. The same-account workspace return supports a note or appointment to patient to finance sequence and a fresh server check before reopening the exact invoice line. Direct links and expired context use normal navigation. Cross-tab access renewal checks the current shared session before rotating and keeps the rotation request alive while the document is changing. General navigation and the exhaustive previous-role matrix remain separately tracked.
+
+The compact Persian guide indexes a real, partially funded independent package, current-day posted and intentionally unbilled appointments, synthetic clinic-funded and practitioner-funded situations and evidence-based historical pricing. Data remains confined to the disposable profile. The continuity run retains all 60 original steps and verifies clinic-funded reversal, package cancellation, actual partial refund and exceptional charge release after an API restart. A separate PostgreSQL 15 restore matches exact counts and hashes for 32 authoritative relations. The populated baseline upgrade and repeat apply retain historical monetary and stock facts. Physical Windows and printer acceptance, the deferred UX-58 redesign, release approval and authorized production migration remain separate.

@@ -268,7 +268,7 @@ class SqlOverviewQueries:
             if not allow_no_payment_projection:
                 return [], 0
             extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-        if financial_status in {"PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
+        if financial_status in {"PACKAGE_COVERED", "PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
                                 "REFUND_PENDING", "PARTIAL_REFUND", "FULL_REFUND"}:
             finance_totals = APPOINTMENT_FINANCE_TOTALS_SQL.replace(
                 ":tenant_id", "a.tenant_id",
@@ -279,9 +279,17 @@ class SqlOverviewQueries:
                 WHEN line_count=0 AND a.status='NO_SHOW'
                     AND EXISTS ({BOOKING_AGREEMENT_SQL} AND c.agreed_amount_irr=0) THEN 'ZERO_PAYABLE'
             """ if allow_agreement_projection else ""
+            package_case = ""
+            if await self._session.scalar(text("SELECT to_regclass('public.effective_package_uses') IS NOT NULL")):
+                package_case = """WHEN line_count=0 AND EXISTS (
+                    SELECT 1 FROM effective_package_uses u JOIN effective_service_records s
+                      ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id
+                    WHERE s.tenant_id=a.tenant_id AND s.appointment_id=a.id
+                ) THEN 'PACKAGE_COVERED'"""
             extra_clause += f"""
                 AND EXISTS (SELECT 1 FROM ({finance_totals}) totals
                     WHERE (CASE
+                        {package_case}
                         {agreed_cases}
                         WHEN line_count=0 THEN 'UNKNOWN'
                         WHEN pending>0 THEN 'REFUND_PENDING'

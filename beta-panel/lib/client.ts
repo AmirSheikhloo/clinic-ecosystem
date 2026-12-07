@@ -92,11 +92,20 @@ async function send(
   return fetch(path, { ...init, headers, credentials: "same-origin", cache: "no-store" });
 }
 
-export async function renewStaffSession(): Promise<Response> {
+export async function renewStaffSession(force = true): Promise<Response> {
   if (!navigator.locks) {
     return Response.json({ error: "session_expired" }, { status: 401 });
   }
-  return navigator.locks.request(SESSION_LOCK, () => send(REFRESH_PATH, { method: "POST", csrf: true }));
+  return navigator.locks.request(SESSION_LOCK, async () => {
+    if (!force) {
+      // Another request or tab may already have completed this rotation.
+      const current = await send("/api/auth/me");
+      if (current.status !== 401) return current;
+      const body = await current.clone().json().catch(() => ({})) as ApiErrorBody;
+      if (body.error !== "access_refresh_required") return current;
+    }
+    return send(REFRESH_PATH, { method: "POST", csrf: true, keepalive: true });
+  });
 }
 
 export async function apiFetch(
@@ -119,7 +128,7 @@ export async function apiFetch(
   if (response.status !== 401) return response;
   const { error } = await response.clone().json().catch(() => ({})) as ApiErrorBody;
   if (error !== "access_refresh_required") return response;
-  const renewal = await renewStaffSession();
+  const renewal = await renewStaffSession(false);
   if (!renewal.ok) return renewal;
   // Only retry reads. An interrupted mutation may already have durable effects.
   if (!init.method || init.method.toUpperCase() === "GET") return send(path, init);

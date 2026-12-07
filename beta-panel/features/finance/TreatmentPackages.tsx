@@ -214,9 +214,13 @@ function PackageLedger({packageId,refresh,canAdjust,canRedeem,onOpenInvoice,onCh
   </section>;
 }
 
+export function useAppointmentPackageCoverage(appointmentId?:string,refresh=0) {
+  return useApiQuery<{items:{id:string;title:string;unit_ordinal:number|null;value_irr:number|null}[]}>(
+    appointmentId ? PATH+`/appointment/${appointmentId}` : null,"بارگذاری پوشش بسته ناموفق بود",refresh);
+}
+
 export function AppointmentPackageCoverage({appointmentId,patientId}:{appointmentId:string;patientId:string}){
-  const result=useApiQuery<{items:{id:string;title:string;unit_ordinal:number|null;value_irr:number|null}[]}>(
-    PATH+`/appointment/${appointmentId}`,"بارگذاری پوشش بسته ناموفق بود");
+  const result=useAppointmentPackageCoverage(appointmentId);
   if(!result.data?.items.length)return null;
   return <section className="space-y-2" aria-label="پوشش بسته درمان">
     {result.data.items.map(item=><p className="text-sm" key={item.id}><Link className="underline"

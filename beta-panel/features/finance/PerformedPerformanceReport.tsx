@@ -15,12 +15,12 @@ import { useFullReportExport } from "./use-full-report-export";
 const moneyColumns = [
   ["gross_irr","ناخالص"],["discount_irr","تخفیف"],["other_reduction_irr","یارانه و گردکردن کاهشی"],
   ["surcharge_irr","گردکردن افزایشی"],["insurance_irr","سهم موردانتظار بیمه"],["payable_irr","تعهد بیمار"],
-  ["applied_irr","وصول تخصیص‌یافته"],["reversed_irr","برگشت تخصیص"],["refunded_irr","استرداد"],
+  ["applied_irr","وصول تخصیص‌یافته"],["package_unit_allocated_irr","پوشش خالص از بسته"],["reversed_irr","برگشت تخصیص"],["refunded_irr","استرداد"],
   ["contractual_irr","سهم قراردادی"],["earned_irr","تحقق مثبت"],["adjusted_irr","تعدیل کاهشی"],
   ["net_irr","سهم خالص"],["historical_net_irr","سهم دفتر قدیمی"],["funded_irr","کسری تأمین کلینیک"],
   ["remainder_irr","مانده منتسب به کلینیک"],
 ] as const;
-type Source = {line_id:string;invoice_id:string;invoice_number:string;unit_tariff_irr:string};
+type Source = {line_id:string;invoice_id:string;invoice_number:string;unit_tariff_irr:string;package_id?:string};
 type Row = {id:string;occurred_at_utc:string;service_name:string;department_name:string|null;
   practitioners:string[];sources:Source[]} & Record<typeof moneyColumns[number][0],string|null>;
 type Report = {items:Row[];performed_count:number;has_more:boolean};
@@ -94,7 +94,8 @@ export function PerformedPerformanceReport({range,refresh}: {range:{start:string
             <div className="flex flex-wrap justify-between gap-2">
               <div><p className="font-medium">{row.service_name} · {row.department_name??"عمومی"}</p>
                 <p className="ds-hint">{row.practitioners.join("، ") || "درمانگر مرتبط ثبت نشده"} · {formatJalaliDateTime(row.occurred_at_utc)}</p></div>
-              <div className="text-sm"><p>وصول منتسب <bdi>{amount(row.applied_irr)}</bdi></p>
+              <div className="text-sm"><p>{row.package_unit_allocated_irr!=null?"پوشش خالص از بسته":"وصول منتسب"}{" "}
+                <bdi>{amount(row.package_unit_allocated_irr??row.applied_irr)}</bdi></p>
                 <p>سهم خالص <bdi>{amount(row.net_irr)}</bdi></p></div>
             </div>
             <details className="text-sm">
@@ -104,7 +105,7 @@ export function PerformedPerformanceReport({range,refresh}: {range:{start:string
               </dl>
               {can(P.financeInvoiceView) ? row.sources.map(source=><Link className="ds-btn ds-btn-ghost ds-btn-sm"
                 key={source.line_id} href={`/finance?invoice=${source.invoice_id}`}>
-                سند {source.invoice_number} · تعرفه <bdi>{amount(source.unit_tariff_irr)}</bdi>
+                {source.package_id?"صورتحساب بسته":"سند"} {source.invoice_number} · {source.package_id?"ارزش جلسه":"تعرفه"} <bdi>{amount(source.unit_tariff_irr)}</bdi>
               </Link>) : null}
             </details>
           </li>)}

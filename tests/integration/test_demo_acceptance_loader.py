@@ -145,15 +145,26 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
         """,tenant,[demo_uuid(demo.manifest["seed"],"inv_line",i) for i in (15,16)])
         assert [tuple(row) for row in free] == [(400_000,400_000,0,0,0,False),(400_000,400_000,0,85_000,0,True)]
         missing_documents, number_frozen = await conn.fetchrow("""
-            SELECT count(*) FILTER (WHERE n.id IS NULL AND c.appointment_id IS NULL),
+            SELECT count(*) FILTER (WHERE n.id IS NULL AND c.appointment_id IS NULL AND x.id IS NULL),
                    count(*) FILTER (WHERE c.appointment_id IS NOT NULL)
             FROM appointments a
             LEFT JOIN invoice_lines n ON n.tenant_id=a.tenant_id AND n.appointment_id=a.id AND n.line_status='ACTIVE'
             LEFT JOIN appointment_agreed_charges c ON c.tenant_id=a.tenant_id AND c.appointment_id=a.id
+            LEFT JOIN effective_service_records s ON s.tenant_id=a.tenant_id AND s.appointment_id=a.id
+            LEFT JOIN effective_package_uses x ON x.tenant_id=s.tenant_id AND x.service_record_id=s.id
             WHERE a.tenant_id=$1 AND a.status IN ('CONFIRMED','COMPLETED','NO_SHOW')
         """, tenant)
         assert missing_documents == 2 == demo.counts["ops"]["missing_invoice_or_agreement_after"]
         assert number_frozen == demo.counts["ops"]["booking_charge_agreements"] > 4000
+        package_fixture = await conn.fetchrow("""
+            SELECT p.agreed_irr,u.value_irr,r.amount_irr,i.status
+            FROM treatment_package_agreements p JOIN invoice_documents i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id
+            JOIN effective_package_uses x ON x.tenant_id=p.tenant_id AND x.package_id=p.id
+            JOIN treatment_package_units u ON u.tenant_id=x.tenant_id AND u.package_id=x.package_id AND u.ordinal=x.unit_ordinal
+            JOIN receipt_allocations r ON r.tenant_id=p.tenant_id AND r.invoice_line_id=p.invoice_line_id AND r.allocation_kind='APPLY'
+            WHERE p.tenant_id=$1
+        """,tenant)
+        assert tuple(package_fixture)==(500_000,250_000,200_000,"POSTED")
         preserved = next(case for case in demo.manifest["acceptance_cases"] if case["id"] == "FIN-PRESERVED-PRICE")
         preserved_id = UUID(parse_qs(urlsplit(preserved["target"]).query)["open"][0])
         amounts = await conn.fetchrow("""

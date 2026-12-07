@@ -536,7 +536,24 @@ class SqlFinanceOps:
             )
             if bal is not None:
                 out[appt_id] = bal
+        remaining = set(appointment_ids)-out.keys()
+        if remaining:
+            for appointment_id in await self.packaged_appointments(tenant_id=tenant_id,appointment_ids=list(remaining)):
+                out[appointment_id] = {"financial_status":"PACKAGE_COVERED","outstanding":None,
+                                       "pending_refund_irr":None,"payment_method":None}
         return out
+
+    async def packaged_appointments(self, *, tenant_id: UUID, appointment_ids: list[UUID]) -> set[UUID]:
+        if not appointment_ids or not await self._session.scalar(text(
+            "SELECT to_regclass('public.effective_package_uses') IS NOT NULL"
+        )):
+            return set()
+        result = await self._session.scalars(text("""
+            SELECT s.appointment_id FROM effective_package_uses u
+            JOIN effective_service_records s ON s.tenant_id=u.tenant_id AND s.id=u.service_record_id
+            WHERE u.tenant_id=:tenant AND s.appointment_id=ANY(:appointments)
+        """), {"tenant":tenant_id,"appointments":appointment_ids})
+        return set(result.all())
 
     async def get_invoice(self, *, tenant_id: UUID, invoice_id: UUID, lock: bool = False) -> dict[str, Any] | None:
         locking = "FOR UPDATE" if lock else ""

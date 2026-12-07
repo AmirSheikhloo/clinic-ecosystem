@@ -289,7 +289,7 @@ test("a seeded ordinary historical appointment invoices its frozen amount", asyn
     received_attributed_total: 0 })]);
 });
 
-test("linked financial facts open for review while exceptional appointment correction stays blocked", async ({ page }) => {
+test("ordinary correction preserves linked facts and offers the exceptional workspace", async ({ page }) => {
   await loginAs(page, credsFromEnv("OWNER"));
   const entry = await seededAppointment("COR-01");
   await page.goto(`${entry.list}&open=${entry.appointment}`);
@@ -299,6 +299,7 @@ test("linked financial facts open for review while exceptional appointment corre
   await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
   await page.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
   await expect(page.getByTestId("appointment-correct-submit")).toBeDisabled();
+  await expect(page.getByTestId("open-exceptional-review")).toBeVisible();
   await page.getByTestId("correction-review-finance").click();
   const finance = page.getByTestId("appointment-finance-drawer");
   await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");

@@ -12,7 +12,7 @@ test("a documented mistaken completion releases the charge and preserves actual 
     expect(result.status,JSON.stringify(result.body)).toBe(code);
     return result.body;
   };
-  await call("POST",finance+"/shifts",{label:"صندوق پذیرش رسیدگی",opening_cash_irr:0});
+  const shift=await call("POST",finance+"/shifts",{label:"صندوق پذیرش رسیدگی",opening_cash_irr:0});
   const patient=await call("POST","/api/v1/patients",{first_name:"نرگس",last_name:`نمونه ${tag}`,
     identity_type:"EXCEPTION",identity_exception_reason:"پرونده آزمایشی رسیدگی"},201);
   const resource=await call("POST","/api/v1/catalog/admin/resources",{
@@ -62,4 +62,5 @@ test("a documented mistaken completion releases the charge and preserves actual 
   await expect(detail).toContainText("مبلغ نیازمند بازپرداخت");
   await expect(detail).toContainText("50,000");
   await detail.screenshot({path:test.info().outputPath("exceptional-release-pending-refund.png")});
+  await call("POST",`${finance}/shifts/${shift?.id}/close`,{counted_cash_irr:500_000});
 });

@@ -57,6 +57,7 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "PARTIAL_REFUND": "بازپرداخت جزئی",
     "REFUND_PENDING": "نیازمند بازپرداخت",
     "UNKNOWN": "وضعیت مالی نامشخص",
+    "PACKAGE_COVERED": "ثبت در بسته درمان",
     "INVOICE_REQUIRED": "مبلغ توافق‌شده · آماده صدور",
     "NONE": "وضعیت مالی نامشخص",
 }

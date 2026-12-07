@@ -782,6 +782,15 @@ def test_independent_treatment_package_real_installments_and_cancellation(ops, c
     assert sum(int(row["delta_irr"]) for row in package_events)==(12_000_000-expected_debt)//4
     assert {row["tariff_irr"] for row in package_events}=={"4000000"}
     assert len({row["package_use_id"] for row in package_events})==3
+    performance=get(FINANCE+"/performed-performance",staff_id=staff,service_id=service,
+                    start_at_utc=starts.isoformat(),end_at_utc=(starts+timedelta(minutes=10)).isoformat())["items"]
+    package_rows=[row for row in performance if any(src.get("package_id")==draft["id"] for src in row["sources"])]
+    assert len(package_rows)==3
+    assert {r["payable_irr"] for r in package_rows}=={"4000000"}
+    assert sum(int(r["package_unit_allocated_irr"]) for r in package_rows)==12_000_000-expected_debt
+    assert all(r["applied_irr"] is None and r["refunded_irr"] is None for r in package_rows)
+    assert sum(int(r["net_irr"]) for r in package_rows)==(12_000_000-expected_debt)//4
+
 
 
 def test_exceptional_review_resumes_and_reconciles_charge_course_and_share(ops, clinic):
@@ -849,8 +858,13 @@ def test_exceptional_review_resumes_and_reconciles_charge_course_and_share(ops, 
     command,_=plan("ERRONEOUS","CANCELLED")
     full={**command,"reason":"انجام به اشتباه ثبت شد و هزینه باید آزاد شود","evidence_reference":"پرونده آزمایشی ب",
           "resume_review_id":pending["id"],"confirm_financial_release":True}
-    key=str(uuid4())
-    response=post(review,full,key=key)
+    concurrent_keys=[str(uuid4()),str(uuid4())]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        submitted=list(executor.map(lambda key: client.post(
+            review,headers={**owner,"Idempotency-Key":key},json=full,
+        ),concurrent_keys))
+    assert sorted(r.status_code for r in submitted)==[200,409],[r.text for r in submitted]
+    key,response=next((key,result.json()) for key,result in zip(concurrent_keys,submitted,strict=True) if result.status_code==200)
     assert response["state"]=="APPLIED" and response["pending_effects"]==[]
     assert post(review,full,key=key)["replayed"]
     post(review,full,expected=409)
@@ -881,3 +895,157 @@ def test_exceptional_review_resumes_and_reconciles_charge_course_and_share(ops, 
     restored=post(course_url+"/complete",{"service_record_id":candidate["id"],"idempotency_key":str(uuid4())},
                   version=facts["aggregate_version"])
     assert restored["session_no"]==1
+
+
+@pytest.mark.parametrize("has_other_line", [False, True])
+def test_exceptional_review_releases_only_erroneous_draft_lines(ops, clinic, has_other_line):
+    resource, _ = clinic
+    owner, client, seed = ops.owner(), ops.client, ops.seed.base
+    patient, service = str(seed.patient_a_id), str(seed.service_no_req_id)
+    start = datetime.now(timezone.utc) + timedelta(days=45)
+
+    def post(path, body=None, *, version=None, expected=200):
+        headers = {**owner, "Idempotency-Key": str(uuid4())}
+        if version is not None:
+            headers["If-Match"] = str(version)
+        response = client.post(path, headers=headers, json=body)
+        assert response.status_code == expected, response.text
+        return response.json()
+
+    lines = []
+    for index in range(1 + has_other_line):
+        slot = start + timedelta(hours=index)
+        booking = post("/api/v1/appointments", {
+            "beneficiary_patient_id": patient, "service_id": service, "resource_ids": [resource],
+            "start_at_utc": slot.isoformat(), "end_at_utc": (slot + timedelta(minutes=30)).isoformat(),
+        })
+        lines.append({
+            "line_kind": "SERVICE", "description": f"ویزیت آزمایشی {index + 1}", "code": f"CORR-DRAFT-{index}",
+            "service_id": service, "appointment_id": booking["appointment_id"], "unit_price_irr": 10_000_000,
+        })
+    appointment = f"/api/v1/appointments/{lines[0]['appointment_id']}"
+    draft = post(FINANCE + "/invoices/draft", {"patient_id": patient, "lines": lines})
+    invoice = FINANCE + "/invoices/" + draft["id"]
+    before = client.get(invoice, headers=owner).json()
+    post(appointment + "/complete", version=client.get(appointment, headers=owner).json()["aggregate_version"])
+    review = appointment + "/exceptional-review"
+    query = {"assessment": "ERRONEOUS", "target_status": "CANCELLED"}
+    plan = client.get(review, params=query, headers=owner).json()
+    assert plan["charge_release_required"] and plan["pending_effects"] == ["FINANCE"]
+    request = {**query, "plan_token": plan["plan_token"], "expected_version": plan["appointment"]["aggregate_version"],
+               "reason": "خدمت انجام نشده و پیش‌نویس باید اصلاح شود", "evidence_reference": "مدرک آزمایشی پیش‌نویس"}
+    pending = post(review, request)
+    assert pending["state"] == "AWAITING_EFFECTS"
+    assert client.get(invoice, headers=owner).json()["lines"][0]["line_status"] == "ACTIVE"
+    plan = client.get(review, params=query, headers=owner).json()
+    result = post(review, {**request, "plan_token": plan["plan_token"], "resume_review_id": pending["id"],
+                           "confirm_financial_release": True})
+    assert result["state"] == "APPLIED"
+    after = client.get(invoice, headers=owner).json()
+    assert after["status"] == ("DRAFT" if has_other_line else "VOIDED")
+    assert after["aggregate_version"] == before["aggregate_version"] + 1
+    assert after["lines"][0]["id"] == before["lines"][0]["id"]
+    assert after["lines"][0]["line_status"] == "REMOVED"
+    assert after["lines"][0]["patient_payable_amount"] == before["lines"][0]["patient_payable_amount"]
+    assert after["allocations"] == after["refunds"] == after["adjustments"] == []
+    assert after["received_attributed_total"] == 0
+    if has_other_line:
+        assert after["lines"][1] == before["lines"][1]
+        post(invoice + "/post", {"expected_version": after["aggregate_version"]})
+        assert client.get(invoice, headers=owner).json()["outstanding"] == 10_000_000
+    else:
+        post(invoice + "/post", {"expected_version": after["aggregate_version"]}, expected=409)
+
+
+def test_exceptional_review_restores_an_active_package_unit_and_rebalances_real_funds(ops, clinic):
+    resource,staff=clinic
+    owner,client,seed=ops.owner(),ops.client,ops.seed.base
+    patient,service=str(seed.patient_a_id),str(seed.service_no_req_id)
+
+    def send(path,body=None,*,code=200,version=None):
+        headers={**owner,"Idempotency-Key":str(uuid4())}
+        if version:
+            headers["If-Match"]=str(version)
+        response=client.post(path,json=body,headers=headers)
+        assert response.status_code==code,response.text
+        return response.json()
+
+    def get(path,**params):
+        result=client.get(path,headers=owner,params=params)
+        assert result.status_code==200,result.text
+        return result.json()
+
+    rule_url=f"{SHARES}/staff/{staff}/rules"
+    rules=get(rule_url)["items"]
+    assert client.put(rule_url,headers=owner,json={
+        "rule_kind":"PERCENT_BPS","rule_value":2500,"discount_policy":"AFFECTS_SHARE",
+        "expected_version":rules[0]["version"] if rules else 0,
+    }).status_code==200
+    now=datetime.now(timezone.utc)
+    agreement=send(FINANCE+"/treatment-packages",{"patient_id":patient,"title":"بسته آزمایشی اصلاح جلسه",
+        "reference":f"توافق اصلاح {uuid4()}","price_irr":12_000_000,
+        "services":[{"service_id":service,"count":3}]},code=201)
+    invoice=FINANCE+"/invoices/"+agreement["invoice_id"]
+    package=FINANCE+"/treatment-packages/"+agreement["id"]
+    send(invoice+"/post",{"expected_version":1})
+    send(FINANCE+"/receipts",{"invoice_id":agreement["invoice_id"],"payment_method":"CASH","amount_irr":4_000_000,
+        "allocations":[{"invoice_line_id":agreement["invoice_line_id"],"amount_irr":4_000_000}]})
+    observed=[]
+    for index in range(3):
+        slot=now+timedelta(days=44,hours=index)
+        book=send("/api/v1/appointments",{"beneficiary_patient_id":patient,"service_id":service,"resource_ids":[resource],
+            "start_at_utc":slot.isoformat(),"end_at_utc":(slot+timedelta(minutes=30)).isoformat()})
+        path="/api/v1/appointments/"+book["appointment_id"]
+        send(path+"/complete",version=get(path)["aggregate_version"])
+        fact=ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1",UUID(book["appointment_id"]))[0]["id"]
+        observed.append((path,fact))
+        if index<2:
+            send(package+"/redeem",{"service_record_id":str(fact)})
+    review=observed[0][0]+"/exceptional-review"
+    plan=get(review,target_status="CANCELLED",assessment="ERRONEOUS")
+    before=get(package)
+    assert before["used_irr"]==8_000_000 and before["allocated_irr"]==4_000_000
+    approval=send(review,{"assessment":"ERRONEOUS","target_status":"CANCELLED",
+        "expected_version":plan["appointment"]["aggregate_version"],"plan_token":plan["plan_token"],
+        "reason":"جلسه به بیمار دیگری تعلق داشت","evidence_reference":"مدرک ثبت اشتباه آزمایشی"})
+    assert approval["state"]=="APPLIED"
+    after=get(package)
+    assert (after["used_irr"],after["allocated_irr"],after["outstanding_irr"])==(4_000_000,4_000_000,8_000_000)
+    assert get(invoice)["refunds"]==[]
+    assert get(observed[0][0])["status"]=="CANCELLED"
+    renewed=send(package+"/redeem",{"service_record_id":str(observed[2][1])})
+    assert renewed["unit_ordinal"]==1
+    assert ops.admin_query("""SELECT count(*) AS n FROM treatment_package_uses
+        WHERE package_id=$1 AND unit_ordinal=1""",UUID(agreement["id"]))[0]["n"]==2
+    end=ops.admin_query("""SELECT e.event_kind,e.delta_irr FROM revenue_share_realization_events e
+        WHERE e.invoice_line_id=$1 AND e.delta_irr<>0 ORDER BY e.position""",UUID(agreement["invoice_line_id"]))
+    assert [tuple(row) for row in end]==[("ORDINARY",1_000_000),("PERFORMANCE_REVERSAL",-1_000_000),
+                                      ("PACKAGE_REBALANCE",1_000_000)]
+
+
+def test_package_freezes_unequal_unit_values_and_explicit_fee(ops, clinic):
+    owner,client,seed=ops.owner(),ops.client,ops.seed.base
+    root=FINANCE+"/treatment-packages"
+
+    def post(url,body,expected=200):
+        result=client.post(url,headers={**owner,"Idempotency-Key":str(uuid4())},json=body)
+        assert result.status_code==expected,result.text
+        return result.json()
+
+    services=[str(seed.service_no_req_id),str(seed.service_a_id)]
+    purchase=post(root,{"title":"بسته با دو خدمت متفاوت","reference":f"بسته {uuid4()}",
+        "patient_id":str(seed.patient_a_id),"price_irr":1_000_001,"agreed_cancellation_fee_irr":100_000,
+        "services":[{"service_id":services[0],"count":1,"weight":1},{"service_id":services[1],"count":1,"weight":2}]},201)
+    inv=f"{FINANCE}/invoices/{purchase['invoice_id']}"
+    url=f"{root}/{purchase['id']}"
+    detail=client.get(url,headers=owner).json()
+    assert [(row["service_id"],row["value_irr"]) for row in detail["units"]]==[(services[0],333_334),(services[1],666_667)]
+    post(inv+"/post",{"expected_version":1})
+    post(FINANCE+"/receipts",{"invoice_id":purchase["invoice_id"],"payment_method":"CASH","amount_irr":200_000,
+        "allocations":[{"invoice_line_id":purchase["invoice_line_id"],"amount_irr":200_000}]})
+    cancelled=post(url+"/cancel",{"reason":"توقف بسته با هزینهٔ مصوب","expected_used_irr":0,
+                         "expected_allocated_irr":200_000,"expected_pending_refund_irr":0})
+    assert (cancelled["retained_irr"],cancelled["released_irr"])==(100_000,900_001)
+    summary=client.get(url,headers=owner).json()
+    assert (summary["unused_contract_irr"],summary["pending_refund_irr"],summary["refunded_irr"])==(1_000_001,100_000,0)
+    assert [unit["value_irr"] for unit in summary["units"]]==[333_334,666_667]

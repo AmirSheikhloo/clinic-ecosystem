@@ -2376,6 +2376,8 @@ async def _standalone_invoice_quote(
     # their identity (or the reason for their absence from that read) from this endpoint.
     if await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=[appointment_id]):
         return {"state": "REFER_TO_FINANCE"}
+    if await finance.packaged_appointments(tenant_id=tenant,appointment_ids=[appointment_id]):
+        return {"state":"PACKAGE_COVERED"}
     if row["status"] == "CANCELLED":
         return {"state": "CANCELLED"}
     if await finance.in_reception_group(tenant_id=tenant, appointment_id=appointment_id):

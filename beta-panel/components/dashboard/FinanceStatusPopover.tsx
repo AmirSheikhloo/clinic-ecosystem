@@ -38,6 +38,7 @@ const receiptMethods: { method: ReceiptMethod; testId: string; label: string; ic
 ];
 
 const quoteMessages: Record<string, string> = {
+  PACKAGE_COVERED: "این جلسه در دفتر بسته ثبت شده است.",
   HISTORICAL_PRICE_REQUIRED: "صورتحساب مرتبط یافت نشد. مبلغ توافق‌شده را از سند معتبر بررسی کنید و برای تطبیق به مسئول مالی ارجاع دهید.",
   CANCELLED: "برای نوبت لغوشده صورتحساب جدید صادر نمی‌شود.",
   RECEPTION_GROUP: "صورتحساب این نوبت در گردش پرداخت گروه پذیرش بررسی می‌شود.",
@@ -89,6 +90,7 @@ export function FinanceStatusPopover({
   const loading = list.loading || list.refreshing || invoice.loading || invoice.refreshing || quote.loading || quote.refreshing;
   const lookupError = list.error ?? invoice.error ?? quote.error;
   const canOpenInvoice = links.length > 1 || Boolean(verified);
+  const packaged = code === "PACKAGE_COVERED" || quote.data?.state === "PACKAGE_COVERED";
   const canCreateDraft = quote.data?.state === "AVAILABLE";
 
   function close() {
@@ -159,11 +161,11 @@ export function FinanceStatusPopover({
                   {refundable.state?.pending_irr ? "ثبت بازپرداخت باقی‌مانده…" : "بازپرداخت وجه…"}
                 </button>
               ) : null}
-              {canOpenInvoice || canCreateDraft ? (
+              {canOpenInvoice || canCreateDraft || packaged ? (
                 <button type="button" role="menuitem" className="ds-finance-quick-option" disabled={busy}
                   data-testid="finance-quick-MORE" onClick={() => showDetails("view")}>
                   <span className="ds-menu-icon" data-tone="purple"><Icon name="list" size="md" /></span>
-                  {canCreateDraft ? "ایجاد پیش‌نویس صورتحساب…" : verified?.status === "DRAFT" ? "باز کردن پیش‌نویس صورتحساب…" : "مشاهدهٔ صورتحساب و تراکنش‌ها…"}
+                  {packaged ? "مشاهدهٔ پوشش بسته درمان…" : canCreateDraft ? "ایجاد پیش‌نویس صورتحساب…" : verified?.status === "DRAFT" ? "باز کردن پیش‌نویس صورتحساب…" : "مشاهدهٔ صورتحساب و تراکنش‌ها…"}
                 </button>
               ) : (
                 <p className="ds-hint p-2" data-testid="finance-quick-resolution">

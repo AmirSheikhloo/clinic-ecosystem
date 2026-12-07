@@ -228,6 +228,9 @@ def build_acceptance_appointments(
                     case_key = f"FIN-TODAY-{wave * 2 + (provider == 8)}"
                     if status in {"CANCELLED", "NO_SHOW"}:
                         status = "CONFIRMED" if end > now else "COMPLETED"
+                if day == past[-6] and (wave, provider) == (2, 6):
+                    case_key = "FIN-PACKAGE-UNIT"
+                    status = "COMPLETED"
                 if day == today and (wave, provider) == (0, 2):
                     case_key = "OUTCOME-01"
                 if course_slot:

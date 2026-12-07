@@ -308,3 +308,30 @@ test("management cards remain aligned and the department table reports the autho
   await expect(table.getByRole("rowheader")).toHaveCount(5);
   await table.screenshot({path:info.outputPath("department-activity.png")});
 });
+
+test("a seeded commercial package shows its performed unit, installment and exact balance", async ({page},info)=>{
+  await loginAs(page,login("owner"));
+  await page.goto(await caseTarget("FIN-PACKAGE-UNIT"));
+  const ledger=page.getByTestId("treatment-package-ledger");
+  await expect(ledger).toContainText("بسته دو جلسه‌ای مراقبت");
+  await expect(ledger.getByText("وجه تخصیص‌یافته",{exact:true}).locator("..")).toContainText("20,000");
+  await expect(ledger.getByText("مانده بدهی",{exact:true}).locator("..")).toContainText("30,000");
+  await ledger.getByText("جلسه‌های بسته (2)",{exact:true}).click();
+  await expect(ledger.getByText("مصرف‌نشده",{exact:false})).toHaveCount(1);
+  await ledger.screenshot({path:info.outputPath("persian-package-with-real-installment.png")});
+  const target = await caseTarget("COR-PACKAGE-UNIT");
+  const appointment = target.split("/").at(-1);
+  const correction = await bff(page,"GET",`/api/v1/appointments/${appointment}/exceptional-review`);
+  expect(correction.status).toBe(200);
+  const finance=(correction.body?.facts as {finance:{line_kind:string}[]}).finance;
+  expect(finance.map(item=>item.line_kind)).toEqual(["PACKAGE"]);
+  const source = correction.body?.appointment as {scheduled_start_at_utc:string};
+  const start=new Date(source.scheduled_start_at_utc);
+  const query=new URLSearchParams({start_at_utc:new Date(start.getTime()-1000).toISOString(),
+    end_at_utc:new Date(start.getTime()+1000).toISOString(),limit:"100",financial_status:"PACKAGE_COVERED"});
+  const list=await bff(page,"GET",`/api/v1/dashboard/day?${query}`);
+  expect(list.status).toBe(200);
+  expect(list.body?.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({appointment_id:appointment,financial_status_code:"PACKAGE_COVERED"}),
+  ]));
+});

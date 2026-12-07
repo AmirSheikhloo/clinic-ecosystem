@@ -311,3 +311,64 @@ async def localize_acceptance_base(conn: asyncpg.Connection, tenant: UUID) -> No
         UPDATE tenant_persons SET last_name='انصاری'
         WHERE tenant_id=$1 AND first_name='پویا' AND last_name='Alpha'
     """, tenant)
+
+
+async def persist_acceptance_package(
+    conn: asyncpg.Connection, tenant: UUID, seed: int, appointment: AppointmentRow, operator: UUID, shift: UUID,
+) -> None:
+    """Create an authentic typed package, one real installment and one redemption."""
+    package,invoice,line,receipt,allocation,use = (demo_uuid(seed, f"acceptance_package_{kind}", 0)
+                                                  for kind in ("agreement","invoice","line","receipt","allocation","use"))
+    department,patient,service = appointment.department_id,appointment.patient_id,appointment.service_id
+    agreed_at = appointment.created_at - timedelta(days=1)
+    paid_at = agreed_at + timedelta(hours=1)
+    performed_at = appointment.end_utc
+    record = await conn.fetchval("""
+        SELECT id FROM effective_service_records WHERE tenant_id=$1 AND appointment_id=$2 AND record_kind='PERFORMED'
+    """,tenant,appointment.id)
+    if record is None:
+        raise RuntimeError("The acceptance package requires the seeded effective service record")
+    async with conn.transaction():
+        await conn.execute("""
+            INSERT INTO invoice_documents
+                (id,tenant_id,status,beneficiary_patient_id,department_id,currency_code,aggregate_version,created_at_utc,updated_at_utc)
+            VALUES ($1,$2,'DRAFT',$3,$4,'IRR',1,$5,$5)
+        """,invoice,tenant,patient,department,agreed_at)
+        await conn.execute("""
+            INSERT INTO invoice_lines (id,tenant_id,invoice_id,beneficiary_patient_id,line_no,line_status,department_id,line_kind,
+                description_snapshot,code_snapshot,quantity_scaled,quantity_scale,unit_code_snapshot,unit_price_irr,gross_service_amount,
+                patient_payable_amount,pricing_rule_version,payer_policy_version,revenue_policy_version,created_at_utc)
+            VALUES ($1,$2,$3,$4,1,'ACTIVE',$5,'PACKAGE','بسته دو جلسه‌ای مراقبت','PKG-ACCEPTANCE',1,0,'EA',500000,500000,
+                500000,'price-v1','payer-v1','rev-v1',$6)
+        """,line,tenant,invoice,patient,department,agreed_at)
+        await conn.execute("""
+            INSERT INTO treatment_package_agreements (
+              id,tenant_id,patient_id,department_id,invoice_id,invoice_line_id,agreement_reference,title,
+              agreed_irr,maximum_cancellation_fee_irr,units_count,operator_user_id,recorded_at_utc)
+            VALUES ($1,$2,$3,$4,$5,$6,'توافق پذیرش 01','بسته دو جلسه‌ای مراقبت',500000,0,2,$7,$8)
+        """,package,tenant,patient,department,invoice,line,operator,agreed_at)
+        await conn.execute("""
+            INSERT INTO treatment_package_units (tenant_id,package_id,ordinal,service_id,weight,value_irr)
+            SELECT $1,$2,n,$3,1,250000 FROM generate_series(1,2) n
+        """,tenant,package,service)
+        await conn.execute("""
+            UPDATE invoice_documents SET status='POSTED',invoice_number='ACCEPT-PACKAGE-01',issued_at_utc=$3,
+              posted_at_utc=$3,posted_by_user_id=$4,updated_at_utc=$3,aggregate_version=2 WHERE tenant_id=$1 AND id=$2
+        """,tenant,invoice,agreed_at,operator)
+        await conn.execute("""
+            INSERT INTO payment_receipts (
+              id,tenant_id,receipt_number,amount_irr,currency_code,payment_method,occurred_at_utc,operator_user_id,actor_type,actor_id,
+              correlation_id,payer_patient_id,credit_beneficiary_patient_id,payer_source,department_id,shift_id,verified_at_utc,created_at_utc)
+            VALUES ($1,$2,'ACCEPT-PACKAGE-PAY-01',200000,'IRR','CASH',$3,$4,'STAFF_USER',$4,$1,$5,$5,'patient',$6,$7,$3,$3)
+        """,receipt,tenant,paid_at,operator,patient,department,shift)
+        await conn.execute("""
+            INSERT INTO receipt_allocations (
+              id,tenant_id,receipt_id,invoice_id,invoice_line_id,allocation_kind,amount_irr,operator_user_id,correlation_id,
+              occurred_at_utc,created_at_utc)
+            VALUES ($1,$2,$3,$4,$5,'APPLY',200000,$6,$1,$7,$7)
+        """,allocation,tenant,receipt,invoice,line,operator,paid_at)
+        await conn.execute("""
+            INSERT INTO treatment_package_uses
+              (id,tenant_id,package_id,unit_ordinal,service_record_id,operator_user_id,recorded_at_utc)
+            VALUES ($1,$2,$3,1,$4,$5,$6)
+        """,use,tenant,package,record,operator,performed_at)

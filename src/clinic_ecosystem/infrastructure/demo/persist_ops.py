@@ -13,7 +13,7 @@ from clinic_ecosystem.infrastructure.demo.acceptance import (
     DEPARTMENTS, ITEMS, PAST_DAYS, acceptance_agreement_cases, department_id,
 )
 from clinic_ecosystem.infrastructure.demo.acceptance_ops import (
-    persist_acceptance_course, persist_acceptance_roles_and_hours,
+    persist_acceptance_course, persist_acceptance_package, persist_acceptance_roles_and_hours,
     persist_acceptance_share_rules, persist_acceptance_stock_cases,
 )
 from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle, AppointmentRow, tehran_day_window
@@ -478,7 +478,7 @@ async def persist_ops_demo(
     agreement_count = before_missing = after_missing = 0
     if acceptance:
         missing, preserved, future = acceptance_agreement_cases(appts.appointments, now)
-        invoiced = {appointment.id for appointment in invoice_plan}
+        invoiced = {appointment.id for appointment in invoice_plan} | {finance_cases["FIN-PACKAGE-UNIT"].id}
         ordinary = [appointment for appointment in appts.appointments
                     if appointment.id not in invoiced and appointment.status in {"CONFIRMED", "COMPLETED", "NO_SHOW"}]
         before_missing = len(ordinary)
@@ -753,6 +753,11 @@ async def persist_ops_demo(
                 refunds_made += 1
 
     if acceptance:
+        package_appointment = finance_cases["FIN-PACKAGE-UNIT"]
+        package_shift = department_payment[package_appointment.department_id][0]
+        await persist_acceptance_package(conn,tenant_id,seed,package_appointment,operator_account_id,package_shift)
+        receipts_made += 1
+
         # A separate verified receipt remains unapplied for the existing credit workflow.
         credit = demo_uuid(seed, "acceptance_credit_receipt", 0)
         patient = finance_cases["FIN-01"].patient_id
@@ -1012,6 +1017,8 @@ async def persist_ops_demo(
 
     appointment_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in appts.appointments)
     posted_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in invoice_plan)
+    if acceptance:
+        posted_days.setdefault(package_appointment.start_utc.astimezone(TEHRAN).date().isoformat(),0)
     evidence_days = {day: {"appointments": appointment_days[day], "posted_invoices": count}
                      for day,count in sorted(posted_days.items())}
     return {
@@ -1021,11 +1028,11 @@ async def persist_ops_demo(
         "billable_items": item_count,
         "waitlist_entries": waitlist_n,
         "completed_via_service_records": completed_count,
-        "invoices": invoice_n,
+        "invoices": invoice_n + int(acceptance),
         "appointment_linked_invoices": len(invoice_plan),
         "today_appointment_linked_invoices": sum(a.start_utc.astimezone(TEHRAN).date() == today for a in invoice_plan),
         **({"booking_charge_agreements": agreement_count, "missing_invoice_or_agreement_before": before_missing,
-            "missing_invoice_or_agreement_after": after_missing, "finance_fixture_days": evidence_days} if acceptance else {}),
+            "missing_invoice_or_agreement_after": after_missing, "finance_fixture_days": evidence_days, "independent_packages": 1} if acceptance else {}),
         "discounts": discounts_made,
         "receipts": receipts_made,
         "refunds": refunds_made,

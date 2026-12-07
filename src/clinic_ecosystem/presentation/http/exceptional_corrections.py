@@ -64,7 +64,7 @@ async def _related_financial_lines(uow, params):
               WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id),0) AS obligation,
           COALESCE((SELECT sum(CASE WHEN a.allocation_kind='APPLY' THEN a.amount_irr ELSE -a.amount_irr END)
                     FROM receipt_allocations a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id),0) AS allocated,
-          b.refundable,b.pending,l.charge_without_service_reason,
+          b.refundable,b.pending,l.charge_without_service_reason,covered.package_id,covered.cancelled,
           ARRAY(SELECT a.id FROM receipt_allocations a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS allocations,
           ARRAY(SELECT a.id FROM financial_adjustments a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS adjustments,
           ARRAY(SELECT a.id FROM clinic_payment_refunds a WHERE a.tenant_id=l.tenant_id AND a.invoice_line_id=l.id ORDER BY a.id) AS refunds
@@ -79,6 +79,12 @@ async def _related_financial_lines(uow, params):
           WHERE x.tenant_id=l.tenant_id AND x.invoice_line_id=l.id AND x.allocation_kind='APPLY'
             AND p.actor_type='STAFF_USER' AND p.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
         ) b
+        LEFT JOIN LATERAL (
+          SELECT p.id AS package_id,c.id IS NOT NULL AS cancelled
+          FROM treatment_package_uses u JOIN treatment_package_agreements p ON p.tenant_id=u.tenant_id AND p.id=u.package_id
+          LEFT JOIN treatment_package_cancellations c ON c.tenant_id=p.tenant_id AND c.package_id=p.id
+          WHERE u.tenant_id=l.tenant_id AND u.service_record_id=:service_record AND p.invoice_line_id=l.id
+        ) covered ON true
         WHERE l.tenant_id=:tenant AND (
           l.appointment_id=:appointment OR l.service_record_id=:service_record OR EXISTS (
             SELECT 1 FROM service_record_charge_links x WHERE x.tenant_id=l.tenant_id AND x.invoice_line_id=l.id
@@ -213,13 +219,18 @@ def _charge_releases(plan):
             and row["obligation"]>0 and not row["charge_without_service_reason"]]
 
 
+def _draft_line_releases(plan):
+    return [row for row in plan["facts"]["finance"]
+            if row["line_kind"]=="SERVICE" and row["line_status"]=="ACTIVE" and row["status"]=="DRAFT"
+            and not row["charge_without_service_reason"]]
+
+
 def _pending(plan, stock_attestation, *, financial_confirmation=False):
     facts=plan["facts"]
     pending=[]
-    if any(row["line_status"]=="ACTIVE" and row["line_kind"]=="PACKAGE" for row in facts["finance"]):
+    if any(row["line_kind"]=="PACKAGE" and row["cancelled"] for row in facts["finance"]):
         pending.append("PACKAGE")
-    if any(row["line_status"]=="ACTIVE" and row["line_kind"]=="SERVICE" and row["status"]=="DRAFT"
-           for row in facts["finance"]) or (_charge_releases(plan) and not financial_confirmation):
+    if not financial_confirmation and (_charge_releases(plan) or _draft_line_releases(plan)):
         pending.append("FINANCE")
     if any(row["net"] for row in facts["historical_share"]):
         pending.append("SHARE")
@@ -228,7 +239,33 @@ def _pending(plan, stock_attestation, *, financial_confirmation=False):
     return pending
 
 
+async def _apply_draft_line_releases(uow, tenant, actor, plan, reason, now):
+    releases = _draft_line_releases(plan)
+    if not releases:
+        return
+    invoices = sorted({UUID(row["invoice_id"]) for row in releases})
+    await _rows(uow, """
+        UPDATE invoice_lines SET line_status='REMOVED'
+        WHERE tenant_id=:tenant AND id=ANY(CAST(:lines AS uuid[])) AND line_status='ACTIVE'
+    """, tenant=tenant, lines=[UUID(row["id"]) for row in releases])
+    await _rows(uow, """
+        WITH disposition AS (
+          SELECT d.id, NOT EXISTS (
+            SELECT 1 FROM invoice_lines l WHERE l.tenant_id=d.tenant_id AND l.invoice_id=d.id AND l.line_status='ACTIVE'
+          ) AS is_empty
+          FROM invoice_documents d WHERE d.tenant_id=:tenant AND d.id=ANY(CAST(:invoices AS uuid[]))
+        )
+        UPDATE invoice_documents d SET status=CASE WHEN disposition.is_empty THEN 'VOIDED' ELSE 'DRAFT' END,
+          voided_at_utc=CASE WHEN disposition.is_empty THEN CAST(:now AS timestamptz) END,
+          voided_by_user_id=CASE WHEN disposition.is_empty THEN CAST(:actor AS uuid) END,
+          void_reason=CASE WHEN disposition.is_empty THEN :reason END,
+          aggregate_version=d.aggregate_version+1,updated_at_utc=:now
+        FROM disposition WHERE d.tenant_id=:tenant AND d.id=disposition.id AND d.status='DRAFT'
+    """, tenant=tenant, invoices=invoices, actor=actor, reason=reason[:200], now=now)
+
+
 async def _apply_charge_releases(uow, tenant, review_id, actor, plan, reason, now):
+    await _apply_draft_line_releases(uow, tenant, actor, plan, reason, now)
     finance=SqlFinanceOps(uow.session)
     for row in _charge_releases(plan):
         department=UUID(row["department_id"]) if row["department_id"] else None
@@ -248,12 +285,12 @@ async def _reverse_recognized_shares(uow,tenant,review_id,actor,record,reason,ev
         INSERT INTO revenue_share_realization_events (
           id,tenant_id,terms_id,invoice_line_id,contractual_irr,collected_irr,cumulative_irr,
           delta_irr,clinic_funded_irr,operator_user_id,correlation_id,occurred_at_utc,event_kind,
-          reverses_event_id,funding_reason,evidence_reference,performance_review_id
+          reverses_event_id,funding_reason,evidence_reference,performance_review_id,package_use_id
         )
         SELECT gen_random_uuid(),p.tenant_id,p.terms_id,p.invoice_line_id,p.contractual_irr,0,0,
           -p.cumulative_irr,0,:actor,:review,:now,
           CASE WHEN p.clinic_funded_irr>0 THEN 'CLINIC_REVERSAL' ELSE 'PERFORMANCE_REVERSAL' END,
-          coalesce(p.reverses_event_id,p.id),:reason,:evidence,:review
+          coalesce(p.reverses_event_id,p.id),:reason,:evidence,:review,p.package_use_id
         FROM revenue_share_performed_terms t
         JOIN LATERAL (
           SELECT * FROM revenue_share_realization_events e WHERE e.tenant_id=t.tenant_id AND e.terms_id=t.id
@@ -291,7 +328,7 @@ async def exceptional_impact(appointment_id:UUID,principal:Principal,uow:Uow,
     await _review_scope(principal,uow,appointment_id)
     plan=await _plan(principal,uow,appointment_id,target_status,assessment)
     return {**plan,"pending_effects":_pending(plan,None) if assessment=="ERRONEOUS" else [],
-            "charge_release_required":assessment=="ERRONEOUS" and bool(_charge_releases(plan))}
+            "charge_release_required":assessment=="ERRONEOUS" and bool(_charge_releases(plan) or _draft_line_releases(plan))}
 
 
 @router.post("/{appointment_id}/exceptional-review")
@@ -330,6 +367,11 @@ async def apply_exceptional_review(appointment_id:UUID,body:ReviewIn,principal:P
             await _apply_charge_releases(uow,tenant,review_id,principal.account.id,plan,body.reason,now)
             await _reverse_recognized_shares(uow,tenant,review_id,principal.account.id,UUID(plan["performance"]["id"]),
                                              body.reason,body.evidence_reference,now)
+            for row in plan["facts"]["finance"]:
+                if row["package_id"]:
+                    await _rows(uow,"""
+                        SELECT ops_sync_package_collections(:tenant,:package,NULL,:actor,NULL,:review,:now,:review)
+                    """,tenant=tenant,package=UUID(row["package_id"]),actor=principal.account.id,review=review_id,now=now)
             await _restore_course_units(uow,tenant,review_id,plan["facts"]["course"],now)
             admin=SqlAppointmentAdmin(uow.session)
             version=await admin.transition_appointment(tenant_id=tenant,appointment_id=appointment_id,

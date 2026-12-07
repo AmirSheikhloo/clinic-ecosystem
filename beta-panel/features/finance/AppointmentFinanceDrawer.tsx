@@ -19,6 +19,7 @@ import {
 } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { useAppointmentPackageCoverage } from "./TreatmentPackages";
 import { rememberWorkspace, restoreDrawerScroll } from "@/lib/workspace-return";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
 import { appointmentLineFinanceStatus } from "./appointment-line-finance";
@@ -102,8 +103,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     refresh,
   );
 
+  const coverage = useAppointmentPackageCoverage(target && allowed && can(P.appointmentsDetails) && invoices.data && !linked.length
+    ? target.appointmentId : undefined,refresh);
+  const redeemedPackage = coverage.data?.items.find(item=>item.unit_ordinal!==null);
+
   const quotePath = target && status === "ready" && allowed && canQuote && invoices.data &&
-    !invoices.refreshing && !invoices.error && !linked.length
+    !invoices.refreshing && !invoices.error && !linked.length && !redeemedPackage && !coverage.loading
     ? `/api/v1/finance/appointments/${target.appointmentId}` : null;
   const quote = useApiQuery<{
     state: string; price_irr?: number; evidence_review?: EvidenceReview; price_source?: string; can_freeze_tariff?: boolean;
@@ -359,7 +364,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
           <div className="space-y-3" data-testid="finance-drawer-body">
             {invoices.refreshing ? <p role="status" className="ds-hint">در حال به‌روزرسانی اطلاعات مالی…</p> : null}
             {error ? <Alert tone="danger" testId="finance-drawer-action-error">{error}</Alert> : null}
-            {linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
+            {redeemedPackage && target ? <section className="space-y-2" aria-label="پوشش مالی بسته درمان">
+              <Alert tone="info">این جلسه در بستهٔ درمان ثبت شده است. دریافت و بازپرداخت از صورتحساب بسته انجام می‌شود.</Alert>
+              <Link className="ds-btn ds-btn-navigation" href={`/finance?patient=${target.patientId}&package=${redeemedPackage.id}`}>
+                مشاهدهٔ دفتر بسته درمان</Link>
+            </section> : null}
+            {!redeemedPackage && !coverage.loading && linked.length === 0 && !invoices.loading && !invoices.refreshing && !invoices.error && invoices.data ? (
               <div className="space-y-2" data-testid="finance-drawer-empty">
                 {target?.financialStatusCode === "NO_PAYMENT" && !invoices.refreshing ? <StatusBadge tone="neutral">بدون پرداخت</StatusBadge> : null}
                 <p className="ds-hint">صورتحساب مرتبطی در محدودهٔ دسترسی شما یافت نشد. برای دریافت، مبلغ و ردیف معتبر صورتحساب لازم است.</p>
@@ -375,6 +385,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
                   </Link> : null}
                 </> : null}
                 {quote.data?.state === "CANCELLED" ? <p className="ds-hint">از این مسیر برای نوبت لغوشده صورتحساب صادر نمی‌شود.</p> : null}
+                {quote.data?.state === "PACKAGE_COVERED" ? <p className="ds-hint">صورتحساب این جلسه در دفتر بسته درمان است.</p> : null}
                 {quote.data?.state === "RECEPTION_GROUP" ? <p className="ds-hint">صورتحساب این نوبت باید در گردش پرداخت گروه پذیرش بررسی شود.</p> : null}
                 {quote.data?.state === "TARIFF_UNAVAILABLE" ? <p className="ds-hint">تعرفهٔ فعال این خدمت در دسترس نیست. پیکربندی خدمت را با مسئول مالی بررسی کنید.</p> : null}
                 {(!canQuote || quote.data?.state === "REFER_TO_FINANCE") ? <p className="ds-hint">

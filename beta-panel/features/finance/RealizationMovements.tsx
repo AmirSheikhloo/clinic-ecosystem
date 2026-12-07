@@ -23,7 +23,7 @@ type Movement = {
 };
 const kinds:Record<string,string> = {
   APPLY:"تخصیص وصول", REVERSE:"برگشت تخصیص", PERFORMED:"انجام خدمت", POSTED:"ثبت صورتحساب",
-  PERFORMANCE_REVERSAL:"برگشت سهم بابت اصلاح انجام خدمت", PACKAGE_REDEMPTION:"مصرف جلسه از بسته", CLINIC_ORIGIN:"شناسایی تعهد کلینیک", CLINIC_REVERSAL:"برگشت تعهد کلینیک",
+  PACKAGE_REBALANCE:"اصلاح تخصیص بین جلسه‌های بسته", PERFORMANCE_REVERSAL:"برگشت سهم بابت اصلاح انجام خدمت", PACKAGE_REDEMPTION:"مصرف جلسه از بسته", CLINIC_ORIGIN:"شناسایی تعهد کلینیک", CLINIC_REVERSAL:"برگشت تعهد کلینیک",
 };
 const number = new Intl.NumberFormat("en-US");
 const amount = (value:string) => number.format(BigInt(value));
