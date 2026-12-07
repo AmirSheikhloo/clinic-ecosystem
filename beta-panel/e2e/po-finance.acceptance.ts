@@ -551,3 +551,105 @@ test("an expired return offers the ordinary profile and cannot reopen a stale ap
   await expect(page.getByTestId("patient-profile-page")).toBeVisible();
   await expect(page.getByRole("link",{name:"بازگشت به نمای قبلی"})).toHaveCount(0);
 });
+
+test("a missing appointment is fetched again on return and direct URLs cannot provide a return target", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const { list, appointment } = await seededAppointment("OUTCOME-01");
+  await page.goto(list);
+  await page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${appointment}"]`))
+    .getByTestId("appointment-open").click();
+  const drawer = page.getByTestId("appointment-dialog");
+  await drawer.getByTestId("appointment-patient-link").click();
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  const profile = new URL(page.url()).pathname;
+  const back = page.getByRole("link", { name: "بازگشت به نمای قبلی" });
+  await expect(back).toHaveAttribute("href", list);
+  await page.route(`**/api/v1/appointments/${appointment}`, route => route.fulfill({
+    status: 404, json: { error: "appointment_not_found" },
+  }));
+  const retry = page.waitForResponse(response => response.url().endsWith(`/api/v1/appointments/${appointment}`));
+  await back.click();
+  expect((await retry).status()).toBe(404);
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.pathname + url.search === list);
+
+  await page.goto(`${profile}?return_to=${encodeURIComponent("https://invalid.example/appointments")}`);
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await expect(back).toHaveCount(0);
+});
+
+test("return context cannot cross accounts after sign-out and a new sign-in", async ({ page }) => {
+  await loginAs(page, receptionistCreds());
+  const { list, appointment } = await seededAppointment("OUTCOME-01");
+  await page.goto(list);
+  await page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${appointment}"]`))
+    .getByTestId("appointment-open").click();
+  const drawer = page.getByTestId("appointment-dialog");
+  await drawer.getByTestId("appointment-patient-link").click();
+  const back = page.getByRole("link", { name: "بازگشت به نمای قبلی" });
+  await expect(back).toBeVisible();
+  const profile = new URL(page.url()).pathname;
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(/\/login/);
+  await loginAs(page, credsFromEnv("OWNER"));
+  await page.goto(profile);
+  await expect(page.getByTestId("patient-profile-page")).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await page.goto(list);
+  await expect(page.getByTestId("appointments-page")).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+});
+
+test("a return rechecks appointment access after the receptionist loses the detail grant", async ({ page, browser }) => {
+  const receptionist = receptionistCreds();
+  await loginAs(page, receptionist);
+  const { list, appointment } = await seededAppointment("OUTCOME-01");
+  await page.goto(list);
+  await page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${appointment}"]`))
+    .getByTestId("appointment-open").click();
+  const drawer = page.getByTestId("appointment-dialog");
+  await drawer.getByTestId("appointment-patient-link").click();
+  const back = page.getByRole("link", { name: "بازگشت به نمای قبلی" });
+  await expect(back).toBeVisible();
+
+  const owner = await browser.newPage();
+  try {
+    await loginAs(owner, credsFromEnv("OWNER"));
+    const accounts = await bff(owner, "GET", `/api/v1/access/accounts?q=${encodeURIComponent(receptionist.login)}`);
+    expect(accounts.status).toBe(200);
+    const account = (accounts.body?.items as { login_identifier: string; account_id: string; roles: string[] }[])
+      .find(item => item.login_identifier === receptionist.login)!;
+    expect(account).toBeTruthy();
+    const roles = await bff(owner, "GET", "/api/v1/access/roles");
+    const original = (roles.body?.items as { role_code: string; role_id: string }[])
+      .filter(item => account.roles.includes(item.role_code)).map(item => item.role_id);
+    expect(original).toHaveLength(account.roles.length);
+    expect(original.length).toBeGreaterThan(0);
+    const grant = "BETA01B_APPOINTMENTS_LIST";
+    const minimal = await bff(owner, "POST", "/api/v1/access/roles", { body: {
+      role_code: "H06_LIST_ONLY", role_name: "فهرست نوبت بدون جزئیات", permissions: [grant],
+    } });
+    expect(minimal.status).toBe(201);
+    const scopes = `/api/v1/access/roles/${minimal.body?.role_id}/permission-scopes`;
+    const definitions = await bff(owner, "GET", scopes);
+    const revision = (definitions.body?.permissions as { revision: string }[])[0].revision;
+    const scoped = await bff(owner, "PUT", `${scopes}/${grant}`, {
+      body: { expected_revision: revision, scopes: [{ scope_mode: "ALL" }] },
+    });
+    expect(scoped.status).toBe(200);
+    const assignment = `/api/v1/access/accounts/${account.account_id}/roles`;
+    try {
+      const revoked = await bff(owner, "PUT", assignment, { body: { role_ids: [minimal.body?.role_id] } });
+      expect(revoked.status).toBe(200);
+      expect((await bff(page, "GET", `/api/v1/appointments/${appointment}`)).status).toBe(403);
+      await back.click();
+      await expect(page.getByTestId("appointments-page")).toBeVisible();
+      await expect(drawer).toHaveCount(0);
+    } finally {
+      const restored = await bff(owner, "PUT", assignment, { body: { role_ids: original } });
+      expect(restored.status).toBe(200);
+    }
+  } finally {
+    await owner.close();
+  }
+});
