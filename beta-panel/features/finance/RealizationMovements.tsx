@@ -18,6 +18,7 @@ type Movement = {
   tariff_irr:string; discount_irr:string; payable_irr:string; collected_irr:string;
   contractual_irr:string; realized_irr:string; delta_irr:string; clinic_funded_irr:string; clinic_remainder_irr:string|null;
   patient_funded_irr:string; reverses_event_id:string|null;
+  default_discount_policy:string; policy_override_id:string|null;
 };
 const kinds:Record<string,string> = {
   APPLY:"تخصیص وصول", REVERSE:"برگشت تخصیص", PERFORMED:"انجام خدمت", POSTED:"ثبت صورتحساب",
@@ -25,17 +26,18 @@ const kinds:Record<string,string> = {
 };
 const number = new Intl.NumberFormat("en-US");
 const amount = (value:string) => number.format(BigInt(value));
+const policyName = (value:string) => value==="CLINIC_FUNDED" ? "تخفیف بر عهده کلینیک" : "اثر تخفیف بر سهم درمانگر";
 const LIMIT = 25;
 const PATH = "/api/v1/finance/practitioner-shares/realizations";
 const headings = ["درمانگر","خدمت","بخش","رویداد","شناسه منبع","زمان انجام","زمان رویداد","نسخه قاعده","اعتبار از",
   "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک",
-  "تأمین از وصول بیمار","مانده کلینیک","شناسهٔ تعهد اصلی"];
+  "تأمین از وصول بیمار","مانده کلینیک","شناسهٔ تعهد اصلی","سیاست پیش‌فرض","سیاست اعمال‌شده"];
 const movementOutput = (row:Movement) => [
   row.staff_name,row.service_name,row.department_name??"",kinds[row.source_kind]??"",row.source_id,
   formatJalaliDateTime(row.performed_at_utc),formatJalaliDateTime(row.occurred_at_utc),String(row.rule_version),
   formatJalaliDateTime(row.rule_valid_from_utc),row.tariff_irr,row.discount_irr,row.payable_irr,row.collected_irr,
   row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.patient_funded_irr,row.clinic_remainder_irr??"",
-  row.reverses_event_id??"",
+  row.reverses_event_id??"",policyName(row.default_discount_policy),policyName(row.discount_policy),
 ];
 
 export function RealizationMovements({filters,period}: { filters:Record<string,string|boolean|undefined>; period:string }) {
@@ -87,9 +89,8 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
           <details className="text-sm">
             <summary className="cursor-pointer text-[var(--ds-primary)]">مبنای محاسبه و منبع</summary>
             <p className="mt-2">تعرفه {amount(row.tariff_irr)} · تخفیف {amount(row.discount_irr)} · قابل پرداخت {amount(row.payable_irr)} · سهم قراردادی {amount(row.contractual_irr)} ریال</p>
-            <p>قاعدهٔ نسخه {row.rule_version} · {shareInputValue(row.rule_kind,row.rule_value)} {row.rule_kind==="FIXED_IRR" ? "تومان" : "٪"} · {
-              row.discount_policy==="CLINIC_FUNDED" ? "تخفیف از سهم کلینیک" : "اثر تخفیف بر سهم"
-            } · معتبر از {formatJalaliDateTime(row.rule_valid_from_utc)}</p>
+            <p>قاعدهٔ نسخه {row.rule_version} · {shareInputValue(row.rule_kind,row.rule_value)} {row.rule_kind==="FIXED_IRR" ? "تومان" : "٪"} · {policyName(row.discount_policy)} · معتبر از {formatJalaliDateTime(row.rule_valid_from_utc)}</p>
+            {row.policy_override_id ? <p>پیش‌فرض هنگام ثبت استثنا: {policyName(row.default_discount_policy)}</p> : null}
             <p>انجام خدمت {formatJalaliDateTime(row.performed_at_utc)} · شناسهٔ منبع <bdi>{row.source_id}</bdi></p>
             {row.clinic_remainder_irr!==null ? <p>مانده منتسب به کلینیک {amount(row.clinic_remainder_irr)} ریال</p> : null}
             {row.clinic_funded_irr!=="0" ? <p>سهم تأمین‌شده توسط کلینیک {amount(row.clinic_funded_irr)} ریال</p> : null}

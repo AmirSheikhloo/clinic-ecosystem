@@ -1662,6 +1662,15 @@ async def correct_receipt_method(
     return {**result,"replayed":replayed}
 
 
+class DraftSharePolicyIn(BaseModel):
+    staff_profile_id: UUID
+    rule_id: UUID
+    policy: Literal["INHERIT", "AFFECTS_SHARE", "CLINIC_FUNDED"]
+    expected_invoice_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=500)
+    authorization_reference: str | None = Field(default=None, max_length=200)
+
+
 class DiscountIn(BaseModel):
     invoice_id: UUID
     invoice_line_id: UUID | None = None
@@ -1670,6 +1679,74 @@ class DiscountIn(BaseModel):
     requested_value: int = Field(gt=0)
     reason_code: str = Field(min_length=1, max_length=64)
     idempotency_key: str | None = Field(default=None, max_length=64)
+    share_policy: DraftSharePolicyIn | None = None
+
+
+async def _draft_share_options(principal, uow, invoice, line, *, lock=False):
+    if line["line_kind"] != "SERVICE" or not line["appointment_id"] or line["line_status"] != "ACTIVE":
+        return []
+    params = {"tenant": principal.claims.tenant_id, "appointment": line["appointment_id"],
+              "line": line["id"]}
+    if lock:
+        await uow.session.execute(sql_text("""
+            SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE
+        """), params)
+    rows = (await uow.session.execute(sql_text("""
+        SELECT a.department_id,a.service_id,m.bookable_resource_id AS provider_resource_id,
+          m.staff_profile_id,concat_ws(' ',p.first_name,p.last_name) AS staff_name,
+          r.id AS rule_id,r.version AS rule_version,r.rule_kind,r.rule_value::text AS rule_value,
+          r.discount_policy AS default_policy,prior.selected_policy AS recorded_policy
+        FROM appointments a
+        JOIN appointment_resource_allocations ar ON ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id
+        JOIN staff_practitioner_resources m ON m.tenant_id=ar.tenant_id AND m.bookable_resource_id=ar.resource_id
+          AND m.is_active
+        JOIN staff_profiles s ON s.tenant_id=m.tenant_id AND s.id=m.staff_profile_id AND s.is_active
+        JOIN tenant_persons p ON p.tenant_id=s.tenant_id AND p.id=s.person_id
+        JOIN LATERAL ops_effective_share_rule(a.tenant_id,m.staff_profile_id,a.service_id,clock_timestamp()) r
+          ON r.rule_value>0
+        LEFT JOIN LATERAL (
+          SELECT selected_policy FROM invoice_line_share_policies
+          WHERE tenant_id=a.tenant_id AND invoice_line_id=:line AND staff_profile_id=m.staff_profile_id
+          ORDER BY recorded_at_utc DESC,id DESC LIMIT 1
+        ) prior ON true
+        WHERE a.tenant_id=:tenant AND a.id=:appointment AND a.status IN ('CONFIRMED','CHECKED_IN')
+          AND NOT EXISTS (SELECT 1 FROM service_records sr
+            WHERE sr.tenant_id=a.tenant_id AND sr.appointment_id=a.id AND sr.record_kind='PERFORMED')
+        ORDER BY p.first_name,p.last_name,m.staff_profile_id
+    """), params)).mappings().all()
+    options = [{**row, "department_id": row["department_id"] or invoice["department_id"]} for row in rows]
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_DISCOUNT):
+        options = filter_rows_by_scope(await load_scopes(principal,uow,permission), options)
+    return options
+
+
+async def _draft_discount_invoice(principal, uow, invoice_id, *, lock=False, check_view=False):
+    finance = SqlFinanceOps(uow.session)
+    granted = await load_granted(principal,uow)
+    require(granted,perm.FINANCE_DISCOUNT)
+    if check_view:
+        require(granted,perm.FINANCE_INVOICE_VIEW)
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id, lock=lock)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_DISCOUNT,invoice)
+    if check_view:
+        await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_INVOICE_VIEW,invoice)
+    return invoice, finance
+
+
+@router.get("/discounts/share-terms")
+async def draft_discount_share_terms(principal: Principal, uow: Uow, invoice_id: UUID, invoice_line_id: UUID) -> dict:
+    invoice, finance = await _draft_discount_invoice(principal,uow,invoice_id,check_view=True)
+    if invoice["status"] != "DRAFT":
+        return {"items": [], "invoice_version": invoice["aggregate_version"]}
+    lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=invoice_id)
+    line = next((item for item in lines if item["id"] == invoice_line_id), None)
+    if line is None:
+        raise NotFound("Invoice line not found", code="line_not_found")
+    return {"items": await _draft_share_options(principal,uow,invoice,line),
+            "invoice_version": invoice["aggregate_version"]}
 
 
 class AdjustmentIn(BaseModel):
@@ -1719,20 +1796,14 @@ async def apply_discount(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     key = validate_key(idempotency_key or body.idempotency_key)
+    if body.share_policy:
+        await _draft_discount_invoice(principal,uow,body.invoice_id,check_view=True)
 
     async def _action() -> dict:
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_DISCOUNT)
-        finance = SqlFinanceOps(uow.session)
-        await _require_ops(finance)
         from sqlalchemy import text
 
-        inv = await finance.get_invoice(
-            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-        )
-        if inv is None:
-            raise NotFound("Invoice not found", code="invoice_not_found")
-        await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_DISCOUNT,inv)
+        inv, finance = await _draft_discount_invoice(principal,uow,body.invoice_id,lock=True,
+                                                     check_view=body.share_policy is not None)
         if inv["status"] != "DRAFT":
             raise Conflict("Discounts only apply to DRAFT invoices", code="invoice_not_draft")
         if body.discount_scope == "LINE" and body.invoice_line_id is None:
@@ -1741,7 +1812,15 @@ async def apply_discount(
             raise ValidationFailed("INVOICE discount must omit line", code="line_not_allowed")
         if body.calculation_kind == "PERCENT_BPS" and body.requested_value > 10_000:
             raise ValidationFailed("Percent bps exceeds 100%", code="discount_bps_invalid")
+        election = body.share_policy
+        if election and body.discount_scope != "LINE":
+            raise ValidationFailed("Share policy requires a service line", code="share_policy_line_required")
+        if election and election.expected_invoice_version != inv["aggregate_version"]:
+            raise Conflict("Invoice version changed", code="version_conflict")
 
+        selected = None
+        reference = (election.authorization_reference or "").strip() if election else ""
+        reason = election.reason.strip() if election else ""
         now = datetime.now(timezone.utc)
         lines = await finance.list_lines(
             tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
@@ -1750,6 +1829,15 @@ async def apply_discount(
             target = next((ln for ln in lines if ln["id"] == body.invoice_line_id), None)
             if target is None:
                 raise NotFound("Invoice line not found", code="line_not_found")
+            if election:
+                options = await _draft_share_options(principal,uow,inv,target,lock=True)
+                selected = next((row for row in options if row["staff_profile_id"]==election.staff_profile_id),None)
+                if selected is None or selected["rule_id"] != election.rule_id:
+                    raise Conflict("The selected beneficiary or rule is unavailable", code="share_policy_stale")
+                if not reason or (election.policy=="AFFECTS_SHARE" and selected["default_policy"]=="CLINIC_FUNDED"
+                                  and not reference):
+                    raise ValidationFailed("Reason and applicable practitioner consent are required",
+                                           code="share_policy_evidence_required")
             gross = int(target["gross_service_amount"])
             discount = (
                 body.requested_value
@@ -1819,6 +1907,7 @@ async def apply_discount(
                     },
                 )
 
+        discount_action = new_uuid7()
         await uow.session.execute(
             text(
                 """
@@ -1833,7 +1922,7 @@ async def apply_discount(
                 """
             ),
             {
-                "id": new_uuid7(),
+                "id": discount_action,
                 "tenant_id": principal.claims.tenant_id,
                 "invoice_id": body.invoice_id,
                 "line_id": body.invoice_line_id,
@@ -1845,6 +1934,17 @@ async def apply_discount(
                 "now": now,
             },
         )
+        if election and selected:
+            await uow.session.execute(text("""
+                INSERT INTO invoice_line_share_policies
+                  (id,tenant_id,invoice_line_id,staff_profile_id,rule_id,discount_action_id,
+                   selected_policy,default_policy,authorization_reference,reason,actor_id,recorded_at_utc)
+                VALUES (:id,:tenant,:line,:staff,:rule,:discount,:policy,:default_policy,:reference,:reason,:actor,
+                        clock_timestamp())
+            """), {"id":new_uuid7(),"tenant":principal.claims.tenant_id,"line":body.invoice_line_id,
+                    "staff":election.staff_profile_id,"rule":election.rule_id,"discount":discount_action,
+                    "policy":election.policy,"default_policy":selected["default_policy"],"reference":reference or None,
+                    "reason":reason,"actor":principal.account.id})
         await uow.session.execute(
             text(
                 """
@@ -1866,7 +1966,9 @@ async def apply_discount(
             operation="finance.discount_applied",
             target_type="invoice",
             target_id=body.invoice_id,
-            details={"scope": body.discount_scope, "value": body.requested_value},
+            details={"scope": body.discount_scope, "value": body.requested_value,
+                     **({"share_policy": election.policy, "practitioner_id": str(election.staff_profile_id)}
+                        if election else {})},
         )
         return {"invoice_id": str(body.invoice_id), "status": "DRAFT", "replayed": False}
 
@@ -1876,7 +1978,7 @@ async def apply_discount(
         principal_id=principal.claims.principal_id,
         scope="finance.discount",
         key=key,
-        request_payload=body.model_dump(mode="json"),
+        request_payload=body.model_dump(mode="json", exclude={"share_policy"} if body.share_policy is None else None),
         action=_action,
     )
     out = dict(result)

@@ -2,6 +2,36 @@
 -- Existing draft allocations, posted invoices, receipts, and share adjustments remain immutable.
 CREATE UNIQUE INDEX IF NOT EXISTS share_rule_tenant_id_uq
   ON public.practitioner_share_rule_versions(tenant_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS share_rule_staff_id_uq
+  ON public.practitioner_share_rule_versions(tenant_id, staff_profile_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS draft_discount_line_action_uq
+  ON public.draft_discount_actions(tenant_id, invoice_line_id, id);
+
+CREATE TABLE IF NOT EXISTS public.invoice_line_share_policies (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  invoice_line_id uuid NOT NULL,
+  staff_profile_id uuid NOT NULL,
+  rule_id uuid NOT NULL,
+  discount_action_id uuid NOT NULL,
+  selected_policy text NOT NULL CHECK (selected_policy IN ('INHERIT','AFFECTS_SHARE','CLINIC_FUNDED')),
+  default_policy text NOT NULL CHECK (default_policy IN ('AFFECTS_SHARE','CLINIC_FUNDED')),
+  authorization_reference text,
+  reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
+  actor_id uuid NOT NULL,
+  recorded_at_utc timestamptz NOT NULL,
+  UNIQUE (tenant_id,id,staff_profile_id,rule_id),
+  UNIQUE (tenant_id,discount_action_id,staff_profile_id),
+  FOREIGN KEY (tenant_id,invoice_line_id,discount_action_id)
+    REFERENCES public.draft_discount_actions(tenant_id,invoice_line_id,id),
+  FOREIGN KEY (tenant_id,staff_profile_id,rule_id)
+    REFERENCES public.practitioner_share_rule_versions(tenant_id,staff_profile_id,id),
+  FOREIGN KEY (tenant_id,actor_id) REFERENCES public.user_accounts(tenant_id,id),
+  CHECK (selected_policy<>'AFFECTS_SHARE' OR default_policy<>'CLINIC_FUNDED'
+         OR (authorization_reference IS NOT NULL AND length(btrim(authorization_reference)) BETWEEN 1 AND 200))
+);
+CREATE INDEX IF NOT EXISTS invoice_line_share_policy_latest
+  ON public.invoice_line_share_policies(tenant_id,invoice_line_id,staff_profile_id,recorded_at_utc DESC,id DESC);
 
 CREATE TABLE IF NOT EXISTS public.revenue_share_performed_terms (
   id uuid PRIMARY KEY,
@@ -15,6 +45,16 @@ CREATE TABLE IF NOT EXISTS public.revenue_share_performed_terms (
   FOREIGN KEY (tenant_id, staff_profile_id) REFERENCES public.staff_profiles(tenant_id, id),
   FOREIGN KEY (tenant_id, rule_id) REFERENCES public.practitioner_share_rule_versions(tenant_id, id)
 );
+ALTER TABLE public.revenue_share_performed_terms ADD COLUMN IF NOT EXISTS policy_override_id uuid;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.revenue_share_performed_terms'::regclass
+                 AND conname='share_terms_policy_override_fk') THEN
+    ALTER TABLE public.revenue_share_performed_terms ADD CONSTRAINT share_terms_policy_override_fk
+      FOREIGN KEY (tenant_id,policy_override_id,staff_profile_id,rule_id)
+      REFERENCES public.invoice_line_share_policies(tenant_id,id,staff_profile_id,rule_id);
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.revenue_share_realization_events (
   id uuid PRIMARY KEY,
@@ -91,7 +131,7 @@ END $$;
 DO $$
 DECLARE relation text;
 BEGIN
-  FOREACH relation IN ARRAY ARRAY['revenue_share_performed_terms', 'revenue_share_realization_events']
+  FOREACH relation IN ARRAY ARRAY['revenue_share_performed_terms', 'revenue_share_realization_events', 'invoice_line_share_policies']
   LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', relation);
     EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', relation);
@@ -109,6 +149,20 @@ BEGIN
     );
   END LOOP;
 END $$;
+
+CREATE OR REPLACE FUNCTION public.ops_effective_share_rule(p_tenant uuid,p_staff uuid,p_service uuid,p_at timestamptz)
+RETURNS SETOF public.practitioner_share_rule_versions
+LANGUAGE sql SECURITY INVOKER STABLE SET search_path=pg_catalog,public AS $$
+  SELECT latest.* FROM (
+    SELECT DISTINCT ON (r.service_id) r.*
+    FROM public.practitioner_share_rule_versions r
+    WHERE r.tenant_id=p_tenant AND r.staff_profile_id=p_staff
+      AND (r.service_id IS NULL OR r.service_id=p_service) AND r.created_at_utc<=p_at
+    ORDER BY r.service_id,r.version DESC
+  ) latest WHERE latest.is_active ORDER BY latest.service_id NULLS LAST LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.ops_effective_share_rule(uuid,uuid,uuid,timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ops_effective_share_rule(uuid,uuid,uuid,timestamptz) TO db_app_runtime;
 
 CREATE OR REPLACE FUNCTION public.ops_sync_performed_share(
   p_tenant uuid, p_appointment uuid, p_allocation uuid,
@@ -178,12 +232,17 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Net collection is outside the frozen share basis';
   END IF;
   FOR v_terms IN
-    SELECT t.id, r.rule_kind, r.rule_value, r.discount_policy
+    SELECT t.id, r.rule_kind, r.rule_value, coalesce(p.selected_policy,r.discount_policy) AS discount_policy,
+      p.invoice_line_id AS policy_line
     FROM public.revenue_share_performed_terms t JOIN public.practitioner_share_rule_versions r
       ON r.tenant_id=t.tenant_id AND r.id=t.rule_id
+    LEFT JOIN public.invoice_line_share_policies p ON p.tenant_id=t.tenant_id AND p.id=t.policy_override_id
     WHERE t.tenant_id=p_tenant AND t.service_record_id=v_record
     ORDER BY t.staff_profile_id
   LOOP
+    IF v_terms.policy_line IS NOT NULL AND v_terms.policy_line<>v_line.id THEN
+      RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Frozen discount terms belong to a different charge';
+    END IF;
     IF v_terms.rule_kind='FIXED_IRR' AND v_terms.rule_value>v_line.gross_service_amount THEN
       RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Fixed share exceeds the gross tariff';
     END IF;
@@ -271,21 +330,28 @@ CREATE OR REPLACE FUNCTION public.ops_freeze_performed_share() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
 BEGIN
   IF NEW.record_kind<>'PERFORMED' OR NEW.appointment_id IS NULL THEN RETURN NEW; END IF;
-  INSERT INTO public.revenue_share_performed_terms(id,tenant_id,service_record_id,staff_profile_id,rule_id)
-  SELECT gen_random_uuid(), NEW.tenant_id, NEW.id, mapping.staff_profile_id, effective.id
+  INSERT INTO public.revenue_share_performed_terms(id,tenant_id,service_record_id,staff_profile_id,rule_id,policy_override_id)
+  SELECT gen_random_uuid(),NEW.tenant_id,NEW.id,mapping.staff_profile_id,
+    coalesce(election.rule_id,effective.id),election.id
   FROM public.appointment_resource_allocations a
   JOIN public.staff_practitioner_resources mapping
-    ON mapping.tenant_id=a.tenant_id AND mapping.bookable_resource_id=a.resource_id AND mapping.is_active
-  JOIN LATERAL (
-    SELECT id, rule_value FROM (
-      SELECT DISTINCT ON (r.service_id) r.id,r.is_active,r.service_id,r.rule_value
-      FROM public.practitioner_share_rule_versions r
-      WHERE r.tenant_id=NEW.tenant_id AND r.staff_profile_id=mapping.staff_profile_id
-        AND (r.service_id IS NULL OR r.service_id=NEW.service_id) AND r.created_at_utc<=NEW.occurred_at_utc
-      ORDER BY r.service_id, r.version DESC
-    ) latest WHERE is_active ORDER BY service_id NULLS LAST LIMIT 1
-  ) effective ON effective.rule_value>0
-  WHERE a.tenant_id=NEW.tenant_id AND a.appointment_id=NEW.appointment_id;
+    ON mapping.tenant_id=a.tenant_id AND mapping.bookable_resource_id=a.resource_id
+  LEFT JOIN LATERAL public.ops_effective_share_rule(NEW.tenant_id,mapping.staff_profile_id,NEW.service_id,NEW.occurred_at_utc)
+    effective ON true
+  LEFT JOIN LATERAL (
+    SELECT latest.id,latest.rule_id FROM (
+      SELECT e.id,e.rule_id,e.selected_policy
+      FROM public.invoice_line_share_policies e
+      JOIN public.invoice_lines l ON l.tenant_id=e.tenant_id AND l.id=e.invoice_line_id
+      JOIN public.invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
+      WHERE e.tenant_id=NEW.tenant_id AND e.staff_profile_id=mapping.staff_profile_id
+        AND l.appointment_id=NEW.appointment_id AND l.line_status='ACTIVE' AND i.status IN ('DRAFT','POSTED')
+        AND e.recorded_at_utc<=NEW.occurred_at_utc
+      ORDER BY e.recorded_at_utc DESC,e.id DESC LIMIT 1
+    ) latest WHERE latest.selected_policy<>'INHERIT'
+  ) election ON true
+  WHERE a.tenant_id=NEW.tenant_id AND a.appointment_id=NEW.appointment_id
+    AND (election.id IS NOT NULL OR (mapping.is_active AND effective.rule_value>0));
   PERFORM public.ops_sync_performed_share(NEW.tenant_id,NEW.appointment_id,NULL,
     NEW.operator_user_id,NULL,NEW.id,NEW.occurred_at_utc);
   RETURN NEW;

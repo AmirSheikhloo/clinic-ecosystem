@@ -141,3 +141,9 @@ The disposable PostgreSQL ledger records a typed clinic-funded origin when a per
 PostgreSQL 15.18 exercised a 10,000,000 IRR fully discounted charge with 1,000,000 IRR recognized after posting, 200,000 IRR and 800,000 IRR reversals, concurrent conflicting requests, repeat evidence and consistent receipt/allocation totals. The browser registered and reversed part of a fixed clinic obligation against the actual invoice, with no patient payment. The PG share regression has 13 passing cases. The single Chrome regression includes ordinary refund/CSV and the new obligation workflow. Scoped discount elections and the explicit shared-service calculation are independently staged.
 
 D07: the historical ad-hoc report in frozen clauses 724, 739 and 792 is owner-approved deferred for the first internal synthetic preview only. The production requirement, SRC-10, original denominator and future fixture/source acceptance remain. The formal preview boundary is recorded in the financial contract packet.
+
+### Stage A2 — scoped discount election
+
+The draft discount form provides the three approved policies for the selected appointment service and practitioner, with a live exact-IRR preview. The API checks invoice revision, current scope and rule ID. Choosing a practitioner-affected discount in place of a clinic-borne discount requires a consent/request reference. Each election is stored with the linked discount action. The election survives a later rule change; performance prevents retrospective edits. Default rates and other service lines are preserved.
+
+PostgreSQL exercised percentage practitioner sponsorship and fixed clinic funding, stale versions, replay, denied writes, missing consent, changed defaults and zero receipts. The practitioner share suite has 15 passing cases. Chromium exercises the real draft election and a linked clinic-funded reversal, with observed Toman presentation.

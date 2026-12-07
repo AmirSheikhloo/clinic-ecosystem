@@ -408,6 +408,81 @@ def test_clinic_funding_uses_later_period_and_reverses_without_moving_patient_mo
     assert client.get(invoice, headers=owner).json()["allocations"] == []
 
 
+@pytest.mark.parametrize(("kind","value","default","selected","funding","days"), [
+    ("PERCENT_BPS",1000,"CLINIC_FUNDED","AFFECTS_SHARE",0,25),
+    ("FIXED_IRR",700_000,"AFFECTS_SHARE","CLINIC_FUNDED",700_000,26),
+])
+def test_discount_election_is_frozen_for_one_beneficiary(ops,clinic,kind,value,default,selected,funding,days):
+    resource, staff = clinic
+    client, owner, seed = ops.client, ops.owner(), ops.seed.base
+    rules = f"{SHARES}/staff/{staff}/rules"
+    versions = client.get(rules, headers=owner).json()["items"]
+    rule = client.put(rules,headers=owner,json={"rule_kind":kind,"rule_value":value,"discount_policy":default,
+        "expected_version":versions[0]["version"] if versions else 0})
+    assert rule.status_code==200,rule.text
+
+    def post(path,json=None,**headers):
+        return client.post(path,json=json,headers={**owner,"Idempotency-Key":str(uuid4()),**headers})
+
+    date = datetime.now(timezone.utc)+timedelta(days=days)
+    booked = post("/api/v1/appointments",{
+        "beneficiary_patient_id":str(seed.patient_a_id),"service_id":str(seed.service_no_req_id),"resource_ids":[resource],
+        "start_at_utc":date.isoformat(),"end_at_utc":(date+timedelta(minutes=30)).isoformat(),
+    })
+    assert booked.status_code==200,booked.text
+    appointment=booked.json()["appointment_id"]
+    draft=post(FINANCE+"/invoices/draft",{"patient_id":str(seed.patient_a_id),"lines":[{
+        "line_kind":"SERVICE","description":"Synthetic discount election","code":"SYN-SCOPE-DISCOUNT",
+        "unit_price_irr":10_000_000,"service_id":str(seed.service_no_req_id),"appointment_id":appointment,
+    }]})
+    assert draft.status_code==200,draft.text
+    invoice_id=draft.json()["id"]
+    invoice=f"{FINANCE}/invoices/{invoice_id}"
+    line = client.get(invoice,headers=owner).json()["lines"][0]["id"]
+    preview=client.get(FINANCE+"/discounts/share-terms",headers=owner,params={"invoice_id":invoice_id,"invoice_line_id":line})
+    assert preview.status_code==200, preview.text
+    option, = preview.json()["items"]
+    assert option["staff_profile_id"]==staff and option["default_policy"]==default
+    policy={"staff_profile_id":staff,"rule_id":option["rule_id"],"policy":selected,
+            "expected_invoice_version":preview.json()["invoice_version"],"reason":"Verified synthetic election"}
+    payload={"invoice_id":invoice_id,"invoice_line_id":line,"discount_scope":"LINE","calculation_kind":"FIXED_IRR",
+             "requested_value":10_000_000,"reason_code":"SYNTHETIC","share_policy":policy}
+    discount=FINANCE+"/discounts"
+    denied=client.post(discount,headers={**ops.unauthorized(),"Idempotency-Key":str(uuid4())},json=payload)
+    assert denied.status_code==403
+    if selected=="AFFECTS_SHARE":
+        rejected=post(discount,payload)
+        assert rejected.status_code==400 and rejected.json()["error"]=="share_policy_evidence_required"
+        policy["authorization_reference"]="DEMO-DISCOUNT-REQUEST"
+    key=str(uuid4())
+    changed=post(discount,payload,**{"Idempotency-Key":key})
+    assert changed.status_code==200,changed.text
+    assert post(discount,payload,**{"Idempotency-Key":key}).json()["replayed"]
+    assert post(discount,payload).status_code==409
+    new_rule=client.put(rules,headers=owner,json={"rule_kind":kind,"rule_value":1,"discount_policy":default,
+                         "expected_version":rule.json()["version"]})
+    assert new_rule.status_code==200,new_rule.text
+    route=f"/api/v1/appointments/{appointment}"
+    booked_version=client.get(route,headers=owner).json()["aggregate_version"]
+    completed=post(route+"/complete",**{"If-Match":str(booked_version)})
+    assert completed.status_code==200,completed.text
+    stale_election=post(discount,{**payload,"share_policy":{**policy,"expected_invoice_version":2}})
+    assert stale_election.status_code==409 and stale_election.json()["error"]=="share_policy_stale"
+    posted=post(invoice+"/post",{"expected_version":2})
+    assert posted.status_code==200,posted.text
+    row,=ops.admin_query("""
+        SELECT e.event_kind,e.clinic_funded_irr,p.selected_policy,p.default_policy,
+          p.authorization_reference,r.rule_value FROM revenue_share_realization_events e
+        JOIN revenue_share_performed_terms t ON t.tenant_id=e.tenant_id AND t.id=e.terms_id
+        JOIN invoice_line_share_policies p ON p.tenant_id=t.tenant_id AND p.id=t.policy_override_id
+        JOIN practitioner_share_rule_versions r ON r.tenant_id=t.tenant_id AND r.id=t.rule_id
+        WHERE e.tenant_id=$1 AND e.invoice_line_id=$2
+    """,seed.tenant_a_id,UUID(line))
+    assert tuple(row)==("CLINIC_ORIGIN" if funding else "ORDINARY",funding,selected,default,
+                        policy.get("authorization_reference"),value)
+    assert client.get(invoice,headers=owner).json()["allocations"]==[]
+
+
 @pytest.mark.parametrize("with_second", [True,False])
 def test_combined_ceiling_and_separate_clinic_funding(ops,clinic,with_second):
     first_resource,first_staff=clinic

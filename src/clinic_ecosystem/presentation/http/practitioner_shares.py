@@ -245,7 +245,7 @@ async def share_realizations(
               "department":department_id,"limit":limit+1,"offset":offset,"date_basis":date_basis}
     rows = (await uow.session.execute(text("""
         WITH page AS (
-          SELECT e.*, c.service_record_id,c.staff_profile_id,c.rule_id,
+          SELECT e.*, c.service_record_id,c.staff_profile_id,c.rule_id,c.policy_override_id,
             concat_ws(' ',person.first_name,person.last_name) AS staff_name,
             sr.occurred_at_utc AS performed_at_utc,s.service_name,d.department_name,
             l.gross_service_amount,l.discount_amount,l.patient_payable_amount
@@ -275,7 +275,8 @@ async def share_realizations(
           COALESCE(a.id,e.correlation_id) AS source_id,
           e.event_kind,e.reverses_event_id,
           r.version AS rule_version,r.created_at_utc AS rule_valid_from_utc,r.rule_kind,
-          r.rule_value::text AS rule_value,r.discount_policy,
+          r.rule_value::text AS rule_value,coalesce(p.selected_policy,r.discount_policy) AS discount_policy,
+          coalesce(p.default_policy,r.discount_policy) AS default_discount_policy,e.policy_override_id,
           e.gross_service_amount::text AS tariff_irr,e.discount_amount::text AS discount_irr,
           e.patient_payable_amount::text AS payable_irr,e.collected_irr::text AS collected_irr,
           e.contractual_irr::text AS contractual_irr,e.cumulative_irr::text AS realized_irr,
@@ -284,6 +285,7 @@ async def share_realizations(
           CASE WHEN NOT :own THEN greatest(e.collected_irr-others.total,0)::text ELSE NULL END AS clinic_remainder_irr
         FROM page e
         JOIN practitioner_share_rule_versions r ON r.tenant_id=e.tenant_id AND r.id=e.rule_id
+        LEFT JOIN invoice_line_share_policies p ON p.tenant_id=e.tenant_id AND p.id=e.policy_override_id
         LEFT JOIN receipt_allocations a ON a.tenant_id=e.tenant_id AND a.id=e.source_allocation_id
         LEFT JOIN LATERAL (
           SELECT sum(peer.cumulative_irr) AS total FROM revenue_share_realization_events peer

@@ -138,6 +138,9 @@ test("the authorized report and CSV reconcile a performed share and its refund",
 
   day.setUTCDate(day.getUTCDate()+1);
   const freeDay = day.toISOString().slice(0,10);
+  await call("PUT", `${finance}/practitioner-shares/staff/${staffId}/rules`, {
+    rule_kind:"FIXED_IRR",rule_value:3_000_000,discount_policy:"AFFECTS_SHARE",expected_version:1,
+  });
   const free = await call("POST", "/api/v1/appointments", {
     beneficiary_patient_id: patient?.patient_profile_id, service_id: service?.id, resource_ids: [resource!.id],
     start_at_utc: `${freeDay}T22:30:00+03:30`, end_at_utc: `${freeDay}T23:00:00+03:30`,
@@ -147,11 +150,30 @@ test("the authorized report and CSV reconcile a performed share and its refund",
     patient_id: patient?.patient_profile_id, lines: [{
       appointment_id: free?.appointment_id, service_id: service?.id, line_kind: "SERVICE",
       description: "خدمت مصنوعی با تخفیف کامل", code: "E2E-ZERO-FUNDED",
-      unit_price_irr: 10_000_000, discount_amount: 10_000_000,
+      unit_price_irr: 10_000_000,
     }],
   });
   const freeInvoice = `${finance}/invoices/${freeDraft?.id}`;
-  await call("POST", freeInvoice + "/post", {expected_version: 1});
+  await page.goto(`/appointments?view=list&date=${freeDay}&patient=${patient?.patient_profile_id}`);
+  const freeRow = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${free?.appointment_id}"]`));
+  await freeRow.getByTestId("list-open-finance").click();
+  const freeDrawer = page.getByTestId("appointment-finance-drawer");
+  await freeDrawer.getByTestId("finance-drawer-discount").click();
+  const policy = freeDrawer.getByTestId("finance-drawer-share-policy");
+  await policy.getByText("سیاست تخفیف برای سهم همین خدمت").click();
+  await policy.getByRole("button",{name:"درمانگر",exact:true}).click();
+  await page.getByRole("option",{name:`سهم آزمایشی ${marker}`}).click();
+  await policy.getByRole("button",{name:"سیاست تخفیف",exact:true}).click();
+  await page.getByRole("option",{name:"تخفیف بر عهده کلینیک",exact:true}).click();
+  await policy.getByLabel("دلیل ثبت سیاست").fill("توافق آزمایشی برای سهم کلینیک");
+  await freeDrawer.getByTestId("finance-drawer-discount-percent").fill("100");
+  await freeDrawer.getByTestId("finance-drawer-reason").getByRole("button").click();
+  await page.getByRole("option",{name:"تخفیف حمایتی یا مناسبتی"}).click();
+  await expect(policy.getByTestId("finance-drawer-share-preview")).toContainText("سهم تأمین‌شده توسط کلینیک 300,000 تومان");
+  await page.screenshot({path:test.info().outputPath("clinic-funded-service-policy.png")});
+  await freeDrawer.getByTestId("finance-drawer-submit").click();
+  await expect(freeDrawer.getByText("تخفیف ثبت شد")).toBeVisible();
+  await call("POST", freeInvoice + "/post", {expected_version: 2});
   const freeVersion = await call("GET", freeAppointment);
   const completed = await bff(page,"POST",freeAppointment+"/complete",{headers:{
     "If-Match":String(freeVersion?.aggregate_version),"Idempotency-Key":crypto.randomUUID(),
