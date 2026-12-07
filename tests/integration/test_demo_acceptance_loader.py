@@ -114,7 +114,7 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
         """, tenant) == 2
         guide = render_scenario_index(demo.manifest)
         assert "1405/09/12" in guide and "87,500" in guide and "desk.multi" in guide
-        assert "FIN-07" in guide and "COURSE-NEXT" in guide
+        assert all(f"### {case['id']} —" in guide for case in demo.manifest["acceptance_cases"])
         note_case = next(case for case in demo.manifest["acceptance_cases"] if case["id"] == "NOTE-OPS")
         note_appointment = UUID(parse_qs(urlsplit(note_case["target"]).query)["open"][0])
         assert await conn.fetchval("""
