@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from clinic_ecosystem.domain.treatment_courses import to_jalali
 from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHRAN, acceptance_agreement_cases
@@ -18,6 +19,7 @@ DASHBOARD = "/dashboard"
 INVENTORY = "/ops"
 PATIENTS = "/patients"
 WAITLIST = "/waitlist"
+HISTORICAL_SHARE_DOCUMENT = "HISTORICAL-SHARE-FA.txt"
 
 # Initial figures are synthetic contractual examples in IRR; PG integration
 # tests check them against the real allocation and realized-share ledgers.
@@ -91,6 +93,13 @@ def build_scenario_index(
                 "با مجوز مشاهده، ایجاد پیش‌نویس و تخفیف مالی، «ایجاد پیش‌نویس صورتحساب» را بزنید. در «مبنای سهم خدمت مشترک» وزن شادی را 3 و امین را 2 بگذارید. دلیل تعیین سهم مشترک را وارد کنید، «پیش‌نمایش سهم مشترک» و سپس «تثبیت مبنای سهم» را انتخاب کنید. با مجوز ثبت صورتحساب آن را نهایی کنید. ثبت انجام و دریافت واقعی آزمایشی هرکدام به مجوز مستقل نیاز دارند.",
                 "مبنای تعرفه 240,000 و 160,000 ریال و سهم قراردادی 60,000 و 85,000 ریال است. صرف تثبیت مبنا یا صدور، پول و سهم تحقق‌یافته ایجاد نمی‌کند.",
                 appointment=appointment)
+        elif key == "COR-LEGACY-SHARE":
+            add(key, "ادامهٔ اصلاح با سند اصلی سهم تاریخی", "owner",
+                f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← اصلاح استثنایی نوبت ← بازبینی سند سهم تاریخی",
+                "برای همین نوبت انجام ثبت شده است. هزینهٔ قطعی 500,000 ریال و سهم تاریخی 90,000 ریال است. دریافت و بازپرداخت نداریم.",
+                f"با مجوز جزئیات و اصلاح نوبت و مشاهده و تعدیل مالی، «انجام خدمت به اشتباه ثبت شده» را انتخاب کنید. دلیل و مرجع مدرک انجام را وارد و آزادسازی هزینه را تأیید کنید. بار اول بدون سند سهم «ثبت نتیجه طرح اصلاح» را بزنید. سپس «ادامه رسیدگی» را انتخاب کنید. متن {HISTORICAL_SHARE_DOCUMENT} کنار راهنما را با شناسه و مبلغ نمایش‌یافته تطبیق دهید، مرجع «بایگانی آزمایشی سهم 08» و همان فایل را وارد کنید، تطبیق را تأیید کنید و نتیجه را ثبت کنید.",
+                "در مرحلهٔ اول هزینه و نتیجه حفظ می‌شوند. مرحلهٔ دوم فقط کاهش 500,000 ریالی هزینه و جبران 90,000 ریالی سهم را با پیوند به رکوردهای اصلی ثبت می‌کند. دریافت، بازپرداخت و رکورد اولیه تغییری نمی‌کنند.",
+                appointment=appointment, target=f"{APPOINTMENTS}/correction/{appointment.id}")
         elif key == "FIN-PACKAGE-UNIT":
             target = f"{FINANCE}?patient={appointment.patient_id}&package={demo_uuid(seed, 'acceptance_package_agreement', 0)}"
             add(key, "جلسهٔ مصرف‌شده و پرداخت ناقص بسته", "owner", "پرونده بیمار ← مالی ← بسته‌های تجاری درمان",
@@ -253,6 +262,7 @@ def build_scenario_index(
         "یادداشت درمانی به اعضای مجاز نمایش داده می‌شود و یادداشت پیگیری پذیرش جدا می‌ماند.",
         appointment=completed)
     operational_note = next(a for a in schedule.appointments if a.case_key == "COURSE-NEXT")
+    funding = next(a for a in schedule.appointments if a.case_key == "FIN-FUND-EXERCISE")
     for key, title, policy, expected in (
         ("FIN-FUND-CREATE", "ایجاد خدمت رایگان با تعهد مستقل کلینیک", "تخفیف بر عهده کلینیک",
          "ماندهٔ بیمار صفر است و پس از ثبت انجام، تعهد ثابت 85,000 ریالی کلینیک ثبت می‌شود. هیچ رسید یا تخصیصی ایجاد نمی‌شود."),
@@ -261,9 +271,9 @@ def build_scenario_index(
          "پس از انجام، پرداختنی بیمار و سهم همان درمانگر هر دو صفرند. قاعدهٔ کلی 85,000 ریالی برای نوبت‌های دیگر تغییر نمی‌کند."),
     ):
         add(key, title, "owner", f"{APPOINTMENTS} ← مدیریت مالی ← ثبت تخفیف",
-            "در یک نمونهٔ تازه از نوبت آیندهٔ تمرین‌درمانی امین واعظی شروع کنید. این دو تمرین جایگزین هم هستند. مشاهده، پیش‌نویس، تخفیف، ثبت نهایی و ثبت انجام مجوزهای جداگانه‌اند.",
-            f"پیش‌نویس بر اساس 400,000 ریال بسازید. در «ثبت تخفیف» درصد را 100 بگذارید و دلیل تخفیف را انتخاب کنید. در «سیاست تخفیف برای سهم همین خدمت»، امین واعظی و «{policy}» را انتخاب کنید. دلیل ثبت سیاست و در صورت درخواست فرم «مرجع درخواست یا رضایت درمانگر» را با مدرک آزمایشی وارد کنید. تخفیف را ثبت کنید، صورتحساب را نهایی و انجام خدمت آزمایشی را ثبت کنید. از صفحهٔ سهم، گزارش «تاریخ انجام خدمت» و «تاریخ شناسایی مالی» را روی همان پرونده بررسی کنید.",
-            expected, appointment=operational_note)
+            "در یک نمونهٔ تازه از نوبت تأییدشدهٔ تمرین‌درمانی امین واعظی شروع کنید. وقت نوبت گذشته و نتیجهٔ انجام و صورتحساب هنوز ثبت نشده‌اند. این دو تمرین جایگزین هم هستند. مشاهده، پیش‌نویس، تخفیف، ثبت نهایی و ثبت انجام مجوزهای جداگانه‌اند.",
+            f"پیش‌نویس بر اساس 400,000 ریال بسازید. «اعمال تخفیف پیش‌نویس» را بزنید، درصد را 100 بگذارید و دلیل تخفیف را انتخاب کنید. در «سیاست تخفیف برای سهم همین خدمت»، امین واعظی و «{policy}» را انتخاب کنید. دلیل ثبت سیاست و در صورت درخواست فرم «مرجع درخواست یا رضایت درمانگر» را با مدرک آزمایشی وارد کنید. «ثبت تخفیف» و سپس «ثبت نهایی صورتحساب» را بزنید. دراور مالی را ببندید، دوباره جزئیات همان نوبت را باز کنید و «انجام شد» را بزنید. از صفحهٔ سهم، گزارش «تاریخ انجام خدمت» و «تاریخ شناسایی مالی» را روی همان پرونده بررسی کنید.",
+            expected, appointment=funding)
     add("NOTE-OPS", "یادداشت عملیاتی، تاریخچه و گزارش", "receptionist",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← یادداشت‌های نوبت ← تاریخچه و گزارش یادداشت‌ها",
         "نوبت بعدی دوره دارای یادداشت فارسی پیگیری تماس است.",
@@ -393,6 +403,20 @@ def build_scenario_index(
         "مانده قابل استفاده به 5.00 میلی‌لیتر می‌رسد و عملیات مازاد موجودی را تغییر نمی‌دهد.",
         appointment=stock_appointment, target=INVENTORY)
     return cases
+
+
+def render_historical_share_document(manifest: dict) -> str:
+    scenario = next(case for case in manifest["acceptance_cases"] if case["id"] == "COR-LEGACY-SHARE")
+    appointment = urlsplit(scenario["target"]).path.rsplit("/", 1)[-1]
+    share = demo_uuid(manifest["seed"], "acceptance_legacy_share", 0)
+    return (
+        "سند مصنوعی شناسایی سهم تاریخی برای پذیرش دستی\n"
+        "مرجع بایگانی آزمایشی سهم 08\n"
+        f"پرونده {scenario['record']} | {scenario['date']}\n"
+        f"درمانگر و خدمت {scenario['practitioner_service']}\n"
+        f"شناسه نوبت {appointment}\nشناسه سهم {share}\n"
+        "سهم ثابت ثبت‌شده 90,000 ریال از هزینهٔ 500,000 ریالی همان خدمت.\n"
+    )
 
 
 def render_scenario_index(manifest: dict, panel_url: str | None = None) -> str:

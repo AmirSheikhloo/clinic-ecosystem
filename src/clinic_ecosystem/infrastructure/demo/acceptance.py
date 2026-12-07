@@ -192,10 +192,12 @@ def build_acceptance_appointments(
                     service_index = 2
                 course_slot = day == next_working_day and (wave, provider) == (0, 1)
                 shared_slot = day == next_working_day and (wave, provider) == (1, 0)
+                legacy_share_slot = day == past[-8] and (wave, provider) == (2, 4)
+                funding_slot = day == past[-1] and (wave, provider) == (3, 1)
                 if course_slot:
                     patient = finance_patients[0]
                     service_index = 0
-                if shared_slot:
+                if shared_slot or funding_slot:
                     service_index = 0
                 service = catalog.services[service_index]
                 start, end = tehran_day_window(day, start_hour, 0, service.duration_minutes)
@@ -240,6 +242,12 @@ def build_acceptance_appointments(
                     case_key = "COURSE-NEXT"
                 if shared_slot:
                     case_key = "FIN-SHARED-EXERCISE"
+                if legacy_share_slot:
+                    case_key = "COR-LEGACY-SHARE"
+                    status = "COMPLETED"
+                if funding_slot:
+                    case_key = "FIN-FUND-EXERCISE"
+                    status = "CONFIRMED"
                 if stock_slot:
                     case_key = "STOCK-APPOINTMENT"
                 # Reuse scheduled visits without adding patients or capacity.

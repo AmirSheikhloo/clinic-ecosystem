@@ -464,6 +464,7 @@ async def persist_ops_demo(
             *(finance_cases[f"FIN-TODAY-{i}"] for i in range(4)),
             *(finance_cases[f"FIN-{i:02d}"] for i in range(12, 17)),
             *_acceptance_finance_additions(appts.appointments, now=now),
+            finance_cases["COR-LEGACY-SHARE"],
         ]
     invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
@@ -513,7 +514,8 @@ async def persist_ops_demo(
             pract = None
         inv_id = demo_uuid(seed, "invoice", i)
         line_id = demo_uuid(seed, "inv_line", i)
-        unit_price = svc.price_irr
+        legacy_share = acceptance and appointment is not None and appointment.case_key == "COR-LEGACY-SHARE"
+        unit_price = 500_000 if legacy_share else svc.price_irr
         if acceptance and i in {12, 14}:
             unit_price = 750_000 if i == 12 else 0
         discount = 0
@@ -537,7 +539,9 @@ async def persist_ops_demo(
             created = min(created, now-timedelta(minutes=6))
         invoice_department = (appointment.department_id if appointment else dept_id) or dept_id
         # Cycle: unpaid, partial, paid, paid+refund
-        if acceptance and i >= primary_acceptance_cases:
+        if legacy_share:
+            mode = 0
+        elif acceptance and i >= primary_acceptance_cases:
             mode = (0,1,3,3,0,2,3,0)[(i-primary_acceptance_cases) % 8]
             if svc.id == catalog.services[0].id:
                 mode = 0  # Preserve named commission fixtures on the shared test service.
@@ -614,6 +618,14 @@ async def persist_ops_demo(
                 created,
                 "تخفیف پیگیری درمان" if acceptance else "DEMO",
             )
+        if legacy_share:
+            await conn.execute("""
+                INSERT INTO revenue_share_allocations (
+                  id,tenant_id,invoice_id,invoice_line_id,beneficiary_kind,staff_profile_id,
+                  basis_irr,rule_kind,rule_value,amount_irr,policy_version,created_at_utc
+                ) VALUES ($1,$2,$3,$4,'DOCTOR',$5,500000,'FIXED_IRR',90000,90000,'acceptance-legacy-share', $6)
+            """, demo_uuid(seed, "acceptance_legacy_share", 0), tenant_id, inv_id, line_id, staff.staff[4].id, created)
+
         await conn.execute(
             """
             UPDATE invoice_documents SET

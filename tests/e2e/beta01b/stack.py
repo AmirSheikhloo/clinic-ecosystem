@@ -293,11 +293,16 @@ def start_browser_stack(
     panel_base = f"http://127.0.0.1:{panel_port}"
 
     guide = artifact_dir / "ACCEPTANCE-FA.md"
+    from clinic_ecosystem.infrastructure.demo.acceptance_guide import (
+        HISTORICAL_SHARE_DOCUMENT, render_historical_share_document, render_scenario_index,
+    )
+    share_document = artifact_dir / HISTORICAL_SHARE_DOCUMENT
     if demo_result.profile == "acceptance":
-        from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
         guide.write_text(render_scenario_index(demo_result.manifest, panel_base), encoding="utf-8")
+        share_document.write_text(render_historical_share_document(demo_result.manifest), encoding="utf-8")
     else:
         guide.unlink(missing_ok=True)
+        share_document.unlink(missing_ok=True)
 
     api_env = python_path_env()
     api_env.update(

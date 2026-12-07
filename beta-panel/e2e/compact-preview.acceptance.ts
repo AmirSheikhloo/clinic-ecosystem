@@ -173,6 +173,95 @@ test("the Persian guide leads to a real shared draft and freezes the two contrac
   await basis.screenshot({ path: info.outputPath("acceptance-frozen-shared-basis.png") });
 });
 
+test("the Persian archival fixture resumes a pending correction without moving cash", async ({ page }, info) => {
+  await loginAs(page, login("owner"));
+  const target = await caseTarget("COR-LEGACY-SHARE");
+  const appointment = target.split("/").at(-1);
+  const options = new URLSearchParams({ assessment: "ERRONEOUS", target_status: "CANCELLED" });
+  const plan = await bff(page, "GET", `/api/v1/appointments/${appointment}/exceptional-review?${options}`);
+  expect(plan.status).toBe(200);
+  const facts = plan.body?.facts as { finance: { invoice_id: string }[] };
+  const invoice = `/api/v1/finance/invoices/${facts.finance[0].invoice_id}`;
+  await page.goto(target);
+  const correction = page.getByTestId("exceptional-correction-page");
+  await correction.getByRole("button", { name: "نتیجه بررسی انجام خدمت" }).click();
+  await page.getByRole("option", { name: "انجام خدمت به اشتباه ثبت شده" }).click();
+  await expect(correction.getByText("بازبینی سند سهم تاریخی")).toBeVisible();
+  await expect(correction.getByText(/ماندهٔ ثبت‌شده 9,000 تومان/)).toBeVisible();
+  await correction.getByLabel("دلیل مستند").fill("اصلاح ثبت اشتباه انجام پس از بازبینی آزمایشی");
+  await correction.getByLabel("مرجع مدرک", { exact: true }).fill("برگهٔ آزمایشی بازبینی انجام");
+  await correction.getByRole("checkbox", { name: /تأیید می‌کنم هزینه/ }).check();
+  const submit = correction.getByRole("button", { name: "ثبت نتیجه طرح اصلاح" });
+  await submit.click();
+  await expect(correction.getByText(/پرونده رسیدگی ذخیره شد/)).toBeVisible();
+  expect((await bff(page, "GET", invoice)).body).toMatchObject({ outstanding: 500_000, refunds: [], allocations: [] });
+  await page.screenshot({ path: info.outputPath("acceptance-historical-share-awaiting-evidence.png") });
+
+  await correction.getByRole("button", { name: /ادامه رسیدگی/ }).click();
+  await correction.getByLabel("مرجع بایگانی سند سهم").fill("بایگانی آزمایشی سهم 08");
+  await correction.getByLabel("فایل سند اصلی سهم").setInputFiles(
+    path.join(process.env.BETA01B_ARTIFACT_DIR ?? "", "HISTORICAL-SHARE-FA.txt"),
+  );
+  await correction.getByRole("checkbox", { name: /سهم شناسایی‌شده را با سند اصلی تطبیق دادم/ }).check();
+  await page.screenshot({ path: info.outputPath("acceptance-historical-share-document.png") });
+  await submit.click();
+  await expect(correction.getByText(/نتیجه بررسی ثبت شد/)).toBeVisible();
+  expect((await bff(page, "GET", invoice)).body).toMatchObject({ outstanding: 0, refunds: [], allocations: [],
+    adjustments: [expect.objectContaining({ patient_delta_irr: -500_000 })] });
+  expect((await bff(page, "GET", `/api/v1/appointments/${appointment}`)).body?.status).toBe("CANCELLED");
+  await page.screenshot({ path: info.outputPath("acceptance-historical-share-applied.png") });
+});
+
+test("the compact guide's free service records a clinic-funded obligation with no patient cash", async ({ page }, info) => {
+  await loginAs(page, login("owner"));
+  const target = await caseTarget("FIN-FUND-CREATE");
+  expect(await caseTarget("FIN-FUND-OVERRIDE")).toBe(target);
+  await page.goto(target);
+  await page.getByTestId("appointment-open-finance").click();
+  const drawer = page.getByTestId("appointment-finance-drawer");
+  await drawer.getByTestId("finance-drawer-create-draft").click();
+  const fullInvoice = drawer.getByTestId("finance-drawer-full-invoice");
+  await expect(fullInvoice).toBeVisible();
+  const href = (await fullInvoice.getAttribute("href"))!;
+  const invoice = new URL(href, "http://localhost").searchParams.get("invoice");
+  await drawer.getByTestId("finance-drawer-discount").click();
+  const policy = drawer.getByTestId("finance-drawer-share-policy");
+  await policy.getByText("سیاست تخفیف برای سهم همین خدمت").click();
+  await policy.getByRole("button", { name: "درمانگر", exact: true }).click();
+  await page.getByRole("listbox", { name: "درمانگر", exact: true }).getByRole("option", { name: "امین واعظی" }).click();
+  await drawer.getByTestId("finance-drawer-discount-percent").fill("100");
+  const pick = policy.getByRole("button", { name: "سیاست تخفیف", exact: true });
+  await pick.click();
+  await page.getByRole("option", { name: /تخفیف در محاسبه سهم درمانگر/ }).click();
+  await expect(policy.getByLabel("مرجع درخواست یا رضایت درمانگر")).toBeVisible();
+  await expect(policy.getByTestId("finance-drawer-share-preview")).toContainText("سهم قراردادی 0 تومان");
+  await pick.click();
+  await page.getByRole("option", { name: "تخفیف بر عهده کلینیک", exact: true }).click();
+  await policy.getByLabel("دلیل ثبت سیاست").fill("تعهد آزمایشی کلینیک برای ادامهٔ تمرین‌درمانی");
+  await drawer.getByTestId("finance-drawer-reason").getByRole("button").click();
+  await page.getByRole("option", { name: "تخفیف حمایتی یا مناسبتی" }).click();
+  await expect(policy.getByTestId("finance-drawer-share-preview")).toContainText("8,500 تومان");
+  await drawer.getByTestId("finance-drawer-submit").click();
+  await expect(drawer.getByText("تخفیف ثبت شد")).toBeVisible();
+  await drawer.getByTestId("finance-drawer-post").click();
+  await expect.poll(async () => (await bff(page, "GET", `/api/v1/finance/invoices/${invoice}`)).body?.status)
+    .toBe("POSTED");
+  await drawer.getByRole("button", { name: "بستن", exact: true }).click();
+  const id = new URL(target, "http://localhost").searchParams.get("open");
+  if (!(await page.getByTestId("appointment-dialog").isVisible())) {
+    await page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${id}"]`))
+      .getByTestId("appointment-open").click();
+  }
+  await page.getByTestId("appointment-complete").click({ timeout: 10_000 });
+  await expect.poll(async () => (await bff(page, "GET", `/api/v1/appointments/${id}`)).body?.status)
+    .toBe("COMPLETED");
+  await page.goto(href);
+  await expect(page.getByTestId("invoice-share-funding")).toContainText("ماندهٔ تعهد 8,500 تومان");
+  expect((await bff(page, "GET", `/api/v1/finance/invoices/${invoice}`)).body)
+    .toMatchObject({ outstanding: 0, received_attributed_total: 0, refunds: [], allocations: [] });
+  await page.screenshot({ path: info.outputPath("acceptance-clinic-funded-no-cash.png") });
+});
+
 test("a second therapist reads the course team's seeded note from their own appointment", async ({ page }) => {
   await loginAs(page, login("clinician.peer"));
   const noteTarget = await caseTarget("NOTE-PEER");
