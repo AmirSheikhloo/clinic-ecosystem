@@ -129,3 +129,15 @@ The [financial contract review packet](INTERNAL_FINANCIAL_CONTRACT_AMENDMENT.md)
 The referral-source gate reuses an active login across changes to distinct profile and reporting grants. A filtered summary role cannot expose clinic-wide counts. An unrestricted combined role permits the read; revocation denies the next request without a new login. The patient profile remains read-only with profile-view access alone. A real Chromium test records a concurrent source correction, confirms the stale write leaves it intact, and verifies an accessible dismissible error with no countdown.
 
 The unchanged 60-step workday assertions ran on the updated isolated preview. Additional authenticated operations populated charge evidence, agreed charges, note revisions and referral revisions. The workflow checked the newly recorded data after API restart. A clean PostgreSQL 15.18 restore matched source counts and stable row hashes for 25 relations. A separate populated upgrade from the batch baseline applied the disposable extension twice while retaining 10,500 appointments, 2,000 invoices and original monetary and stock totals. The Persian scenario renderer checks that every indexed case appears in the guide, including the note return and informational referral examples.
+
+## H0.5 implementation stages — current evidence
+
+The preceding proposal and former FIN-01 status rows are historical. The current FIN-01 status is VERIFIED in preview for preserved bookings and evidence-backed historical reconstruction, with the deliberate missing-evidence case retained.
+
+### Stage A1 — independent clinic funding
+
+The disposable PostgreSQL ledger records a typed clinic-funded origin when a performed service with a frozen positive clinic-borne share has a fully discounted, posted charge. Performance and financial recognition use separate date bases. The full invoice lists each clinic-funded obligation and permits a documented linked reversal under current invoice and adjustment scope. The reports include both funding and patient-funded amounts and show the original obligation link for reversals.
+
+PostgreSQL 15.18 exercised a 10,000,000 IRR fully discounted charge with 1,000,000 IRR recognized after posting, 200,000 IRR and 800,000 IRR reversals, concurrent conflicting requests, repeat evidence and consistent receipt/allocation totals. The browser registered and reversed part of a fixed clinic obligation against the actual invoice, with no patient payment. The PG share regression has 13 passing cases. The single Chrome regression includes ordinary refund/CSV and the new obligation workflow. Scoped discount elections and the explicit shared-service calculation are independently staged.
+
+D07: the historical ad-hoc report in frozen clauses 724, 739 and 792 is owner-approved deferred for the first internal synthetic preview only. The production requirement, SRC-10, original denominator and future fixture/source acceptance remain. The formal preview boundary is recorded in the financial contract packet.

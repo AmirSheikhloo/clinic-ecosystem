@@ -838,6 +838,145 @@ async def _require_invoice_mutation_scope(principal, uow, finance, permission, i
                              service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
 
 
+class ShareFundingReversalIn(BaseModel):
+    origin_id: UUID
+    amount_irr: int = Field(strict=True, gt=0, le=9_223_372_036_854_775_807)
+    expected_remaining_irr: int = Field(strict=True, gt=0, le=9_223_372_036_854_775_807)
+    evidence_reference: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+async def _share_funding_invoice(principal, uow, invoice_id, *, lock=False):
+    finance = SqlFinanceOps(uow.session)
+    tenant = principal.claims.tenant_id
+    granted = await load_granted(principal, uow)
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_ADJUSTMENT):
+        require(granted, permission)
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=invoice_id, lock=lock)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_ADJUSTMENT):
+        await _require_invoice_mutation_scope(principal, uow, finance, permission, invoice)
+    return {"tenant": tenant, "invoice": invoice_id}
+
+
+async def _share_funding_origins(principal, uow, params, origin_id=None):
+    found = (await uow.session.execute(sql_text("""
+        SELECT o.id,o.terms_id,o.invoice_line_id,o.contractual_irr,o.occurred_at_utc,
+          p.appointment_id,p.occurred_at_utc AS performed_at_utc,l.service_id,
+          coalesce(l.department_id,i.department_id) AS department_id,
+          provider.bookable_resource_id AS provider_resource_id,
+          concat_ws(' ',person.first_name,person.last_name) AS practitioner_name,
+          (o.delta_irr+coalesce((
+            SELECT sum(r.delta_irr) FROM revenue_share_realization_events r
+            WHERE r.tenant_id=o.tenant_id AND r.reverses_event_id=o.id
+          ),0))::bigint AS remaining_irr
+        FROM revenue_share_realization_events o
+        JOIN invoice_lines l ON l.tenant_id=o.tenant_id AND l.id=o.invoice_line_id
+        JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
+        JOIN revenue_share_performed_terms t ON t.tenant_id=o.tenant_id AND t.id=o.terms_id
+        JOIN service_records p ON p.tenant_id=t.tenant_id AND p.id=t.service_record_id
+        JOIN staff_profiles s ON s.tenant_id=t.tenant_id AND s.id=t.staff_profile_id
+        JOIN tenant_persons person ON person.tenant_id=s.tenant_id AND person.id=s.person_id
+        LEFT JOIN LATERAL (
+          SELECT m.bookable_resource_id FROM service_record_practitioners srp
+          JOIN staff_practitioner_resources m ON m.tenant_id=srp.tenant_id AND m.id=srp.practitioner_mapping_id
+          WHERE srp.tenant_id=p.tenant_id AND srp.service_record_id=p.id AND m.staff_profile_id=t.staff_profile_id
+          ORDER BY m.id LIMIT 1
+        ) provider ON true
+        WHERE i.tenant_id=:tenant AND i.id=:invoice AND o.event_kind='CLINIC_ORIGIN'
+          AND (CAST(:origin AS uuid) IS NULL OR o.id=:origin)
+        ORDER BY o.position
+    """), {**params, "origin": origin_id})).mappings().all()
+    rows = [dict(row) for row in found]
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_ADJUSTMENT):
+        rows = filter_rows_by_scope(await load_scopes(principal, uow, permission), rows)
+    return rows
+
+
+@router.get("/invoices/{invoice_id}/share-funding")
+async def list_share_funding(principal: Principal, uow: Uow, invoice_id: UUID) -> dict:
+    params = await _share_funding_invoice(principal, uow, invoice_id)
+    rows = await _share_funding_origins(principal, uow, params)
+    return {"items": [
+        {**row, "contractual_irr": str(row["contractual_irr"]), "remaining_irr": str(row["remaining_irr"])}
+        for row in rows
+    ]}
+
+
+@router.post("/invoices/{invoice_id}/share-funding/reversals")
+async def reverse_share_funding(
+    principal: Principal, uow: Uow, invoice_id: UUID, body: ShareFundingReversalIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    key = validate_key(idempotency_key)
+    evidence, reason = body.evidence_reference.strip(), body.reason.strip()
+    if not evidence or not reason:
+        raise ValidationFailed("Correction reason and evidence are required", code="share_funding_evidence_required")
+    # Replays are also subject to current access.
+    params = await _share_funding_invoice(principal, uow, invoice_id)
+    if not await _share_funding_origins(principal, uow, params, body.origin_id):
+        raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
+
+    async def action():
+        await _share_funding_invoice(principal, uow, invoice_id, lock=True)
+        origins = await _share_funding_origins(principal, uow, params, body.origin_id)
+        if not origins:
+            raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
+        origin = origins[0]
+        await uow.session.execute(sql_text("""
+            SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE
+        """), {**params, "appointment": origin["appointment_id"]})
+        current_rows = await _share_funding_origins(principal, uow, params, body.origin_id)
+        if not current_rows:
+            raise NotFound("Clinic funding origin not found", code="share_funding_not_found")
+        current = current_rows[0]
+        remaining = current["remaining_irr"]
+        if remaining != body.expected_remaining_irr:
+            raise Conflict("Clinic funding balance changed", code="share_funding_stale")
+        if remaining < body.amount_irr:
+            raise Conflict("Reversal exceeds the remaining obligation", code="share_funding_amount_exceeds")
+        if await uow.session.scalar(sql_text("""
+            SELECT 1 FROM revenue_share_realization_events
+            WHERE tenant_id=:tenant AND reverses_event_id=:origin AND evidence_reference=:evidence
+        """), {**params, "origin": body.origin_id, "evidence": evidence}):
+            raise Conflict("This correction evidence was already recorded", code="share_funding_evidence_duplicate")
+        current_id = new_uuid7()
+        next_remaining = remaining - body.amount_irr
+        await uow.session.execute(sql_text("""
+            INSERT INTO revenue_share_realization_events (
+              id,tenant_id,terms_id,invoice_line_id,event_kind,reverses_event_id,contractual_irr,collected_irr,
+              cumulative_irr,delta_irr,clinic_funded_irr,operator_user_id,correlation_id,occurred_at_utc,
+              funding_reason,evidence_reference,shift_id
+            ) VALUES (:id,:tenant,:terms,:line,'CLINIC_REVERSAL',:origin,:contract,0,
+              :remaining,:delta,:remaining,:actor,:id,statement_timestamp(),:reason,:evidence,
+              (SELECT s.id FROM cashier_shifts s
+               WHERE s.tenant_id=:tenant AND s.department_id IS NOT DISTINCT FROM :department
+                 AND s.opened_by_user_id=:actor AND s.opened_at_utc<=statement_timestamp()
+                 AND (s.closed_at_utc IS NULL OR s.closed_at_utc>statement_timestamp())
+               ORDER BY s.opened_at_utc DESC,s.id DESC LIMIT 1))
+        """), {**params, "id": current_id, "terms": current["terms_id"], "line": current["invoice_line_id"],
+                 "origin": body.origin_id, "contract": current["contractual_irr"], "remaining": next_remaining,
+                 "delta": -body.amount_irr, "actor": principal.account.id, "reason": reason, "evidence": evidence,
+                 "department": current["department_id"]})
+        await SqlAuditStore(uow.session).append(
+            tenant_id=params["tenant"], actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+            operation="finance.clinic_share_funding_reversed", target_type="invoice", target_id=invoice_id,
+            details={"origin_id": str(body.origin_id), "event_id": str(current_id),
+                     "amount_irr": str(body.amount_irr), "department_id": str(current["department_id"]) if current["department_id"] else None,
+                     "reason": reason, "evidence_reference": evidence},
+        )
+        return {"id": str(current_id), "remaining_irr": str(next_remaining)}
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=params["tenant"], principal_id=principal.claims.principal_id,
+        scope="finance.share_funding.reverse", key=key,
+        request_payload={"invoice_id": str(invoice_id), **body.model_dump(mode="json")}, action=action,
+    )
+    return {**result, "replayed": replayed}
+
+
 async def _booked_charge_scope(finance, tenant_id, patient_id, lines, requested_department=None, *, allow_shared=False):
     contexts = await finance.booked_charge_context(
         tenant_id=tenant_id, patient_id=patient_id,

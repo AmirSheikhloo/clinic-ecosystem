@@ -135,4 +135,39 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const aged = page.getByTestId("finance-receivables");
   await expect(aged.getByText(/ماندهٔ [0-9]+ صورتحساب/)).toBeVisible();
   await page.screenshot({path:test.info().outputPath("round4-receivables.png")});
+
+  day.setUTCDate(day.getUTCDate()+1);
+  const freeDay = day.toISOString().slice(0,10);
+  const free = await call("POST", "/api/v1/appointments", {
+    beneficiary_patient_id: patient?.patient_profile_id, service_id: service?.id, resource_ids: [resource!.id],
+    start_at_utc: `${freeDay}T22:30:00+03:30`, end_at_utc: `${freeDay}T23:00:00+03:30`,
+  });
+  const freeAppointment = `/api/v1/appointments/${free?.appointment_id}`;
+  const freeDraft = await call("POST", finance+"/invoices/draft", {
+    patient_id: patient?.patient_profile_id, lines: [{
+      appointment_id: free?.appointment_id, service_id: service?.id, line_kind: "SERVICE",
+      description: "خدمت مصنوعی با تخفیف کامل", code: "E2E-ZERO-FUNDED",
+      unit_price_irr: 10_000_000, discount_amount: 10_000_000,
+    }],
+  });
+  const freeInvoice = `${finance}/invoices/${freeDraft?.id}`;
+  await call("POST", freeInvoice + "/post", {expected_version: 1});
+  const freeVersion = await call("GET", freeAppointment);
+  const completed = await bff(page,"POST",freeAppointment+"/complete",{headers:{
+    "If-Match":String(freeVersion?.aggregate_version),"Idempotency-Key":crypto.randomUUID(),
+  }});
+  expect(completed.status, JSON.stringify(completed.body)).toBe(200);
+  await page.goto(`/finance?invoice=${freeDraft?.id}`);
+  const funding = page.getByTestId("invoice-share-funding");
+  await expect(funding).toContainText("ماندهٔ تعهد 300,000 تومان");
+  await page.screenshot({path:test.info().outputPath("clinic-funded-zero-payable.png")});
+  await funding.getByRole("button",{name:"برگشت تعهد سهم"}).click();
+  await funding.getByLabel("مبلغ برگشت (تومان)").fill("50000");
+  await funding.getByLabel("مرجع مدرک اصلاح").fill("مدرک مصنوعی مرورگر 01");
+  await funding.getByLabel("دلیل برگشت تعهد").fill("بازبینی مستند سهم آزمایشی");
+  await funding.getByRole("checkbox").check();
+  await funding.getByRole("button",{name:"ثبت برگشت تعهد"}).click();
+  await expect(funding).toContainText("ماندهٔ تعهد 250,000 تومان");
+  await expect(page.getByTestId("finance-receipt-history")).toContainText("تخصیص پرداخت ثبت نشده است.");
+  await page.screenshot({path:test.info().outputPath("clinic-funded-reversal.png")});
 });

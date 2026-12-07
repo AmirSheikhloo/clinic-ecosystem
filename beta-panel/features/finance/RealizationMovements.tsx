@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { buildQuery } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -16,29 +17,34 @@ type Movement = {
   rule_version:number; rule_valid_from_utc:string; rule_kind:ShareKind; rule_value:string; discount_policy:string;
   tariff_irr:string; discount_irr:string; payable_irr:string; collected_irr:string;
   contractual_irr:string; realized_irr:string; delta_irr:string; clinic_funded_irr:string; clinic_remainder_irr:string|null;
+  patient_funded_irr:string; reverses_event_id:string|null;
 };
 const kinds:Record<string,string> = {
   APPLY:"تخصیص وصول", REVERSE:"برگشت تخصیص", PERFORMED:"انجام خدمت", POSTED:"ثبت صورتحساب",
+  CLINIC_ORIGIN:"شناسایی تعهد کلینیک", CLINIC_REVERSAL:"برگشت تعهد کلینیک",
 };
 const number = new Intl.NumberFormat("en-US");
 const amount = (value:string) => number.format(BigInt(value));
 const LIMIT = 25;
 const PATH = "/api/v1/finance/practitioner-shares/realizations";
 const headings = ["درمانگر","خدمت","بخش","رویداد","شناسه منبع","زمان انجام","زمان رویداد","نسخه قاعده","اعتبار از",
-  "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک","مانده کلینیک"];
+  "تعرفه","تخفیف","قابل پرداخت","وصول خالص","سهم قراردادی","سهم تحقق‌یافته","تغییر سهم","تأمین کلینیک",
+  "تأمین از وصول بیمار","مانده کلینیک","شناسهٔ تعهد اصلی"];
 const movementOutput = (row:Movement) => [
   row.staff_name,row.service_name,row.department_name??"",kinds[row.source_kind]??"",row.source_id,
   formatJalaliDateTime(row.performed_at_utc),formatJalaliDateTime(row.occurred_at_utc),String(row.rule_version),
   formatJalaliDateTime(row.rule_valid_from_utc),row.tariff_irr,row.discount_irr,row.payable_irr,row.collected_irr,
-  row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.clinic_remainder_irr??"",
+  row.contractual_irr,row.realized_irr,row.delta_irr,row.clinic_funded_irr,row.patient_funded_irr,row.clinic_remainder_irr??"",
+  row.reverses_event_id??"",
 ];
 
 export function RealizationMovements({filters,period}: { filters:Record<string,string|boolean|undefined>; period:string }) {
   const [open,setOpen] = useState(false);
   const [offset,setOffset] = useState(0);
   const [printError,setPrintError] = useState(false);
+  const [basis,setBasis] = useState("recognition");
   const report = useApiQuery<{items:Movement[];has_more:boolean}>(open
-    ? PATH+buildQuery({...filters,limit:LIMIT,offset}) : null,
+    ? PATH+buildQuery({...filters,date_basis:basis,limit:LIMIT,offset}) : null,
     "بارگذاری رویدادهای سهم ناموفق بود");
   const items = !report.error && !report.loading && !report.refreshing ? report.data?.items ?? [] : [];
 
@@ -49,7 +55,7 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
   }
 
   const fullExport = useFullReportExport<{items:Movement[]}>(
-    PATH+buildQuery({...filters,export_all:true}),
+    PATH+buildQuery({...filters,date_basis:basis,export_all:true}),
     {headings,output:data=>data.items.map(movementOutput),filename:"practitioner-share-events-range-irr.csv",
       section:"تمام رویدادهای بازه",title:"ریز محاسبه و ثبت سهم",period},
   );
@@ -58,7 +64,11 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
     <Button size="sm" variant="subtle" aria-expanded={open} data-testid="share-realizations-toggle"
       onClick={()=>setOpen(!open)}>ریز محاسبه و رویدادهای سهم</Button>
     {open ? <>
-      <p className="ds-hint">بازه بر زمان ثبت رویداد اعمال می‌شود. مبلغ‌ها به ریال‌اند. برگشت تخصیص، کاهش مبلغ منتسب به خدمت را نشان می‌دهد.</p>
+      <SelectMenu label="مبنای بازهٔ رویدادها" value={basis} options={[
+        {value:"recognition",label:"تاریخ شناسایی مالی"},
+        {value:"performance",label:"تاریخ انجام خدمت"},
+      ]} onChange={next=>{setBasis(next);setOffset(0);}} />
+      <p className="ds-hint">مبلغ‌ها به ریال‌اند. تعهد کلینیک به معنی پرداخت سهم به درمانگر نیست.</p>
       {report.loading||report.refreshing ? <p role="status" className="ds-hint">در حال دریافت رویدادها…</p> : null}
       {report.error ? <Alert>{report.error.message}</Alert> : null}
       {report.data && !report.loading && !report.error && !items.length ? <p className="ds-hint">رویدادی برای این بازه ثبت نشده است.</p> : null}
@@ -82,7 +92,8 @@ export function RealizationMovements({filters,period}: { filters:Record<string,s
             } · معتبر از {formatJalaliDateTime(row.rule_valid_from_utc)}</p>
             <p>انجام خدمت {formatJalaliDateTime(row.performed_at_utc)} · شناسهٔ منبع <bdi>{row.source_id}</bdi></p>
             {row.clinic_remainder_irr!==null ? <p>مانده منتسب به کلینیک {amount(row.clinic_remainder_irr)} ریال</p> : null}
-            {row.clinic_funded_irr!=="0" ? <p>کسری تأمین کلینیک {amount(row.clinic_funded_irr)} ریال</p> : null}
+            {row.clinic_funded_irr!=="0" ? <p>سهم تأمین‌شده توسط کلینیک {amount(row.clinic_funded_irr)} ریال</p> : null}
+            {row.reverses_event_id ? <p>تعهد اصلی <bdi className="break-all">{row.reverses_event_id}</bdi></p> : null}
           </details>
         </li>)}
       </ul> : null}

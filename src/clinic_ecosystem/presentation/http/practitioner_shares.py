@@ -231,6 +231,7 @@ async def share_realizations(
     own: bool = False, limit: Annotated[int, Query(ge=1,le=100)] = 25,
     offset: Annotated[int, Query(ge=0,le=10000)] = 0,
     export_all: bool = False,
+    date_basis: Literal["recognition", "performance"] = "recognition",
 ) -> dict:
     permission = perm.PRACTITIONER_SHARE_VIEW_OWN if own else perm.PRACTITIONER_SHARE_REPORT
     require_object_scope(await load_scopes(principal,uow,permission))
@@ -241,7 +242,7 @@ async def share_realizations(
     limit, offset = _report_page(limit,offset,export_all)
     params = {"tenant":principal.claims.tenant_id,"person":principal.account.person_id,"own":own,
               "start":start_at_utc,"end":end_at_utc,"staff":staff_id,"service":service_id,
-              "department":department_id,"limit":limit+1,"offset":offset}
+              "department":department_id,"limit":limit+1,"offset":offset,"date_basis":date_basis}
     rows = (await uow.session.execute(text("""
         WITH page AS (
           SELECT e.*, c.service_record_id,c.staff_profile_id,c.rule_id,
@@ -257,7 +258,10 @@ async def share_realizations(
           JOIN invoice_documents i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
           JOIN services s ON s.tenant_id=l.tenant_id AND s.id=l.service_id
           LEFT JOIN departments d ON d.tenant_id=l.tenant_id AND d.id=COALESCE(l.department_id,i.department_id)
-          WHERE e.tenant_id=:tenant AND e.occurred_at_utc>=:start AND e.occurred_at_utc<:end
+          WHERE e.tenant_id=:tenant AND (
+            (:date_basis='recognition' AND e.occurred_at_utc>=:start AND e.occurred_at_utc<:end)
+            OR (:date_basis='performance' AND sr.occurred_at_utc>=:start AND sr.occurred_at_utc<:end)
+          )
             AND (NOT :own OR p.person_id=CAST(:person AS uuid))
             AND (CAST(:staff AS uuid) IS NULL OR c.staff_profile_id=:staff)
             AND (CAST(:service AS uuid) IS NULL OR l.service_id=:service)
@@ -265,22 +269,25 @@ async def share_realizations(
           ORDER BY e.occurred_at_utc DESC,e.position DESC LIMIT :limit OFFSET :offset
         )
         SELECT e.id,e.staff_name,e.service_name,e.department_name,e.occurred_at_utc,e.performed_at_utc,
-          CASE WHEN a.id IS NOT NULL THEN a.allocation_kind
+          CASE WHEN e.event_kind<>'ORDINARY' THEN e.event_kind
+               WHEN a.id IS NOT NULL THEN a.allocation_kind
                WHEN e.correlation_id=e.service_record_id THEN 'PERFORMED' ELSE 'POSTED' END AS source_kind,
           COALESCE(a.id,e.correlation_id) AS source_id,
+          e.event_kind,e.reverses_event_id,
           r.version AS rule_version,r.created_at_utc AS rule_valid_from_utc,r.rule_kind,
           r.rule_value::text AS rule_value,r.discount_policy,
           e.gross_service_amount::text AS tariff_irr,e.discount_amount::text AS discount_irr,
           e.patient_payable_amount::text AS payable_irr,e.collected_irr::text AS collected_irr,
           e.contractual_irr::text AS contractual_irr,e.cumulative_irr::text AS realized_irr,
           e.delta_irr::text AS delta_irr,e.clinic_funded_irr::text AS clinic_funded_irr,
+          (e.cumulative_irr-e.clinic_funded_irr)::text AS patient_funded_irr,
           CASE WHEN NOT :own THEN greatest(e.collected_irr-others.total,0)::text ELSE NULL END AS clinic_remainder_irr
         FROM page e
         JOIN practitioner_share_rule_versions r ON r.tenant_id=e.tenant_id AND r.id=e.rule_id
         LEFT JOIN receipt_allocations a ON a.tenant_id=e.tenant_id AND a.id=e.source_allocation_id
         LEFT JOIN LATERAL (
           SELECT sum(peer.cumulative_irr) AS total FROM revenue_share_realization_events peer
-          WHERE NOT :own AND peer.tenant_id=e.tenant_id AND peer.invoice_line_id=e.invoice_line_id
+          WHERE NOT :own AND peer.event_kind='ORDINARY' AND peer.tenant_id=e.tenant_id AND peer.invoice_line_id=e.invoice_line_id
             AND peer.source_allocation_id IS NOT DISTINCT FROM e.source_allocation_id
         ) others ON true
         ORDER BY e.occurred_at_utc DESC,e.position DESC

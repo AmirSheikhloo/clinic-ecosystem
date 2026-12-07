@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS public.revenue_share_realization_events (
   shift_id uuid NULL,
   correlation_id uuid NOT NULL,
   occurred_at_utc timestamptz NOT NULL,
-  UNIQUE NULLS NOT DISTINCT (tenant_id, terms_id, source_allocation_id),
   FOREIGN KEY (tenant_id, terms_id) REFERENCES public.revenue_share_performed_terms(tenant_id, id),
   FOREIGN KEY (tenant_id, invoice_line_id) REFERENCES public.invoice_lines(tenant_id, id),
   FOREIGN KEY (tenant_id, source_allocation_id) REFERENCES public.receipt_allocations(tenant_id, id),
@@ -45,6 +44,49 @@ CREATE INDEX IF NOT EXISTS share_realization_report_idx
   ON public.revenue_share_realization_events(tenant_id, occurred_at_utc);
 CREATE INDEX IF NOT EXISTS share_realization_line_idx
   ON public.revenue_share_realization_events(tenant_id, invoice_line_id);
+
+ALTER TABLE public.revenue_share_realization_events
+  ADD COLUMN IF NOT EXISTS event_kind text NOT NULL DEFAULT 'ORDINARY',
+  ADD COLUMN IF NOT EXISTS reverses_event_id uuid,
+  ADD COLUMN IF NOT EXISTS funding_reason text,
+  ADD COLUMN IF NOT EXISTS evidence_reference text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS share_realization_origin_identity
+  ON public.revenue_share_realization_events(tenant_id, terms_id, invoice_line_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS share_realization_ordinary_source
+  ON public.revenue_share_realization_events(tenant_id, terms_id, source_allocation_id)
+  NULLS NOT DISTINCT WHERE event_kind <> 'CLINIC_REVERSAL';
+CREATE UNIQUE INDEX IF NOT EXISTS share_realization_correction_evidence
+  ON public.revenue_share_realization_events(tenant_id, reverses_event_id, evidence_reference)
+  WHERE event_kind = 'CLINIC_REVERSAL';
+
+DO $$
+DECLARE legacy_name text;
+BEGIN
+  SELECT conname INTO legacy_name FROM pg_constraint
+  WHERE conrelid='public.revenue_share_realization_events'::regclass AND contype='u'
+    AND pg_get_constraintdef(oid)='UNIQUE NULLS NOT DISTINCT (tenant_id, terms_id, source_allocation_id)';
+  IF legacy_name IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.revenue_share_realization_events DROP CONSTRAINT %I', legacy_name);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.revenue_share_realization_events'::regclass
+                 AND conname='share_realization_funding_shape') THEN
+    ALTER TABLE public.revenue_share_realization_events
+      ADD CONSTRAINT share_realization_funding_shape CHECK (
+        (event_kind='ORDINARY' AND reverses_event_id IS NULL AND funding_reason IS NULL AND evidence_reference IS NULL)
+        OR (event_kind='CLINIC_ORIGIN' AND reverses_event_id IS NULL AND source_allocation_id IS NULL
+            AND funding_reason IS NULL AND evidence_reference IS NULL AND collected_irr=0 AND contractual_irr>0
+            AND delta_irr=contractual_irr AND cumulative_irr=contractual_irr AND clinic_funded_irr=contractual_irr)
+        OR (event_kind='CLINIC_REVERSAL' AND reverses_event_id IS NOT NULL AND source_allocation_id IS NULL
+            AND funding_reason IS NOT NULL AND length(btrim(funding_reason)) BETWEEN 1 AND 500
+            AND evidence_reference IS NOT NULL AND length(btrim(evidence_reference)) BETWEEN 1 AND 200
+            AND collected_irr=0 AND delta_irr<0 AND clinic_funded_irr=cumulative_irr)
+      ),
+      ADD CONSTRAINT share_realization_linked_origin
+      FOREIGN KEY (tenant_id,terms_id,invoice_line_id,reverses_event_id)
+      REFERENCES public.revenue_share_realization_events(tenant_id,terms_id,invoice_line_id,id);
+  END IF;
+END $$;
 
 DO $$
 DECLARE relation text;
@@ -75,6 +117,8 @@ CREATE OR REPLACE FUNCTION public.ops_sync_performed_share(
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
 DECLARE
   v_record uuid;
+  v_performed_at timestamptz;
+  v_posted_at timestamptz;
   v_line public.invoice_lines%ROWTYPE;
   v_line_count integer;
   v_terms record;
@@ -87,11 +131,12 @@ DECLARE
   v_sum_contract numeric := 0;
   v_sum_realized numeric := 0;
   v_count integer := 0;
+  v_event_kind text;
 BEGIN
   -- The appointment lock serializes performance, posting, allocation and reversal for this service.
   PERFORM 1 FROM public.appointments WHERE tenant_id=p_tenant AND id=p_appointment FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
-  SELECT id INTO v_record FROM public.service_records
+  SELECT id, occurred_at_utc INTO v_record, v_performed_at FROM public.service_records
   WHERE tenant_id=p_tenant AND appointment_id=p_appointment AND record_kind='PERFORMED';
   IF NOT EXISTS (SELECT 1 FROM public.revenue_share_performed_terms
                  WHERE tenant_id=p_tenant AND service_record_id=v_record) THEN RETURN; END IF;
@@ -108,19 +153,23 @@ BEGIN
   JOIN public.invoice_documents d ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
   WHERE l.tenant_id=p_tenant AND l.line_status='ACTIVE' AND l.line_kind='SERVICE'
     AND (l.appointment_id=p_appointment OR l.service_record_id=v_record) AND d.status='POSTED';
+  SELECT posted_at_utc INTO STRICT v_posted_at FROM public.invoice_documents
+    WHERE tenant_id=p_tenant AND id=v_line.invoice_id;
   IF p_allocation IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.receipt_allocations
     WHERE tenant_id=p_tenant AND invoice_line_id=v_line.id AND id=p_allocation
   ) THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Allocation belongs to a different charge';
   END IF;
-  IF v_line.gross_service_amount<=0 OR v_line.patient_payable_amount<0
+  IF v_line.gross_service_amount<0 OR v_line.patient_payable_amount<0
     OR v_line.patient_payable_amount<>v_line.gross_service_amount-v_line.discount_amount
     OR EXISTS (SELECT 1 FROM public.financial_adjustments WHERE tenant_id=p_tenant AND invoice_line_id=v_line.id)
     OR EXISTS (SELECT 1 FROM public.revenue_share_allocations WHERE tenant_id=p_tenant AND invoice_line_id=v_line.id)
   THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Unsupported share basis on the posted service line';
   END IF;
+  -- Genuine zero-gross service does not establish a positive share or a divisor.
+  IF v_line.gross_service_amount=0 THEN RETURN; END IF;
 
   SELECT COALESCE(sum(CASE WHEN allocation_kind='APPLY' THEN amount_irr ELSE -amount_irr END), 0)
     INTO v_collected FROM public.receipt_allocations
@@ -146,11 +195,15 @@ BEGIN
         THEN v_terms.rule_value
       ELSE div(2*v_terms.rule_value::numeric*v_basis+v_denominator, 2*v_denominator)
       END;
+    v_event_kind := 'ORDINARY';
     IF v_line.patient_payable_amount=0 THEN
-      IF v_contract<>0 THEN
-        RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='An unfunded zero-payable share requires approval';
+      v_realized := v_contract;
+      IF v_contract>0 THEN
+        IF p_allocation IS NOT NULL THEN
+          RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Zero-payable funding has no patient allocation';
+        END IF;
+        v_event_kind := 'CLINIC_ORIGIN';
       END IF;
-      v_realized := 0;
     ELSE
       v_realized := div(2*v_contract*v_collected+v_line.patient_payable_amount,
                         2*v_line.patient_payable_amount::numeric);
@@ -166,19 +219,53 @@ BEGIN
     IF v_prior.id IS NULL OR p_allocation IS NOT NULL THEN
       INSERT INTO public.revenue_share_realization_events (
         id,tenant_id,terms_id,invoice_line_id,source_allocation_id,contractual_irr,collected_irr,
-        cumulative_irr,delta_irr,clinic_funded_irr,operator_user_id,shift_id,correlation_id,occurred_at_utc
+        cumulative_irr,delta_irr,clinic_funded_irr,operator_user_id,shift_id,correlation_id,occurred_at_utc,event_kind
       ) VALUES (
         gen_random_uuid(),p_tenant,v_terms.id,v_line.id,p_allocation,v_contract,v_collected,
         v_realized,v_realized-COALESCE(v_prior.cumulative_irr,0),greatest(v_realized-v_collected,0),
-        p_actor,p_shift,p_correlation,p_at
+        p_actor,p_shift,p_correlation,
+        CASE WHEN v_event_kind='CLINIC_ORIGIN' THEN greatest(p_at,v_performed_at,v_posted_at) ELSE p_at END,
+        v_event_kind
       );
     END IF;
   END LOOP;
   IF v_sum_contract>v_line.gross_service_amount OR
-     (v_count>1 AND (v_sum_contract>v_line.patient_payable_amount OR v_sum_realized>v_collected)) THEN
+     (v_count>1 AND v_line.patient_payable_amount=0 AND v_sum_contract>0) OR
+     (v_count>1 AND v_line.patient_payable_amount>0
+      AND (v_sum_contract>v_line.patient_payable_amount OR v_sum_realized>v_collected)) THEN
     RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Combined beneficiary ceiling requires review';
   END IF;
 END $$;
+
+CREATE OR REPLACE FUNCTION public.ops_guard_share_funding_reversal() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+DECLARE
+  origin public.revenue_share_realization_events%ROWTYPE;
+  remaining numeric;
+BEGIN
+  IF NEW.event_kind <> 'CLINIC_REVERSAL' THEN RETURN NEW; END IF;
+  SELECT e.* INTO origin
+  FROM public.revenue_share_realization_events e
+  JOIN public.revenue_share_performed_terms t ON t.tenant_id=e.tenant_id AND t.id=e.terms_id
+  JOIN public.service_records s ON s.tenant_id=t.tenant_id AND s.id=t.service_record_id
+  JOIN public.appointments a ON a.tenant_id=s.tenant_id AND a.id=s.appointment_id
+  WHERE e.tenant_id=NEW.tenant_id AND e.id=NEW.reverses_event_id AND e.event_kind='CLINIC_ORIGIN'
+  FOR UPDATE OF a;
+  IF NOT FOUND OR NEW.contractual_irr<>origin.contractual_irr OR NEW.occurred_at_utc<origin.occurred_at_utc THEN
+    RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='No valid clinic funding origin for reversal';
+  END IF;
+  SELECT origin.delta_irr+coalesce(sum(e.delta_irr),0) INTO remaining
+    FROM public.revenue_share_realization_events e
+    WHERE e.tenant_id=NEW.tenant_id AND e.reverses_event_id=origin.id;
+  IF NEW.delta_irr>=0 OR remaining+NEW.delta_irr<0 OR NEW.cumulative_irr<>remaining+NEW.delta_irr THEN
+    RAISE EXCEPTION USING ERRCODE='CE301', MESSAGE='Clinic funding reversal exceeds current obligation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS share_guard_funding_reversal ON public.revenue_share_realization_events;
+CREATE TRIGGER share_guard_funding_reversal BEFORE INSERT ON public.revenue_share_realization_events
+  FOR EACH ROW EXECUTE FUNCTION public.ops_guard_share_funding_reversal();
 
 CREATE OR REPLACE FUNCTION public.ops_freeze_performed_share() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$

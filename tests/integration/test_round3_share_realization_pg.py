@@ -248,7 +248,7 @@ def test_existing_patient_credit_realizes_only_once_and_is_not_new_cash(ops, cli
 
 @pytest.mark.parametrize(("gross", "payable", "kind", "value", "policy", "expected", "slot_hour"), [
     (3,3,"FIXED_IRR",1,"CLINIC_FUNDED",200,3),
-    (3,0,"FIXED_IRR",1,"CLINIC_FUNDED",409,0),
+    (3,0,"FIXED_IRR",1,"CLINIC_FUNDED",200,0),
     (3,0,"FIXED_IRR",1,"AFFECTS_SHARE",200,1),
     (3,0,"PERCENT_BPS",3000,"AFFECTS_SHARE",200,2),
     (0,0,"FIXED_IRR",0,"AFFECTS_SHARE",200,4),
@@ -305,7 +305,8 @@ def test_concurrent_allocations_and_zero_payable_basis(ops,clinic,gross,payable,
             SELECT contractual_irr,cumulative_irr,clinic_funded_irr FROM revenue_share_realization_events
             WHERE invoice_line_id=$1
         """,UUID(line))
-        assert [tuple(row) for row in amounts] == ([(0,0,0)] if value else [])
+        expected_funding = 1 if policy == "CLINIC_FUNDED" else 0
+        assert [tuple(row) for row in amounts] == ([(expected_funding,)*3] if value else [])
         return
 
     def receipt(_):
@@ -322,6 +323,89 @@ def test_concurrent_allocations_and_zero_payable_basis(ops,clinic,gross,payable,
         WHERE invoice_line_id=$1 ORDER BY position
     """, UUID(line))
     assert [tuple(row) for row in events]==[(0,0,0),(1,0,0),(2,1,1),(3,1,0)]
+
+
+def test_clinic_funding_uses_later_period_and_reverses_without_moving_patient_money(ops, clinic):
+    resource, staff = clinic
+    client, owner, seed = ops.client, ops.owner(), ops.seed.base
+    rules = f"{SHARES}/staff/{staff}/rules"
+    versions = client.get(rules, headers=owner).json()["items"]
+    new_rule = client.put(rules, headers=owner, json={
+        "rule_kind": "PERCENT_BPS", "rule_value": 1000, "discount_policy": "CLINIC_FUNDED",
+        "expected_version": versions[0]["version"] if versions else 0,
+    })
+    assert new_rule.status_code == 200, new_rule.text
+
+    def post(path, json=None, **headers):
+        return client.post(path, json=json, headers={**owner, "Idempotency-Key": str(uuid4()), **headers})
+
+    date = datetime.now(timezone.utc) + timedelta(days=22)
+    booked = post("/api/v1/appointments", {
+        "beneficiary_patient_id": str(seed.patient_a_id), "service_id": str(seed.service_no_req_id),
+        "resource_ids": [resource], "start_at_utc": date.isoformat(),
+        "end_at_utc": (date + timedelta(minutes=30)).isoformat(),
+    })
+    assert booked.status_code == 200, booked.text
+    appointment = booked.json()["appointment_id"]
+    route = f"/api/v1/appointments/{appointment}"
+    status = client.get(route, headers=owner).json()
+    completed = post(route + "/complete", **{"If-Match": str(status["aggregate_version"])})
+    assert completed.status_code == 200, completed.text
+    assert not ops.admin_query("""
+        SELECT e.id FROM revenue_share_realization_events e JOIN revenue_share_performed_terms t ON t.id=e.terms_id
+        JOIN service_records p ON p.id=t.service_record_id WHERE p.appointment_id=$1
+    """, UUID(appointment))
+
+    draft = post(FINANCE + "/invoices/draft", {
+        "patient_id": str(seed.patient_a_id), "lines": [{
+            "line_kind": "SERVICE", "description": "Synthetic fully discounted service", "code": "FUNDED",
+            "unit_price_irr": 10_000_000, "discount_amount": 10_000_000,
+            "service_id": str(seed.service_no_req_id), "appointment_id": appointment,
+        }],
+    })
+    assert draft.status_code == 200, draft.text
+    invoice_id = draft.json()["id"]
+    invoice = f"{FINANCE}/invoices/{invoice_id}"
+    receipt_count = ops.admin_query("SELECT count(*) FROM payment_receipts WHERE tenant_id=$1", seed.tenant_a_id)
+    posted = post(invoice + "/post", {"expected_version": 1})
+    assert posted.status_code == 200, posted.text
+    response = client.get(invoice + "/share-funding", headers=owner)
+    assert response.status_code == 200, response.text
+    origin, = response.json()["items"]
+    assert origin["contractual_irr"] == origin["remaining_irr"] == "1000000"
+    performed = datetime.fromisoformat(origin["performed_at_utc"])
+    recognized = datetime.fromisoformat(origin["occurred_at_utc"])
+    assert performed < recognized
+    report_range = {"staff_id": staff, "start_at_utc": performed.isoformat(), "end_at_utc": recognized.isoformat()}
+    assert client.get(SHARES+"/realizations", params=report_range, headers=owner).json()["items"] == []
+    cohort = client.get(SHARES+"/realizations", params={**report_range, "date_basis": "performance"}, headers=owner)
+    assert [event["source_kind"] for event in cohort.json()["items"]] == ["CLINIC_ORIGIN"]
+
+    payload = {"origin_id": origin["id"], "amount_irr": 200_000, "expected_remaining_irr": 1_000_000,
+               "evidence_reference": "SYNTHETIC-REV-01", "reason": "Verified funding correction"}
+    reversal_path = invoice + "/share-funding/reversals"
+    assert client.post(reversal_path, json=payload, headers={
+        **ops.unauthorized(), "Idempotency-Key": str(uuid4()),
+    }).status_code == 403
+    assert post(reversal_path, {**payload, "evidence_reference": "   "}).status_code == 400
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        both = list(pool.map(lambda _: post(reversal_path, payload), range(2)))
+    assert sorted(result.status_code for result in both) == [200, 409]
+    assert post(reversal_path, {**payload, "expected_remaining_irr": 800_000}).status_code == 409
+    final_payload = {**payload, "expected_remaining_irr": 800_000, "amount_irr": 800_000,
+                     "evidence_reference": "SYNTHETIC-REV-02"}
+    key = str(uuid4())
+    final = post(reversal_path, final_payload, **{"Idempotency-Key": key})
+    assert final.status_code == 200, final.text
+    assert final.json()["remaining_irr"] == "0"
+    assert post(reversal_path, final_payload, **{"Idempotency-Key": key}).json()["replayed"] is True
+    report_range = {**report_range, "end_at_utc": (recognized + timedelta(minutes=1)).isoformat()}
+    events = client.get(SHARES+"/realizations", params=report_range, headers=owner).json()["items"]
+    assert [event["delta_irr"] for event in reversed(events)] == ["1000000", "-200000", "-800000"]
+    assert all(event["patient_funded_irr"] == "0" for event in events)
+    assert all(event["reverses_event_id"] == origin["id"] for event in events[:2])
+    assert ops.admin_query("SELECT count(*) FROM payment_receipts WHERE tenant_id=$1", seed.tenant_a_id) == receipt_count
+    assert client.get(invoice, headers=owner).json()["allocations"] == []
 
 
 @pytest.mark.parametrize("with_second", [True,False])

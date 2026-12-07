@@ -1,6 +1,7 @@
 "use client";
 
 import { InvoiceNotes } from "./InvoiceNotes";
+import { InvoiceShareFunding } from "./InvoiceShareFunding";
 
 import { CashierShifts } from "./CashierShifts";
 
@@ -651,6 +652,9 @@ export function FinanceView() {
               </div>
             ) : null)}
           </dl>
+          {can(P.financeAdjustment) && detail.data.status === "POSTED" && detail.data.lines.some(line=>
+            line.line_status==="ACTIVE" && (line.gross_service_amount??0)>0 && line.patient_payable_amount===0)
+            ? <InvoiceShareFunding key={detail.data.id} invoiceId={detail.data.id} /> : null}
           <section aria-label="سوابق دریافت و استرداد" className="space-y-2 border-t border-[var(--ds-border)] pt-3" data-testid="finance-receipt-history">
             <h3 className="ds-section-title">سوابق دریافت و استرداد</h3>
             {detail.data.allocations.length === 0 ? <p className="ds-hint">تخصیص پرداخت ثبت نشده است.</p> : (

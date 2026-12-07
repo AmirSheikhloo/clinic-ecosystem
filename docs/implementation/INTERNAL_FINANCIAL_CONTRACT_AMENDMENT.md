@@ -1,6 +1,6 @@
 # Internal financial fact extensions — review packet
 
-**Status:** PROPOSED. References are Clinic Ecosystem v3.0.1 FINAL, the owner-approved H0.3 directions at `e683e0f961534e4d322e503c706c035f7d4e9635`, and the current PR #10 source. This packet records design and acceptance conditions for outstanding ledger extensions. It grants no migration, deployment or payroll authority.
+**Status:** H0.5 owner policies adopted for isolated preview contract work; implementation evidence is recorded per extension. References are Clinic Ecosystem v3.0.1 FINAL, the owner-approved H0.3 directions at `e683e0f961534e4d322e503c706c035f7d4e9635`, and the current PR #10 source. H0.5 authority: handbook commit `f5a220dc3f5db4d5965e887b0c20bd12e721287b`. Earlier proposal language below is retained for historical traceability and superseded by the dated adopted rules where applicable. It grants no migration, deployment or payroll authority.
 
 | Direction | Source constraint | Smallest approval or evidence needed |
 | --- | --- | --- |
@@ -70,3 +70,18 @@ Each effect records tenant, source, evidence, actor, timestamp and correlation. 
 ## D07 — Historical scope disposition
 
 Proposed first internal preview disposition: accept independently tested ordinary internal appointment and financial reporting under their documented semantics. Retain the legacy ad-hoc appointment report (clauses 724/739 and SRC-10) as BLOCKED pending authoritative specimens, mappings and fixtures. The original requirement and acceptance denominator remain. This packet does not record final approval of the disposition. Informational referral categories, insurance and existing source-backed historical reference views retain their separate purposes.
+
+
+## H0.5 adopted preview contract, 2026-12-07
+
+### D02: zero-payable positive obligation
+
+Under clauses 703, 706, 715–721 and 723, eligibility requires an actual immutable PERFORMED record, its frozen beneficiary rule, and exactly one compatible posted service line with positive gross, full discount and zero patient payable. The ledger's existing amount columns represent a typed `CLINIC_ORIGIN` entry or `CLINIC_REVERSAL` entry; ordinary allocation and recognition rows remain `ORDINARY`. A positive origin is limited to the contractual share, and the aggregate origin is limited to eligible gross. Genuine zero gross establishes no positive obligation. Both the performer-time cohort and later financial recognition period are queryable. The origin is linked to the later qualifying event via correlation ID and uses its effective recorded time. Existing pre-batch history is left intact; there is no automatic retroactive backfill.
+
+The existing posting and performance triggers share the tenant/appointment row lock. A source line has a stable tenant, service and appointment. One non-reversal row with no allocation per frozen term, and the existing one-per-allocation uniqueness, prevent duplicate recognition. Positive origin creation for a line with multiple frozen beneficiaries requires the separately staged D03 configuration. A reversal references the exact original tenant/term/line event, a documented correction basis, actor and reason, with a unique evidence reference per origin. Scoped invoice read and adjustment authority are validated, including the originating beneficiary's resource when a grant is resource-scoped. The invoice then appointment lock order follows posting. Compare the operator's expected outstanding obligation, check the reversible cap, and append the signed reversal and audit/idempotency claim in the same transaction. A reversal affects only the share ledger. It neither records refund/payment nor invalidates performance. It uses the current recorded financial event time and preserves the original performance cohort.
+
+The repeatable disposable DDL keeps original amounts and times. Historical rows acquire the default ordinary type. No official migration is allocated. The API and report continue to derive totals from signed entries, and each funding adjustment is attributable to the original obligation. Required PG15 assertions cover both event orders, zero cash, no new receipt/allocation, zero contractual share under affected-share policy, exact negative delta, duplicate evidence, stale outstanding balance and denied scope.
+
+### D07: preview scope disposition
+
+Under H0.5 owner authorization, the legacy ad-hoc appointment report described in clauses 724 and 739 is **APPROVED DEFERRED** for the first internal synthetic preview only. Clause 792, the original acceptance denominator, SRC-10 and the original production requirement remain intact. Production verification still requires original legacy report specimens with appointment columns, filters, meanings and date basis, plus corresponding fixture tests from the Appointment domain. Referral-source analytics stay informational. Monetary referral compensation requires verified lawful and contractual authority. This disposition records the approved preview boundary; independent review and production approval remain separate.
