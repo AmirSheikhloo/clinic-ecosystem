@@ -142,6 +142,13 @@ async def _target_note(uow: Uow, params: dict, note_id: UUID) -> dict:
     return dict(note)
 
 
+async def _editable_note(uow: Uow, params: dict, note_id: UUID) -> dict:
+    note = await _target_note(uow, params, note_id)
+    if not params["can_moderate"] and not (params["can_add"] and note["author_user_id"] == params["author"]):
+        deny()
+    return note
+
+
 async def _write_note(appointment_id: UUID, principal: Principal, uow: Uow, key: str | None,
                       body: NoteIn | RetractIn, original: UUID | None = None) -> dict:
     context = await _access(principal,uow,appointment_id)
@@ -150,6 +157,10 @@ async def _write_note(appointment_id: UUID, principal: Principal, uow: Uow, key:
     content = (body.body if isinstance(body,NoteIn) else body.reason).strip()
     if not content:
         raise ValidationFailed("Enter the note or retraction reason",code="appointment_note_required")
+
+    async def authorize_replay(_response):
+        if original is not None:
+            await _editable_note(uow, context, original)
 
     async def record() -> dict:
         await uow.session.execute(text("""
@@ -160,9 +171,7 @@ async def _write_note(appointment_id: UUID, principal: Principal, uow: Uow, key:
             if not params["can_add"]:
                 deny()
         else:
-            note = await _target_note(uow, params, original)
-            if not params["can_moderate"] and not (params["can_add"] and note["author_user_id"]==params["author"]):
-                deny()
+            note = await _editable_note(uow, params, original)
             if note["retracted"]:
                 raise Conflict("Appointment note was already retracted",code="appointment_note_retracted")
         note_id = new_uuid7()
@@ -183,7 +192,7 @@ async def _write_note(appointment_id: UUID, principal: Principal, uow: Uow, key:
     result,replayed = await run_idempotent(
         uow,tenant_id=context["tenant"],principal_id=principal.claims.principal_id,
         scope=f"appointment.operational_note:{appointment_id}:{original or 'new'}",key=validate_key(key),
-        request_payload=body.model_dump(mode="json"),action=record,
+        request_payload=body.model_dump(mode="json"),action=record,authorize_replay=authorize_replay,
     )
     return {**result,"replayed":replayed}
 
@@ -217,9 +226,7 @@ async def revise_appointment_note(
         SELECT id FROM appointments WHERE tenant_id=:tenant AND id=:appointment FOR UPDATE
     """), params)
     params = await _access(principal, uow, appointment_id)
-    note = await _target_note(uow, params, note_id)
-    if not params["can_moderate"] and not (params["can_add"] and note["author_user_id"] == params["author"]):
-        deny()
+    note = await _editable_note(uow, params, note_id)
     revision_params = {**params, "note": note_id, "body": content, "reason": reason}
 
     async def record() -> dict:

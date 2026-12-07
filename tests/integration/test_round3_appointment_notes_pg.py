@@ -7,7 +7,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from clinic_ecosystem.domain.access.permissions import APPOINTMENTS_LIST
+from clinic_ecosystem.domain.access.permissions import (
+    APPOINTMENTS_CORRECT_STATUS, APPOINTMENTS_LIST, APPOINTMENTS_SCHEDULE_MANUAL, APPOINTMENTS_VIEW_DETAILS,
+)
 from tests.integration.beta02_support import make_ops_stack
 
 pytestmark = pytest.mark.integration
@@ -109,3 +111,46 @@ def test_appointment_note_authorization_report_marker_and_immutable_retraction(o
         WHERE appointment_id=$1 ORDER BY created_at_utc,id
     """, UUID(appointment))
     assert [tuple(row) for row in events]==[("DELAY",payload["body"],None),("RETRACTION",reason["reason"],UUID(note_id))]
+
+
+def test_retraction_replay_requires_current_author_or_moderator(ops):
+    client, owner, seed = ops.client, ops.owner(), ops.seed.base
+
+    def request(method, path, body=None, *, headers=None, key=None, status=200):
+        reply = client.request(method, path, json=body, headers={**(headers or owner), "Idempotency-Key": key or str(uuid4())})
+        assert reply.status_code == status, reply.text
+        return reply.json()
+
+    start = datetime.now(timezone.utc) + timedelta(days=4)
+    appointment = request("POST", "/api/v1/appointments", {
+        "start_at_utc": start.isoformat(), "end_at_utc": (start + timedelta(minutes=30)).isoformat(),
+        "beneficiary_patient_id": str(seed.patient_a_id), "service_id": str(seed.service_no_req_id),
+        "resource_ids": [str(seed.resource_a2_id)],
+    })["appointment_id"]
+    notes = f"/api/v1/appointments/{appointment}/operational-notes"
+    original = request("POST", notes, {"body": "Synthetic note written by another user"})["id"]
+    other = request("POST", notes, {"body": "Second original note"})["id"]
+    role_ids = []
+    for code, permissions in (("AUTHOR", [APPOINTMENTS_VIEW_DETAILS, APPOINTMENTS_SCHEDULE_MANUAL]),
+                              ("MODERATOR", [APPOINTMENTS_CORRECT_STATUS])):
+        role = request("POST", "/api/v1/access/roles", {"role_code": f"H06_NOTE_{code}",
+                         "role_name": f"Synthetic note {code}", "permissions": permissions}, status=201)["role_id"]
+        role_ids.append(role)
+        root = f"/api/v1/access/roles/{role}/permission-scopes"
+        for grant in request("GET", root)["permissions"]:
+            request("PUT", f"{root}/{grant['code']}", {"expected_revision": grant["revision"],
+                    "scopes": [{"scope_mode": "ALL"}]})
+    assignments = f"/api/v1/access/accounts/{seed.unauthorized_account_id}/roles"
+    request("PUT", assignments, {"role_ids": role_ids})
+    session = ops.unauthorized()
+    retract, key = f"{notes}/{original}/retract", str(uuid4())
+    reason = {"reason": "Synthetic correction"}
+    response = request("POST", retract, reason, headers=session, key=key)
+    assert request("POST", retract, reason, headers=session, key=key) == {**response, "replayed": True}
+    request("PUT", assignments, {"role_ids": role_ids[:1]})
+    request("POST", retract, reason, headers=session, key=key, status=403)
+    request("POST", f"{notes}/{other}/retract", reason, headers=session, status=403)
+    own = request("POST", notes, {"body": "Own note remains editable"}, headers=session)["id"]
+    request("POST", f"{notes}/{own}/retract", reason, headers=session)
+    request("PUT", assignments, {"role_ids": role_ids})
+    assert request("POST", retract, reason, headers=session, key=key) == {**response, "replayed": True}

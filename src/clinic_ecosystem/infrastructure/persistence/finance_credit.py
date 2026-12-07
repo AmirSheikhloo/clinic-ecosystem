@@ -2,7 +2,7 @@
 
 from sqlalchemy import text
 
-from clinic_ecosystem.application.shared.errors import Conflict, ValidationFailed
+from clinic_ecosystem.application.shared.errors import Conflict, Forbidden, ValidationFailed
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 
@@ -33,6 +33,17 @@ async def invoice_credit_sources(session, *, tenant, patient, departments, offse
     """), {"tenant":tenant,"patient":patient,"unrestricted":departments is None,
            "departments":list(departments or ()),"offset":offset})).mappings().all()
     return {"items":[dict(row) for row in rows[:25]],"has_more":len(rows)>25}
+
+
+async def require_credit_source_scope(session, *, tenant, patient, receipt, departments):
+    # Replays still need access to the source receipt even when all credit was consumed.
+    accessible = await session.scalar(text(f"""
+        SELECT EXISTS (SELECT 1 FROM ({_CREDITS} AND r.id=:receipt) sources
+        WHERE :unrestricted OR department_id=ANY(CAST(:departments AS uuid[])))
+    """), {"tenant":tenant,"patient":patient,"receipt":receipt,"unrestricted":departments is None,
+           "departments":list(departments or ())})
+    if not accessible:
+        raise Forbidden("Credit source is outside the permitted scope", code="permission_denied")
 
 
 async def apply_existing_credit(session, *, tenant, invoice, line, patient, receipt, departments, amount, actor, now):

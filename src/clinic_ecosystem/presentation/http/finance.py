@@ -21,7 +21,9 @@ from clinic_ecosystem.application.shared.errors import (
 from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
 from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
-from clinic_ecosystem.infrastructure.persistence.finance_credit import apply_existing_credit, invoice_credit_sources
+from clinic_ecosystem.infrastructure.persistence.finance_credit import (
+    apply_existing_credit, invoice_credit_sources, require_credit_source_scope,
+)
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
 from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
@@ -1229,6 +1231,10 @@ async def allocate_invoice_credit(
     key = validate_key(idempotency_key)
     tenant,patient,departments = await _credit_invoice_context(principal,uow,invoice_id)
 
+    async def authorize_replay(_response):
+        await require_credit_source_scope(uow.session, tenant=tenant, patient=patient,
+                                          receipt=body.receipt_id, departments=departments)
+
     async def record() -> dict:
         allocation_id = await apply_existing_credit(
             uow.session,tenant=tenant,invoice=invoice_id,line=body.invoice_line_id,patient=patient,
@@ -1245,7 +1251,7 @@ async def allocate_invoice_credit(
 
     result,replayed = await run_idempotent(
         uow,tenant_id=tenant,principal_id=principal.claims.principal_id,scope=f"finance.credit:{invoice_id}",
-        key=key,request_payload=body.model_dump(mode="json"),action=record,
+        key=key,request_payload=body.model_dump(mode="json"),action=record,authorize_replay=authorize_replay,
     )
     return {**result,"replayed":replayed}
 
@@ -1641,10 +1647,26 @@ async def correct_receipt_method(
     if not reason:
         raise ValidationFailed("Correction reason required", code="correction_reason_required")
 
+    granted = await load_granted(principal, uow)
+    require(granted, perm.FINANCE_RECEIPT_RECORD)
+    require(granted, perm.FINANCE_INVOICE_VIEW)
+
+    async def authorize_scope(_response=None):
+        lines = (await uow.session.execute(text("""
+            SELECT DISTINCT COALESCE(il.department_id,inv.department_id) AS department_id, il.service_id
+            FROM receipt_allocations ra JOIN invoice_lines il
+              ON il.tenant_id=ra.tenant_id AND il.invoice_id=ra.invoice_id AND il.id=ra.invoice_line_id
+            JOIN invoice_documents inv ON inv.tenant_id=il.tenant_id AND inv.id=il.invoice_id
+            WHERE ra.tenant_id=:t AND ra.receipt_id=:r
+        """), {"t":tenant,"r":receipt_id})).mappings().all()
+        if not lines:
+            raise Conflict("Receipt has no invoice allocation", code="receipt_allocation_required")
+        for permission in (perm.FINANCE_RECEIPT_RECORD, perm.FINANCE_INVOICE_VIEW):
+            scopes = await load_scopes(principal, uow, permission)
+            for line in lines:
+                require_object_scope(scopes, department_id=line["department_id"], service_id=line["service_id"])
+
     async def action():
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_RECEIPT_RECORD)
-        require(granted, perm.FINANCE_INVOICE_VIEW)
         finance = SqlFinanceOps(uow.session)
         if not await finance.receipt_correction_ready():
             raise Conflict("Correction schema unavailable", code="ops_schema_unavailable")
@@ -1669,20 +1691,7 @@ async def correct_receipt_method(
             raise NotFound("Receipt not found", code="receipt_not_found")
         if row["actor_type"] != "STAFF_USER" or row["payment_method"] not in {"CASH","POS","MANUAL_CARD_TRANSFER"}:
             raise Conflict("Externally verified receipt cannot be reclassified", code="payment_method_unsupported")
-        lines = (await uow.session.execute(text("""
-            SELECT DISTINCT COALESCE(il.department_id,inv.department_id) AS department_id, il.service_id
-            FROM receipt_allocations ra JOIN invoice_lines il
-              ON il.tenant_id=ra.tenant_id AND il.invoice_id=ra.invoice_id AND il.id=ra.invoice_line_id
-            JOIN invoice_documents inv ON inv.tenant_id=il.tenant_id AND inv.id=il.invoice_id
-            WHERE ra.tenant_id=:t AND ra.receipt_id=:r
-        """), {"t":tenant,"r":receipt_id})).mappings().all()
-        if not lines:
-            raise Conflict("Receipt has no invoice allocation", code="receipt_allocation_required")
-        for permission in (perm.FINANCE_RECEIPT_RECORD, perm.FINANCE_INVOICE_VIEW):
-            scopes = await load_scopes(principal, uow, permission)
-            for line in lines:
-                # A practitioner mapping is not a resource ID. No inferred provider scope.
-                require_object_scope(scopes, department_id=line["department_id"], service_id=line["service_id"])
+        await authorize_scope()
         if int(row["method_revision"]) != body.expected_revision:
             raise Conflict("Receipt method changed", code="receipt_method_conflict")
         if row["effective_payment_method"] == body.payment_method:
@@ -1706,7 +1715,8 @@ async def correct_receipt_method(
                 "amount_irr":int(row["amount_irr"])}
     result, replayed = await run_idempotent(uow, tenant_id=tenant,
         principal_id=principal.claims.principal_id, scope="finance.receipt.correct_method", key=key,
-        request_payload={"receipt_id":str(receipt_id),**body.model_dump(mode="json")},action=action)
+        request_payload={"receipt_id":str(receipt_id),**body.model_dump(mode="json")},action=action,
+        authorize_replay=authorize_scope)
     return {**result,"replayed":replayed}
 
 

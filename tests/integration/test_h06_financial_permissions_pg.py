@@ -1,5 +1,6 @@
 """Financial permission equivalence classes with current signed requests on PG15."""
 
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(("operation", "write_permission"), [
     ("receipt", perm.FINANCE_RECEIPT_RECORD),
+    ("receipt_method", perm.FINANCE_RECEIPT_RECORD),
     ("refund", perm.FINANCE_REFUND),
     ("refund_batch", perm.FINANCE_REFUND),
     ("discount", perm.FINANCE_DISCOUNT),
@@ -55,11 +57,15 @@ def test_financial_writes_recheck_object_scope_on_replay(ops, clinic, operation,
                                       "opening_cash_irr": 0})
         data = checked("GET", path)
         line = data["lines"][0]["id"]
-        if operation in {"refund", "refund_batch"}:
+        if operation in {"receipt_method", "refund", "refund_batch"}:
             receipt = post(FINANCE + "/receipts", {
                 "invoice_id": invoice_id, "payment_method": "CASH", "amount_irr": 30_000,
                 "allocations": [{"invoice_line_id": row["id"], "amount_irr": 15_000} for row in data["lines"]],
             })
+            if operation == "receipt_method":
+                return path, FINANCE + f"/receipts/{receipt['id']}/correct-method", {
+                    "payment_method": "POS", "expected_revision": 0, "reason": "Synthetic classification correction",
+                }
             items = [{"original_receipt_id": receipt["id"], "original_allocation_id": row["id"],
                       "invoice_line_id": row["invoice_line_id"], "amount_irr": 1_000}
                      for row in checked("GET", path)["allocations"]]
@@ -134,3 +140,68 @@ def test_financial_writes_recheck_object_scope_on_replay(ops, clinic, operation,
     write(first, second)
     assert post(path, body, headers=session, key=key) == {**result, "replayed": True}
     assert checked("GET", first_url) == after
+
+
+def test_cross_department_credit_replay_rechecks_source_even_after_full_use(ops, clinic):
+    client, owner, (provider, staff) = ops.client, ops.owner(), clinic
+    seed = ops.seed.base
+    patient, service = str(seed.patient_a_id), str(seed.service_no_req_id)
+    tag = uuid4().hex[:8].upper()
+
+    def request(method, path, body=None, *, headers=None, key=None, status=200):
+        reply = client.request(method, path, json=body, headers={**(headers or owner), "Idempotency-Key": key or str(uuid4())})
+        assert reply.status_code == status, reply.text
+        return reply.json()
+
+    def post(path, body):
+        return request("POST", path, body)
+
+    source = post("/api/v1/ops/departments", {"department_code": f"H06-{tag}-S", "department_name": "Credit source"})["id"]
+    target = post("/api/v1/ops/departments", {"department_code": f"H06-{tag}-T", "department_name": "Credit target"})["id"]
+    mapping = ops.admin_query("SELECT id FROM staff_practitioner_resources WHERE staff_profile_id=$1 AND is_active", staff)[0]["id"]
+    for kind, identifier in (("service", service), ("practitioner", str(mapping))):
+        request("PUT", f"/api/v1/ops/departments/{source}/links", {"kind": kind, "target_id": identifier, "is_active": True})
+    post(FINANCE + "/shifts", {"department_id": source, "label": "Synthetic credit", "opening_cash_irr": 0})
+    slot = datetime.now(timezone.utc) + timedelta(days=25)
+    appointment = post("/api/v1/appointments", {
+        "beneficiary_patient_id": patient, "service_id": service, "resource_ids": [provider], "department_id": source,
+        "start_at_utc": slot.isoformat(), "end_at_utc": (slot + timedelta(minutes=30)).isoformat(),
+    })["appointment_id"]
+    deposit = post(FINANCE + "/desk-checkout", {
+        "patient_id": patient, "payment_method": "CASH", "payment_amount_irr": 15_000,
+        "accept_unapplied_credit": True, "lines": [{"appointment_id": appointment, "service_id": service}],
+    })
+    credit = deposit["unapplied_credit_irr"]
+    assert credit == 10_000
+    draft = post(FINANCE + "/invoices/draft", {"patient_id": patient, "department_id": target, "lines": [{
+        "line_kind": "SERVICE", "description": "Credit target", "code": "H06-CREDIT", "service_id": service,
+        "charge_without_service_reason": "Synthetic credit fixture", "unit_price_irr": 20_000,
+    }]})
+    invoice = f"{FINANCE}/invoices/{draft['id']}"
+    post(invoice + "/post", {"expected_version": 1})
+    line = request("GET", invoice)["lines"][0]["id"]
+    role = request("POST", "/api/v1/access/roles", {"role_code": f"H06_CREDIT_{tag}",
+        "role_name": "Synthetic departmental credit", "permissions": [perm.FINANCE_INVOICE_VIEW, perm.FINANCE_RECEIPT_RECORD]},
+        status=201)["role_id"]
+    root = f"/api/v1/access/roles/{role}/permission-scopes"
+
+    def scopes(permission, departments):
+        grant = next(item for item in request("GET", root)["permissions"] if item["code"] == permission)
+        request("PUT", f"{root}/{permission}", {"expected_revision": grant["revision"],
+                "scopes": [{"scope_mode": "FILTER", "department_id": department} for department in departments]})
+
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_RECEIPT_RECORD):
+        scopes(permission, (source, target))
+    request("PUT", f"/api/v1/access/accounts/{ops.seed.target_account_id}/roles", {"role_ids": [role]})
+    session = ops.login(ops.seed.target_login, TARGET_PASSWORD)
+    route, key = invoice + "/credit", str(uuid4())
+    body = {"receipt_id": deposit["receipt_id"], "invoice_line_id": line, "amount_irr": credit}
+    assert any(item["id"] == deposit["receipt_id"] for item in request("GET", route, headers=session)["items"])
+    result = request("POST", route, body, headers=session, key=key)
+    assert request("POST", route, body, headers=session, key=key) == {**result, "replayed": True}
+    scopes(perm.FINANCE_RECEIPT_RECORD, (target,))
+    assert request("GET", invoice, headers=session)["outstanding"] == 10_000
+    request("POST", route, body, headers=session, key=key, status=403)
+    scopes(perm.FINANCE_RECEIPT_RECORD, (source, target))
+    assert request("POST", route, body, headers=session, key=key) == {**result, "replayed": True}
+    assert len(request("GET", invoice)["allocations"]) == 1

@@ -113,6 +113,20 @@ async def invoice_notes(invoice_id: UUID,principal: Principal,uow: Uow,query: An
     return {"items":items,"has_more":has_more,"sources":options,"can_write":params["can_write"]}
 
 
+async def _retraction_source(uow: Uow, params: dict, original: UUID):
+    row = (await uow.session.execute(text("""
+        SELECT n.source_kind,n.source_id,EXISTS (
+            SELECT 1 FROM invoice_operational_notes r WHERE r.tenant_id=n.tenant_id
+              AND r.invoice_id=n.invoice_id AND r.retracts_note_id=n.id
+        ) AS retracted FROM invoice_operational_notes n
+        WHERE n.tenant_id=:tenant AND n.invoice_id=:invoice AND n.retracts_note_id IS NULL
+          AND n.id=:original AND (:can_share OR n.source_kind<>'SHARE')
+    """), {**params,"original":original})).mappings().one_or_none()
+    if row is None:
+        raise NotFound("Invoice note not found",code="invoice_note_not_found")
+    return row
+
+
 async def _write(invoice_id: UUID,principal: Principal,uow: Uow,key: str | None,
                  body: InvoiceNoteIn | RetractInvoiceNoteIn, original: UUID | None=None) -> dict:
     context = await _context(principal,uow,invoice_id)
@@ -121,6 +135,12 @@ async def _write(invoice_id: UUID,principal: Principal,uow: Uow,key: str | None,
     message = (body.body if isinstance(body,InvoiceNoteIn) else body.reason).strip()
     if not message:
         raise ValidationFailed("Enter the financial note or its retraction reason",code="appointment_note_required")
+
+    async def authorize_replay(_response):
+        if isinstance(body,InvoiceNoteIn) and body.source_kind == "SHARE" and not context["can_share"]:
+            deny()
+        if original is not None:
+            await _retraction_source(uow, context, original)
 
     async def record() -> dict:
         await uow.session.execute(text("""
@@ -141,16 +161,7 @@ async def _write(invoice_id: UUID,principal: Principal,uow: Uow,key: str | None,
             """),{**params,"kind":kind,"source":source}):
                 raise ValidationFailed("Choose an existing invoice operation",code="invoice_note_source_invalid")
         else:
-            row = (await uow.session.execute(text("""
-                SELECT n.source_kind,n.source_id,EXISTS (
-                    SELECT 1 FROM invoice_operational_notes r WHERE r.tenant_id=n.tenant_id
-                      AND r.invoice_id=n.invoice_id AND r.retracts_note_id=n.id
-                ) AS retracted FROM invoice_operational_notes n
-                WHERE n.tenant_id=:tenant AND n.invoice_id=:invoice AND n.retracts_note_id IS NULL
-                  AND n.id=:original AND (:can_share OR n.source_kind<>'SHARE')
-            """),{**params,"original":original})).mappings().one_or_none()
-            if row is None:
-                raise NotFound("Invoice note not found",code="invoice_note_not_found")
+            row = await _retraction_source(uow, params, original)
             if row["retracted"]:
                 raise Conflict("Note was already retracted",code="appointment_note_retracted")
             kind,source = row["source_kind"],row["source_id"]
@@ -172,7 +183,7 @@ async def _write(invoice_id: UUID,principal: Principal,uow: Uow,key: str | None,
     result,replayed = await run_idempotent(
         uow,tenant_id=context["tenant"],principal_id=principal.claims.principal_id,
         scope=f"finance.invoice_note:{invoice_id}:{original or 'new'}",key=validate_key(key),
-        request_payload=body.model_dump(mode="json"),action=record,
+        request_payload=body.model_dump(mode="json"),action=record,authorize_replay=authorize_replay,
     )
     return {**result,"replayed":replayed}
 

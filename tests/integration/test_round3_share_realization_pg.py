@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 import asyncpg
 import pytest
 
+from clinic_ecosystem.domain.access import permissions as perm
+from tests.integration.beta02_seed import TARGET_PASSWORD
 from tests.integration.beta02_support import make_ops_stack
 
 pytestmark = pytest.mark.integration
@@ -152,6 +154,8 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     assert (latest["realized_irr"],latest["delta_irr"],latest["clinic_remainder_irr"])==(
         str(contract*3//4),str(-(contract//4)),str(6_000_000-contract*3//4),
     )
+    if (kind, policy) == ("PERCENT_BPS", "AFFECTS_SHARE"):
+        assert_share_note_replay_permissions(ops, owner, invoice, latest["id"])
     refund(second, 2_000_000)
     refund(before_service, 4_000_000)
     rows = events()
@@ -160,6 +164,43 @@ def test_prepayment_completion_installments_refunds_and_frozen_policy(ops, clini
     assert {(row["contractual_irr"],row["version"],row["discount_policy"]) for row in rows} == {
         (contract, rule_version, policy)
     }
+
+
+def assert_share_note_replay_permissions(ops, owner, invoice, source):
+    def request(method, path, body=None, *, headers=None, key=None, status=200):
+        reply = ops.client.request(method, path, json=body,
+                                   headers={**(headers or owner), "Idempotency-Key": key or str(uuid4())})
+        assert reply.status_code == status, reply.text
+        return reply.json()
+
+    roles = []
+    for code, permissions in (("NOTES", [perm.FINANCE_INVOICE_VIEW, perm.FINANCE_ADJUSTMENT]),
+                              ("REPORT", [perm.PRACTITIONER_SHARE_REPORT])):
+        role = request("POST", "/api/v1/access/roles", {"role_code": f"H06_SHARE_{code}",
+                       "role_name": f"Synthetic share {code}", "permissions": permissions}, status=201)["role_id"]
+        roles.append(role)
+        scope_path = f"/api/v1/access/roles/{role}/permission-scopes"
+        for grant in request("GET", scope_path)["permissions"]:
+            request("PUT", f"{scope_path}/{grant['code']}", {"expected_revision": grant["revision"],
+                    "scopes": [{"scope_mode": "ALL"}]})
+
+    assignment = f"/api/v1/access/accounts/{ops.seed.target_account_id}/roles"
+    request("PUT", assignment, {"role_ids": roles})
+    session = ops.login(ops.seed.target_login, TARGET_PASSWORD)
+    notes = invoice + "/operational-notes"
+    body = {"source_kind": "SHARE", "source_id": source, "body": "Synthetic share review"}
+    add_key, retract_key = str(uuid4()), str(uuid4())
+    added = request("POST", notes, body, headers=session, key=add_key)
+    retract, reason = f"{notes}/{added['id']}/retract", {"reason": "Synthetic share note retraction"}
+    retracted = request("POST", retract, reason, headers=session, key=retract_key)
+    request("PUT", assignment, {"role_ids": roles[:1]})
+    request("GET", invoice, headers=session)
+    assert request("GET", notes, headers=session)["items"] == []
+    request("POST", notes, body, headers=session, key=add_key, status=403)
+    request("POST", retract, reason, headers=session, key=retract_key, status=404)
+    request("PUT", assignment, {"role_ids": roles})
+    assert request("POST", notes, body, headers=session, key=add_key) == {**added, "replayed": True}
+    assert request("POST", retract, reason, headers=session, key=retract_key) == {**retracted, "replayed": True}
 
 
 def test_existing_patient_credit_realizes_only_once_and_is_not_new_cash(ops, clinic):
