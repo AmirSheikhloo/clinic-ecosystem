@@ -838,6 +838,31 @@ async def _require_invoice_mutation_scope(principal, uow, finance, permission, i
                              service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"))
 
 
+async def _authorized_finance_invoice(principal, uow, invoice_id, permission, *, line_ids=None):
+    require(await load_granted(principal, uow), permission)
+    tenant = principal.claims.tenant_id
+    finance = SqlFinanceOps(uow.session)
+    await _require_ops(finance)
+    invoice = await finance.get_invoice(tenant_id=tenant, invoice_id=invoice_id)
+    if invoice is None:
+        raise NotFound("Invoice not found", code="invoice_not_found")
+    if line_ids is None:
+        await _require_invoice_mutation_scope(principal, uow, finance, permission, invoice)
+    else:
+        scopes = await load_scopes(principal, uow, permission)
+        lines = await finance.list_lines(tenant_id=tenant, invoice_id=invoice_id)
+        by_id = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
+        for line_id in line_ids:
+            if line_id not in by_id:
+                raise NotFound("Invoice line not found", code="invoice_line_not_found")
+            line = by_id[line_id]
+            require_object_scope(
+                scopes, department_id=line["department_id"] or invoice["department_id"],
+                service_id=line["service_id"], provider_resource_id=line["provider_resource_id"],
+            )
+    return finance, invoice
+
+
 class ShareFundingReversalIn(BaseModel):
     origin_id: UUID
     amount_irr: int = Field(strict=True, gt=0, le=9_223_372_036_854_775_807)
@@ -1006,6 +1031,31 @@ def _require_charge_line_scope(scopes, department_id, line, contexts):
                              provider_resource_id=practitioner)
 
 
+async def _require_checkout_permissions(principal, uow, body, finance, *, posted, payment, discounts,
+                                        requested_department=None, allow_shared=False):
+    department, contexts, shared = await _booked_charge_scope(
+        finance, principal.claims.tenant_id, body.patient_id, body.lines, requested_department, allow_shared=allow_shared,
+    )
+    granted = await load_granted(principal, uow)
+    permissions = [perm.FINANCE_INVOICE_DRAFT]
+    if posted:
+        permissions.append(perm.FINANCE_INVOICE_POST)
+    if payment:
+        permissions.append(perm.FINANCE_RECEIPT_RECORD)
+    if discounts:
+        permissions.append(perm.FINANCE_DISCOUNT)
+    for permission in permissions:
+        require(granted, permission)
+        scopes = await load_scopes(principal, uow, permission)
+        if shared:
+            require_object_scope(scopes)
+        for line in body.lines:
+            if permission == perm.FINANCE_DISCOUNT and not allow_shared and not line.discount_amount:
+                continue
+            _require_charge_line_scope(scopes, department, line, contexts)
+    return department, contexts, shared
+
+
 @router.post("/invoices/draft")
 async def create_draft(
     principal: Principal,
@@ -1014,6 +1064,14 @@ async def create_draft(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     key = validate_key(idempotency_key)
+
+    async def authorize_replay(_result):
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        await _require_checkout_permissions(
+            principal, uow, body, finance, posted=False, payment=False,
+            discounts=any(line.discount_amount for line in body.lines), requested_department=body.department_id,
+        )
 
     async def _action() -> dict:
         granted = await load_granted(principal, uow)
@@ -1041,22 +1099,17 @@ async def create_draft(
                 raise Forbidden("Discount not authorized", code="permission_denied")
 
         now = datetime.now(timezone.utc)
-        dept, contexts, _ = await _booked_charge_scope(
-            finance, principal.claims.tenant_id, body.patient_id, body.lines, body.department_id,
+        dept, contexts, _ = await _require_checkout_permissions(
+            principal, uow, body, finance, posted=False, payment=False,
+            discounts=any(line.discount_amount for line in body.lines), requested_department=body.department_id,
         )
-        draft_scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
-        discount_scopes = await load_scopes(principal, uow, perm.FINANCE_DISCOUNT) if any(
-            line.discount_amount for line in body.lines) else []
         agreed = await finance.agreed_booking_prices(
             tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts),
         )
         for line in body.lines:
-            _require_charge_line_scope(draft_scopes, dept, line, contexts)
             if line.appointment_id in agreed and (line.unit_price_irr != agreed[line.appointment_id]
                     or line.quantity_scaled != 1 or line.quantity_scale != 0 or line.line_kind != "SERVICE"):
                 raise Conflict("A draft must use the agreed service charge", code="price_mismatch")
-            if line.discount_amount:
-                _require_charge_line_scope(discount_scopes, dept, line, contexts)
         if await finance.has_shared_checkout(tenant_id=principal.claims.tenant_id, appointment_ids=list(contexts)):
             raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
         invoice_id = await finance.create_draft_invoice(
@@ -1091,6 +1144,7 @@ async def create_draft(
         key=key,
         request_payload=body.model_dump(mode="json"),
         action=_action,
+        authorize_replay=authorize_replay,
     )
     out = dict(result)
     out["replayed"] = replayed
@@ -1204,30 +1258,16 @@ async def record_receipt(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     key = validate_key(idempotency_key or body.idempotency_key)
+    finance, inv = await _authorized_finance_invoice(principal, uow, body.invoice_id, perm.FINANCE_RECEIPT_RECORD)
 
     async def _action() -> dict:
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_RECEIPT_RECORD)
-        finance = SqlFinanceOps(uow.session)
-        await _require_ops(finance)
-        inv = await finance.get_invoice(
-            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-        )
-        if inv is None:
-            raise NotFound("Invoice not found", code="invoice_not_found")
         if inv["status"] != "POSTED":
             raise Conflict("Receipts require a POSTED invoice", code="invoice_not_posted")
-        scopes = await load_scopes(principal, uow, perm.FINANCE_RECEIPT_RECORD)
         lines = await finance.list_lines(tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id)
         active = {line["id"]: line for line in lines if line["line_status"] == "ACTIVE"}
         for allocation in body.allocations:
             if allocation.invoice_line_id not in active:
                 raise ValidationFailed("Invalid invoice line", code="allocation_mismatch")
-        for line in active.values():
-            require_object_scope(
-                scopes, department_id=line.get("department_id") or inv["department_id"],
-                service_id=line.get("service_id"), provider_resource_id=line.get("provider_resource_id"),
-            )
         alloc_sum = sum(a.amount_irr for a in body.allocations)
         if alloc_sum != body.amount_irr:
             raise ValidationFailed(
@@ -1519,9 +1559,11 @@ async def record_refund(
     then inserts the refund row. Historical receipt facts stay immutable.
     """
     key = validate_key(idempotency_key or body.idempotency_key)
+    await _authorized_finance_invoice(
+        principal, uow, body.invoice_id, perm.FINANCE_REFUND, line_ids=[body.invoice_line_id],
+    )
 
     async def action() -> dict:
-        require(await load_granted(principal,uow),perm.FINANCE_REFUND)
         await _lock_refund_scope(uow,principal.claims.tenant_id,body.invoice_id,[body.invoice_line_id],[body.original_receipt_id])
         return await _append_refund(principal,uow,body,key)
 
@@ -1556,6 +1598,9 @@ async def refund_batch(
     if invoice is None or invoice["status"]!="POSTED":
         raise Conflict("Refund requires a posted invoice",code="invoice_not_posted")
     await _require_invoice_mutation_scope(principal,uow,finance,perm.FINANCE_INVOICE_VIEW,invoice)
+    await _authorized_finance_invoice(
+        principal, uow, invoice_id, perm.FINANCE_REFUND, line_ids=[item.invoice_line_id for item in body.items],
+    )
     if not body.reason_code.strip() or (body.reason_code=="OTHER" and not (body.reason_text or "").strip()):
         raise ValidationFailed("A refund reason is required",code="refund_reason_required")
     if len({item.original_allocation_id for item in body.items}) != len(body.items):
@@ -1955,8 +2000,7 @@ async def apply_discount(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     key = validate_key(idempotency_key or body.idempotency_key)
-    if body.share_policy:
-        await _draft_discount_invoice(principal,uow,body.invoice_id,check_view=True)
+    await _draft_discount_invoice(principal,uow,body.invoice_id,check_view=body.share_policy is not None)
 
     async def _action() -> dict:
         from sqlalchemy import text
@@ -2160,7 +2204,7 @@ async def settle_invoice_line(
     key = validate_key(idempotency_key)
     tenant = principal.claims.tenant_id
 
-    async def action() -> dict:
+    async def authorized_settlement():
         granted = await load_granted(principal, uow)
         permissions = [perm.FINANCE_INVOICE_VIEW]
         if body.operation == "DISCOUNT":
@@ -2187,6 +2231,13 @@ async def settle_invoice_line(
             for target in targets:
                 require_object_scope(scopes, department_id=target.get("department_id") or invoice.get("department_id"),
                                      service_id=target.get("service_id"), provider_resource_id=target.get("provider_resource_id"))
+        return finance, invoice
+
+    async def authorize_replay(_result):
+        await authorized_settlement()
+
+    async def action() -> dict:
+        finance, invoice = await authorized_settlement()
         reasons = {"MANAGER_APPROVED","STAFF_COURTESY","PACKAGE_ADJUST","OTHER"} if body.operation == "DISCOUNT" else {
             "SERVICE_NOT_RENDERED","DUPLICATE_PAYMENT","PATIENT_WITHDRAWAL","PATIENT_REQUEST","OTHER"}
         if body.reason_code not in reasons or (body.reason_code == "OTHER" and not body.reason_text.strip()):
@@ -2210,7 +2261,7 @@ async def settle_invoice_line(
 
     result, replayed = await run_idempotent(uow,tenant_id=tenant,
         principal_id=principal.claims.principal_id,scope="finance.line_settlement",key=key,
-        request_payload=body.model_dump(mode="json"),action=action)
+        request_payload=body.model_dump(mode="json"),action=action,authorize_replay=authorize_replay)
     return {**result,"replayed":replayed}
 
 
@@ -2222,20 +2273,11 @@ async def create_adjustment(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> dict:
     key = validate_key(idempotency_key or body.idempotency_key)
+    finance, inv = await _authorized_finance_invoice(principal, uow, body.invoice_id, perm.FINANCE_ADJUSTMENT)
 
     async def _action() -> dict:
-        granted = await load_granted(principal, uow)
-        require(granted, perm.FINANCE_ADJUSTMENT)
-        finance = SqlFinanceOps(uow.session)
-        await _require_ops(finance)
         from sqlalchemy import text
 
-        inv = await finance.get_invoice(
-            tenant_id=principal.claims.tenant_id, invoice_id=body.invoice_id
-        )
-        if inv is None:
-            raise NotFound("Invoice not found", code="invoice_not_found")
-        await _require_invoice_mutation_scope(principal, uow, finance, perm.FINANCE_ADJUSTMENT, inv)
         if inv["status"] != "POSTED":
             raise Conflict("Adjustments require a POSTED invoice", code="invoice_not_posted")
         if body.patient_delta_irr == 0:
@@ -2606,16 +2648,12 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     catalog = SqlServicesCatalogRepository(uow.session)
     now = datetime.now(timezone.utc)
     tenant = principal.claims.tenant_id
-    dept, contexts, shared = await _booked_charge_scope(finance, tenant, body.patient_id, body.lines, allow_shared=True)
-    scopes = await load_scopes(principal, uow, perm.FINANCE_INVOICE_DRAFT)
-    receipt_scopes = await load_scopes(principal,uow,perm.FINANCE_RECEIPT_RECORD) if body.payment_method else None
-    post_scopes = await load_scopes(principal,uow,perm.FINANCE_INVOICE_POST) if body.post else None
-    discount_scopes = await load_scopes(principal,uow,perm.FINANCE_DISCOUNT) if has_fixed or has_bps else None
+    dept, contexts, shared = await _require_checkout_permissions(
+        principal, uow, body, finance, posted=body.post, payment=body.payment_method is not None,
+        discounts=has_fixed or has_bps, allow_shared=True,
+    )
     group = None
     if shared:
-        for operation_scopes in (scopes, receipt_scopes, post_scopes, discount_scopes):
-            if operation_scopes is not None:
-                require_object_scope(operation_scopes)
         group = await finance.require_shared_checkout_group(
             tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
         )
@@ -2627,10 +2665,6 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
         )
         if svc is None or (not svc.is_active and ln.appointment_id not in agreed):
             raise NotFound("Service not found", code="service_not_found")
-        _require_charge_line_scope(scopes, dept, ln, contexts)
-        for required_scopes in (receipt_scopes, post_scopes, discount_scopes):
-            if required_scopes is not None:
-                _require_charge_line_scope(required_scopes, dept, ln, contexts)
         server_price = agreed.get(ln.appointment_id, int(svc.default_price_irr))
         if ln.unit_price_irr is not None and ln.unit_price_irr != server_price:
             raise ValidationFailed(
@@ -2810,6 +2844,14 @@ async def desk_checkout(
     async def _action() -> dict:
         return await _create_checkout_invoice(principal, uow, body, key)
 
+    async def authorize_replay(_result):
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        await _require_checkout_permissions(
+            principal, uow, body, finance, posted=body.post, payment=body.payment_method is not None,
+            discounts=any(line.discount_amount or line.discount_percent_bps for line in body.lines), allow_shared=True,
+        )
+
     result, replayed = await run_idempotent(
         uow,
         tenant_id=principal.claims.tenant_id,
@@ -2818,6 +2860,7 @@ async def desk_checkout(
         key=key,
         request_payload=body.model_dump(mode="json"),
         action=_action,
+        authorize_replay=authorize_replay,
     )
     result = dict(result)
     result["replayed"] = replayed
