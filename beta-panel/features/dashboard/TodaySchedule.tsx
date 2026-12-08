@@ -10,7 +10,7 @@ import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
 import { Pagination } from "@/components/ui/Pagination";
 import { DataTable } from "@/components/tables/DataTable";
 import { Icon } from "@/components/ui/Icon";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/Toast";
 import { apiJson } from "@/lib/api";
 import { formatTehran } from "@/lib/client";
@@ -95,7 +95,13 @@ export function TodaySchedule({
   const isOnline = filterKey === "online";
   const transitioning = filtersPending || query.stale;
   const total = query.data?.total ?? 0;
-  const initialLoad = query.loading || (transitioning && !items.length);
+  const pending = query.refreshing || transitioning || query.loading;
+  const initialLoad = pending && !query.data && !query.error;
+  const [showPending, setShowPending] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setShowPending(pending), pending ? 160 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [pending]);
   const advCount = countAdvFilters(adv);
 
   async function markReviewed(appointmentId: string) {
@@ -123,6 +129,7 @@ export function TodaySchedule({
           {filterLabel}
         </h2>
         <div className="ds-schedule-toolbar-actions">
+          <div className="ds-schedule-search">
           <input
             className="ds-input ds-day-search"
             value={search}
@@ -131,6 +138,8 @@ export function TodaySchedule({
             data-testid="dashboard-day-search"
             aria-label="نام بیمار، شماره تماس یا کد ملی"
           />
+          {pending && showPending && search.trim() ? <span className="ds-spinner" aria-hidden="true" data-testid="schedule-search-spinner" /> : null}
+          </div>
           <button
             type="button"
             className="ds-btn ds-filter-trigger"
@@ -179,17 +188,18 @@ export function TodaySchedule({
       />
       </div>
 
+      <span className="sr-only" role="status">{pending ? "در حال دریافت نوبت‌ها…" : ""}</span>
       <DataTable
           rows={items}
           rowKey={(row) => row.appointment_id}
           rowTestId="dashboard-row"
           keepEmptyTable
           stale={transitioning}
-          refreshing={query.refreshing || transitioning || query.loading}
+          refreshing={pending}
+          scheduleLoading={{ skeletonRows: initialLoad ? Math.min(pageSize, 5) : 0, showProgress: pending && showPending && !initialLoad }}
           minWidth="60rem"
           className="ds-schedule-table"
           empty={
-            initialLoad ? <p className="ds-hint p-6" role="status">در حال دریافت نوبت‌ها…</p> :
             query.error ? <div className="space-y-2 p-4">
               <Alert>{query.error.message}</Alert>
               <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" onClick={query.reload}>تلاش دوباره</button>

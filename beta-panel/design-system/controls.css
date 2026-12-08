@@ -295,7 +295,50 @@
   /* Schedule table: headers and cells stay centered (beats .ds-table th { text-align: right }). */
   .ds-schedule-table { position: relative; }
   .ds-table-empty-row { height: 8rem; }
-  .ds-schedule-table[data-stale="true"] tbody[inert] { opacity: .28; }
+  .ds-schedule-progress {
+    position: sticky;
+    z-index: 1;
+    inset-inline-start: 0;
+    block-size: 2px;
+    margin-block-end: -2px;
+    overflow: hidden;
+    background: var(--ds-info-soft);
+  }
+  .ds-schedule-progress::before {
+    content: "";
+    display: block;
+    inline-size: 30%;
+    block-size: 100%;
+    background: var(--ds-info);
+    animation: ds-schedule-refresh 1.2s ease-in-out infinite;
+  }
+  @keyframes ds-schedule-refresh {
+    from { transform: translateX(105%); }
+    to { transform: translateX(-335%); }
+  }
+  .ds-schedule-skeleton-row { height: 3.75rem; }
+  .ds-schedule-skeleton-row .ds-skeleton {
+    display: block;
+    width: min(72%, 8rem);
+    height: .8rem;
+    margin-inline: auto;
+  }
+  .ds-schedule-skeleton-row .ds-skeleton + .ds-skeleton {
+    width: min(46%, 5.5rem);
+    height: .55rem;
+    margin-block-start: .36rem;
+  }
+  .ds-schedule-skeleton-row .ds-schedule-status-cell .ds-skeleton:first-child {
+    height: 1.25rem;
+    border-radius: 2rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-schedule-progress::before, .ds-schedule-skeleton-row .ds-skeleton,
+    .ds-schedule-search .ds-spinner { animation: none; }
+  }
+  html[data-motion="reduced"] :is(.ds-schedule-skeleton-row .ds-skeleton, .ds-schedule-search .ds-spinner, .ds-schedule-progress::before) {
+    animation: none;
+  }
   .ds-table-refresh-label {
     position: absolute;
     inset-block-start: 3rem;
@@ -505,11 +548,23 @@
     justify-content: flex-end;
     gap: 0.45rem;
   }
-  .ds-day-search {
+  .ds-schedule-search {
+    position: relative;
     width: min(100%, 17rem);
     min-width: 0;
     flex: 1 1 12rem;
+  }
+  .ds-schedule-search .ds-spinner {
+    position: absolute;
+    inset-inline-end: .65rem;
+    inset-block-start: calc(50% - .45rem);
+    color: var(--ds-info);
+    pointer-events: none;
+  }
+  .ds-day-search {
+    width: 100%;
     height: var(--ds-control-height);
+    padding-inline-end: 2rem;
   }
   .ds-day-search::placeholder { font-size: 0.8125rem; }
   .ds-schedule-toolbar-actions .ds-dashboard-clear,

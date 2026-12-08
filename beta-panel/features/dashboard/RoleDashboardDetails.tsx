@@ -206,7 +206,7 @@ function OperationalCard({ title, icon, tone, children, action, details, testId 
   const detailsId = useId();
   return (
     <section className="ds-card ds-operation-card" data-testid={testId}>
-      <header className="flex items-center gap-2">
+      <header className="ds-operation-heading">
         <span className="ds-menu-icon" data-tone={tone}><Icon name={icon} size="sm" /></span>
         <h3 className="ds-section-title">{title}</h3>
       </header>
@@ -245,7 +245,7 @@ function DepartmentActivity({ rows }: { rows: NonNullable<Summary["departments"]
           return <tr key={row.id}>
             <th scope="row">{row.department_name}{row.is_active ? "" : " · غیرفعال"}</th>
             {fields.map(([key]) => <td key={key}>{formatCount(row[key])}</td>)}
-            <td>{percent === null ? "—" : <span className="ds-department-progress">
+            <td>{percent === null ? <span aria-label="نوبتی برای محاسبه وجود ندارد">—</span> : <span className="ds-department-progress">
               <progress value={row.completed} max={scheduled}
                 aria-label={`${row.department_name}، ${formatCount(row.completed)} انجام‌شده از ${formatCount(scheduled)} نوبت`} />
               <span dir="ltr">{formatCount(percent)}%</span>

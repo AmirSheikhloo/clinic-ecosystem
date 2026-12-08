@@ -44,8 +44,13 @@ test("dashboard holds the table and operational cards during superseded and empt
     await expect.poll(() => latestRequested).toBe(true);
     await expect(container).toHaveAttribute("data-stale", "true");
     await expect(table.locator("tbody")).toHaveAttribute("inert", "");
+    await expect(table.locator("tbody")).toHaveCSS("opacity", "1");
+    await expect(container.locator(".ds-table-refresh-label")).toHaveCount(0);
+    await expect(container.getByTestId("schedule-refresh-progress")).toBeVisible();
+    await expect(page.getByTestId("schedule-search-spinner")).toBeVisible();
     expect((await table.boundingBox())?.height).toBeCloseTo(populated!.height, 0);
     expect(Math.abs((await lower.boundingBox())!.y - start!.y)).toBeLessThan(4);
+    await page.screenshot({ path: info.outputPath("dashboard-filter-refresh.png") });
 
     releaseLatest();
     await expect(table.getByText("هیچ نوبتی مطابق فیلترها پیدا نشد.")).toBeVisible();
@@ -53,6 +58,7 @@ test("dashboard holds the table and operational cards during superseded and empt
     await expect(page.getByTestId("pagination-footer")).toBeVisible();
     releaseOld();
     await expect(page.getByTestId("dashboard-row")).toHaveCount(0);
+    await expect(container.getByTestId("schedule-refresh-progress")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("dashboard-empty-filter.png") });
 
     await page.getByTestId("clear-all-filters").click();

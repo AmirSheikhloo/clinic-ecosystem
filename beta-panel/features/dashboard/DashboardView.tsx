@@ -50,11 +50,20 @@ type DashboardLocation = {
   adv: DashboardAdvFilters;
 };
 
+function dayPageContext(filter: string, search: string, filters: DashboardAdvFilters, limit: number, review: string) {
+  return JSON.stringify([filter, search, filters, limit, review]);
+}
+
 export function DashboardView() {
-  const { can, status, me } = useSession();
-  const scopeKey = status === "ready" && me ? JSON.stringify([
+  const { status, me } = useSession();
+  const scope = status === "ready" && me ? JSON.stringify([
     me.tenant_id, me.account_id, [...me.permissions].sort(), [...me.governance_roles].sort(),
   ]) : "";
+  return <ScopedDashboard key={scope} scope={scope} />;
+}
+
+function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
+  const { can, status, me } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [restored] = useState(() => readWorkspaceReturn<DashboardLocation>("dashboard", me?.account_id));
@@ -155,7 +164,7 @@ export function DashboardView() {
   });
   const searchReady = resolvedSearch.key === searchKey;
   const filterDebouncing = search.trim() !== debouncedQ || adv !== debouncedAdv;
-  const pageContextKey = `${activeFilter}|${searchKey}|${pageSize}|${onlineReview}|${JSON.stringify(debouncedAdv)}`;
+  const pageContextKey = dayPageContext(activeFilter, debouncedQ, debouncedAdv, pageSize, onlineReview);
   const [pageContextSeen, setPageContextSeen] = useState(pageContextKey);
   if (pageContextKey !== pageContextSeen) {
     setPageContextSeen(pageContextKey);
@@ -255,13 +264,13 @@ export function DashboardView() {
 
   const filterSnapshot = JSON.stringify([activeFilter, onlineReview, search, adv]);
   const resetSnapshot = JSON.stringify(["today", "all", "", EMPTY_ADV_FILTERS]);
-  const currentUndo = useRef<{ scope: string } | null>(null);
+  const currentUndo = useRef<symbol | null>(null);
   useLayoutEffect(() => {
-    if (currentUndo.current && (currentUndo.current.scope !== scopeKey || filterSnapshot !== resetSnapshot)) {
+    if (currentUndo.current && filterSnapshot !== resetSnapshot) {
       currentUndo.current = null;
       toast.resolve("dashboard-filter-undo");
     }
-  }, [filterSnapshot, resetSnapshot, scopeKey, toast]);
+  }, [filterSnapshot, resetSnapshot, toast]);
   useLayoutEffect(() => () => {
     currentUndo.current = null;
     toast.resolve("dashboard-filter-undo");
@@ -308,8 +317,8 @@ export function DashboardView() {
 
   function clearAll(anchor: HTMLElement) {
     if (filterSnapshot !== resetSnapshot && scopeKey) {
-      const previous = { activeFilter, onlineReview, search, adv, offset };
-      const ticket = { scope: scopeKey };
+      const previous = { activeFilter, onlineReview, search, adv, offset, pageSize };
+      const ticket = Symbol();
       currentUndo.current = ticket;
       toast.notify("info", "فیلترها پاک شدند", {
         undoAt: anchor,
@@ -325,7 +334,9 @@ export function DashboardView() {
             setDebouncedQ(previous.search.trim());
             setAdv(previous.adv);
             setDebouncedAdv(previous.adv);
-            setOffset(previous.offset);
+            const restoreOffset = pageSize === previous.pageSize ? previous.offset : 0;
+            setPageContextSeen(dayPageContext(previous.activeFilter, previous.search.trim(), previous.adv, pageSize, previous.onlineReview));
+            setOffset(restoreOffset);
             writeDashHash(previous.activeFilter, previous.onlineReview);
           },
         },
