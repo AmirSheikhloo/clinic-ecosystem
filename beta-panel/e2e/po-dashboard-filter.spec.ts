@@ -68,6 +68,20 @@ test("dashboard holds the table and operational cards during superseded and empt
     const toolbar = await page.getByTestId("dashboard-day-toolbar").boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(toolbar!.x - 1);
     expect(box!.y + box!.height).toBeLessThan(toolbar!.y);
+    const entryGap = await toast.evaluate(node => {
+      const entry = node.getAnimations().find(animation => animation instanceof CSSAnimation);
+      const toolbar = node.closest('[data-testid="dashboard-day-toolbar"]')!;
+      const gap = () => toolbar.getBoundingClientRect().top - node.getBoundingClientRect().bottom;
+      if (!entry) return [gap()];
+      // Sample the first frame even when a slow runner observes the toast near the end of entry.
+      const time = entry.currentTime;
+      entry.currentTime = 0;
+      const start = gap();
+      entry.currentTime = time;
+      return [start, gap()];
+    });
+    expect(Math.min(...entryGap)).toBeGreaterThan(0);
+    await writeFile(info.outputPath("undo-anchor-clearance.json"), JSON.stringify({ entryGap }, null, 2));
     await page.screenshot({ path: info.outputPath("dashboard-toast.png") });
     await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
     await toast.getByRole("button", { name: "بازگردانی" }).click();

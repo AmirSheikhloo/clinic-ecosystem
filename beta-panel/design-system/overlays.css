@@ -345,6 +345,9 @@
   .ds-toast-leaving {
     animation: ds-toast-out var(--ds-motion-toast) var(--ds-ease-in) both;
   }
+  .ds-toast-undo { animation-name: ds-fade; }
+  .ds-toast-undo:where(.ds-toast-leaving) { animation-name: ds-toast-undo-out; }
+  @keyframes ds-toast-undo-out { from { opacity: 1; } to { opacity: 0; } }
 
   .ds-toast-ok {
     --toast-fg: var(--ds-success);
