@@ -17,17 +17,20 @@ test("shift session renews across tabs, preserves idle expiry, rejects CSRF, and
 
   const other = await context.newPage();
   await other.goto("/dashboard");
-  await expect(other.getByTestId("app-sidebar")).toBeVisible();
+  await expect(other.getByTestId("current-user")).toBeVisible();
 
   for (let step = 0; step < 3; step++) {
     await context.clearCookies({ name: "ce_beta_session" });
     await Promise.all([page.reload(), other.reload()]);
-    await expect(page.getByTestId("app-sidebar")).toBeVisible();
-    await expect(other.getByTestId("app-sidebar")).toBeVisible();
-    const renewed = await bff(page, "GET", "/api/auth/me");
-    expect(renewed.status).toBe(200);
-    expect(renewed.body?.idle_expires_at_utc).toBe(first.body?.idle_expires_at_utc);
-    expect(renewed.body?.absolute_expires_at_utc).toBe(first.body?.absolute_expires_at_utc);
+    // The shell renders before the async session check and cookie renewal finish.
+    await Promise.all([page, other].map(async tab => {
+      await expect(tab.getByTestId("current-user")).toBeVisible();
+      const renewed = await bff(tab, "GET", "/api/auth/me");
+      expect(renewed.status).toBe(200);
+      expect(renewed.body?.account_id).toBe(first.body?.account_id);
+      expect(renewed.body?.idle_expires_at_utc).toBe(first.body?.idle_expires_at_utc);
+      expect(renewed.body?.absolute_expires_at_utc).toBe(first.body?.absolute_expires_at_utc);
+    }));
   }
   expect((await context.cookies()).find(({ name }) => name === "ce_beta_refresh")?.value).not.toBe(refresh?.value);
 
