@@ -211,6 +211,11 @@ def test_me_includes_job_title(monkeypatch) -> None:
         async def effective_permissions(self, **kwargs):
             return {"BETA01B_APPOINTMENTS_LIST"}
 
+        async def permission_scopes(self, *, permission_code, **kwargs):
+            from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope
+
+            return [PermissionScope(permission_code, "ALL", None, None, None)]
+
         async def governance_roles(self, **kwargs):
             return {"CLINIC_OWNER"}
 
@@ -271,6 +276,7 @@ def test_me_includes_job_title(monkeypatch) -> None:
     body = me.json()
     assert body["first_name"] == "رضا"
     assert body["job_title"] == "مالک کلینیک"
+    assert len(body["dashboard_scope_revision"]) == 64
 
 
 def test_dashboard_r2_sql_and_apply_hook_present() -> None:

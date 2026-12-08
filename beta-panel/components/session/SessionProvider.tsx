@@ -27,6 +27,7 @@ export type Me = {
   job_title?: string | null;
   permissions: string[];
   governance_roles: string[];
+  dashboard_scope_revision?: string | null;
 };
 
 type SessionValue = {

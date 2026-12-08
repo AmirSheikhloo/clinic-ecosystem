@@ -57,13 +57,13 @@ function dayPageContext(filter: string, search: string, filters: DashboardAdvFil
 export function DashboardView() {
   const { status, me } = useSession();
   const scope = status === "ready" && me ? JSON.stringify([
-    me.tenant_id, me.account_id, [...me.permissions].sort(), [...me.governance_roles].sort(),
+    me.tenant_id, me.account_id, [...me.permissions].sort(), [...me.governance_roles].sort(), me.dashboard_scope_revision,
   ]) : "";
   return <ScopedDashboard key={scope} scope={scope} />;
 }
 
 function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
-  const { can, status, me } = useSession();
+  const { can, status, me, reload: reloadSession } = useSession();
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [restored] = useState(() => readWorkspaceReturn<DashboardLocation>("dashboard", me?.account_id));
@@ -233,22 +233,27 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
   });
 
   const bump = useCallback(() => setRefresh((value) => value + 1), []);
+  const checkScope = Boolean(me?.dashboard_scope_revision);
 
   useEffect(() => {
     if (!ready) return;
     let timer: number | undefined;
+    const revalidate = () => {
+      if (checkScope) reloadSession();
+      bump();
+    };
     const schedule = () => {
       if (document.visibilityState === "hidden") return;
-      timer = window.setInterval(bump, POLL_MS);
+      timer = window.setInterval(revalidate, POLL_MS);
     };
     const onVis = () => {
       if (timer) window.clearInterval(timer);
       if (document.visibilityState === "visible") {
-        bump();
+        revalidate();
         schedule();
       }
     };
-    const onFocus = () => bump();
+    const onFocus = () => revalidate();
     const onOnline = () => bump();
     schedule();
     document.addEventListener("visibilitychange", onVis);
@@ -260,7 +265,7 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onOnline);
     };
-  }, [ready, bump]);
+  }, [ready, bump, checkScope, reloadSession]);
 
   const filterSnapshot = JSON.stringify([activeFilter, onlineReview, search, adv]);
   const resetSnapshot = JSON.stringify(["today", "all", "", EMPTY_ADV_FILTERS]);

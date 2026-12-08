@@ -38,6 +38,8 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
     client = ops.client
     owner, receptionist = ops.owner(), ops.receptionist()
     seed = ops.seed.base
+    initial_session = client.get("/api/v1/auth/me", headers=receptionist).json()
+    assert initial_session["dashboard_scope_revision"]
     day = datetime.now(ZoneInfo("Asia/Tehran")).replace(hour=0, minute=0, second=0, microsecond=0)
     day += timedelta(days=2)
     ids = []
@@ -80,6 +82,11 @@ def test_department_scope_is_applied_before_dashboard_and_appointment_paging(ops
             await conn.close()
 
     asyncio.run(assign_synthetic_scopes())
+    scoped_session = client.get("/api/v1/auth/me", headers=receptionist).json()
+    assert scoped_session["account_id"] == initial_session["account_id"]
+    assert scoped_session["permissions"] == initial_session["permissions"]
+    assert scoped_session["dashboard_scope_revision"] != initial_session["dashboard_scope_revision"]
+    assert client.get("/api/v1/auth/me", headers=receptionist).json()["dashboard_scope_revision"] == scoped_session["dashboard_scope_revision"]
     period = {"start_at_utc": day.isoformat(), "end_at_utc": (day + timedelta(days=1)).isoformat()}
     for endpoint in ("/dashboard/day", "/appointments/management"):
         for offset, expected in enumerate(appointments[1:]):
