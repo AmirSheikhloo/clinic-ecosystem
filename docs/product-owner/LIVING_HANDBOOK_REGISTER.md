@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.9 — 2026-12-08
+**Revision:** H0.10 — 2026-12-08
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -309,3 +309,27 @@ Preserve existing approved behavior and appearance outside the requested changes
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-08 | H0.9 | Recorded approval of UX-59..66 proposed refinements and positive scoped owner feedback; protected accepted business logic and unrelated UI. |
+
+
+## 16. H0.9 visual closure implementation handoff — H0.10 (2026-12-08)
+
+Implementation SHA `7648dfd0d47a0f31d792632e63d5143ba1677f60`, PR #10. ChatGPT independently checked exact open/unmerged PR HEAD, nine commits and 38 changed files relative to 41d139c, and successful commit-associated CI runs 48053518160 and 48053518182. Read all three supplied H09 Markdown handoffs and selected actual sources (FinanceView, Tabs, auth, H09 dashboard and notes tests). Work reports all UX-59..66 VERIFIED in synthetic browser acceptance; owner Windows visual acceptance remains pending. No independent full test rerun or examination of the 55-image archive by ChatGPT.
+
+### Actual workflow changes
+
+- UX-59 / W08: appointment details → «یادداشت‌های نوبت». Shared classic scrollbar gutter, adjacent search/add, animated expansion, mutually exclusive «همه یادداشت‌ها» / «قابل درج در گزارش» with arrow-key operation. Add opens editor, scrolls only drawer and focuses input. Escape on dirty draft asks confirmation. 5 recent / 25 per history page preserved. NOTE-HIGH, NOTE-OPS. Reported horizontal displacement and background scroll delta 0px at 390/1280 and zoom coverage.
+- UX-60: normal toast slot has visible overflow, expanded backlog independently scrollable; «نمایش اعلان‌های دیگر» where applicable. Reported baseline 1px overflow from exit transform; 12 corrected exit frames with zero scrollbar width and container delta. Persistent notices and protected queue preserved.
+- UX-61 / W10–13: finance drawer → «مشاهدهٔ صورتحساب کامل» → selected invoice workspace, four summary amounts and service table; default «گردش مالی», other tabs «جزئیات حسابداری» and «یادداشت‌های مالی». Keyboard arrows/Home/End; actual full receipt reference under «مرجع رسمی رسید», copy; shared custom «ردیف خدمت» selector for «تخفیف و بازپرداخت». Tab accounting contains shared-service basis, eligible funding details and authorized receipt print preview; notes tab contains one workspace with source links and report inclusion. Credit, refunds, allocations and actual cash remain distinct; narrow table local scroll. Return restores source drawer/list. FIN-12 exact IRR: receipt 750000, actual refund 57000, net cash 693000, settled 0, debt 750000, pending refund 693000; Toman display divides by 10. FIN-01/03/07/13/14, FIN-SHARED-EXERCISE, FIN-CREDIT also referenced by guide. Work reproduced identical sibling React keys: count 1,5,9,13,16,20,22; controlled baseline with unique keys all 1. Batch-refund duplicate also fixed; selected current source shows separate batch-refund/patient-credit keys and one InvoiceNotes panel. No note records merged. Physical printer not verified.
+- UX-62: dashboard → «خلاصه عملیات امروز»; role-scoped aligned cards, same destinations and authorized details for finance/cashier/inventory etc. Reported same-row action y difference 0px and 32px height at 1440.
+- UX-63: owner → «وضعیت امروز بخش‌ها»; 9px rounded RTL bar with actual performed / (open+performed+cancelled+not performed) denominator, English percentage, dash at zero total. Preserve outcome calculation.
+- UX-64: dashboard → «نوبت‌های امروز» → search/filter; five header-matched skeleton rows at initial load, delayed 160ms quiet indicator, retained same-scope rows inert during new request. Error/retry distinct from empty. Effective department scope revision from session endpoint causes remount and removal of previous rows after scope revalidation; selected auth source contains hash of scope rows. API remains authoritative; no claim of instantaneous client awareness before session revalidation. Scope test reported. No monetary backend or schema changes in changed-file inventory; auth endpoint and related tests did change.
+- UX-65: clear filters → local blue Undo above toolbar, 10 usable seconds, hover/focus pause, manual dismiss and superseding filter/scope invalidation. Opacity-only entry/exit; initial CI failed 0px first-frame clearance, corrected 8px first and stable frames. Do not change persistent financial notices.
+- UX-66 / W07: appointment details → «اصلاح وضعیت» → status. Ordinary valid path requires reason and orange submit; linked facts path has initially collapsed «آثار اصلاح وضعیت», applicable «رسیدگی استثنایی» and «بررسی سوابق مالی» without blocked direct submit. COR-01 retains actual performance and receipt until valid review. Existing compensation and permissions preserved according to reported tests.
+
+### Evidence and remaining scope
+
+Work reports backend PG15.18 432 PASS/1 SKIP, frontend 173, main Chromium 155, compact Persian 47, targeted session/treatment 5; TypeScript, lint, build and diff check pass. Both current CI conclusions independently verified. Initial failed CI 48051033161 superseded by corrected SHA; keep chronology. H09 visual 8/8 is separate from historical operational matrix 68/71 (95.77%) and preview-only comparison 69/71 (97.18%); do not add to original denominator. H09 handoffs: Closure-FA, ACCEPTANCE-FA, Workflow-Delta; static H09 guide references runtime ACCEPTANCE-FA scenarios. 55-image archive reported not inspected here. Remaining owner visual acceptance, physical Windows/printer, SRC-10 and genuine undocumented historical share source, independent financial/security and release gates. UX-58 reception redesign next only upon owner acceptance/authorization. No merge, deploy or official migration.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-08 | H0.10 | Recorded H09 implementation and workflow deltas, Git/CI verification, reported visual evidence and remaining acceptance boundaries. Documentation only. |
