@@ -1,6 +1,7 @@
 @layer components {
   .ds-invoice-workspace {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
     min-inline-size: 0;
     padding: clamp(.85rem, 2vw, 1.5rem);
@@ -27,7 +28,7 @@
   }
   .ds-invoice-metrics dt { color: var(--ds-text-muted); font-size: .8125rem; }
   .ds-invoice-metrics dd { color: var(--ds-heading); font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .ds-invoice-line-table { overflow-x: auto; }
+  .ds-invoice-line-table { max-inline-size: 100%; overflow-x: auto; }
   .ds-invoice-line-table .ds-table { min-width: 32rem; font-variant-numeric: tabular-nums; }
   .ds-invoice-line-table .ds-table tbody th { background: transparent; font-weight: 600; }
   .ds-invoice-line-table :is(th, td):nth-child(n+2) { text-align: end; white-space: nowrap; }

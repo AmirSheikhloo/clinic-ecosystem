@@ -469,6 +469,17 @@ for (const width of [390, 1440]) {
     await expect(workspace.getByTestId("invoice-notes")).toBeVisible();
     await expect(workspace.getByRole("button", { name: "یادداشت مالی", exact: true })).toHaveCount(0);
     await expect(workspace.getByRole("button", { name: "ثبت یادداشت مالی" })).toBeVisible();
+    const layout = await workspace.evaluate(node => {
+      const table = node.querySelector(".ds-invoice-line-table")!;
+      const bounds = node.getBoundingClientRect();
+      return { width: document.documentElement.clientWidth, pageWidth: document.documentElement.scrollWidth,
+        left: bounds.left, right: bounds.right, widthOfTable: table.clientWidth, widthOfTableContent: table.scrollWidth };
+    });
+    expect(layout.pageWidth).toBeLessThanOrEqual(layout.width);
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(layout.width);
+    if (width === 390) expect(layout.widthOfTableContent).toBeGreaterThan(layout.widthOfTable);
+    await info.attach("invoice-width", { body: JSON.stringify(layout), contentType: "application/json" });
     await page.screenshot({ path: info.outputPath(`invoice-notes-${width}.png`) });
     await page.keyboard.press("Home");
     await expect(tabs.getByRole("tab", { name: "گردش مالی" })).toBeFocused();
