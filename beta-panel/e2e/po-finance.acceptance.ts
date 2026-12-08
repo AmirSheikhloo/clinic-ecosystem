@@ -294,21 +294,40 @@ test("a seeded ordinary historical appointment invoices its frozen amount", asyn
     received_attributed_total: 0 })]);
 });
 
-test("ordinary correction preserves linked facts and offers the exceptional workspace", async ({ page }) => {
+test("blocked correction preserves linked facts and shows only authorized exceptional actions", async ({ page }, info) => {
   await loginAs(page, credsFromEnv("OWNER"));
+  await page.setViewportSize({ width: 1024, height: 580 });
   const entry = await seededAppointment("COR-01");
   await page.goto(`${entry.list}&open=${entry.appointment}`);
   const details = page.getByTestId("appointment-dialog");
   await details.getByTestId("appointment-correct-status").click();
   await page.getByTestId("appointment-correct-target").getByRole("button").click();
   await page.getByTestId("appointment-correct-target-panel").getByRole("option", { name: "لغوشده", exact: true }).click();
-  await page.getByTestId("appointment-correct-reason").fill("درخواست بررسی سوابق");
-  await expect(page.getByTestId("appointment-correct-submit")).toBeDisabled();
+  const panel = page.getByTestId("appointment-correct-panel");
+  await expect(panel.getByTestId("correction-blocker")).toContainText("سوابق وابسته");
+  await expect(panel.getByTestId("appointment-correct-submit")).toHaveCount(0);
+  await expect(panel.getByTestId("appointment-correct-reason")).toHaveCount(0);
+  const effects = panel.getByRole("button", { name: "آثار اصلاح وضعیت" });
+  await expect(effects).toHaveAttribute("aria-expanded", "false");
+  const controls = panel.getByTestId("correction-actions").locator("a, button");
+  const geometry = await controls.evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(geometry).toHaveLength(3);
+  expect(Math.max(...geometry.map(box => box.height)) - Math.min(...geometry.map(box => box.height))).toBeLessThan(.5);
+  await page.screenshot({ path: info.outputPath("correction-blocked-collapsed.png") });
+  await effects.click();
+  await expect(panel.getByRole("region", { name: "آثار اصلاح وضعیت" })).toContainText("تخصیص وجه یا اعتبار");
+  await expect(panel.getByRole("region", { name: "آثار اصلاح وضعیت" })).toContainText("جلسهٔ درمانی تکمیل‌شده");
+  await page.screenshot({ path: info.outputPath("correction-blocked-effects.png") });
   await expect(page.getByTestId("open-exceptional-review")).toBeVisible();
   await page.getByTestId("correction-review-finance").click();
   const finance = page.getByTestId("appointment-finance-drawer");
   await expect(finance.getByTestId("finance-drawer-status")).toHaveText("پرداخت‌شده");
   await page.screenshot({ path: test.info().outputPath("correction-finance-review.png") });
+  const preserved = await bff(page, "GET", `/api/v1/appointments/${entry.appointment}`);
+  expect(preserved.body?.status).toBe("COMPLETED");
 });
 
 test("a historical draft uses the reviewed document amount and creates no receipt", async ({ page }, info) => {

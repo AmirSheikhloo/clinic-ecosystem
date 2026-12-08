@@ -89,7 +89,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
-  const [impactExpanded, setImpactExpanded] = useState(true);
+  const [impactExpanded, setImpactExpanded] = useState(false);
   const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   const idem = useIdempotencyKey();
@@ -107,6 +107,13 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     : null, "بارگذاری آثار اصلاح وضعیت ناموفق بود", detail?.aggregate_version ?? 0);
   const verifiedImpact = !impact.loading && !impact.error && !impact.refreshing &&
     impact.data?.target_status === correctTarget && impact.data?.aggregate_version === detail?.aggregate_version;
+  const currentImpact = verifiedImpact ? impact.data : null;
+  const blocker = currentImpact?.blocker;
+  const linkedReview = blocker === "correction_linked_facts_require_review";
+  const relatedFacts = (Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[])
+    .filter(key => currentImpact?.facts[key]);
+  const showImpact = Boolean(relatedFacts.length || currentImpact?.records_service ||
+    currentImpact?.restores_capacity || currentImpact?.has_resource_conflicts);
 
   function done(message: string) {
     toast.success(message);
@@ -326,7 +333,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       className="ds-appointment-correct-action"
                       icon="refresh"
                       disabled={!!busy}
-                      onClick={() => { setMode("correct"); setImpactExpanded(true); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
+                      onClick={() => { setMode("correct"); setImpactExpanded(false); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
                       data-testid="appointment-correct-status"
                     >
                       اصلاح وضعیت
@@ -371,71 +378,65 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
             {mode === "correct" && canCorrect ? (
               <Dialog open title="اصلاح وضعیت نوبت" testId="appointment-correct-panel"
                 onClose={() => { if (!correctBusy) backToView(false); }}>
-              <div className="space-y-3">
+              <div className="ds-correction-layout">
                 <SelectMenu label="وضعیت جدید" placeholder="انتخاب وضعیت" value={correctTarget} disabled={correctBusy}
-                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setImpactExpanded(true); setCorrectionConflicts(null); setFailure(null); }}
+                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setImpactExpanded(false); setCorrectionConflicts(null); setFailure(null); }}
                   testId="appointment-correct-target" />
-                {impact.loading || impact.refreshing ? <p role="status" className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
-                {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
-                  <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}
-                {verifiedImpact && impact.data ? <div data-testid="appointment-correction-impact">
+                <div aria-live="polite" className="space-y-2">
+                  {impact.loading || impact.refreshing ? <p className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
+                  {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
+                    <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}
+                  {blocker ? <Alert tone="warn" testId="correction-blocker">
+                    {linkedReview ? "این نوبت سوابق وابسته دارد. برای تغییر وضعیت باید ابتدا همان سوابق بررسی شوند."
+                      : failureMessage({ status:409, error:blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}
+                  </Alert> : null}
+                  {currentImpact && !blocker ? <p className="ds-hint" data-testid="correction-ordinary-help">
+                    {currentImpact.records_service ? "با این اصلاح، انجام خدمت ثبت می‌شود و اقلام طبق دستور خدمت از انبار کسر می‌شوند."
+                      : currentImpact.restores_capacity ? "با ثبت اصلاح، ظرفیت این نوبت دوباره رزرو می‌شود."
+                        : "دلیل اصلاح برای ثبت در سوابق نوبت الزامی است."}
+                  </p> : null}
+                </div>
+                {showImpact && currentImpact ? <div data-testid="appointment-correction-impact">
                   <Button variant="ghost" size="sm" icon={impactExpanded ? "chevronUp" : "chevronDown"}
                     aria-expanded={impactExpanded} aria-controls="appointment-impact-details"
                     onClick={() => setImpactExpanded(!impactExpanded)}>آثار اصلاح وضعیت</Button>
                   <Collapsible open={impactExpanded} id="appointment-impact-details" label="آثار اصلاح وضعیت">
-                    <div className="space-y-2 border-s-2 border-[var(--ds-border)] ps-3">
-                  {impact.data.records_service ? <Alert tone="warn">این اصلاح انجام واقعی خدمت را ثبت می‌کند. اقلام تعیین‌شده در دستور مصرف خدمت از انبار کسر می‌شوند.</Alert> : null}
-                  {impact.data.restores_capacity ? <p className="ds-hint">ظرفیت نوبت دوباره رزرو می‌شود. تعارض منابع هنگام ثبت بررسی خواهد شد.</p> : null}
-                  {impact.data.has_resource_conflicts ? <Alert tone="warn">منبع این نوبت رزرو دیگری دارد.
-                    {impact.data.blocker ? " زمان یا منبع را با مسئول نوبت‌دهی بررسی کنید." : " ادامهٔ اصلاح به بررسی و تأیید تعارض نیاز دارد."}
-                  </Alert> : null}
-                  <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند. پرداخت یا بازپرداخت در گردش مالی جداگانه ثبت می‌شود.</p>
-                  {(Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).some(key => impact.data?.facts[key]) ? (
-                    <p className="text-sm"><span className="font-medium">سوابق مرتبط</span> · {
-                      (Object.keys(CORRECTION_FACT_LABELS) as CorrectionFact[]).filter(key => impact.data?.facts[key])
-                        .map(key => CORRECTION_FACT_LABELS[key]).join("، ")
-                    }</p>
-                  ) : null}
-                  {impact.data.blocker ? <Alert tone="warn">{failureMessage({ status:409, error:impact.data.blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}</Alert> : null}
-                  {impact.data.blocker === "correction_linked_facts_require_review" ? <div className="space-y-2">
-                    <p className="ds-hint">سوابق مرتبط را در بخش مربوط بررسی کنید. ثبت بازپرداخت، اصلاح انبار یا تغییر دوره به مجوز همان عملیات و دلیل معتبر نیاز دارد.</p>
-                    {detail.status==="COMPLETED" ? <Link className="ds-btn ds-btn-warning"
-                      data-testid="open-exceptional-review" href={`/appointments/correction/${detail.appointment_id}?target=${correctTarget}`}
-                      onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
-                        {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>باز کردن رسیدگی استثنایی</Link> : null}
-                    {onOpenFinance && can(P.financeInvoiceView) &&
-                      (impact.data.facts.invoice || impact.data.facts.payment || impact.data.facts.refund || impact.data.facts.adjustment)
-                      ? <Button size="sm" variant="subtle" icon="wallet" data-testid="correction-review-finance"
-                        onClick={() => onOpenFinance({
-                          appointmentId: detail.appointment_id, patientId: detail.patient_profile_id,
-                          patientName: `${detail.patient_first_name} ${detail.patient_last_name}`, serviceName: detail.service_name,
-                        })}>بررسی سوابق مالی نوبت</Button> : null}
-                  </div> : null}
+                    <div className="ds-correction-effects space-y-2 text-sm">
+                      {relatedFacts.length ? <ul className="ds-correction-effect-list">
+                        {relatedFacts.map(fact => <li key={fact}>{CORRECTION_FACT_LABELS[fact]}</li>)}
+                      </ul> : null}
+                      {currentImpact.records_service ? <p>ثبت انجام خدمت و مصرف اقلام تعریف‌شده در دستور خدمت</p> : null}
+                      {currentImpact.restores_capacity ? <p>رزرو دوبارهٔ ظرفیت و بررسی تعارض منابع</p> : null}
+                      {currentImpact.has_resource_conflicts ? <p>منبع این نوبت رزرو دیگری دارد. {blocker ? "زمان یا منبع را با مسئول نوبت‌دهی بررسی کنید." : "ادامهٔ اصلاح به بررسی و تأیید تعارض نیاز دارد."}</p> : null}
+                      <p className="ds-hint">سوابق ثبت‌شده حفظ می‌شوند.</p>
+                      {linkedReview ? <p className="ds-hint">دریافت، بازپرداخت و اصلاح سوابق در گردش مربوط به هر عملیات ثبت می‌شوند.</p> : null}
                     </div>
                   </Collapsible>
                 </div> : null}
-                <input
-                  className="ds-input"
-                  placeholder="دلیل اصلاح وضعیت (الزامی)"
-                  value={correctReason}
-                  onChange={(e) => setCorrectReason(e.target.value)}
-                  maxLength={200}
-                  data-testid="appointment-correct-reason"
-                />
-                <div className="ds-drawer-actions">
-                  <Button
-                    variant="warning"
-                    loading={correctBusy}
-                    disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy || !verifiedImpact || !!impact.data?.blocker}
-                    title={!correctReason.trim() ? "دلیل اصلاح وضعیت الزامی است" : undefined}
-                    onClick={() => void runCorrection()}
-                    data-testid="appointment-correct-submit"
-                  >
+                {!blocker ? <label className="grid gap-1 text-sm">
+                  دلیل اصلاح وضعیت
+                  <input className="ds-input" placeholder="دلیل اصلاح را وارد کنید" value={correctReason}
+                    onChange={(e) => setCorrectReason(e.target.value)} maxLength={200} required disabled={correctBusy}
+                    data-testid="appointment-correct-reason" />
+                </label> : null}
+                <div className="ds-correction-actions" data-testid="correction-actions">
+                  {!blocker ? <Button variant="warning" loading={correctBusy}
+                    disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy || !verifiedImpact}
+                    onClick={() => void runCorrection()} data-testid="appointment-correct-submit">
                     ثبت اصلاح وضعیت
-                  </Button>
-                  <Button variant="cancel" disabled={correctBusy} onClick={() => backToView(false)}>
-                    انصراف
-                  </Button>
+                  </Button> : null}
+                  {linkedReview && detail.status==="COMPLETED" ? <Link className="ds-btn ds-btn-warning"
+                    data-testid="open-exceptional-review" href={`/appointments/correction/${detail.appointment_id}?target=${correctTarget}`}
+                    onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
+                      {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>رسیدگی استثنایی</Link> : null}
+                  {linkedReview && onOpenFinance && can(P.financeInvoiceView) && currentImpact &&
+                    (currentImpact.facts.invoice || currentImpact.facts.payment || currentImpact.facts.refund || currentImpact.facts.adjustment)
+                    ? <Button variant="subtle" icon="wallet" data-testid="correction-review-finance"
+                      onClick={() => onOpenFinance({
+                        appointmentId: detail.appointment_id, patientId: detail.patient_profile_id,
+                        patientName: `${detail.patient_first_name} ${detail.patient_last_name}`, serviceName: detail.service_name,
+                      })}>بررسی سوابق مالی</Button> : null}
+                  <Button variant="cancel" disabled={correctBusy} onClick={() => backToView(false)}>انصراف</Button>
                 </div>
                 {failure ? (
                   <div className="space-y-2" data-testid="lifecycle-error">
