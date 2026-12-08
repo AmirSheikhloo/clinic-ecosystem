@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.7 — 2026-12-08
+**Revision:** H0.8 — 2026-12-08
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -276,3 +276,25 @@ Three strict matrix partials remain: legacy clause-739 SRC-10 source (preview-on
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-08 | H0.7 | Added H06 access, historical evidence, toast/navigation, practical workflow and updated acceptance evidence; tracked external and physical dependencies separately. Documentation only. |
+
+
+## 14. Windows dashboard visual review — H0.8 (2026-12-08)
+
+Owner ran pinned H06 preview 41d139ce439cdb4c3af431bc4238f683466c2118 and supplied seven screenshots and new feedback. No application implementation or formal acceptance claimed. The following are owner-requested corrections, with proposed design details subject to visual review; preserve H06 functional and security evidence.
+
+| ID | Feedback | Proposed acceptance direction |
+|---|---|---|
+| UX-59 | Notes expansion changes drawer width when scrollbar appears; no smooth opening; add form below fold; controls poorly placed | Stable scrollbar gutter on actual drawer scroll container; animated shared collapsible with inert closed content; search and add adjacent, separate animated mutually exclusive segmented filter; auto-scroll only drawer to new editor after mount, focus without jumps; preserve unsaved/permission/search/pagination controls, reduced motion. Source AppointmentNotes.tsx currently conditional open subtree and preventScroll focus. |
+| UX-60 | Brief scrollbar flashes beside disappearing toast | Avoid overflow during ordinary enter/exit; reserve dedicated accessible scrolling only for genuinely expanded backlog, preserve H06 persistent-notice protection and modal focus; verify actual Windows-style non-overlay scrollbars. Source overlays.css uses overflow:auto for dialog toast region. Exact flash reproduction pending. |
+| UX-61 | Full invoice page cluttered, five repeated financial-note buttons visible in screenshot (owner reports six), service-line native select | Inspect runtime DOM and component ownership; one invoice notes workspace per selected invoice, not one per transaction; preserve source-specific note associations and permissions. FinanceView.tsx has one explicit InvoiceNotes call; repetition cause not yet established. Replace native SelectField for finance-adj-line with shared accessible SelectMenu. Proposed dedicated detail-focused layout with summary, service lines, transaction timeline, financial notes and contextual actions; preserve full identifiers, source evidence, print/export, allocation vs actual money, refunds, funding, shared bases, packages and all authorized controls. Do not change financial rules. General finance landing/report redesign remains separate unless needed for detail routing. |
+| UX-62 | Three bottom dashboard operation cards have mismatched action baselines and sparse hierarchy | Equal card geometry, consistent title/icon and KPI baseline, footer at same level, one clear action priority, expandable details without arbitrary blank space; role-scoped variations preserved. |
+| UX-63 | Department completion bar looks crude | Rounded neutral track, semantic teal/green fill, tabular percentage in consistent position, RTL fill, accessible determinate value; preserve existing denominator and zero-total behavior. |
+| UX-64 | Search update overlay visually intrusive and washes out rows | Initial skeleton matches table geometry; subsequent search/filter refresh retains authorized current-view rows with unobtrusive delayed indeterminate header/inline search feedback; stale rows cannot be acted on as fresh results, suppress out-of-order responses, preserve filters/scroll and account isolation; accessible status; no fake percentage. |
+| UX-65 | Filter-cleared Undo toast looks weak, aligned poorly and never expires | Explicit optional timed-action variant for reversible local filter reset, proposed 10s visible countdown with hover/focus pause and close; contrasting action and centered row, location near initiating toolbar without covering controls. Current toast queue treats every action as persistent; distinguish explicitly timed Undo from genuinely persistent financial/action-required notices; preserve existing protected backlog and invalidate obsolete Undo. |
+| UX-66 | Correction-status modal option icon spacing, impact section and buttons misaligned, excessive wrapping | Consistent shared SelectMenu icon spacing; compact expanded impact summary, meaningful warning, matched action heights and spacing; exceptional path clearly distinguished from ordinary correction, reason required for actual submit; avoid unnecessary disabled action clutter where blocked, no truncation of critical warnings; wrap responsively when necessary. Preserve H06 evidence workflow, authorization, compensation and guards. |
+
+Owner stated no other dashboard issues currently observed. This is feedback, not final dashboard approval. Dedicated reception redesign UX-58 remains next after dashboard visual acceptance. No merge/deploy, production migrations, or new functional scope. References checked for design rationale: Apple HIG segmented controls/loading, Microsoft Fluent Toast, IBM Carbon table/inline loading, Stripe customer detail layout, Shopify order timeline, TanStack placeholder data, Reddit developer discussion and LinkedIn design commentary. These support general principles, not a claim of identical vendor UI. Proposed visuals are conceptual, not runtime evidence.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-08 | H0.8 | Logged Windows feedback UX-59..66; proposed visual acceptance criteria; no application changes. |
