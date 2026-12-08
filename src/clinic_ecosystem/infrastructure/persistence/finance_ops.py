@@ -97,6 +97,7 @@ def _posted_receivable_balances(department_ids: set[UUID] | None, params: dict) 
 APPOINTMENT_FINANCE_TOTALS_SQL = """
 SELECT
   COUNT(*) AS line_count,
+  BOOL_AND(document.status = 'DRAFT') AS draft_only,
   COALESCE(SUM(il.patient_payable_amount), 0) AS payable,
   COALESCE((
     SELECT SUM(ra.amount_irr) FROM receipt_allocations ra
@@ -153,6 +154,7 @@ SELECT
       AND pr.actor_type='STAFF_USER' AND pr.payment_method IN ('CASH','POS','MANUAL_CARD_TRANSFER')
   ),0) AS pending
 FROM invoice_lines il
+JOIN invoice_documents document ON document.tenant_id = il.tenant_id AND document.id = il.invoice_id
 WHERE il.tenant_id = :tenant_id
   AND il.appointment_id = :appointment_id
   AND il.line_status = 'ACTIVE'
@@ -471,6 +473,7 @@ class SqlFinanceOps:
             "refunded_total": refunded,
             "received_attributed_total": int(row["received"]),
             "financial_status": status,
+            "draft_only": row["draft_only"],
             "pending_refund_irr": pending,
             "payment_method": "MIXED" if len(methods) > 1 else methods[0] if methods else None,
         }
@@ -1142,19 +1145,25 @@ class SqlFinanceOps:
                 "appointment_ids": appointment_ids})).mappings().all()
         return {row["id"]: dict(row) for row in rows}
 
+    async def appointments_with_active_invoices(
+        self, *, tenant_id: UUID, appointment_ids: list[UUID],
+    ) -> set[UUID]:
+        if not appointment_ids:
+            return set()
+        result = await self._session.scalars(text("""
+            SELECT DISTINCT l.appointment_id FROM invoice_lines l
+            JOIN invoice_documents d ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
+            WHERE l.tenant_id=:tenant AND l.appointment_id=ANY(:appointments)
+                AND l.line_status='ACTIVE' AND d.status IN ('DRAFT','POSTED')
+        """), {"tenant": tenant_id, "appointments": appointment_ids})
+        return set(result.all())
+
     async def has_active_appointment_invoice(
         self, *, tenant_id: UUID, appointment_ids: list[UUID],
     ) -> bool:
-        if not appointment_ids:
-            return False
-        return bool(await self._session.scalar(text("""
-            SELECT EXISTS (
-                SELECT 1 FROM invoice_lines l
-                JOIN invoice_documents d ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
-                WHERE l.tenant_id=:tenant AND l.appointment_id=ANY(:appointments)
-                    AND l.line_status='ACTIVE' AND d.status IN ('DRAFT','POSTED')
-            )
-        """), {"tenant": tenant_id, "appointments": appointment_ids}))
+        return bool(await self.appointments_with_active_invoices(
+            tenant_id=tenant_id, appointment_ids=appointment_ids,
+        ))
 
     async def booking_agreements_ready(self) -> bool:
         return bool(await self._session.scalar(text(
@@ -1172,13 +1181,21 @@ class SqlFinanceOps:
         """), {"tenant": tenant_id, "appointments": appointment_ids})).mappings().all()
         return {row["id"]: int(row["agreed_amount_irr"]) for row in rows}
 
+    async def appointments_in_reception_groups(
+        self, *, tenant_id: UUID, appointment_ids: list[UUID],
+    ) -> set[UUID]:
+        if not appointment_ids:
+            return set()
+        result = await self._session.scalars(text("""
+            SELECT appointment_id FROM reception_group_appointments
+            WHERE tenant_id=:tenant AND appointment_id=ANY(:appointments)
+        """), {"tenant": tenant_id, "appointments": appointment_ids})
+        return set(result.all())
+
     async def in_reception_group(self, *, tenant_id: UUID, appointment_id: UUID) -> bool:
-        return bool(await self._session.scalar(text("""
-            SELECT EXISTS (
-                SELECT 1 FROM reception_group_appointments
-                WHERE tenant_id=:tenant AND appointment_id=:appointment
-            )
-        """), {"tenant": tenant_id, "appointment": appointment_id}))
+        return bool(await self.appointments_in_reception_groups(
+            tenant_id=tenant_id, appointment_ids=[appointment_id],
+        ))
 
     async def has_shared_checkout(self, *, tenant_id: UUID, appointment_ids: list[UUID]) -> bool:
         if not appointment_ids:

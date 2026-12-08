@@ -25,7 +25,7 @@ test("Task 35: list status updates after direct completion from details when CON
   if (!(await complete.isVisible())) return;
 
   await complete.click();
-  await expect(page.getByText("نوبت تکمیل شد", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("toast-item").getByText("نوبت تکمیل شد", { exact: false }).first()).toBeVisible();
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 });
 

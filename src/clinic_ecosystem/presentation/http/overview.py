@@ -33,7 +33,7 @@ from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPe
 from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, eligible_agreed_appointments, financial_review_reason
 from clinic_ecosystem.presentation.http.appointment_notes import appointments_with_notes
 from clinic_ecosystem.presentation.http.common import load_granted
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
@@ -58,7 +58,8 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "REFUND_PENDING": "نیازمند بازپرداخت",
     "UNKNOWN": "وضعیت مالی نامشخص",
     "PACKAGE_COVERED": "ثبت در بسته درمان",
-    "INVOICE_REQUIRED": "مبلغ توافق‌شده · آماده صدور",
+    "INVOICE_REQUIRED": "مبلغ توافق‌شده",
+    "DRAFT": "پیش‌نویس",
     "NONE": "وضعیت مالی نامشخص",
 }
 
@@ -501,6 +502,9 @@ async def dashboard_day(
     agreed_amounts = await finance_ops.agreed_booking_prices(
         tenant_id=tenant_id, appointment_ids=[r["appointment_id"] for r in rows if r["appointment_id"] not in finance_by_appt],
     ) if allow_agreement_projection else {}
+    draft_eligible = await eligible_agreed_appointments(
+        principal, uow, finance_ops, tenant_id, rows, agreed_amounts,
+    ) if finance_projected else set()
     with_notes = await appointments_with_notes(principal, uow, [r["appointment_id"] for r in rows])
     items: list[dict] = []
     for r in rows:
@@ -531,10 +535,10 @@ async def dashboard_day(
             "online_reviewed": bool(r.get("online_reviewed")),
         }
         if fin is not None:
-            code = fin.get("financial_status")
+            code = "DRAFT" if fin.get("draft_only") else fin.get("financial_status")
             item["financial_status_code"] = code
             item["financial_status_label"] = FINANCIAL_STATUS_FA.get(str(code), str(code))
-            item["outstanding_irr"] = fin.get("outstanding")
+            item["outstanding_irr"] = None if code == "DRAFT" else fin.get("outstanding")
             item["pending_refund_irr"] = fin.get("pending_refund_irr")
             method = fin.get("payment_method")
             if method:
@@ -552,6 +556,7 @@ async def dashboard_day(
         elif agreement_status:
             item["financial_status_code"] = agreement_status
             item["financial_status_label"] = FINANCIAL_STATUS_FA[agreement_status]
+            item["finance_draft_eligible"] = r["appointment_id"] in draft_eligible
         elif r["status"] == "COMPLETED":
             item["finance_review_required"] = True
             item["financial_status_code"] = "UNKNOWN"

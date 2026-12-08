@@ -22,7 +22,7 @@ from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
     SqlResourcesCatalogRepository,
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, eligible_agreed_appointments, financial_review_reason
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
@@ -305,6 +305,7 @@ async def management_list(
         agreements = await finance.agreed_booking_prices(
             tenant_id=tenant_id, appointment_ids=[appointment for appointment in ids if appointment not in balances],
         )
+        draft_eligible = await eligible_agreed_appointments(principal, uow, finance, tenant_id, page, agreements)
         cancelled = await finance.cancelled_without_recorded_finance(
             tenant_id=tenant_id,
             appointment_ids=[row["appointment_id"] for row in page if row["status"] == "CANCELLED"],
@@ -312,13 +313,14 @@ async def management_list(
         for row, item in zip(page, items, strict=True):
             balance = balances.get(row["appointment_id"])
             agreement_status = booked_agreement_status(row["status"], agreements.get(row["appointment_id"]))
-            code = balance["financial_status"] if balance else agreement_status or (
+            code = ("DRAFT" if balance.get("draft_only") else balance["financial_status"]) if balance else agreement_status or (
                 "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
             )
-            outstanding = balance["outstanding"] if balance else None
+            outstanding = balance["outstanding"] if balance and code != "DRAFT" else None
             reason = financial_review_reason(item["status"], code, outstanding)
             item.update(
                 financial_status_code=code,
+                finance_draft_eligible=row["appointment_id"] in draft_eligible,
                 outstanding_irr=outstanding,
                 pending_refund_irr=balance["pending_refund_irr"] if balance else None,
                 finance_review_reason=reason,

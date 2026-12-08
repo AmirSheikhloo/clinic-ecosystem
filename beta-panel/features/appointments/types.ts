@@ -23,6 +23,7 @@ export type CalendarItem = AppointmentItem & {
   practitioner_name?: string | null;
   practitioner_names?: string[] | null;
   financial_status_code?: string | null;
+  finance_draft_eligible?: boolean;
   financial_status_label?: string | null;
   outstanding_irr?: number | null;
   payment_method?: string | null;

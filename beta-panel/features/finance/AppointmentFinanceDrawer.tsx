@@ -124,11 +124,13 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     setError(null);
     const body = { patient_id: target.patientId, expected_price_irr: quote.data.price_irr };
     try {
+      const feedback = toast.capture();
       const result = await apiJson(quotePath + "/" + operation, {
         method: "POST", body, idempotencyKey: idem.keyFor({ operation, appointment: target.appointmentId, body }),
         fallbackMessage: "ایجاد پیش‌نویس ناموفق بود. صورتحساب و تعرفه را دوباره بررسی کنید.",
       });
       if (!result.ok) {
+        feedback.failureAfterClose(result.status === 0 || result.status >= 500);
         setError(result.message);
         invoices.reload();
         quote.reload();
@@ -137,7 +139,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
       idem.reset();
       setRefresh((value) => value + 1);
       onChanged?.();
-      toast.success(operation === "draft" ? "پیش‌نویس صورتحساب ایجاد شد" : "مبلغ توافق‌شده ثبت شد");
+      feedback.success(operation === "draft" ? "پیش‌نویس صورتحساب ایجاد شد" : "مبلغ توافق‌شده ثبت شد");
     } finally {
       setBusy(false);
     }
@@ -287,6 +289,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     }
     setBusy(true);
     setError(null);
+    const feedback = toast.capture();
     const result = await apiJson(`/api/v1/finance/invoices/${detail.data.id}/post`, {
       method: "POST",
       body: { expected_version: version },
@@ -294,10 +297,11 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     });
     setBusy(false);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       setError(result.message);
       return;
     }
-    toast.success("صورتحساب ثبت نهایی شد");
+    feedback.success("صورتحساب ثبت نهایی شد");
     setRefresh((v) => v + 1);
     onChanged?.();
   }
@@ -307,6 +311,7 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     setBusy(true);
     setError(null);
     const body = { invoice_id: detail.data.id, amount_irr: outstanding, payment_method: method, allocations: [{ invoice_line_id: serviceLine.id, amount_irr: outstanding }] };
+    const feedback = toast.capture();
     const result = await apiJson("/api/v1/finance/receipts", {
       method: "POST",
       body,
@@ -315,11 +320,12 @@ export function AppointmentFinanceDrawer({ target, onClose, onChanged, onOpenApp
     });
     setBusy(false);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       setError(result.message);
       return;
     }
     idem.reset();
-    toast.success(`پرداخت ${paymentMethodFa(method)} ثبت شد`);
+    feedback.success(`پرداخت ${paymentMethodFa(method)} ثبت شد`);
     setRefresh((v) => v + 1);
     onChanged?.();
   }

@@ -246,8 +246,11 @@ function DepartmentActivity({ rows }: { rows: NonNullable<Summary["departments"]
             <th scope="row">{row.department_name}{row.is_active ? "" : " · غیرفعال"}</th>
             {fields.map(([key]) => <td key={key}>{formatCount(row[key])}</td>)}
             <td>{percent === null ? <span aria-label="نوبتی برای محاسبه وجود ندارد">—</span> : <span className="ds-department-progress">
-              <progress value={row.completed} max={scheduled}
-                aria-label={`${row.department_name}، ${formatCount(row.completed)} انجام‌شده از ${formatCount(scheduled)} نوبت`} />
+              <span className="ds-department-progress-track" role="progressbar"
+                aria-valuemin={0} aria-valuenow={row.completed} aria-valuemax={scheduled}
+                aria-label={`${row.department_name}، ${formatCount(row.completed)} انجام‌شده از ${formatCount(scheduled)} نوبت`}>
+                <span className="ds-department-progress-fill" style={{ inlineSize: `${100 * row.completed / scheduled}%` }} />
+              </span>
               <span dir="ltr">{formatCount(percent)}%</span>
             </span>}</td>
           </tr>;

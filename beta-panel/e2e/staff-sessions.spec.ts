@@ -72,7 +72,7 @@ test("an owner ends another account's sessions while the account remains active"
     await row.getByTestId("account-revoke-sessions").click();
     const dialog = page.getByTestId("account-revoke-sessions-dialog");
     await dialog.getByRole("button", { name: "پایان نشست‌ها", exact: true }).click();
-    await expect(page.getByText("نشست‌های فعال کاربر پایان یافتند")).toBeVisible();
+    await expect(page.getByTestId("toast-item").getByText("نشست‌های فعال کاربر پایان یافتند")).toBeVisible();
     await staffPage.reload();
     await expect(staffPage).toHaveURL(/expired=session_revoked/);
     await loginAs(staffPage, staff);

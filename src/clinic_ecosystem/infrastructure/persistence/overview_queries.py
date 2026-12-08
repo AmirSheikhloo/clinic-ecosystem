@@ -268,7 +268,7 @@ class SqlOverviewQueries:
             if not allow_no_payment_projection:
                 return [], 0
             extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-        if financial_status in {"PACKAGE_COVERED", "PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
+        if financial_status in {"PACKAGE_COVERED", "DRAFT", "PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
                                 "REFUND_PENDING", "PARTIAL_REFUND", "FULL_REFUND"}:
             finance_totals = APPOINTMENT_FINANCE_TOTALS_SQL.replace(
                 ":tenant_id", "a.tenant_id",
@@ -292,6 +292,7 @@ class SqlOverviewQueries:
                         {package_case}
                         {agreed_cases}
                         WHEN line_count=0 THEN 'UNKNOWN'
+                        WHEN draft_only THEN 'DRAFT'
                         WHEN pending>0 THEN 'REFUND_PENDING'
                         WHEN refunded>0 AND refunded=received THEN 'FULL_REFUND'
                         WHEN refunded>0 THEN 'PARTIAL_REFUND'

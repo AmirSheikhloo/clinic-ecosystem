@@ -369,6 +369,7 @@
   }
 
   .ds-channel-chip {
+    cursor: help;
     display: inline-grid;
     place-items: center;
     width: 1.4rem;
@@ -435,6 +436,16 @@
     outline: 2px solid var(--ds-primary);
     outline-offset: 2px;
   }
+  .ds-timestamp-info {
+    align-self: center;
+    cursor: help;
+    color: inherit;
+    border-radius: .25rem;
+  }
+  .ds-booking-time { color: var(--ds-text-muted); font-size: .75rem; }
+  .ds-online-review { align-self: center; white-space: nowrap; }
+  .ds-timestamp-info:hover,
+  .ds-timestamp-info:focus-visible { text-decoration: underline dotted; text-underline-offset: .175em; }
   .ds-icon-tooltip {
     z-index: var(--ds-z-tooltip);
     max-width: min(18rem, calc(100vw - 1rem));
@@ -446,7 +457,9 @@
     font-size: .8125rem;
     background: var(--tooltip-background);
     color: var(--tooltip-text);
-    animation: ds-icon-tooltip-in 120ms ease-out;
+    opacity: 1;
+    transition: opacity 120ms ease-out;
+    pointer-events: none;
   }
   .ds-icon-tooltip[data-tone="info"] {
     --tooltip-background: #eff6ff;
@@ -458,9 +471,9 @@
     --tooltip-text: #78350f;
     --tooltip-border: #fde68a;
   }
-  @keyframes ds-icon-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
+  .ds-icon-tooltip:is([data-tooltip-state="initial"], [data-tooltip-state="close"]) { opacity: 0; }
   @media (prefers-reduced-motion: reduce) {
-    .ds-icon-tooltip { animation: none; }
+    .ds-icon-tooltip { transition: none; }
     .ds-finance-review-trigger .ds-icon { transition: none; }
   }
   .ds-finance-cell {

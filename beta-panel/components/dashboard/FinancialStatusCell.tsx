@@ -9,6 +9,7 @@ import { financialStatusFa } from "@/lib/format/operational-status";
 
 type StatusProps = {
   code?: string | null;
+  draftEligible?: boolean;
   label?: string | null;
   outstandingIrr?: number | null;
   paymentMethodLabel?: string | null;
@@ -18,11 +19,15 @@ type StatusProps = {
 };
 
 export function FinanceStatusContent({
-  code, label, outstandingIrr, paymentMethodLabel, pendingRefundIrr,
+  code, label, draftEligible, outstandingIrr, paymentMethodLabel, pendingRefundIrr,
   financeReviewRequired, financeReviewReason, menu, button,
 }: StatusProps & { menu?: boolean; button?: ComponentPropsWithRef<"button"> & { "data-testid": string } }) {
   const status = code ?? label;
-  const text = financialStatusFa(status);
+  const agreement = code === "INVOICE_REQUIRED";
+  const text = agreement ? (draftEligible ? "نیازمند صدور" : "مبلغ توافق‌شده") : financialStatusFa(status);
+  const agreementHelp = draftEligible
+    ? "مبلغ توافق‌شده ثبت شده و هنوز صورتحسابی صادر نشده است. این وضعیت نشان‌دهندهٔ بدهی یا دریافت وجه نیست."
+    : "مبلغ توافق‌شده ثبت شده است. امکان صدور صورتحساب از این نما تأیید نشده است.";
   const refund = code === "REFUND_PENDING" && typeof pendingRefundIrr === "number" && pendingRefundIrr > 0;
   const balance = ![null, undefined, "UNKNOWN", "NONE", "REFUND_PENDING"].includes(code)
     && typeof outstandingIrr === "number" && outstandingIrr > 0;
@@ -42,6 +47,9 @@ export function FinanceStatusContent({
         data-editable={button ? "true" : undefined} data-open={button?.["aria-expanded"] ? "true" : undefined}>
         {button ? <button type="button" className="ds-finance-cell-btn is-editable" {...button}>{title}</button>
           : <span className="ds-finance-status-text">{title}</span>}
+        {agreement ? <IconTooltip className="ds-finance-review-trigger ds-finance-agreement-trigger"
+          aria-label="توضیح مبلغ توافق‌شده" icon="info" tone="info"
+          tooltipTestId="finance-agreement-tooltip" description={agreementHelp} /> : null}
         {warning ? (
           <IconTooltip className="ds-finance-review-trigger" data-testid="finance-review-warn"
             aria-label="نیازمند بررسی مالی" icon="alert" tone="warning"

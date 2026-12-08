@@ -480,7 +480,7 @@ function AppointmentListContent({
                 ...(canFinance && displayItems.some(row => row.financial_status_code) ? [{
                   key: "finance", header: "وضعیت مالی", width: "10.5rem", className: "text-center",
                   cell: (row: CalendarItem) => (
-                    <FinancialStatusCell code={row.financial_status_code} outstandingIrr={row.outstanding_irr}
+                    <FinancialStatusCell code={row.financial_status_code} draftEligible={row.finance_draft_eligible} outstandingIrr={row.outstanding_irr}
                       paymentMethodLabel={row.payment_method ? paymentMethodFa(row.payment_method) : undefined}
                       pendingRefundIrr={row.pending_refund_irr}
                       financeReviewReason={row.finance_review_reason}

@@ -33,9 +33,11 @@ export function enqueueToast<T extends QueueItem>(current: T[], next: T): T[] {
 
 export function toastWindow<T extends QueueItem>(items: T[], limit = MAX_VISIBLE_TOASTS): { visible: T[]; waiting: number } {
   const undo = items.find(item => item.timedUndo);
-  const ordered = [...items.filter(isPersistentToast), ...items.filter(item => !isPersistentToast(item) && !item.timedUndo)];
+  const protectedItems = items.filter(isPersistentToast);
+  const optional = items.filter(item => !isPersistentToast(item) && !item.timedUndo).reverse();
+  const ordered = [...protectedItems, ...optional];
   if (undo) ordered.splice(Math.max(0, limit - 1), 0, undo);
-  return { visible: ordered.slice(0, limit), waiting: Math.max(0, ordered.length - limit) };
+  return { visible: ordered.slice(0, limit), waiting: ordered.slice(limit).filter(isPersistentToast).length };
 }
 
 export function spendToastTime(remaining: number, elapsed: number, usable: boolean) {

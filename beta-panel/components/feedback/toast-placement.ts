@@ -35,7 +35,10 @@ export function toastPlacement(width: number, height: number, expanded: boolean,
   const controls = Array.from((surface?.panel ?? shell ?? document.body).querySelectorAll<HTMLElement>(ACTIONS))
     .filter(node => !host.contains(node) && !node.closest("[inert], [hidden], :disabled") &&
       node.getClientRects().length && getComputedStyle(node).visibility === "visible")
-    .map(node => node.getBoundingClientRect());
+    .map(node => ({
+      bounds: node.getBoundingClientRect(),
+      minimum: node.closest('[data-testid="dashboard-day-toolbar"]') ? 8 : 0,
+    }));
   const attempts: { box: Box; edge: string; bottom?: boolean }[] = [];
   if (panel) {
     if (surface?.placement === "drawer") {
@@ -64,21 +67,23 @@ export function toastPlacement(width: number, height: number, expanded: boolean,
     }
     attempts.push({ box: page, edge: "page-bottom", bottom: true });
   }
-  for (const { box, edge, bottom } of attempts) {
-    const available = box.bottom - box.top - 2 * inset;
-    const maxHeight = expanded ? Math.min(320, available) : height;
-    const usableHeight = Math.min(height, maxHeight);
-    const maximum = Math.min(width, MAX_WIDTH, box.right - box.left - 2 * inset);
-    const minimum = Math.min(MIN_WIDTH, viewport.right - viewport.left - 2 * inset);
-    if (maximum < minimum || available < usableHeight || usableHeight < 36) continue;
-    const left = box.left + inset;
-    const top = bottom ? box.bottom - inset - usableHeight : box.top + inset;
-    for (const usableWidth of new Set([maximum, minimum])) {
-      const target = { left, top, right: left + usableWidth, bottom: top + usableHeight };
-      if (controls.some(control => intersects(target, control, inset))) continue;
-      // The host stays inside the modal's focus trap, relative to the panel padding box.
-      return { left: left - (panel ? panel.left + (surface?.panel?.clientLeft ?? 0) : 0),
-        top: top - (panel ? panel.top + (surface?.panel?.clientTop ?? 0) : 0), width: usableWidth, maxHeight, edge };
+  for (const strict of [true, false]) {
+    for (const { box, edge, bottom } of attempts) {
+      const available = box.bottom - box.top - 2 * inset;
+      const maxHeight = expanded ? Math.min(320, available) : height;
+      const usableHeight = Math.min(height, maxHeight);
+      const maximum = Math.min(width, MAX_WIDTH, box.right - box.left - 2 * inset);
+      const minimum = Math.min(MIN_WIDTH, viewport.right - viewport.left - 2 * inset);
+      if (maximum < minimum || available < usableHeight || usableHeight < 36) continue;
+      const left = box.left + inset;
+      const top = bottom ? box.bottom - inset - usableHeight : box.top + inset;
+      for (const usableWidth of new Set([maximum, minimum])) {
+        const target = { left, top, right: left + usableWidth, bottom: top + usableHeight };
+        if (controls.some(control => intersects(target, control.bounds, strict ? inset : control.minimum))) continue;
+        // The host stays inside the modal's focus trap, relative to the panel padding box.
+        return { left: left - (panel ? panel.left + (surface?.panel?.clientLeft ?? 0) : 0),
+          top: top - (panel ? panel.top + (surface?.panel?.clientTop ?? 0) : 0), width: usableWidth, maxHeight, edge };
+      }
     }
   }
   return null;

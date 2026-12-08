@@ -9,6 +9,7 @@ import { FinanceStatusPopover } from "@/components/dashboard/FinanceStatusPopove
 import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
 import { Pagination } from "@/components/ui/Pagination";
 import { DataTable } from "@/components/tables/DataTable";
+import { InformationalTooltip } from "@/components/ui/IconTooltip";
 import { Icon } from "@/components/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/Toast";
@@ -89,6 +90,7 @@ export function TodaySchedule({
 }: Props) {
   const now = useNow();
   const toast = useToast();
+  const reviewing = useRef(false);
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const items = query.data?.items ?? [];
   const isOnline = filterKey === "online";
@@ -104,13 +106,15 @@ export function TodaySchedule({
   const advCount = countAdvFilters(adv);
 
   async function markReviewed(appointmentId: string) {
-    if (reviewBusyId) return;
+    if (reviewing.current || !can(P.appointmentsList)) return;
+    reviewing.current = true;
     setReviewBusyId(appointmentId);
     const result = await apiJson(`/api/v1/dashboard/online-bookings/${appointmentId}/review`, {
       method: "POST",
       body: {},
       fallbackMessage: "ثبت بررسی رزرو آنلاین ناموفق بود",
     });
+    reviewing.current = false;
     setReviewBusyId(null);
     if (!result.ok) {
       toast.failure(result.message);
@@ -253,12 +257,18 @@ export function TodaySchedule({
               width: "8%",
               className: "ds-cell-center tabular-nums whitespace-nowrap",
               cell: (row) => (
-                <span className="ds-cell-stack" title={formatTehran(row.scheduled_start_at_utc)}>
-                  <span>{formatTehranTime(row.scheduled_start_at_utc)}</span>
+                <span className="ds-cell-stack">
+                  <InformationalTooltip className="ds-timestamp-info" tone="info"
+                    description={`زمان نوبت: ${formatTehran(row.scheduled_start_at_utc)}`}
+                    tooltipTestId="appointment-time-tooltip">
+                    {formatTehranTime(row.scheduled_start_at_utc)}
+                  </InformationalTooltip>
                   {isOnline && row.created_at_utc ? (
-                    <span className="text-xs text-[var(--ds-text-muted)]" title="زمان تأیید رزرو">
+                    <InformationalTooltip className="ds-timestamp-info ds-booking-time" tone="info"
+                      description={`زمان ثبت رزرو: ${formatTehran(row.created_at_utc)}`}
+                      tooltipTestId="booking-time-tooltip">
                       رزرو: {formatTehranTime(row.created_at_utc)}
-                    </span>
+                    </InformationalTooltip>
                   ) : null}
                 </span>
               ),
@@ -287,6 +297,7 @@ export function TodaySchedule({
                   appointmentId={row.appointment_id}
                   patientId={row.patient_profile_id}
                   code={row.financial_status_code}
+                  draftEligible={row.finance_draft_eligible}
                   label={row.financial_status_label}
                   outstandingIrr={row.outstanding_irr}
                   pendingRefundIrr={row.pending_refund_irr}
@@ -342,20 +353,20 @@ export function TodaySchedule({
                   </span>
                   </span>
                   {isOnline && row.online_reviewed === true ? (
-                    <span className="ds-badge ds-badge-ok" data-testid="online-reviewed-chip">
+                    <span className="ds-badge ds-badge-ok ds-online-review" data-testid="online-reviewed-chip">
                       بررسی‌شده
                     </span>
                   ) : null}
-                  {isOnline && row.online_reviewed !== true ? (
+                  {isOnline && can(P.appointmentsList) && row.status === "CONFIRMED" && row.online_reviewed === false && (row.booking_channel === "ONLINE_WEB" || row.booking_channel === "ONLINE_BOT") ? (
                     <button
                       type="button"
-                      className="ds-btn ds-btn-sm ds-btn-subtle"
+                      className="ds-btn ds-btn-sm ds-btn-subtle ds-online-review"
                       data-testid="online-mark-reviewed"
-                      disabled={reviewBusyId === row.appointment_id}
-                      title={reviewBusyId === row.appointment_id ? "در حال ثبت بررسی…" : undefined}
+                      disabled={!!reviewBusyId || transitioning}
+                      aria-busy={reviewBusyId === row.appointment_id}
                       onClick={() => void markReviewed(row.appointment_id)}
                     >
-                      {reviewBusyId === row.appointment_id ? "در حال ثبت…" : "بررسی شد"}
+                      <Icon name="check" size="sm" /> {reviewBusyId === row.appointment_id ? "در حال ثبت…" : "تأیید بررسی"}
                     </button>
                   ) : null}
                 </span>

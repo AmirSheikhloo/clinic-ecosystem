@@ -21,9 +21,14 @@ test("UX73-Q01: eight errors and two actions survive transient bursts; Undo has 
   assert.equal(state.length, 15);
   assert.equal(state.filter(isPersistentToast).length, 10);
   assert.deepEqual(toastWindow(state).visible.map(x => x.id), [1, 2, 3, 11]);
-  assert.equal(toastWindow(state).waiting, 11);
+  assert.equal(toastWindow(state).waiting, 7);
   const replacement = enqueueToast(state, { ...undo, id: 25 });
   assert.deepEqual(toastWindow(replacement.filter(x => x.id !== 1)).visible.map(x => x.id), [2, 3, 4, 25]);
+});
+
+test("UX73-Q03: narrow slots reveal new optional results without a transient-only backlog control", () => {
+  const state = [item(1, "ok"), item(2, "ok")];
+  assert.deepEqual(toastWindow(state, 1), { visible: [state[1]], waiting: 0 });
 });
 
 test("UX73-Q02: same text from separate actions or records is never an implicit duplicate", () => {

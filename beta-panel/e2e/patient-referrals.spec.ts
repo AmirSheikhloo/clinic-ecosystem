@@ -16,7 +16,7 @@ test("the patient-reported source updates the management count without a financi
   await source.getByTestId("referral-source-select").click();
   await page.getByRole("option", { name: "ارجاع از مرکز یا همکار درمانی" }).click();
   await source.getByRole("button", { name: "ذخیرهٔ منبع مراجعه" }).click();
-  await expect(page.getByText("منبع مراجعه ذخیره شد")).toBeVisible();
+  await expect(page.getByTestId("toast-item").getByText("منبع مراجعه ذخیره شد")).toBeVisible();
   await expect(source.getByTestId("referral-source-select")).toContainText("ارجاع از مرکز یا همکار درمانی");
   await page.screenshot({ path: info.outputPath("patient-referral-source.png"), animations: "disabled" });
 

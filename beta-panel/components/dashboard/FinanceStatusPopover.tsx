@@ -19,6 +19,7 @@ type Props = {
   appointmentId: string;
   patientId: string;
   code?: string | null;
+  draftEligible?: boolean;
   label?: string | null;
   outstandingIrr?: number | null;
   paymentMethodLabel?: string | null;
@@ -47,7 +48,7 @@ const quoteMessages: Record<string, string> = {
 };
 
 export function FinanceStatusPopover({
-  appointmentId, patientId, code, label, outstandingIrr, paymentMethodLabel, financeReviewRequired,
+  appointmentId, patientId, code, draftEligible, label, outstandingIrr, paymentMethodLabel, financeReviewRequired,
   financeReviewReason, pendingRefundIrr, canEdit, canViewDetail, onChanged, onOpenDetail,
 }: Props) {
   const { can } = useSession();
@@ -123,7 +124,7 @@ export function FinanceStatusPopover({
     onChanged?.();
   }
 
-  const financial = { code, label, outstandingIrr, paymentMethodLabel, financeReviewRequired, financeReviewReason, pendingRefundIrr };
+  const financial = { code, draftEligible, label, outstandingIrr, paymentMethodLabel, financeReviewRequired, financeReviewReason, pendingRefundIrr };
   if (!accessible) return <FinancialStatusCell {...financial} />;
 
   return (

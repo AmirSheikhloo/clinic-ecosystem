@@ -64,23 +64,27 @@
   .ds-department-table tr:last-child > * { border-block-end: 0; }
   .ds-department-progress {
     display: inline-grid;
-    grid-template-columns: minmax(3.5rem, 6rem) 3.25rem;
+    grid-template-columns: minmax(3.5rem, 7.25rem) 3.25rem;
     align-items: center;
     justify-content: center;
     gap: .5rem;
     font-variant-numeric: tabular-nums;
   }
-  .ds-department-progress progress {
-    appearance: none;
+  .ds-department-progress-track {
+    display: block;
     inline-size: 100%;
     block-size: .5625rem;
-    border: 0;
-    border-radius: 2rem;
+    border-radius: 999px;
     background: var(--ds-border);
-    color: #087f75;
   }
-  .ds-department-progress progress::-webkit-progress-bar { background: var(--ds-border); border-radius: inherit; }
-  .ds-department-progress progress::-webkit-progress-value { background: #087f75; border-radius: inherit; }
-  .ds-department-progress progress::-moz-progress-bar { background: #087f75; border-radius: inherit; }
+  .ds-department-progress-fill {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: #087f75;
+    transition: inline-size var(--ds-motion-expand) var(--ds-ease);
+  }
+  @media (prefers-reduced-motion: reduce) { .ds-department-progress-fill { transition: none; } }
+  html[data-motion="reduced"] .ds-department-progress-fill { transition: none; }
   .ds-department-progress > span { text-align: right; }
 }

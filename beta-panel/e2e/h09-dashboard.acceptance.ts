@@ -37,10 +37,13 @@ for (const width of [390, 1440]) {
     const ratios = await department.locator("tbody tr").evaluateAll(rows => rows.map(row => {
       const cells = [...row.querySelectorAll("td")];
       const values = cells.slice(1, 5).map(cell => Number(cell.textContent?.replaceAll(",", "")));
-      const progress = row.querySelector("progress");
+      const progress = row.querySelector('[role="progressbar"]');
       return { values, displayed: cells.at(-1)?.textContent?.trim(), direction: progress ? getComputedStyle(progress).direction : null,
         height: progress?.getBoundingClientRect().height ?? null, borderRadius: progress ? getComputedStyle(progress).borderRadius : null,
-        numerator: progress?.value ?? null, denominator: progress?.max ?? null };
+        numerator: progress ? Number(progress.getAttribute("aria-valuenow")) : null, denominator: progress ? Number(progress.getAttribute("aria-valuemax")) : null,
+        fillRadius: progress?.firstElementChild ? getComputedStyle(progress.firstElementChild).borderRadius : null,
+        fillWidth: progress?.firstElementChild?.getBoundingClientRect().width ?? 0,
+        trackWidth: progress?.getBoundingClientRect().width ?? 0 };
     }));
     for (const row of ratios) {
       const total = row.values.reduce((sum, value) => sum + value, 0);
@@ -52,6 +55,8 @@ for (const width of [390, 1440]) {
       expect(row.height).toBeLessThanOrEqual(10);
       expect(row.direction).toBe("rtl");
       expect(row.borderRadius).not.toBe("0px");
+      expect(row.fillRadius).toBe(row.borderRadius);
+      expect(row.fillWidth / row.trackWidth).toBeCloseTo(row.values[1] / total, 2);
     }
     expect(ratios.some(row => row.denominator)).toBe(true);
     await expect(department.getByRole("progressbar").first()).toHaveAccessibleName(/انجام‌شده از/);

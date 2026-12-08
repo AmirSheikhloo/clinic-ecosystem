@@ -43,7 +43,8 @@ const FINANCE = [
   { value: "PARTIAL_REFUND", label: "بازپرداخت جزئی" },
   { value: "REFUND_PENDING", label: "نیازمند بازپرداخت" },
   { value: "PACKAGE_COVERED", label: "ثبت در بسته درمان" },
-  { value: "INVOICE_REQUIRED", label: "مبلغ توافق‌شده · آماده صدور" },
+  { value: "INVOICE_REQUIRED", label: "مبلغ توافق‌شده" },
+  { value: "DRAFT", label: "پیش‌نویس" },
   { value: "NO_PAYMENT", label: "بدون پرداخت" },
   { value: "UNKNOWN", label: "وضعیت مالی نامشخص" },
 ];
