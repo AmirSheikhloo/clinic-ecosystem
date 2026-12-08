@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.8 — 2026-12-08
+**Revision:** H0.9 — 2026-12-08
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -298,3 +298,14 @@ Owner stated no other dashboard issues currently observed. This is feedback, not
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-08 | H0.8 | Logged Windows feedback UX-59..66; proposed visual acceptance criteria; no application changes. |
+
+
+## 15. Owner approval of final dashboard refinements — H0.9 (2026-12-08)
+
+Owner explicitly accepts the proposed UX-59 through UX-66 designs and authorizes one focused implementation batch. Owner reports the other observed dashboard behavior, especially implemented business logic, is excellent. This is positive scoped manual feedback, not blanket acceptance of all 74 scenarios, financial/security audit, physical printer, or production readiness.
+
+Preserve existing approved behavior and appearance outside the requested changes. Do not alter financial calculations, authorization, ledger semantics, historical evidence, compensation, service outcomes, or previously accepted navigation. Reproduce root causes and test corrections. UX-61 covers the selected full-invoice detail workspace and necessary shared components, not wholesale finance landing/report redesign. Keep all existing authorized functions available through meaningful grouped sections. UX-65 is explicitly timed local filter Undo (10 seconds), not a change to persistent critical/action-required alerts. UX-58 reception redesign remains separate until owner accepts the corrected dashboard. No merge, deployment, official migration, or unrelated features. All eight new items remain implementation pending.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-08 | H0.9 | Recorded approval of UX-59..66 proposed refinements and positive scoped owner feedback; protected accepted business logic and unrelated UI. |
