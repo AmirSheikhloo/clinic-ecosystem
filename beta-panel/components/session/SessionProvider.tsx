@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/feedback/Toast";
 import { apiJson, SESSION_EXPIRED_EVENT } from "@/lib/api";
@@ -55,9 +55,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const warnedFor = useRef<string | null>(null);
   const query = useApiQuery<Me>("/api/auth/me", "نشست معتبر نیست");
+  const setToastScope = toast.setScope;
+  const account = query.data;
+  const toastScope = account?.is_active ? JSON.stringify([account.account_id, account.tenant_id,
+    [...account.permissions].sort(), [...account.governance_roles].sort(), account.dashboard_scope_revision]) : null;
+  useLayoutEffect(() => setToastScope(toastScope), [toastScope, setToastScope]);
+  useLayoutEffect(() => () => setToastScope("public"), [setToastScope]);
 
   useEffect(() => {
     const onExpired = (event: Event) => {
+      setToastScope(null);
       const reason = event instanceof CustomEvent ? event.detail : "";
       const value = ["idle_expired", "absolute_expired", "session_revoked"].includes(reason) ? reason : "1";
       router.replace(`/login?expired=${value}`);
@@ -67,6 +74,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (channel) {
       channel.onmessage = ({ data }) => {
         if (data !== "session-changed") return;
+        setToastScope(null);
         clearQueryCache();
         router.replace("/login");
       };
@@ -75,7 +83,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
       channel?.close();
     };
-  }, [router]);
+  }, [router, setToastScope]);
 
   const reload = query.reload;
   useEffect(() => {
@@ -174,7 +182,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       warnedFor.current = deadline;
       if (idleExpiry && idleExpiry !== absoluteExpiry) {
         toast.notify("warning", "نشست در آستانه پایان به دلیل عدم فعالیت است.", {
-          dedupeKey: "session-idle-warning", action: { label: "ادامه کار", run: () => void markActivity(true) },
+          dedupeKey: "session-idle-warning", pageOrigin: true, action: { label: "ادامه کار", run: () => void markActivity(true) },
         });
       } else {
         toast.notify("warning", "زمان ورود رو به پایان است. تغییرات باز را ذخیره کنید.");

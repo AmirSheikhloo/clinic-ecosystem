@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { lockPageScroll } from "@/lib/scroll-lock";
 import { Icon } from "./Icon";
@@ -24,17 +24,37 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Open dialogs, innermost last: only the top one handles Escape and focus trapping. */
-type OpenDialog = { panel: HTMLElement | null; lastFocused: HTMLElement | null; toastSlot: HTMLDivElement | null };
-const openStack: OpenDialog[] = [];
+export type DialogSurface = {
+  id: string;
+  logicalId: string;
+  panel: HTMLElement | null;
+  lastFocused: HTMLElement | null;
+  toastSlot: HTMLDivElement | null;
+  placement: NonNullable<Props["placement"]>;
+  parent: DialogSurface | undefined;
+};
+export const DialogOrigin = createContext<string | null>(null);
+const openStack: DialogSurface[] = [];
+let nextSurface = 0;
 const dialogListeners = new Set<() => void>();
 function subscribeToDialogs(listener: () => void) {
   dialogListeners.add(listener);
   return () => { dialogListeners.delete(listener); };
 }
-function dialogToastSlot() { return openStack.at(-1)?.toastSlot ?? null; }
-function notifyDialogListeners() { dialogListeners.forEach((listener) => listener()); }
-export function useDialogToastSlot() {
-  return useSyncExternalStore(subscribeToDialogs, dialogToastSlot, () => null);
+export function currentDialogSurface() { return openStack.at(-1); }
+export function findDialogSurface(id: string) { return openStack.find(surface => surface.id === id); }
+export function dialogSurfaceForOrigin(logicalId: string) { return openStack.find(surface => surface.logicalId === logicalId); }
+function notifyDialogListeners() {
+  const top = currentDialogSurface();
+  for (const surface of openStack) {
+    if (surface.panel) surface.panel.inert = surface !== top;
+  }
+  const shell = document.querySelector<HTMLElement>(".ds-shell");
+  if (shell) shell.inert = Boolean(top);
+  dialogListeners.forEach((listener) => listener());
+}
+export function useDialogSurface() {
+  return useSyncExternalStore(subscribeToDialogs, currentDialogSurface, () => undefined);
 }
 
 export function Dialog({ open, title, onClose, children, testId, size = "md", placement = "center", description, footer, headerActions, closeTone = "default" }: Props) {
@@ -47,11 +67,11 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const parent = openStack.at(-1);
     const panel = panelRef.current;
-    const self: OpenDialog = { panel, lastFocused: null, toastSlot: toastSlot.current };
+    const self: DialogSurface = { id: String(++nextSurface), logicalId: titleId, panel, lastFocused: null, toastSlot: toastSlot.current, placement, parent };
     const activeBeforeOpen = document.activeElement as HTMLElement | null;
     const previous = parent && !parent.panel?.contains(activeBeforeOpen)
       ? parent.lastFocused ?? parent.panel
@@ -80,7 +100,7 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
         return;
       }
       if (event.key !== "Tab" || !panel) return;
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => node.getClientRects().length > 0);
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => !node.closest("[inert]") && node.getClientRects().length > 0);
       if (!nodes.length) {
         event.preventDefault();
         return;
@@ -104,9 +124,11 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
       const index = openStack.indexOf(self);
       if (index >= 0) openStack.splice(index, 1);
       notifyDialogListeners();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      const next = currentDialogSurface();
+      if (previous?.isConnected && (!next || next.panel?.contains(previous))) previous.focus({ preventScroll: true });
+      else (next?.lastFocused?.isConnected ? next.lastFocused : next?.panel)?.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, placement, titleId]);
 
   if (!open || typeof document === "undefined") return null;
   const drawer = placement !== "center";
@@ -160,8 +182,10 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
           </div>
         </div>
         <div className="ds-dialog-toast-slot" ref={toastSlot} />
-        <div className="ds-dialog-body">{children}</div>
-        {footer ? <div className="ds-dialog-footer">{footer}</div> : null}
+        <DialogOrigin.Provider value={titleId}>
+          <div className="ds-dialog-body">{children}</div>
+          {footer ? <div className="ds-dialog-footer">{footer}</div> : null}
+        </DialogOrigin.Provider>
       </div>
     </div>,
     document.body,

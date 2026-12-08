@@ -64,23 +64,27 @@ test("dashboard holds the table and operational cards during superseded and empt
     await page.getByTestId("clear-all-filters").click();
     const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
     await expect(toast).toBeVisible();
-    const box = await toast.boundingBox();
-    const toolbar = await page.getByTestId("dashboard-day-toolbar").boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(toolbar!.x - 1);
-    expect(box!.y + box!.height).toBeLessThan(toolbar!.y);
     const entryGap = await toast.evaluate(node => {
       const entry = node.getAnimations().find(animation => animation instanceof CSSAnimation);
-      const toolbar = node.closest('[data-testid="dashboard-day-toolbar"]')!;
-      const gap = () => toolbar.getBoundingClientRect().top - node.getBoundingClientRect().bottom;
+      const controls = [...document.querySelectorAll(
+        '[data-testid="dashboard-day-toolbar"] :is(button,input,a), .ds-topbar :is(button,a,input)'
+      )].filter(control => control.getClientRects().length);
+      const gap = () => {
+        const toastBox = node.getBoundingClientRect();
+        return Math.min(...controls.map(control => {
+          const box = control.getBoundingClientRect();
+          return Math.max(box.top - toastBox.bottom, toastBox.top - box.bottom,
+            box.left - toastBox.right, toastBox.left - box.right);
+        }));
+      };
       if (!entry) return [gap()];
-      // Sample the first frame even when a slow runner observes the toast near the end of entry.
       const time = entry.currentTime;
       entry.currentTime = 0;
       const start = gap();
       entry.currentTime = time;
       return [start, gap()];
     });
-    expect(Math.min(...entryGap)).toBeGreaterThan(0);
+    expect(Math.min(...entryGap)).toBeGreaterThanOrEqual(8);
     await writeFile(info.outputPath("undo-anchor-clearance.json"), JSON.stringify({ entryGap }, null, 2));
     await page.screenshot({ path: info.outputPath("dashboard-toast.png") });
     await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
@@ -102,7 +106,7 @@ test("local filter Undo pauses, expires after ten usable seconds and never resto
   await page.setViewportSize({ width: 1024, height: 780 });
   const input = page.getByTestId("dashboard-day-search");
   const clear = page.getByTestId("clear-all-filters");
-  const toast = page.getByRole("region", { name: "اعلان فیلترهای نوبت" });
+  const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
   const progress = toast.getByTestId("toast-progress");
   const undo = toast.getByRole("button", { name: "بازگردانی" });
   const reset = async (term: string) => {
@@ -114,10 +118,11 @@ test("local filter Undo pauses, expires after ten usable seconds and never resto
   const fraction = () => progress.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).a);
 
   await reset("فیلتر آزمایشی");
+  await page.mouse.move(4, 4);
   const started = Date.now();
   await expect.poll(fraction).toBeGreaterThan(.03);
-  const duration = await progress.evaluate(node => node.getAnimations()[0]?.effect?.getTiming().duration);
-  expect(duration).toBe(10_000);
+  await expect(progress).toHaveAttribute("data-duration-ms", "10000");
+  const duration = Number(await progress.getAttribute("data-duration-ms"));
   await undo.hover();
   const hovered = await fraction();
   await page.waitForTimeout(260);

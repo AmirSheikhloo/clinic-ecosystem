@@ -59,11 +59,11 @@ export function useOnlineBookingToasts(enabled: boolean, refreshKey: number) {
       toast.notify(
         "info",
         `${fresh[0].title || "رزرو آنلاین جدید"} — ${fresh[0].body || "یک نوبت جدید ثبت شد."}`,
-        { href },
+        { href, pageOrigin: true, dedupeKey: `online-booking:${fresh[0].id}` },
       );
     } else {
       toast.notify("info", `رزروهای آنلاین جدید — ${fresh.length} رزرو آنلاین جدید ثبت شد.`, {
-        href: onlineBookingDashboardHref(null),
+        href: onlineBookingDashboardHref(null), pageOrigin: true,
       });
     }
   }, [query.data, toast]);

@@ -1,10 +1,11 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Button } from "@/components/ui/Button";
 import { usePreferences } from "@/components/feedback/ThemeProvider";
+import { useToast } from "@/components/feedback/Toast";
 import { SessionProvider, useSession } from "@/components/session/SessionProvider";
 import { NAV_ITEMS, visibleNav } from "@/lib/permissions";
 import { reconcileWorkspaceAccount } from "@/lib/workspace-return";
@@ -19,6 +20,8 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const collapsed = preferences.sidebar === "collapsed";
   const ready = status === "ready";
+  const setToastRoute = useToast().setRoute;
+  useLayoutEffect(() => setToastRoute(pathname), [pathname, setToastRoute]);
   useEffect(() => {
     if (ready) reconcileWorkspaceAccount(me?.account_id);
   }, [ready,me?.account_id]);
@@ -35,7 +38,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
       />
       <div className="ds-main">
         <TopBar pathname={pathname} onOpenNav={() => setNavOpen(true)} />
-        <div className="ds-page" data-testid="page-frame">
+        <div className="ds-page" data-testid="page-frame" tabIndex={-1}>
           {status === "error" ? <Alert tone="warn" testId="session-recheck"
             action={<Button size="sm" variant="subtle" onClick={reload}>بررسی دوباره</Button>}>
             بررسی دسترسی در حال حاضر ممکن نیست.

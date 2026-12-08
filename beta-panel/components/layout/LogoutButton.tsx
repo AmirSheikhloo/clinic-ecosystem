@@ -40,6 +40,7 @@ export function LogoutButton({
         return;
       }
       clearQueryCache();
+      toast.setScope(null);
       window.sessionStorage.removeItem("clinic.draft.dirty");
       onDone?.();
       router.replace("/login");

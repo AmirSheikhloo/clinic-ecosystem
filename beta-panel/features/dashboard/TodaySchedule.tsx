@@ -51,7 +51,7 @@ type Props = {
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
-  onClearAll: (anchor: HTMLElement) => void;
+  onClearAll: () => void;
   adv: DashboardAdvFilters;
   onAdvChange: (next: DashboardAdvFilters) => void;
   onlineReview: "all" | "unreviewed" | "reviewed";
@@ -89,7 +89,6 @@ export function TodaySchedule({
 }: Props) {
   const now = useNow();
   const toast = useToast();
-  const toolbar = useRef<HTMLDivElement>(null);
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const items = query.data?.items ?? [];
   const isOnline = filterKey === "online";
@@ -124,7 +123,7 @@ export function TodaySchedule({
   return (
     <section className="ds-schedule-section" aria-label="برنامهٔ امروز" data-testid="today-schedule">
       <div className="ds-schedule-filter-group">
-      <div ref={toolbar} className="ds-schedule-toolbar" data-testid="dashboard-day-toolbar">
+      <div className="ds-schedule-toolbar" data-testid="dashboard-day-toolbar">
         <h2 className="ds-section-title ds-schedule-title" data-testid="schedule-title">
           {filterLabel}
         </h2>
@@ -136,6 +135,7 @@ export function TodaySchedule({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="نام، تماس یا کد ملی"
             data-testid="dashboard-day-search"
+            data-toast-focus
             aria-label="نام بیمار، شماره تماس یا کد ملی"
           />
           {pending && showPending && search.trim() ? <span className="ds-spinner" aria-hidden="true" data-testid="schedule-search-spinner" /> : null}
@@ -159,9 +159,7 @@ export function TodaySchedule({
               type="button"
               className="ds-btn ds-btn-danger-soft ds-dashboard-clear whitespace-nowrap"
               data-testid="clear-all-filters"
-              onClick={() => {
-                if (toolbar.current) onClearAll(toolbar.current);
-              }}
+              onClick={onClearAll}
             >
               پاک کردن فیلترها
             </button>

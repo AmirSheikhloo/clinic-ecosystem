@@ -320,13 +320,14 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
   }
 
 
-  function clearAll(anchor: HTMLElement) {
+  function clearAll() {
     if (filterSnapshot !== resetSnapshot && scopeKey) {
       const previous = { activeFilter, onlineReview, search, adv, offset, pageSize };
       const ticket = Symbol();
       currentUndo.current = ticket;
       toast.notify("info", "فیلترها پاک شدند", {
-        undoAt: anchor,
+        timedUndo: true,
+        pageOrigin: true,
         dedupeKey: "dashboard-filter-undo",
         action: {
           label: "بازگردانی",

@@ -13,7 +13,7 @@ test.beforeAll(async () => {
   bundle = result.outputFiles[0].text;
 });
 
-async function openFeedback(page: Page) {
+async function openFixture(page: Page) {
   await page.goto("/login");
   const styles = await page.locator('link[rel="stylesheet"]').evaluateAll(nodes =>
     nodes.map(node => (node as HTMLLinkElement).outerHTML));
@@ -26,7 +26,11 @@ async function openFeedback(page: Page) {
   });
   await page.goto("/__h06_feedback");
   await page.addScriptTag({ content: bundle });
-  await page.getByRole("button", { name: "باز کردن دراور" }).click();
+}
+
+async function openFeedback(page: Page) {
+  await openFixture(page);
+  await page.getByRole("button", { name: "باز کردن دراور", exact: true }).click();
   await page.getByRole("button", { name: "باز کردن پنجره" }).click();
   const modal = page.getByTestId("feedback-modal");
   await expect(modal).toBeVisible();
@@ -50,7 +54,7 @@ async function geometry(page: Page) {
 
 for (const width of [390, 1440]) {
   test.describe(`feedback at ${width}px`, () => {
-    test.use({ viewport: { width, height: 760 }, hasTouch: width === 390, reducedMotion: width === 390 ? "reduce" : "no-preference" });
+    test.use({ viewport: { width, height: width === 390 ? 850 : 760 }, hasTouch: width === 390, reducedMotion: width === 390 ? "reduce" : "no-preference" });
 
     test("nested dialog feedback exposes queued alerts and distinct actions without geometry changes", async ({ page }, info) => {
       const modal = await openFeedback(page);
@@ -68,7 +72,7 @@ for (const width of [390, 1440]) {
       await expect(region.getByTestId("toast-progress")).toHaveCount(0);
       if (width === 390) await expect(region.getByTestId("toast-item").first()).toHaveCSS("animation-name", "none");
       expect(Math.max(...(await geometry(page)).map((value, index) => Math.abs(value - before[index])))).toBeLessThan(.5);
-      await modal.screenshot({ path: info.outputPath(`feedback-queue-${width}.png`), animations: "disabled" });
+      await page.screenshot({ path: info.outputPath(`feedback-queue-${width}.png`), animations: "disabled" });
       const second = region.getByRole("button", { name: "بررسی دوم", exact: true });
       if (width === 390) await second.tap();
       else { await second.focus(); await page.keyboard.press("Enter"); }
@@ -127,7 +131,7 @@ test("only timed success advances, pauses on hover and focus, and leaves persist
 });
 
 test("ordinary nested dialog notifications keep overflow visible throughout their exit", async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 500 });
+  await page.setViewportSize({ width: 390, height: 580 });
   const modal = await openFeedback(page);
   await page.addStyleTag({ content: ".ds-toast-region::-webkit-scrollbar {width:14px;background:#ddd}" });
   await modal.getByRole("button", { name: "ارسال موفقیت و خطا" }).click();
@@ -153,4 +157,123 @@ test("ordinary nested dialog notifications keep overflow visible throughout thei
   expect(frames.filter(frame => frame.mode === "exit").length).toBeGreaterThan(1);
   expect(frames.every(frame => frame.overflow === "visible" && frame.scrollbar === 0 && frame.width === frames[0].width)).toBe(true);
   await writeFile(info.outputPath("toast-overflow.json"), JSON.stringify(frames, null, 2));
+});
+
+function notice(page: Page, message: string) {
+  return page.getByTestId("toast-item").filter({ hasText: message });
+}
+
+async function placement(page: Page, message: string) {
+  const card = notice(page, message);
+  await expect(card).toBeVisible();
+  return card.evaluate(node => {
+    const host = node.closest<HTMLElement>(".ds-toast-host")!;
+    const viewport = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+    const box = node.getBoundingClientRect();
+    const panel = node.closest('[role="dialog"]');
+    const controls = [...(panel ?? document.body).querySelectorAll('button, a[href], input')]
+      .filter(control => !host.contains(control) && !control.closest("[inert]") && control.getClientRects().length);
+    const gaps = controls.map(control => {
+      const target = control.getBoundingClientRect();
+      return Math.max(box.top - target.bottom, target.top - box.bottom,
+        box.left - target.right, target.left - box.right);
+    });
+    return { anchor: host.dataset.anchor, id: (node as HTMLElement).dataset.toastId,
+      bounds: box.toJSON(), viewport, closest: Math.min(...gaps), scroll: window.scrollY,
+      remaining: Number(node.querySelector("[data-remaining-ms]")?.getAttribute("data-remaining-ms")) };
+  });
+}
+
+for (const [width, height] of [[390, 420], [768, 580], [1024, 850], [1280, 580], [1440, 850]]) {
+  test(`UX73-P${width}: standalone geometry with classic scrollbar during scroll and resize`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openFixture(page);
+    await page.addStyleTag({ content: "html {scrollbar-gutter:stable} ::-webkit-scrollbar {width:14px;height:14px}" });
+    await page.getByRole("button", {name:"ارسال اعلان صفحه"}).click();
+    await page.mouse.move(1, 1);
+    const initial = await placement(page, "پیام صفحه");
+    const samples = [initial];
+    for (const top of [180, 100_000, 0]) {
+      await page.evaluate(value => window.scrollTo(0, value), top);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      samples.push(await placement(page, "پیام صفحه"));
+    }
+    for (const frame of samples) {
+      expect(frame.id).toBe(initial.id);
+      expect(frame.closest).toBeGreaterThanOrEqual(8);
+      expect(frame.bounds.left).toBeGreaterThanOrEqual(15);
+      expect(frame.bounds.right).toBeLessThan(frame.viewport.width);
+      expect(frame.bounds.bottom).toBeLessThan(frame.viewport.height);
+      expect(frame.remaining).toBeLessThanOrEqual(initial.remaining);
+    }
+    await writeFile(info.outputPath(`toast-geometry-${width}.json`), JSON.stringify(samples, null, 2));
+    await page.screenshot({ path: info.outputPath(`toast-page-${width}.png`) });
+  });
+}
+
+test("UX73-X01: same notification survives nested modal, drawer and page transfer once", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  const modal = await openFeedback(page);
+  await modal.getByTestId("feedback-marker").dblclick();
+  const inner = page.getByTestId("feedback-inner");
+  await inner.getByRole("button", { name: "ارسال اعلان داخلی" }).click();
+  await page.mouse.move(1, 1);
+  const message = "نتیجهٔ پنجرهٔ داخلی";
+  const frames = [await placement(page, message)];
+  await expect(inner.getByRole("status")).toHaveText(message);
+  await page.screenshot({ path: info.outputPath("01-modal-toast.png") });
+  await page.keyboard.press("Escape");
+  await expect(inner).toHaveCount(0);
+  await expect(modal.getByTestId("toast-item")).toHaveCount(1);
+  frames.push(await placement(page, message));
+  await expect(modal.getByRole("status")).toHaveText("");
+  await page.screenshot({ path: info.outputPath("02-parent-modal-toast.png") });
+  await modal.getByRole("button", { name: "بستن", exact: true }).click();
+  const drawer = page.getByTestId("feedback-drawer");
+  await expect(drawer.getByTestId("toast-item")).toHaveCount(1);
+  frames.push(await placement(page, message));
+  expect(frames[2].anchor).toBe("drawer-adjacent");
+  await page.screenshot({ path: info.outputPath("03-drawer-toast.png") });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  frames.push(await placement(page, message));
+  await expect(page.locator('.ds-toast-host [role="status"]')).toHaveText("");
+  await expect(page.getByRole("button", { name: "باز کردن دراور", exact: true })).toBeFocused();
+  await page.screenshot({ path: info.outputPath("04-page-toast.png") });
+  expect(new Set(frames.map(frame => frame.id)).size).toBe(1);
+  expect(frames.every((frame, index) => index === 0 || frame.remaining <= frames[index - 1].remaining)).toBe(true);
+  expect(frames.every(frame => frame.closest >= 8)).toBe(true);
+  await writeFile(info.outputPath("toast-transfer.json"), JSON.stringify(frames, null, 2));
+});
+
+test("UX73-X02: close before result, defer for new drawer, reject an old scope and distinguish uncertainty", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  await openFixture(page);
+  const open = () => page.getByRole("button", { name: "باز کردن دراور", exact: true }).click();
+  const drawer = page.getByTestId("feedback-drawer");
+  await open();
+  await drawer.getByRole("button", {name:"ارسال و بستن دراور"}).click();
+  await expect(notice(page, "نتیجهٔ قطعی دراور ثبت شد")).toHaveCount(0);
+  // Start drawer B in the same evaluation as the old response, as two independent native events.
+  await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("main button")];
+    buttons.find(button => button.textContent === "باز کردن دراور دوم")?.click();
+    buttons.find(button => button.textContent === "آزاد کردن پاسخ")?.click();
+  });
+  await expect(drawer.getByRole("heading")).toHaveText("دراور دوم");
+  await expect(drawer.getByTestId("toast-item")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(notice(page, "نتیجهٔ قطعی دراور ثبت شد")).toBeVisible();
+  await open();
+  await drawer.getByRole("button", { name: "رد درخواست پس از بستن" }).click();
+  await page.getByRole("button", { name: "آزاد کردن پاسخ", exact: true }).click();
+  await expect(notice(page, "عملیات انجام نشد")).toBeVisible();
+  await open();
+  await drawer.getByRole("button", { name: "نتیجه نامشخص پس از بستن" }).click();
+  await page.getByRole("button", { name: "آزاد کردن پاسخ", exact: true }).click();
+  await expect(notice(page, "نتیجهٔ عملیات تأیید نشد")).toContainText("پیش از ثبت دوباره");
+  await open();
+  await drawer.getByRole("button", { name: "ارسال و بستن دراور" }).click();
+  await page.getByRole("button", { name: "تغییر محدوده و آزاد کردن پاسخ" }).click();
+  await expect(page.getByTestId("toast-item")).toHaveCount(0);
 });

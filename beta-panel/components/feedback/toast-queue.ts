@@ -7,36 +7,37 @@ type QueueItem = {
   href?: string;
   action?: unknown;
   dedupeKey?: string;
-  undoAt?: unknown;
+  originKey?: string;
+  timedUndo?: boolean;
   leaving: boolean;
 };
 
-const MAX_VISIBLE_TOASTS = 4;
+export const MAX_VISIBLE_TOASTS = 4;
+const TRANSIENT_LIMIT = 4;
 
-export function isPersistentToast(item: Pick<QueueItem,"tone"|"href"|"action"|"undoAt">): boolean {
-  return item.tone === "danger" || (!item.undoAt && Boolean(item.action || item.href));
+export function isPersistentToast(item: Pick<QueueItem, "tone" | "href" | "action" | "timedUndo">): boolean {
+  return item.tone === "danger" || (!item.timedUndo && Boolean(item.action || item.href));
 }
 
 export function enqueueToast<T extends QueueItem>(current: T[], next: T): T[] {
-  if (next.undoAt) return [...current.filter(item => !item.undoAt), next];
-  const undo = current.filter(item => item.undoAt);
-  const notices = current.filter(item => !item.undoAt);
-  const duplicate = notices.find(item => !item.leaving && (
-    next.dedupeKey ? item.dedupeKey === next.dedupeKey :
-    !item.dedupeKey && !next.action && !item.action &&
-    item.tone === next.tone && item.message === next.message && item.href === next.href
-  ));
-  const updated = duplicate
-    ? notices.map(item => item.id === duplicate.id ? {...next,id:duplicate.id} : item)
-    : [...notices,next];
-  const protectedCount = updated.filter(isPersistentToast).length;
-  const transientSlots = Math.max(0, MAX_VISIBLE_TOASTS - protectedCount);
-  const transient = transientSlots > 0 ? updated.filter(item=>!isPersistentToast(item)).slice(-transientSlots) : [];
-  const retained = new Set(transient.map(item=>item.id));
-  return [...updated.filter(item=>isPersistentToast(item)||retained.has(item.id)), ...undo];
+  const duplicate = next.dedupeKey && current.find(item => !item.leaving && item.dedupeKey === next.dedupeKey &&
+    item.originKey === next.originKey && item.tone === next.tone && item.message === next.message);
+  if (duplicate && !next.timedUndo) {
+    return current.map(item => item === duplicate ? { ...item, action: next.action, href: next.href } : item);
+  }
+  const notices = [...current.filter(item => !next.timedUndo || !item.timedUndo), next];
+  const transient = notices.filter(item => !item.timedUndo && !isPersistentToast(item));
+  const dropped = new Set(transient.slice(0, Math.max(0, transient.length - TRANSIENT_LIMIT)).map(item => item.id));
+  return notices.filter(item => !dropped.has(item.id));
 }
 
-export function toastWindow<T extends QueueItem>(items:T[]): { visible:T[]; waiting:number } {
-  const notices = items.filter(item => !item.undoAt);
-  return {visible:notices.slice(0,MAX_VISIBLE_TOASTS), waiting:Math.max(0,notices.length-MAX_VISIBLE_TOASTS)};
+export function toastWindow<T extends QueueItem>(items: T[], limit = MAX_VISIBLE_TOASTS): { visible: T[]; waiting: number } {
+  const undo = items.find(item => item.timedUndo);
+  const ordered = [...items.filter(isPersistentToast), ...items.filter(item => !isPersistentToast(item) && !item.timedUndo)];
+  if (undo) ordered.splice(Math.max(0, limit - 1), 0, undo);
+  return { visible: ordered.slice(0, limit), waiting: Math.max(0, ordered.length - limit) };
+}
+
+export function spendToastTime(remaining: number, elapsed: number, usable: boolean) {
+  return usable ? Math.max(0, remaining - Math.max(0, elapsed)) : remaining;
 }
