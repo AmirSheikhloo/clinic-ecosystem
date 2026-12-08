@@ -487,6 +487,7 @@
     margin-block-start: 1.75rem;
   }
   .ds-schedule-toolbar {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

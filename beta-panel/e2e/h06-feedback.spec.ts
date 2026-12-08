@@ -1,4 +1,5 @@
 import path from "node:path";
+import { writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -123,4 +124,33 @@ test("only timed success advances, pauses on hover and focus, and leaves persist
   await expect(timed).toHaveCount(0);
   expect(Date.now() - started).toBeGreaterThan(2600);
   await expect(persistent).toBeVisible();
+});
+
+test("ordinary nested dialog notifications keep overflow visible throughout their exit", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  const modal = await openFeedback(page);
+  await page.addStyleTag({ content: ".ds-toast-region::-webkit-scrollbar {width:14px;background:#ddd}" });
+  await modal.getByRole("button", { name: "ارسال موفقیت و خطا" }).click();
+  await page.mouse.move(1, 1);
+  const region = modal.getByTestId("toast-region");
+  await expect(region).toHaveCSS("overflow-y", "visible");
+  const frameCapture = region.evaluate(async node => {
+    const frames: { mode: string; overflow: string; scrollbar: number; width: number }[] = [];
+    const start = performance.now();
+    while (performance.now() - start < 3600) {
+      const leaving = node.querySelector(".ds-toast-leaving");
+      frames.push({ mode: leaving ? "exit" : "ordinary", overflow: getComputedStyle(node).overflowY,
+        scrollbar: node.offsetWidth - node.clientWidth, width: node.getBoundingClientRect().width });
+      if (frames.some(frame => frame.mode === "exit") && node.querySelectorAll(".ds-toast").length === 1) break;
+      await new Promise(requestAnimationFrame);
+    }
+    return frames;
+  });
+  await page.screenshot({ path: info.outputPath("toast-ordinary.png") });
+  await page.waitForFunction(() => document.querySelector(".ds-toast-region .ds-toast-leaving"), null, { timeout: 4500 });
+  await page.screenshot({ path: info.outputPath("toast-exit.png") });
+  const frames = await frameCapture;
+  expect(frames.filter(frame => frame.mode === "exit").length).toBeGreaterThan(1);
+  expect(frames.every(frame => frame.overflow === "visible" && frame.scrollbar === 0 && frame.width === frames[0].width)).toBe(true);
+  await writeFile(info.outputPath("toast-overflow.json"), JSON.stringify(frames, null, 2));
 });

@@ -4,7 +4,7 @@ import { enqueueToast, isPersistentToast, toastWindow, type ToastTone } from "./
 
 type Item = {
   id:number; tone:ToastTone; message:string; leaving:boolean;
-  action?:()=>void; href?:string; dedupeKey?:string;
+  action?:()=>void; href?:string; dedupeKey?:string; undoAt?:unknown;
 };
 const item = (id:number,tone:ToastTone,message=String(id),extra:Partial<Item>={}):Item =>
   ({id,tone,message,leaving:false,...extra});
@@ -39,4 +39,16 @@ test("an explicit duplicate updates its callback in place while independent acti
   state=enqueueToast(state,item(5,"info","retry",{action:older,dedupeKey:"target-2"}));
   assert.deepEqual(state.map(x=>x.id),[1,2,5]);
   assert.equal(state[1]?.action,newer);
+});
+
+test("a local Undo is timed and has no effect on the protected notification window", () => {
+  const notices = [1, 2, 3, 4, 5].map(id => item(id, "danger"));
+  const undo = item(6, "info", "undo", { action: () => {}, undoAt: {} });
+  const replacement = { ...undo, id: 7 };
+  assert.equal(isPersistentToast(undo), false);
+  let state = enqueueToast(notices, undo);
+  state = enqueueToast(state, replacement);
+  state = enqueueToast(state, item(8, "info"));
+  assert.deepEqual(state.map(entry => entry.id), [1, 2, 3, 4, 5, 7]);
+  assert.deepEqual(toastWindow(state), { visible: notices.slice(0, 4), waiting: 1 });
 });

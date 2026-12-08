@@ -10,7 +10,7 @@ import { OpsStatusMenu } from "@/components/dashboard/OpsStatusMenu";
 import { Pagination } from "@/components/ui/Pagination";
 import { DataTable } from "@/components/tables/DataTable";
 import { Icon } from "@/components/ui/Icon";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useToast } from "@/components/feedback/Toast";
 import { apiJson } from "@/lib/api";
 import { formatTehran } from "@/lib/client";
@@ -51,7 +51,7 @@ type Props = {
   filtersOpen: boolean;
   onToggleFilters: () => void;
   hasActiveFilters: boolean;
-  onClearAll: () => void;
+  onClearAll: (anchor: HTMLElement) => void;
   adv: DashboardAdvFilters;
   onAdvChange: (next: DashboardAdvFilters) => void;
   onlineReview: "all" | "unreviewed" | "reviewed";
@@ -89,6 +89,7 @@ export function TodaySchedule({
 }: Props) {
   const now = useNow();
   const toast = useToast();
+  const toolbar = useRef<HTMLDivElement>(null);
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const items = query.data?.items ?? [];
   const isOnline = filterKey === "online";
@@ -117,7 +118,7 @@ export function TodaySchedule({
   return (
     <section className="ds-schedule-section" aria-label="برنامهٔ امروز" data-testid="today-schedule">
       <div className="ds-schedule-filter-group">
-      <div className="ds-schedule-toolbar" data-testid="dashboard-day-toolbar">
+      <div ref={toolbar} className="ds-schedule-toolbar" data-testid="dashboard-day-toolbar">
         <h2 className="ds-section-title ds-schedule-title" data-testid="schedule-title">
           {filterLabel}
         </h2>
@@ -149,7 +150,9 @@ export function TodaySchedule({
               type="button"
               className="ds-btn ds-btn-danger-soft ds-dashboard-clear whitespace-nowrap"
               data-testid="clear-all-filters"
-              onClick={onClearAll}
+              onClick={() => {
+                if (toolbar.current) onClearAll(toolbar.current);
+              }}
             >
               پاک کردن فیلترها
             </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/Toast";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -52,6 +52,9 @@ type DashboardLocation = {
 
 export function DashboardView() {
   const { can, status, me } = useSession();
+  const scopeKey = status === "ready" && me ? JSON.stringify([
+    me.tenant_id, me.account_id, [...me.permissions].sort(), [...me.governance_roles].sort(),
+  ]) : "";
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
   const [restored] = useState(() => readWorkspaceReturn<DashboardLocation>("dashboard", me?.account_id));
@@ -250,12 +253,19 @@ export function DashboardView() {
     };
   }, [ready, bump]);
 
-  const filterSnapshot = JSON.stringify([activeFilter,onlineReview,search,adv]);
-  const latestFilterSnapshot = useRef(filterSnapshot);
-  useEffect(() => {
-    latestFilterSnapshot.current = filterSnapshot;
-    if (filterSnapshot !== JSON.stringify(["today","all","",EMPTY_ADV_FILTERS])) toast.resolve("dashboard-filter-undo");
-  }, [filterSnapshot,toast]);
+  const filterSnapshot = JSON.stringify([activeFilter, onlineReview, search, adv]);
+  const resetSnapshot = JSON.stringify(["today", "all", "", EMPTY_ADV_FILTERS]);
+  const currentUndo = useRef<{ scope: string } | null>(null);
+  useLayoutEffect(() => {
+    if (currentUndo.current && (currentUndo.current.scope !== scopeKey || filterSnapshot !== resetSnapshot)) {
+      currentUndo.current = null;
+      toast.resolve("dashboard-filter-undo");
+    }
+  }, [filterSnapshot, resetSnapshot, scopeKey, toast]);
+  useLayoutEffect(() => () => {
+    currentUndo.current = null;
+    toast.resolve("dashboard-filter-undo");
+  }, [toast]);
 
   if (status === "loading" || (!management && !canBook && schedule.loading)) return <PageSkeleton />;
   const loading = summary.loading;
@@ -296,13 +306,31 @@ export function DashboardView() {
   }
 
 
-  function clearAll() {
-    const previous={activeFilter,onlineReview,search,adv};
-    const cleared=JSON.stringify(["today","all","",EMPTY_ADV_FILTERS]);
-    if(filterSnapshot!==cleared) toast.notify("info","فیلترها پاک شدند",{dedupeKey:"dashboard-filter-undo",action:{label:"بازگردانی",run:()=>{
-      if(latestFilterSnapshot.current!==cleared) return;
-      setActiveFilter(previous.activeFilter);setOnlineReview(previous.onlineReview);setSearch(previous.search);setDebouncedQ(previous.search);setAdv(previous.adv);setDebouncedAdv(previous.adv);setOffset(0);writeDashHash(previous.activeFilter,previous.onlineReview);
-    }}});
+  function clearAll(anchor: HTMLElement) {
+    if (filterSnapshot !== resetSnapshot && scopeKey) {
+      const previous = { activeFilter, onlineReview, search, adv, offset };
+      const ticket = { scope: scopeKey };
+      currentUndo.current = ticket;
+      toast.notify("info", "فیلترها پاک شدند", {
+        undoAt: anchor,
+        dedupeKey: "dashboard-filter-undo",
+        action: {
+          label: "بازگردانی",
+          run: () => {
+            if (currentUndo.current !== ticket) return;
+            currentUndo.current = null;
+            setActiveFilter(previous.activeFilter);
+            setOnlineReview(previous.onlineReview);
+            setSearch(previous.search);
+            setDebouncedQ(previous.search.trim());
+            setAdv(previous.adv);
+            setDebouncedAdv(previous.adv);
+            setOffset(previous.offset);
+            writeDashHash(previous.activeFilter, previous.onlineReview);
+          },
+        },
+      });
+    }
     setActiveFilter("today");
     setOnlineReview("all");
     setSearch("");

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 import { loginAs, receptionistCreds } from "./ops-helpers";
 
 test("dashboard holds the table and operational cards during superseded and empty searches", async ({ page }, info) => {
@@ -58,9 +59,9 @@ test("dashboard holds the table and operational cards during superseded and empt
     const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
     await expect(toast).toBeVisible();
     const box = await toast.boundingBox();
-    expect(box!.x).toBeLessThan(32);
-    expect(box!.y).toBeGreaterThan(56);
-    expect(box!.y).toBeLessThan(160);
+    const toolbar = await page.getByTestId("dashboard-day-toolbar").boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(toolbar!.x - 1);
+    expect(box!.y + box!.height).toBeLessThan(toolbar!.y);
     await page.screenshot({ path: info.outputPath("dashboard-toast.png") });
     await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
     await toast.getByRole("button", { name: "بازگردانی" }).click();
@@ -74,4 +75,58 @@ test("dashboard holds the table and operational cards during superseded and empt
     releaseOld();
     releaseLatest();
   }
+});
+
+test("local filter Undo pauses, expires after ten usable seconds and never restores superseded filters", async ({ page }, info) => {
+  await loginAs(page, receptionistCreds());
+  await page.setViewportSize({ width: 1024, height: 780 });
+  const input = page.getByTestId("dashboard-day-search");
+  const clear = page.getByTestId("clear-all-filters");
+  const toast = page.getByRole("region", { name: "اعلان فیلترهای نوبت" });
+  const progress = toast.getByTestId("toast-progress");
+  const undo = toast.getByRole("button", { name: "بازگردانی" });
+  const reset = async (term: string) => {
+    await input.fill(term);
+    await clear.click();
+    await expect(toast).toBeVisible();
+    await expect(input).toHaveValue("");
+  };
+  const fraction = () => progress.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).a);
+
+  await reset("فیلتر آزمایشی");
+  const started = Date.now();
+  await expect.poll(fraction).toBeGreaterThan(.03);
+  const duration = await progress.evaluate(node => node.getAnimations()[0]?.effect?.getTiming().duration);
+  expect(duration).toBe(10_000);
+  await undo.hover();
+  const hovered = await fraction();
+  await page.waitForTimeout(260);
+  expect(await fraction()).toBeCloseTo(hovered, 2);
+  await undo.focus();
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(260);
+  expect(await fraction()).toBeCloseTo(hovered, 2);
+  await page.screenshot({ path: info.outputPath("filter-undo-paused.png") });
+  await input.focus();
+  await expect(toast).toHaveCount(0, { timeout: 12_500 });
+  const elapsed = Date.now() - started;
+  expect(elapsed).toBeGreaterThan(10_000);
+  expect(elapsed).toBeLessThan(12_500);
+  await expect(input).toHaveValue("");
+
+  await reset("فیلتر اول");
+  await input.fill("فیلتر جدید");
+  await expect(toast).toHaveCount(0);
+  await expect(input).toHaveValue("فیلتر جدید");
+  await clear.click();
+  await expect(toast).toHaveCount(1);
+  await undo.click();
+  await expect(input).toHaveValue("فیلتر جدید");
+  await clear.click();
+  const close = toast.getByRole("button", { name: "بستن اعلان" });
+  await close.focus();
+  await page.keyboard.press("Enter");
+  await expect(toast).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await writeFile(info.outputPath("filter-undo-timing.json"), JSON.stringify({ duration, elapsed, hovered }, null, 2));
 });

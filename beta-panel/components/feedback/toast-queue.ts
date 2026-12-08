@@ -7,31 +7,36 @@ type QueueItem = {
   href?: string;
   action?: unknown;
   dedupeKey?: string;
+  undoAt?: unknown;
   leaving: boolean;
 };
 
 const MAX_VISIBLE_TOASTS = 4;
 
-export function isPersistentToast(item: Pick<QueueItem,"tone"|"href"|"action">): boolean {
-  return item.tone === "danger" || Boolean(item.action || item.href);
+export function isPersistentToast(item: Pick<QueueItem,"tone"|"href"|"action"|"undoAt">): boolean {
+  return item.tone === "danger" || (!item.undoAt && Boolean(item.action || item.href));
 }
 
 export function enqueueToast<T extends QueueItem>(current: T[], next: T): T[] {
-  const duplicate = current.find(item => !item.leaving && (
+  if (next.undoAt) return [...current.filter(item => !item.undoAt), next];
+  const undo = current.filter(item => item.undoAt);
+  const notices = current.filter(item => !item.undoAt);
+  const duplicate = notices.find(item => !item.leaving && (
     next.dedupeKey ? item.dedupeKey === next.dedupeKey :
     !item.dedupeKey && !next.action && !item.action &&
     item.tone === next.tone && item.message === next.message && item.href === next.href
   ));
   const updated = duplicate
-    ? current.map(item => item.id === duplicate.id ? {...next,id:duplicate.id} : item)
-    : [...current,next];
+    ? notices.map(item => item.id === duplicate.id ? {...next,id:duplicate.id} : item)
+    : [...notices,next];
   const protectedCount = updated.filter(isPersistentToast).length;
   const transientSlots = Math.max(0, MAX_VISIBLE_TOASTS - protectedCount);
   const transient = transientSlots > 0 ? updated.filter(item=>!isPersistentToast(item)).slice(-transientSlots) : [];
   const retained = new Set(transient.map(item=>item.id));
-  return updated.filter(item=>isPersistentToast(item)||retained.has(item.id));
+  return [...updated.filter(item=>isPersistentToast(item)||retained.has(item.id)), ...undo];
 }
 
 export function toastWindow<T extends QueueItem>(items:T[]): { visible:T[]; waiting:number } {
-  return {visible:items.slice(0,MAX_VISIBLE_TOASTS), waiting:Math.max(0,items.length-MAX_VISIBLE_TOASTS)};
+  const notices = items.filter(item => !item.undoAt);
+  return {visible:notices.slice(0,MAX_VISIBLE_TOASTS), waiting:Math.max(0,notices.length-MAX_VISIBLE_TOASTS)};
 }

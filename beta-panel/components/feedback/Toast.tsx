@@ -8,7 +8,7 @@ import type { IconName } from "@/components/ui/icon-paths";
 
 import { enqueueToast, isPersistentToast, toastWindow, type ToastTone } from "./toast-queue";
 export type { ToastTone } from "./toast-queue";
-type ToastOptions = { href?: string; dedupeKey?: string; action?: { label: string; run: () => void } };
+type ToastOptions = { href?: string; dedupeKey?: string; action?: { label: string; run: () => void }; undoAt?: HTMLElement };
 type ToastClock = { total: number; remaining: number };
 type ToastItem = ToastOptions & { id: number; tone: ToastTone; message: string; clock?: ToastClock; leaving: boolean };
 
@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (tone: ToastTone, message: string, opts?: ToastOptions) => {
       const id = nextId.current++;
       const event = { id, tone, message, ...opts, leaving: false };
-      const duration = isPersistentToast(event) ? undefined : LIFETIME_MS[tone];
+      const duration = isPersistentToast(event) ? undefined : event.undoAt ? 10_000 : LIFETIME_MS[tone];
       setItems((current) => enqueueToast(current, {
         ...event, clock: duration ? { total: duration, remaining: duration } : undefined,
       }));
@@ -69,6 +69,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const {visible,waiting}=toastWindow(items);
+  const undo = items.find(item => item.undoAt);
   const region = visible.length > 0 ? (
     <div className={`ds-toast-region${slot ? " ds-toast-region-in-dialog" : ""}`} data-testid="toast-region"
       data-expanded={showQueue || undefined} role="region" aria-label="اعلان‌ها" tabIndex={showQueue ? 0 : undefined}>
@@ -76,13 +77,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         data-testid="toast-queued" onClick={()=>setShowQueue(open=>!open)}>
         {showQueue ? "نمایش اعلان‌های کمتر" : `نمایش ${waiting} اعلان دیگر`}
       </button> : null}
-      {(showQueue ? items : visible).map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
+      {(showQueue ? items.filter(item=>!item.undoAt) : visible).map((item) => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
     </div>
   ) : null;
   return (
     <ToastContext.Provider value={api}>
       {children}
       {slot && region ? createPortal(region, slot) : region}
+      {undo?.undoAt?.isConnected ? createPortal(
+        <div className="ds-toast-region-local" aria-label="اعلان فیلترهای نوبت" role="region">
+          <ToastCard key={undo.id} item={undo} dismiss={dismiss} />
+        </div>, undo.undoAt,
+      ) : null}
     </ToastContext.Provider>
   );
 }
@@ -103,10 +109,12 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, i
     bar.style.transform = `scaleX(${fraction})`;
     if (paused || leaving) return;
     const start = performance.now();
+    const reduced = document.documentElement.dataset.motion === "reduced" ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
     const animation = bar.animate(
       [{ transform: `scaleX(${fraction})` }, { transform: "scaleX(1)" }],
       { duration: clock.remaining, fill: "forwards",
-        easing: matchMedia("(prefers-reduced-motion: reduce)").matches ? "steps(3, end)" : "linear" },
+        easing: reduced ? "steps(3, end)" : "linear" },
     );
     const timer = window.setTimeout(() => dismiss(id), clock.remaining);
     return () => {
@@ -122,7 +130,7 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, i
       const previous = previousFocus.current;
       const dialog = card.closest<HTMLElement>('[role="dialog"]');
       if (previous?.isConnected && (!dialog || dialog.contains(previous))) previous.focus({ preventScroll: true });
-      else dialog?.focus({ preventScroll: true });
+      else (dialog ?? item.undoAt?.querySelector<HTMLElement>("input"))?.focus({ preventScroll: true });
     }
     dismiss(id, true);
   }
@@ -131,7 +139,7 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, i
     <div
       ref={cardRef}
       data-testid="toast-item"
-      className={`ds-toast ${TONE_CLASS[item.tone]}${item.leaving ? " ds-toast-leaving" : ""}`}
+      className={`ds-toast ${TONE_CLASS[item.tone]}${item.undoAt ? " ds-toast-undo" : ""}${item.leaving ? " ds-toast-leaving" : ""}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-toast-tone={item.tone}
@@ -152,8 +160,10 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number, i
             onClick={() => dismiss(id, true)}>{item.message}</a>
         ) : item.message}
       </span>
-      {item.action ? <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" disabled={item.leaving}
-        onClick={() => { item.action?.run(); close(); }}>{item.action.label}</button> : null}
+      {item.action ? <button type="button" className={`ds-btn ds-btn-sm ${item.undoAt ? "ds-toast-undo-action" : "ds-btn-subtle"}`} disabled={item.leaving}
+        onClick={() => { item.action?.run(); close(); }}>
+        {item.undoAt ? <Icon name="refresh" size="sm" /> : null}{item.action.label}
+      </button> : null}
       <button type="button" className="ds-toast-close" aria-label="بستن اعلان"
         onClick={close} disabled={item.leaving}>
         <Icon name="close" size="sm" />

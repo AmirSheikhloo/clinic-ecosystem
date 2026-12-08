@@ -207,8 +207,7 @@
   .ds-toast-region-in-dialog {
     position: static;
     max-width: 100%;
-    max-height: min(48dvh, 20rem);
-    overflow: auto;
+    overflow: visible;
     align-items: flex-end;
     padding: .25rem;
     pointer-events: none;
@@ -252,6 +251,33 @@
   .ds-toast-region[data-expanded="true"] > .ds-toast {
     flex: none;
   }
+  .ds-toast-region-local {
+    position: absolute;
+    z-index: var(--ds-z-toast);
+    inset-block-end: calc(100% + .5rem);
+    inset-inline-end: 0;
+    width: min(100%, 24rem);
+    pointer-events: none;
+  }
+  .ds-toast-undo {
+    --toast-bg: #eaf3ff;
+    --toast-fg: #174d8a;
+    align-items: center;
+    gap: clamp(.35rem, 2vw, .65rem);
+    color: #143354;
+    pointer-events: auto;
+  }
+  .ds-toast-undo .ds-toast-icon { margin: 0; }
+  .ds-toast-undo .ds-toast-close { color: #174d8a; }
+  .ds-toast-undo-action {
+    flex: none;
+    gap: .375rem;
+    color: white;
+    background: #185ca5;
+    border-color: #185ca5;
+  }
+  .ds-toast-undo-action:hover { color: white; background: #144d89; }
+  .ds-toast-undo-action:focus-visible { outline: 2px solid #174d8a; outline-offset: 2px; }
   .ds-toast-close {
     flex: none;
     display: grid;
