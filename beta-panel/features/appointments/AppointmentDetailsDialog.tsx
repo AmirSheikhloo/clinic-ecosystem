@@ -350,7 +350,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               </section>
             ) : null}
             <div hidden={mode !== "view"}>
-              <AppointmentNotes appointmentId={detail.appointment_id}
+              <AppointmentNotes key={detail.appointment_id} appointmentId={detail.appointment_id}
                 initialOpen={initialMode === "notes"}
                 hasActiveNotes={detail.has_operational_notes}
                 onChanged={() => { query.reload(); onChanged(); }} onDraftChange={setDraftDirty} />

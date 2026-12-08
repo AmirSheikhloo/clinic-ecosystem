@@ -61,13 +61,21 @@
   .ds-dialog-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex-shrink: 0; }
   .ds-drawer .ds-dialog-header-actions .ds-btn { min-height: var(--ds-control-height-sm); }
   .ds-drawer .ds-dialog-head { padding: .875rem 1rem; align-items: center; }
-  .ds-drawer .ds-dialog-body { flex: 1 1 auto; padding: 1rem 1rem 1.5rem; }
+  .ds-drawer .ds-dialog-body {
+    flex: 1 1 auto;
+    padding: 1rem 1rem 1.5rem;
+    scrollbar-gutter: stable;
+  }
   .ds-dialog-body {
     overflow: auto;
     overscroll-behavior: contain;
     min-height: 0;
     min-width: 0;
     padding: 1.25rem;
+  }
+
+  @supports not (scrollbar-gutter: stable) {
+    .ds-drawer .ds-dialog-body { overflow-y: scroll; }
   }
 
   .ds-dialog-footer {
@@ -313,11 +321,14 @@
   .ds-collapsible {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows var(--ds-motion-expand) var(--ds-ease);
+    opacity: 0;
+    transition: grid-template-rows var(--ds-motion-expand) var(--ds-ease),
+      opacity var(--ds-motion-expand) var(--ds-ease);
   }
 
   .ds-collapsible[data-open="true"] {
     grid-template-rows: 1fr;
+    opacity: 1;
   }
 
   .ds-collapsible > div {

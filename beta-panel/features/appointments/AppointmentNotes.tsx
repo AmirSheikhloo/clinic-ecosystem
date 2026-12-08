@@ -8,6 +8,7 @@ import { rememberWorkspace } from "@/lib/workspace-return";
 import { useToast } from "@/components/feedback/Toast";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Collapsible } from "@/components/ui/Collapsible";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { AppointmentNoteMarker } from "./AppointmentNoteMarker";
 import { Icon } from "@/components/ui/Icon";
 import { Popover } from "@/components/ui/Popover";
@@ -25,6 +26,10 @@ const kinds = [
   {value:"REQUEST",label:"درخواست بیمار"},
   {value:"FOLLOW_UP",label:"مراجعهٔ بعدی"},
 ];
+const noteModes = [
+  { value: "all", label: "همه یادداشت‌ها" },
+  { value: "report", label: "قابل درج در گزارش" },
+] as const;
 type Note = {id:string;note_kind:string;body:string|null;author_name:string;created_at_utc:string;
   show_in_report:boolean;retracted_at_utc:string|null;retraction_reason:string|null;can_retract:boolean;
   version:number; edited_at_utc?:string; editor_name?:string; can_edit?:boolean; can_review_versions?:boolean;};
@@ -32,19 +37,37 @@ type EditDraft = { id: string; version: number; original: string; content: strin
 type NoteRevision = { version: number; body: string; reason: string | null; actor_name: string; recorded_at_utc: string };
 const kindLabel = (kind: string) => kinds.find(option=>option.value===kind)?.label ?? "یادداشت";
 
+function afterExpansion(element: HTMLElement, ready: () => void) {
+  let canceled = false;
+  const frame = requestAnimationFrame(() => {
+    const animations: Animation[] = [];
+    for (let region = element.closest(".ds-collapsible"); region; region = region.parentElement?.closest(".ds-collapsible") ?? null) {
+      animations.push(...region.getAnimations());
+    }
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      if (!canceled) ready();
+    });
+  });
+  return () => { canceled = true; cancelAnimationFrame(frame); };
+}
+
 export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full = false, hasActiveNotes, initialOpen }: {
   appointmentId: string; onChanged: () => void; onDraftChange?: (dirty: boolean) => void;
   full?: boolean; hasActiveNotes?: boolean; initialOpen?: boolean;
 }) {
   const { me } = useSession();
   const [open,setOpen] = useState(full || initialOpen === true);
+  const [activated, setActivated] = useState(open);
   const [searchOpen, setSearchOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const searchId = useId();
   const editorId = useId();
+  const notesId = useId();
   const searchButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
+  const editorForm = useRef<HTMLFormElement>(null);
+  const focusNewEditor = useRef(false);
   const editInput = useRef<HTMLTextAreaElement>(null);
   const [report,setReport] = useState(false);
   const [kind,setKind] = useState("GENERAL");
@@ -60,7 +83,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   const intent = useIdempotencyKey();
   const url = `/api/v1/appointments/${appointmentId}/operational-notes`;
   const search = useNoteSearch(url,report,full ? 25 : 5);
-  const query = useApiQuery<{items:Note[];can_add:boolean;has_more:boolean}>(open ? search.path : null,
+  const query = useApiQuery<{items:Note[];can_add:boolean;has_more:boolean}>(activated ? search.path : null,
     "بارگذاری یادداشت‌های نوبت ناموفق بود");
   const revisions = useApiQuery<{items: NoteRevision[]; has_more: boolean}>(
     versions && open ? `${url}/${versions.note}/revisions?offset=${versions.offset}` : null,
@@ -71,10 +94,27 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   const canAdd = query.data?.can_add === true;
 
   useEffect(() => {
-    if (open && searchOpen) searchInput.current?.focus({ preventScroll: true });
+    const input = searchInput.current;
+    if (open && searchOpen && input) return afterExpansion(input, () => input.focus({ preventScroll: true }));
   }, [open, searchOpen]);
   useEffect(() => {
-    if (open && creating && !report) noteInput.current?.focus({ preventScroll: true });
+    const form = editorForm.current;
+    if (!open || !creating || report || !focusNewEditor.current || !form) return;
+    return afterExpansion(form, () => {
+      focusNewEditor.current = false;
+      const reduced = document.documentElement.dataset.motion === "reduced" ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const behavior = reduced ? "instant" : "smooth";
+      const drawer = form.closest<HTMLElement>(".ds-drawer .ds-dialog-body");
+      if (drawer) {
+        const bounds = drawer.getBoundingClientRect();
+        const scale = bounds.height / (drawer.offsetHeight || 1);
+        drawer.scrollTo({ top: drawer.scrollTop + (form.getBoundingClientRect().top - bounds.top) / scale - 8, behavior });
+      } else {
+        form.scrollIntoView({ block: "nearest", behavior });
+      }
+      noteInput.current?.focus({ preventScroll: true });
+    });
   }, [open, creating, report]);
   const dirty = Boolean(body.trim() || reason.trim() || (edit && (edit.content !== edit.original || edit.reason.trim())));
   const editingId = edit?.id;
@@ -95,6 +135,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
     searchButton.current?.focus();
   }
   function cancelEditor() {
+    focusNewEditor.current = false;
     setBody("");
     setInclude(false);
     setKind("GENERAL");
@@ -154,30 +195,36 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   });
 
   return <section className={`space-y-3${full ? "" : " border-t border-[var(--ds-border)] pt-3"}`} data-testid="appointment-notes">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2" data-testid="appointment-notes-toolbar">
       {full ? <h2 className="ds-section-title">همهٔ یادداشت‌های نوبت</h2> : <h3 className="flex items-center gap-2">
-        <Button size="sm" variant="subtle" aria-expanded={open} data-testid="appointment-notes-toggle" disabled={dirty || busy}
-          onClick={() => { if (open && searchOpen) closeSearch(); setOpen(!open); }}>
+        <Button size="sm" variant="subtle" aria-expanded={open} aria-controls={notesId}
+          data-testid="appointment-notes-toggle" disabled={dirty || busy}
+          onClick={() => {
+            if (open && searchOpen) { setSearchOpen(false); search.clear(); }
+            if (!open) setActivated(true);
+            setOpen(!open);
+          }}>
           {hasActiveNotes ? <span data-testid="appointment-drawer-note-marker"><AppointmentNoteMarker /></span> : <Icon name="note" size="sm" />}
           یادداشت‌های نوبت
+          <span className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}><Icon name="chevronDown" size="sm" /></span>
         </Button>
       </h3>}
-      {open ? <Button ref={searchButton} size="sm" variant="ghost" icon="search"
-        aria-label="جست‌وجوی یادداشت‌ها" aria-expanded={searchOpen} aria-controls={searchId}
-        disabled={Boolean(edit || retract)} onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} /> : null}
-    </div>
-    {open ? <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1" role="group" aria-label="نوع نمایش یادداشت‌ها">
-          <Button size="sm" variant={!report ? "subtle" : "ghost"} aria-pressed={!report}
-            disabled={busy || dirty || !!edit || !!retract} onClick={() => setReportMode(false)}>همه یادداشت‌ها</Button>
-          <Button size="sm" variant={report ? "subtle" : "ghost"} aria-pressed={report}
-            disabled={busy || dirty || !!edit || !!retract} onClick={() => setReportMode(true)}>قابل درج در گزارش</Button>
-        </div>
+      {open ? <div className="flex items-center gap-2">
         {!report && canAdd ? <Button size="sm" variant="navigation" icon="plus" aria-expanded={creating}
           aria-controls={editorId} data-testid="appointment-note-add"
-          disabled={busy || !!edit || !!retract} onClick={() => setCreating(!creating)}>افزودن یادداشت</Button> : null}
-      </div>
+          disabled={busy || !!edit || !!retract} onClick={() => {
+            focusNewEditor.current = !creating;
+            setCreating(!creating);
+          }}>افزودن یادداشت</Button> : null}
+        <Button ref={searchButton} size="sm" variant="ghost" icon="search"
+          aria-label="جست‌وجوی یادداشت‌ها" aria-expanded={searchOpen} aria-controls={searchId}
+          disabled={Boolean(edit || retract)} onClick={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} />
+      </div> : null}
+    </div>
+    <Collapsible id={notesId} open={open} label="یادداشت‌های نوبت" testId="appointment-notes-content">
+      <div className="space-y-3">
+      <SegmentedControl label="نوع نمایش یادداشت‌ها" options={noteModes} value={report ? "report" : "all"}
+        disabled={busy || dirty || !!edit || !!retract} onChange={mode => setReportMode(mode === "report")} />
       <div onKeyDown={(event) => {
         if (searchOpen && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); }
       }}>
@@ -270,7 +317,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌ها</Button>
       </div> : null}
       {!report ? <Collapsible id={editorId} open={creating} label="افزودن یادداشت">
-        <form className="grid gap-3 pt-2" onSubmit={event=>{event.preventDefault();void save();}}>
+        <form ref={editorForm} className="grid gap-3 pt-2" onSubmit={event=>{event.preventDefault();void save();}}>
           <SelectMenu label="نوع یادداشت نوبت" value={kind} onChange={setKind} options={kinds} disabled={busy} />
           <label className="text-sm">متن یادداشت<textarea ref={noteInput} className="ds-input mt-1 min-h-20" maxLength={2000}
             value={body} onChange={event=>setBody(event.target.value)} disabled={busy} data-testid="appointment-note-body" /></label>
@@ -283,7 +330,8 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
           </div>
         </form>
       </Collapsible> : null}
-    </> : null}
+      </div>
+    </Collapsible>
   </section>;
 }
 

@@ -900,6 +900,37 @@
     opacity: 0.55;
   }
 
+  .ds-segmented-motion {
+    --ds-segment-size: calc((100% - 4px) / var(--ds-segment-count));
+    position: relative;
+    isolation: isolate;
+    display: inline-grid;
+    grid-template-columns: repeat(var(--ds-segment-count), minmax(0, 1fr));
+  }
+
+  .ds-segmented-motion::before {
+    content: "";
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-start: calc(2px + var(--ds-segment-selected) * var(--ds-segment-size));
+    inline-size: var(--ds-segment-size);
+    border-radius: calc(var(--ds-radius-md) - 2px);
+    background: var(--ds-primary);
+    box-shadow: var(--ds-shadow-sm);
+    transition: inset-inline-start var(--ds-motion-expand) var(--ds-ease);
+  }
+
+  .ds-segmented.ds-segmented-motion > button {
+    position: relative;
+    padding-inline: 0.65rem;
+  }
+
+  .ds-segmented.ds-segmented-motion > button[aria-pressed="true"] {
+    background: transparent;
+    box-shadow: none;
+    font-weight: var(--ds-font-weight-semibold);
+  }
+
   /* ---- Search field and filter grid ---- */
   .ds-search {
     position: relative;
