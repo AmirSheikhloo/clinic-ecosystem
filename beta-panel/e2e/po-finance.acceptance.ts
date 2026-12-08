@@ -472,6 +472,21 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: info.outputPath(`invoice-notes-${width}.png`) });
     await page.keyboard.press("Home");
     await expect(tabs.getByRole("tab", { name: "گردش مالی" })).toBeFocused();
+    if (width === 1440) {
+      const refresh = workspace.getByTestId("finance-refresh");
+      const invoiceId = new URL(page.url()).searchParams.get("invoice");
+      const count: number[] = [];
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const response = page.waitForResponse(request => request.url().endsWith(`/finance/invoices/${invoiceId}`));
+        await refresh.click();
+        await response;
+        await expect(refresh).toBeEnabled();
+        await expect(tabs.getByRole("tab", { name: "یادداشت‌های مالی" })).toHaveCount(1);
+        await expect(workspace.getByTestId("invoice-notes")).toHaveCount(1);
+        count.push(await workspace.getByTestId("invoice-notes").count());
+      }
+      await info.attach("invoice-refresh-notes-count", { body: JSON.stringify(count), contentType: "application/json" });
+    }
   });
 }
 

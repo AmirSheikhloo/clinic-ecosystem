@@ -793,11 +793,11 @@ export function FinanceView() {
               </div>}
             </details>
           ):null}
-          {can(P.financeRefund) && detail.data.status==="POSTED" ? <InvoiceBatchRefund key={detail.data.id}
+          {can(P.financeRefund) && detail.data.status==="POSTED" ? <InvoiceBatchRefund key={`batch-refund:${detail.data.id}`}
             invoiceId={detail.data.id} allocations={detail.data.allocations} lines={detail.data.lines}
             onChanged={()=>{setRefresh(value=>value+1);setActionMsg("استرداد چند ردیف ثبت شد");}} /> : null}
           {can(P.financeReceiptRecord) && detail.data.status==="POSTED" && detail.data.outstanding>0
-            && !blockRepayAfterRefund(detail.data) ? <InvoicePatientCredit key={detail.data.id}
+            && !blockRepayAfterRefund(detail.data) ? <InvoicePatientCredit key={`patient-credit:${detail.data.id}`}
               invoiceId={detail.data.id} lines={detail.data.lines} allocations={detail.data.allocations}
               onChanged={()=>{setRefresh(value=>value+1);setActionMsg("اعتبار بیمار تخصیص یافت");}} /> : null}
             </div>

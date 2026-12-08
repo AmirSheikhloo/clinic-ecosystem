@@ -153,6 +153,7 @@ test("the Persian guide leads to a real shared draft and freezes the two contrac
   await page.getByTestId("appointment-open-finance").click();
   await page.getByTestId("finance-drawer-create-draft").click();
   await page.getByRole("link", { name: "مشاهدهٔ صورتحساب کامل" }).click();
+  await page.getByTestId("tab-invoice-accounting").click();
   const basis = page.getByTestId("shared-share-basis");
   await basis.getByText("مبنای سهم خدمت مشترک", { exact: true }).click();
   await basis.getByLabel(/شادی کاشانی.*وزن مبنا/).fill("3");
