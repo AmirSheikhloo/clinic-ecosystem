@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 import { Popover } from "@/components/ui/Popover";
@@ -48,11 +48,12 @@ export function SelectMenu({
     return options.filter((o) => o.label.includes(q) || o.value.includes(q));
   }, [options, query, searchable]);
 
-  useEffect(() => {
-    if (!open || !keyboardOpening.current || searchable) return;
+  const bindOptions = useCallback((node: HTMLUListElement | null) => {
+    optionsRef.current = node;
+    if (!node || !keyboardOpening.current || searchable) return;
     keyboardOpening.current = false;
-    optionsRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]')[active]?.focus();
-  }, [open, active, searchable]);
+    node.querySelectorAll<HTMLButtonElement>('[role="option"]')[active]?.focus();
+  }, [active, searchable]);
 
   function moveTo(index: number) {
     if (!filtered.length) return;
@@ -137,6 +138,7 @@ export function SelectMenu({
         label={label || placeholder}
         role="listbox"
         matchWidth
+        animateExit
         testId={testId ? `${testId}-panel` : undefined}
         className="ds-select-panel"
       >
@@ -154,7 +156,7 @@ export function SelectMenu({
               autoFocus
             />
           ) : null}
-          <ul ref={optionsRef} className="ds-select-options" role="presentation">
+          <ul ref={bindOptions} className="ds-select-options" role="presentation">
             {filtered.length === 0 ? <li className="ds-select-empty">{emptyLabel}</li> : null}
             {filtered.map((opt, idx) => (
               <li key={opt.value || "__empty"}>
@@ -168,7 +170,7 @@ export function SelectMenu({
                   onFocus={() => setActive(idx)}
                 >
                   {opt.icon ? <span className="ds-menu-icon" data-tone={opt.tone}><Icon name={opt.icon} size="sm" /></span> : null}
-                  {opt.label}
+                  <span className="min-w-0">{opt.label}</span>
                 </button>
               </li>
             ))}

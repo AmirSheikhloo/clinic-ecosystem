@@ -256,6 +256,7 @@ test("the compact guide's free service records a clinic-funded obligation with n
   await expect.poll(async () => (await bff(page, "GET", `/api/v1/appointments/${id}`)).body?.status)
     .toBe("COMPLETED");
   await page.goto(href);
+  await page.getByTestId("tab-invoice-accounting").click();
   await expect(page.getByTestId("invoice-share-funding")).toContainText("ماندهٔ تعهد 8,500 تومان");
   expect((await bff(page, "GET", `/api/v1/finance/invoices/${invoice}`)).body)
     .toMatchObject({ outstanding: 0, received_attributed_total: 0, refunds: [], allocations: [] });

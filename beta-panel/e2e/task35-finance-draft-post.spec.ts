@@ -30,5 +30,6 @@ test("Task 35: finance DRAFT detail shows post control when permitted", async ({
       await expect(post).toBeVisible();
       return;
     }
+    await detail.getByRole("button", { name: "بازگشت به صورتحساب‌ها" }).click();
   }
 });

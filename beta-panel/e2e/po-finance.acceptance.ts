@@ -59,14 +59,18 @@ test("actual 750,000 IRR receipt reconciles through dashboard, invoice and drawe
   const allocations = detail.body?.allocations as { receipt_number: string }[];
   await expect(drawer.getByText(allocations[0].receipt_number, { exact: true })).toHaveCount(0);
   await drawer.getByTestId("finance-drawer-full-invoice").click();
+  await page.getByTestId("tab-invoice-accounting").click();
   const accounting = page.getByTestId("finance-invoice-accounting");
   for (const [label, amount] of Object.entries({
     "دریافت مستقیم برای صورتحساب":"75,000", "خالص وجه پس از بازپرداخت":"69,300", "مبلغ تسویه‌شدهٔ صورتحساب":"0",
   })) {
     await expect(accounting.locator("div").filter({ has: page.getByText(label, { exact: true }) })).toContainText(`${amount} تومان`);
   }
-  await expect(page.getByTestId("finance-receipt-history").getByText(allocations[0].receipt_number).first()).toBeVisible();
   await page.screenshot({path:info.outputPath("advanced-accounting.png")});
+  await page.getByTestId("tab-invoice-activity").click();
+  const receipt = page.getByTestId("finance-receipt-history").locator("details").filter({ hasText: allocations[0].receipt_number }).first();
+  await receipt.locator("summary").click();
+  await expect(receipt.getByText(allocations[0].receipt_number, { exact: true })).toBeVisible();
   const byReceipt = await bff(page, "GET", `/api/v1/finance/invoices?reference=${encodeURIComponent(allocations[0].receipt_number)}`);
   expect(byReceipt.body?.items).toEqual([expect.objectContaining({ id: invoice.id })]);
 });
@@ -90,6 +94,7 @@ test("refund presentation distinguishes full, partial and a no-charge service", 
     await page.screenshot({path:info.outputPath(`${shot}.png`)});
     if (id === "FIN-13") {
       await drawer.getByTestId("finance-drawer-full-invoice").click();
+      await page.getByTestId("tab-invoice-accounting").click();
       await expect(page.getByTestId("finance-invoice-accounting").locator("div")
         .filter({ has: page.getByText("خالص وجه پس از بازپرداخت", { exact: true }) })).toContainText("0 تومان");
     }
@@ -329,6 +334,7 @@ test("a historical draft uses the reviewed document amount and creates no receip
   const response = await created;
   expect(response.ok(), await response.text()).toBe(true);
   const { id } = await response.json() as { id: string };
+  await page.getByTestId("tab-invoice-accounting").click();
   const evidence = page.getByTestId("invoice-historical-evidence");
   await evidence.locator("summary").click();
   await expect(evidence).toContainText("75,000 تومان");
@@ -379,6 +385,7 @@ test("the full invoice opens from the drawer with an exact copyable reference", 
   const data = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
   expect(data.status).toBe(200);
   const exact = data.body?.invoice_number || invoiceId;
+  await page.getByTestId("tab-invoice-accounting").click();
   await expect(detail.getByTestId("invoice-reference")).toHaveText(String(exact));
   await detail.getByRole("button", { name: "کپی شناسه" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(exact);
@@ -386,6 +393,68 @@ test("the full invoice opens from the drawer with an exact copyable reference", 
   await expect(detail.getByText("خالص وجه پس از بازپرداخت")).toBeVisible();
   await detail.screenshot({ path: info.outputPath("full-invoice-accounting.png") });
 });
+
+for (const width of [390, 1440]) {
+  test(`focused invoice exposes one notes workspace and an accessible service selector at ${width}px`, async ({ page }, info) => {
+    await loginAs(page, credsFromEnv("OWNER"));
+    await page.setViewportSize({ width, height: width === 390 ? 640 : 920 });
+    const drawer = await openFinancialDrawer(page, "FIN-12");
+    await drawer.getByTestId("finance-drawer-full-invoice").click();
+    const workspace = page.getByTestId("finance-invoice-detail");
+    await expect(workspace).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByTestId("finance-invoices")).toBeHidden();
+    await expect(workspace.getByTestId("invoice-patient-name")).not.toBeEmpty();
+    await expect(workspace.getByTestId("finance-invoice-metrics")).toContainText("69,300");
+    await expect(workspace.getByRole("table", { name: "ردیف‌های فعال صورتحساب" })).toBeVisible();
+    await expect(workspace.getByRole("tab", { name: "گردش مالی" })).toHaveAttribute("aria-selected", "true");
+    await expect(workspace.getByRole("tabpanel")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`invoice-activity-${width}.png`) });
+
+    await workspace.getByTestId("invoice-settlement").locator("summary").click();
+    const selector = workspace.getByTestId("finance-adj-line").getByRole("button");
+    await selector.focus();
+    await selector.press("ArrowDown");
+    const listbox = page.getByRole("listbox", { name: "ردیف خدمت" });
+    await expect(listbox.getByRole("option", { selected: true })).toBeFocused();
+    await page.screenshot({ path: info.outputPath(`invoice-service-selector-${width}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(selector).toBeFocused();
+
+    const tabs = workspace.getByRole("tablist", { name: "بخش‌های صورتحساب" });
+    await tabs.getByRole("tab", { name: "گردش مالی" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(tabs.getByRole("tab", { name: "جزئیات حسابداری" })).toBeFocused();
+    await expect(workspace.getByTestId("finance-invoice-accounting")).toBeVisible();
+    await expect(workspace.getByTestId("finance-invoice-accounting")).toContainText("برگشت تخصیص");
+    await page.screenshot({ path: info.outputPath(`invoice-accounting-${width}.png`) });
+
+    if (width === 1440) {
+      const invoiceId = new URL(page.url()).searchParams.get("invoice");
+      const before = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
+      await workspace.getByTestId("invoice-print").locator("summary").click();
+      await workspace.getByTestId("printer-name").fill("چاپگر شبیه‌سازی پذیرش");
+      await workspace.getByTestId("printer-test").click();
+      await expect(workspace.getByTestId("printer-status")).toContainText("چاپ آزمایشی موفق");
+      const snapshot = page.waitForResponse(response => response.url().endsWith(`/${invoiceId}/print-snapshot`));
+      await workspace.getByTestId("printer-print").click();
+      expect((await snapshot).ok()).toBe(true);
+      await expect(workspace.getByTestId("printer-status")).toContainText("سرور");
+      const after = await bff(page, "GET", `/api/v1/finance/invoices/${invoiceId}`);
+      expect(after.body).toEqual(before.body);
+      await tabs.getByRole("tab", { name: "جزئیات حسابداری" }).focus();
+    }
+    await page.keyboard.press("End");
+    await expect(tabs.getByRole("tab", { name: "یادداشت‌های مالی" })).toBeFocused();
+    await expect(workspace.getByTestId("invoice-notes")).toHaveCount(1);
+    await expect(workspace.getByTestId("invoice-notes")).toBeVisible();
+    await expect(workspace.getByRole("button", { name: "یادداشت مالی", exact: true })).toHaveCount(0);
+    await expect(workspace.getByRole("button", { name: "ثبت یادداشت مالی" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`invoice-notes-${width}.png`) });
+    await page.keyboard.press("Home");
+    await expect(tabs.getByRole("tab", { name: "گردش مالی" })).toBeFocused();
+  });
+}
 
 
 test("returning from the full invoice restores list search, page size, scroll and row focus", async ({ page }) => {
@@ -674,6 +743,7 @@ test("a correction invoice returns to its original appointment with Back and an 
     expect(invoice).toMatch(/\/finance\?invoice=[a-f0-9-]{36}/);
     await link.click();
     await expect(page).toHaveURL(url => url.pathname + url.search === invoice);
+    await page.getByTestId("tab-invoice-accounting").click();
     await expect(page.getByTestId("finance-invoice-accounting")).toBeVisible();
   }
 

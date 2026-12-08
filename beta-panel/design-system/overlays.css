@@ -130,6 +130,15 @@
   .ds-floating-overlay {
     animation: ds-float-fade var(--ds-motion-dropdown) var(--ds-ease) both;
   }
+  .ds-floating-overlay[data-closing="true"] {
+    pointer-events: none;
+    animation: ds-float-out 160ms var(--ds-ease-in) both;
+  }
+  @keyframes ds-float-out { to { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-floating-overlay[data-closing="true"] { visibility: hidden; animation: none; }
+  }
+  html[data-motion="reduced"] .ds-floating-overlay[data-closing="true"] { visibility: hidden; animation: none; }
 
   .ds-menu-item {
     display: flex;

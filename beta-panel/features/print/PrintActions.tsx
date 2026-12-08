@@ -51,11 +51,10 @@ type SnapshotResponse = {
   synthetic: boolean;
 };
 
-type Props = {
-  invoices: PrintableInvoiceRef[];
-  /** Server snapshot required by default; false is reserved for explicit local fixtures. */
-  preferServerSnapshot?: boolean;
-};
+type InvoiceReference = Pick<PrintableInvoiceRef, "invoiceId" | "invoiceNumber"> | PrintableInvoiceRef;
+/** Server snapshot required by default; local fixtures must provide the full snapshot. */
+type Props = { invoices: InvoiceReference[]; preferServerSnapshot?: true }
+  | { invoices: PrintableInvoiceRef[]; preferServerSnapshot: false };
 
 function toThermalInput(
   inv: PrintableInvoiceRef,
@@ -150,8 +149,8 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
     [profile.widthMm],
   );
 
-  async function resolveInvoice(inv: PrintableInvoiceRef): Promise<PrintableInvoiceRef> {
-    if (!preferServerSnapshot) return inv;
+  async function resolveInvoice(inv: InvoiceReference): Promise<PrintableInvoiceRef> {
+    if (!preferServerSnapshot && "lines" in inv) return inv;
     if (!isUuid(inv.invoiceId)) throw new PrintUiError("شناسه صورتحساب معتبر نیست");
     return fetchServerSnapshot(inv.invoiceId);
   }
@@ -245,7 +244,7 @@ function PrintActionsContent({ invoices, preferServerSnapshot = true }: Props) {
     });
   }
 
-  function printOne(inv: PrintableInvoiceRef) {
+  function printOne(inv: InvoiceReference) {
     return withPrintAction(async () => {
       if (!enrolled) throw new PrintUiError("ابتدا چاپ آزمایشی را انجام دهید");
       const resolved = await resolveInvoice(inv);

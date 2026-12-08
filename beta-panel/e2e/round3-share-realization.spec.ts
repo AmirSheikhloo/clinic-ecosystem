@@ -112,7 +112,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await page.screenshot({path:test.info().outputPath("round3-commission-realization-events.png")});
   await page.goto(`/finance?patient=${patient?.patient_profile_id}`);
   await page.getByTestId("finance-open-invoice").click();
-  await page.getByTestId("invoice-notes-toggle").click();
+  await page.getByTestId("tab-invoice-notes").click();
   await page.getByTestId("invoice-note-source").getByRole("button").click();
   await page.getByRole("option",{name:/^تعدیل سهم درمانگر/}).click();
   const financialNote = "توضیح مصنوعی برای تعدیل سهم پس از استرداد";
@@ -130,7 +130,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await expect(performed).toContainText("2,000,000");
   await page.screenshot({path:test.info().outputPath("round4-performed-performance.png")});
   await performed.getByRole("link",{name:/^سند /}).click();
-  await expect(page.getByTestId("invoice-notes-toggle")).toBeVisible();
+  await expect(page.getByTestId("tab-invoice-notes")).toBeVisible();
   await page.goto("/finance?report=receivables");
   const aged = page.getByTestId("finance-receivables");
   await expect(aged.getByText(/ماندهٔ [0-9]+ صورتحساب/)).toBeVisible();
@@ -180,6 +180,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   }});
   expect(completed.status, JSON.stringify(completed.body)).toBe(200);
   await page.goto(`/finance?invoice=${freeDraft?.id}`);
+  await page.getByTestId("tab-invoice-accounting").click();
   const funding = page.getByTestId("invoice-share-funding");
   await expect(funding).toContainText("ماندهٔ تعهد 300,000 تومان");
   await page.screenshot({path:test.info().outputPath("clinic-funded-zero-payable.png")});
@@ -190,8 +191,9 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await funding.getByRole("checkbox").check();
   await funding.getByRole("button",{name:"ثبت برگشت تعهد"}).click();
   await expect(funding).toContainText("ماندهٔ تعهد 250,000 تومان");
-  await expect(page.getByTestId("finance-receipt-history")).toContainText("تخصیص پرداخت ثبت نشده است.");
   await page.screenshot({path:test.info().outputPath("clinic-funded-reversal.png")});
+  await page.getByTestId("tab-invoice-activity").click();
+  await expect(page.getByTestId("finance-receipt-history")).toContainText("تخصیص پرداخت ثبت نشده است.");
 });
 
 test("freezes a shared funded service with explicit beneficiary bases", async ({page},info) => {
@@ -239,6 +241,7 @@ test("freezes a shared funded service with explicit beneficiary bases", async ({
       description:"خدمت مشترک آزمایشی",code:"E2E-SHARED",unit_price_irr:10_000_000,discount_amount:10_000_000}],
   });
   await page.goto(`/finance?invoice=${draft?.id}`);
+  await page.getByTestId("tab-invoice-accounting").click();
   const basis=page.getByTestId("shared-share-basis");
   await basis.getByText("مبنای سهم خدمت مشترک").click();
   await basis.getByLabel(`${names[0]} · وزن مبنا`).fill("60");
@@ -257,6 +260,7 @@ test("freezes a shared funded service with explicit beneficiary bases", async ({
   const actual=await call("GET",appointment);
   await call("POST",appointment+"/complete",null,200,{"If-Match":String(actual?.aggregate_version)});
   await page.reload();
+  await page.getByTestId("tab-invoice-accounting").click();
   await expect(page.getByTestId("invoice-share-funding").getByRole("listitem")).toHaveCount(2);
   await page.screenshot({path:info.outputPath("shared-share-funded-obligations.png")});
 });
@@ -306,8 +310,11 @@ test("purchases a package before booking, redeems a performed unit, and records 
   const invoice=`${finance}/invoices/${item.invoice_id}`;
   const posted=await call("GET",invoice);
   const line=(posted?.lines as {id:string}[])[0];
+  await page.getByTestId("invoice-collect").locator("summary").click();
   await page.getByTestId("finance-pay-amount").fill("4000000");
   await page.getByTestId("finance-pay-cash").click();
+  await expect(page.getByTestId("finance-action-msg")).toContainText("ثبت شد");
+  await page.getByRole("button", { name:"بازگشت به صورتحساب‌ها" }).click();
   await expect(ledger.getByText("وجه تخصیص‌یافته",{exact:true}).locator("..")).toContainText("4,000,000");
   const options=await call("GET",finance+`/treatment-packages/purchase-options?patient_id=${patientId}`);
   const service=(options?.services as {id:string;service_name:string}[]).find(row=>row.service_name==="No Requirement Service");

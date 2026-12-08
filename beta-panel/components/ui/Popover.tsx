@@ -18,6 +18,7 @@ import {
   useFloating,
   useInteractions,
   useRole,
+  useTransitionStatus,
 } from "@floating-ui/react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
@@ -40,6 +41,7 @@ type Props = {
   side?: "top" | "bottom";
   /** Stretch panel to match the anchor width. */
   matchWidth?: boolean;
+  animateExit?: boolean;
 };
 
 /**
@@ -59,6 +61,7 @@ export function Popover({
   align = "start",
   side = "bottom",
   matchWidth = false,
+  animateExit = false,
 }: Props) {
   const placement = side === "top" ? (`top-${align}` as const) : (`bottom-${align}` as const);
 
@@ -103,6 +106,7 @@ export function Popover({
   const dismiss = useDismiss(context, { outsidePress: true, escapeKey: false });
   const a11y = useRole(context, { role: role === "group" ? "dialog" : role });
   const { getFloatingProps } = useInteractions([dismiss, a11y]);
+  const { isMounted } = useTransitionStatus(context, { duration: { open: 0, close: animateExit ? 160 : 0 } });
 
   const onCloseRef = useRef(onClose);
   useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -152,12 +156,12 @@ export function Popover({
     returnFocusRef?.current?.focus?.();
   }, [open, returnFocusRef]);
 
-  if (!open) return null;
+  if (!open && (!animateExit || !isMounted)) return null;
 
   const floatingProps = getFloatingProps();
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={context} modal={false} initialFocus={-1} returnFocus={false}>
+      <FloatingFocusManager context={context} modal={false} initialFocus={-1} returnFocus={false} disabled={!open}>
         <div
           // Floating UI requires binding setFloating during render.
           // eslint-disable-next-line react-hooks/refs -- Floating UI ref callback binder
@@ -167,6 +171,9 @@ export function Popover({
           aria-label={label}
           tabIndex={-1}
           data-testid={testId}
+          data-closing={!open || undefined}
+          inert={!open}
+          aria-hidden={!open || undefined}
           className={`ds-popover ds-floating-overlay ${className}`.trim()}
           {...floatingProps}
         >

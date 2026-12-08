@@ -1,0 +1,105 @@
+@layer components {
+  .ds-invoice-workspace {
+    display: grid;
+    gap: 1.25rem;
+    min-inline-size: 0;
+    padding: clamp(.85rem, 2vw, 1.5rem);
+  }
+  .ds-invoice-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: .75rem;
+  }
+  .ds-invoice-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .65rem;
+  }
+  .ds-invoice-metrics > div {
+    display: grid;
+    gap: .25rem;
+    min-width: 0;
+    padding: .7rem .85rem;
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-surface-muted);
+  }
+  .ds-invoice-metrics dt { color: var(--ds-text-muted); font-size: .8125rem; }
+  .ds-invoice-metrics dd { color: var(--ds-heading); font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ds-invoice-line-table { overflow-x: auto; }
+  .ds-invoice-line-table .ds-table { min-width: 32rem; font-variant-numeric: tabular-nums; }
+  .ds-invoice-line-table .ds-table tbody th { background: transparent; font-weight: 600; }
+  .ds-invoice-line-table :is(th, td):nth-child(n+2) { text-align: end; white-space: nowrap; }
+  .ds-invoice-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    border-block-end: 1px solid var(--ds-border);
+  }
+  .ds-invoice-tabs .ds-tab {
+    position: relative;
+    border-color: transparent;
+    padding-inline: clamp(.45rem, 2vw, .9rem);
+  }
+  .ds-invoice-tabs .ds-tab::after {
+    content: "";
+    position: absolute;
+    inset: auto .45rem -1px;
+    height: 2px;
+    border-radius: 1rem;
+    background: var(--ds-primary);
+    transform: scaleX(0);
+    transition: transform var(--ds-motion-expand) var(--ds-ease);
+  }
+  .ds-invoice-tabs .ds-tab[aria-selected="true"]::after { transform: scaleX(1); }
+  .ds-invoice-panel { min-width: 0; }
+  .ds-invoice-panel[hidden] { display: none; }
+  .ds-invoice-actions {
+    display: grid;
+    gap: .5rem;
+    justify-items: stretch;
+  }
+  .ds-invoice-actions:empty { display: none; }
+  .ds-invoice-disclosure {
+    display: block;
+    border-block-end: 1px solid var(--ds-border);
+    padding-block: .35rem .65rem;
+  }
+  .ds-invoice-disclosure summary, .ds-invoice-reference summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--ds-heading);
+    line-height: 1.5;
+    padding-block: .3rem;
+  }
+  .ds-invoice-disclosure summary { font-weight: 600; }
+  .ds-invoice-disclosure[open] > :not(summary) { margin-block-start: .7rem; }
+  .ds-invoice-disclosure .ds-select, .ds-invoice-pay-label { max-inline-size: 26rem; }
+  .ds-invoice-pay-label { display: block; }
+  .ds-invoice-event {
+    display: grid;
+    gap: .25rem;
+    padding: .5rem .75rem;
+    border-inline-start: 3px solid var(--ds-border-strong);
+    background: var(--ds-surface-muted);
+    border-radius: var(--ds-radius-sm);
+  }
+  .ds-invoice-reference { font-size: .8125rem; }
+  .ds-invoice-accounting {
+    display: grid;
+    gap: .15rem .9rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-invoice-accounting > div {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .35rem .75rem;
+    padding: .5rem .25rem;
+    border-block-end: 1px solid var(--ds-border);
+    font-size: .875rem;
+  }
+  .ds-invoice-accounting dd { color: var(--ds-heading); font-weight: 600; }
+}

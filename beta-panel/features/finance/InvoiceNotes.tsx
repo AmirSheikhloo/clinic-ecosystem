@@ -5,6 +5,7 @@ import { Alert } from "@/components/feedback/Alert";
 import { useToast } from "@/components/feedback/Toast";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Button } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -20,8 +21,7 @@ const labels: Record<string,string> = {
   ALLOCATION:"تخصیص پرداخت", ADJUSTMENT:"اصلاح مالی", SHARE:"تعدیل سهم درمانگر",
 };
 
-export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
-  const [open,setOpen] = useState(false);
+export function InvoiceNotes({ invoiceId, active }: {invoiceId: string; active: boolean}) {
   const [report,setReport] = useState(false);
   const [selection,setSelection] = useState("terms");
   const [text,setText] = useState("");
@@ -34,7 +34,7 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
   const intent = useIdempotencyKey();
   const url = `/api/v1/finance/invoices/${invoiceId}/operational-notes`;
   const search = useNoteSearch(url,report);
-  const query = useApiQuery<{items:Note[];sources:Source[];can_write:boolean;has_more:boolean}>(open ? search.path : null,
+  const query = useApiQuery<{items:Note[];sources:Source[];can_write:boolean;has_more:boolean}>(active ? search.path : null,
     "بارگذاری یادداشت‌های مالی ناموفق بود");
   const ready = query.data && !query.loading && !query.refreshing && !query.error;
   const rows = ready ? query.data?.items ?? [] : [];
@@ -67,14 +67,13 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
     filename:"invoice-notes.csv",section:"یادداشت‌های مجاز",title:"گزارش یادداشت‌های مالی",unit:"",
   });
 
-  return <section className="space-y-3 border-t border-[var(--ds-border)] pt-3" data-testid="invoice-notes">
-    <Button size="sm" variant="subtle" icon="edit" aria-expanded={open} onClick={()=>setOpen(!open)}
-      data-testid="invoice-notes-toggle">یادداشت مالی</Button>
-    {open ? <>
-      <Button size="sm" variant="ghost" aria-pressed={report} disabled={busy} onClick={()=>{setReport(!report);search.setOffset(0);setError("");}}>
-        {report ? "همهٔ یادداشت‌های مالی" : "یادداشت‌های مالی قابل گزارش"}
-      </Button>
+  return <section className="space-y-4" data-testid="invoice-notes">
+      <div className="flex flex-wrap items-end gap-3">
+      <SegmentedControl label="نوع نمایش یادداشت‌های مالی" value={report ? "report" : "all"}
+        options={[{ value:"all", label:"همه یادداشت‌ها" }, { value:"report", label:"قابل درج در گزارش" }]}
+        disabled={busy} onChange={(value)=>{setReport(value === "report");search.setOffset(0);setError("");}} />
       <NoteSearch search={search} disabled={busy || reportExport.busy} />
+      </div>
       {query.loading || query.refreshing ? <p role="status" className="ds-hint">در حال دریافت یادداشت‌ها…</p> : null}
       {query.error || error || reportExport.error ? <Alert>{query.error?.message ?? (error || reportExport.error)}</Alert> : null}
       {ready && !rows.length ? <p className="ds-hint">{search.term ? "یادداشت منطبقی پیدا نشد." : "یادداشت مالی ثبت نشده است."}</p> : null}
@@ -114,6 +113,5 @@ export function InvoiceNotes({ invoiceId }: {invoiceId: string}) {
         <Button type="submit" className="justify-self-start" loading={busy} disabled={busy||!text.trim()}
           data-testid="invoice-note-save">ثبت یادداشت مالی</Button>
       </form> : null}
-    </> : null}
   </section>;
 }

@@ -39,6 +39,7 @@ test("Task 35: finance workspace refund surface or repay-blocked when applicable
     }
 
     if ((await refund.count()) > 0) {
+      await detail.getByTestId("invoice-settlement").locator("summary").click();
       await expect(refund).toBeVisible();
       await refund.click();
       await expect(detail.getByTestId("finance-settlement-amount")).toBeVisible();
@@ -51,5 +52,6 @@ test("Task 35: finance workspace refund surface or repay-blocked when applicable
       await expect(refundExhausted).toBeVisible();
       return;
     }
+    await detail.getByRole("button", { name: "بازگشت به صورتحساب‌ها" }).click();
   }
 });

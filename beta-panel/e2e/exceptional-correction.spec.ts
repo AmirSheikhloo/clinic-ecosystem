@@ -58,6 +58,7 @@ test("a documented mistaken completion releases the charge and preserves actual 
   expect(after?.refunds).toEqual([]);
   expect((await call("GET",appointment))?.status).toBe("CANCELLED");
   await page.goto(`/finance?invoice=${draft?.id}`);
+  await page.getByTestId("tab-invoice-accounting").click();
   const detail=page.getByTestId("finance-invoice-accounting");
   await expect(detail).toContainText("مبلغ نیازمند بازپرداخت");
   await expect(detail).toContainText("50,000");

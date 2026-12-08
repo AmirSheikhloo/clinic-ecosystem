@@ -35,7 +35,11 @@ test("Task 35: finance workspace shows POS pay affordance when outstanding", asy
     const detail = page.getByTestId("finance-invoice-detail");
     await expect(detail).toBeVisible({ timeout: 30_000 });
     const payPos = detail.getByTestId("finance-pay-pos");
-    if ((await payPos.count()) === 0) continue;
+    if ((await payPos.count()) === 0) {
+      await detail.getByRole("button", { name: "بازگشت به صورتحساب‌ها" }).click();
+      continue;
+    }
+    await detail.getByTestId("invoice-collect").locator("summary").click();
     await expect(payPos).toBeVisible();
     await expect(payPos).toContainText("کارتخوان");
     await expect(detail.getByTestId("finance-pay-cash")).toBeVisible();
