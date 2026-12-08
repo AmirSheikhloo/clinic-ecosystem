@@ -144,11 +144,13 @@ export function finishWorkspaceDrawerReturn(entry: string) {
   if (current?.entry === entry) restoredDrawer = current;
 }
 
-export function focusWorkspaceRow(appointmentId: string, finance: boolean) {
+export function focusWorkspaceRow(appointmentId: string, drawer?: DrawerContext) {
   const row = document.querySelector(`[data-row-key="${CSS.escape(appointmentId)}"]`);
-  const selector = finance ? '[data-testid="dashboard-open-finance"], [data-testid="list-open-finance"]' :
-    '[data-testid="appointment-note-marker"], [data-testid="appointment-open"], [data-testid="dashboard-open-appointment"]';
-  (row?.querySelector<HTMLButtonElement>(selector)
+  const subsection = drawer?.kind === "finance"
+    ? '[data-testid="dashboard-open-finance"], [data-testid="list-open-finance"]'
+    : drawer?.kind === "appointment" && drawer.notes ? '[data-testid="appointment-note-marker"]' : null;
+  ((subsection ? row?.querySelector<HTMLButtonElement>(subsection) : null)
+    ?? row?.querySelector<HTMLButtonElement>('[data-testid="appointment-open"], [data-testid="dashboard-open-appointment"]')
     ?? document.querySelector<HTMLButtonElement>(`[data-calendar-appointment="${CSS.escape(appointmentId)}"]`))
     ?.focus({ preventScroll: true });
 }
@@ -210,7 +212,7 @@ export function useWorkspaceReturn<T>(
     if (!ready || !restored || snapshots.get(key) !== restored || restored.location.owner !== accountId) return;
     const frame = window.requestAnimationFrame(() => {
       const locked = document.documentElement.hasAttribute("data-scroll-locked");
-      if (!locked) focusWorkspaceRow(restored.location.appointmentId, restored.location.drawer?.kind === "finance");
+      if (!locked) focusWorkspaceRow(restored.location.appointmentId, restored.location.drawer);
       window.scrollTo({ top: restored.location.scrollTop, behavior: "instant" });
       snapshots.delete(key);
     });

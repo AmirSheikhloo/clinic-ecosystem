@@ -653,3 +653,41 @@ test("a return rechecks appointment access after the receptionist loses the deta
     await owner.close();
   }
 });
+
+test("a correction invoice returns to its original appointment with Back and an explicit link", async ({ page }, info) => {
+  await loginAs(page, credsFromEnv("OWNER"));
+  const { list: origin, appointment } = await seededAppointment("COR-01");
+  const source = await bff(page, "GET", `/api/v1/appointments/${appointment}`);
+  expect(source.status).toBe(200);
+  const patientName = `${source.body?.patient_first_name} ${source.body?.patient_last_name}`;
+  const row = page.getByTestId("appointment-row").and(page.locator(`[data-row-key="${appointment}"]`));
+  const drawer = page.getByTestId("appointment-dialog");
+  const correction = page.getByTestId("exceptional-correction-page");
+  await page.goto(origin);
+  await row.getByTestId("appointment-open").click();
+
+  async function openCorrectionInvoice() {
+    await drawer.getByRole("link", {name:"رسیدگی به ثبت انجام خدمت"}).click();
+    await expect(correction).toBeVisible();
+    const link = correction.getByRole("link", { name: "مشاهده صورتحساب مرتبط" });
+    const invoice = await link.getAttribute("href");
+    expect(invoice).toMatch(/\/finance\?invoice=[a-f0-9-]{36}/);
+    await link.click();
+    await expect(page).toHaveURL(url => url.pathname + url.search === invoice);
+    await expect(page.getByTestId("finance-invoice-accounting")).toBeVisible();
+  }
+
+  await openCorrectionInvoice();
+  const back = page.getByRole("link", { name: "بازگشت به نمای قبلی" });
+  await expect(back).toHaveAttribute("href", origin);
+  await page.goBack();
+  await expect(correction).toBeVisible();
+  await page.goBack();
+  await expect(drawer).toContainText(patientName);
+  await openCorrectionInvoice();
+  await back.click();
+  await expect(drawer).toContainText(patientName);
+  await page.screenshot({path: info.outputPath("exceptional-finance-workspace-return.png")});
+  await drawer.getByRole("button",{name:"بستن",exact:true}).click();
+  await expect(row.getByTestId("appointment-open")).toBeFocused();
+});

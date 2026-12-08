@@ -44,13 +44,13 @@ export function useReturnedDrawer({
       const drawer = saved.drawer;
       if (drawer.kind === "appointment") {
         if (drawer.patientId && drawer.patientId !== data.patient_profile_id) return;
-        focusWorkspaceRow(saved.appointmentId, false);
+        focusWorkspaceRow(saved.appointmentId, drawer);
         onAppointment(data.appointment_id, drawer.notes, drawer.scrollTop);
       } else if (data.patient_profile_id === drawer.patientId &&
         (!invoiceId || (!invoice.error && invoice.data?.id === invoiceId &&
           invoice.data.patient_id === drawer.patientId &&
           (!drawer.lineId || invoice.data.lines.some(line=>line.id===drawer.lineId))))) {
-        focusWorkspaceRow(saved.appointmentId, true);
+        focusWorkspaceRow(saved.appointmentId, drawer);
         onFinance({
           appointmentId: data.appointment_id,
           patientId: data.patient_profile_id,
