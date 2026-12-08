@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.10 — 2026-12-08
+**Revision:** H0.11 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -333,3 +333,19 @@ Work reports backend PG15.18 432 PASS/1 SKIP, frontend 173, main Chromium 155, c
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-08 | H0.10 | Recorded H09 implementation and workflow deltas, Git/CI verification, reported visual evidence and remaining acceptance boundaries. Documentation only. |
+
+
+## 17. Owner Windows review of H09 — additional pending feedback (2026-12-09)
+
+Owner explicitly approves removal of the standalone exceptional-correction entry point and requests conditional note-history visibility. Both are pending implementation; owner continues reviewing other items. Do not initiate a new batch until authorized.
+
+| ID | Owner-approved correction | Acceptance |
+|---|---|---|
+| UX-67 | Remove standalone «رسیدگی به ثبت انجام خدمت» link from the appointment drawer. | Keep a single ordinary entry point «اصلاح وضعیت»; retain authorized exceptional review through the correction modal when actual dependent facts require it. Preserve existing pending-case resumption, all valid correction targets and access to genuine-performed and false-performed review scenarios; do not remove the underlying route, authorization, evidence or compensation logic. Source at 7648dfd: AppointmentDetailsDialog.tsx standalone link condition mode=view, canCorrect, COMPLETED; modal also links exceptional review when linkedReview and COMPLETED. Test that removing the duplicate does not strand any previously valid review/resume workflow. |
+| UX-68 | Show «تاریخچه و گزارش یادداشت‌ها» only if at least one authorized note/history record exists for that appointment. | Hide for genuinely empty history; do not base visibility on current search/filter results, first five notes, or active-note-only count. Preserve access to authorized withdrawn/revised history even if no active notes remain. Distinguish loading/error from confirmed empty; do not disclose restricted note existence. Update visibility after note creation/withdrawal and retain all existing note semantics. |
+
+No application changes, no new implementation batch, no merge/deploy. Owner's dashboard visual acceptance remains pending.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.11 | Recorded UX-67 and UX-68 as owner-approved pending corrections during Windows review. |
