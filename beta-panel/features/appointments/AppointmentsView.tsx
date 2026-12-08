@@ -103,6 +103,7 @@ export function AppointmentsView() {
     return saved?.drawer.kind === "appointment" && saved.drawer.notes ? "notes" : "view";
   });
   const [drawerScrollTop, setDrawerScrollTop] = useState<number>();
+  const [correctionFocus, setCorrectionFocus] = useState(false);
   if (seenUrlKey !== urlKey) {
     setSeenUrlKey(urlKey);
     setMode(parseMode(requestedView));
@@ -185,7 +186,8 @@ export function AppointmentsView() {
     sourcePath: "/appointments",
     baseReady: calendarMode ? !calendar.loading && Boolean(calendar.data || calendar.error)
       : !listLoading && listTotal !== null,
-    onAppointment: (id, notes, scrollTop) => {
+    onAppointment: (id, notes, scrollTop, focusCorrection) => {
+      setCorrectionFocus(!!focusCorrection);
       setFinanceTarget(null);
       setDrawerMode(notes ? "notes" : "view");
       setDrawerScrollTop(scrollTop);
@@ -215,6 +217,7 @@ export function AppointmentsView() {
   const open = (item: { appointment_id: string }) => {
     setDrawerMode("view");
     setDrawerScrollTop(undefined);
+    setCorrectionFocus(false);
     setOpenId(item.appointment_id);
   };
   const onListTotal = useCallback((total: number | null) => setListTotal(total), []);
@@ -288,7 +291,12 @@ export function AppointmentsView() {
           resources={resourceOptions}
           canOpen={canOpen}
           onOpen={open}
-          onOpenNotes={item => { setDrawerMode("notes"); setDrawerScrollTop(undefined); setOpenId(item.appointment_id); }}
+          onOpenNotes={item => {
+            setDrawerMode("notes");
+            setDrawerScrollTop(undefined);
+            setCorrectionFocus(false);
+            setOpenId(item.appointment_id);
+          }}
           refreshKey={refresh}
           onTotalChange={onListTotal}
           onLoadingChange={onListLoading}
@@ -352,11 +360,17 @@ export function AppointmentsView() {
       )}
       {openId && (
         <AppointmentDetailsDialog
-          key={`${openId}:${drawerMode}`}
+          key={`${me?.account_id}:${me?.dashboard_scope_revision}:${openId}:${drawerMode}`}
           appointmentId={openId}
           initialMode={drawerMode}
           restoreScrollTop={drawerScrollTop}
-          onClose={() => { setOpenId(null); setDrawerMode("view"); setDrawerScrollTop(undefined); }}
+          restoreCorrectionFocus={correctionFocus}
+          onClose={() => {
+            setOpenId(null);
+            setDrawerMode("view");
+            setDrawerScrollTop(undefined);
+            setCorrectionFocus(false);
+          }}
           onChanged={() => setRefresh((v) => v + 1)}
           onOpenFinance={(target) => {
             setOpenId(null);

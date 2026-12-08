@@ -172,7 +172,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   await expect(policy.getByTestId("finance-drawer-share-preview")).toContainText("سهم تأمین‌شده توسط کلینیک 300,000 تومان");
   await page.screenshot({path:test.info().outputPath("clinic-funded-service-policy.png")});
   await freeDrawer.getByTestId("finance-drawer-submit").click();
-  await expect(freeDrawer.getByText("تخفیف ثبت شد")).toBeVisible();
+  await expect(freeDrawer.getByTestId("toast-item").getByText("تخفیف ثبت شد")).toBeVisible();
   await call("POST", freeInvoice + "/post", {expected_version: 2});
   const freeVersion = await call("GET", freeAppointment);
   const completed = await bff(page,"POST",freeAppointment+"/complete",{headers:{
@@ -349,6 +349,9 @@ test("purchases a package before booking, redeems a performed unit, and records 
   await page.goto(`/appointments/correction/${booked?.appointment_id}`);
   await page.getByRole("button",{name:"نتیجه بررسی انجام خدمت",exact:true}).click();
   await page.getByRole("option",{name:"انجام خدمت به اشتباه ثبت شده",exact:true}).click();
+  await page.getByRole("button", { name: "وضعیت عملیاتی پس از رسیدگی" }).click();
+  await page.getByRole("option", { name: "لغوشده", exact: true }).click();
+  await expect(page.getByTestId("exceptional-plan-facts")).toBeVisible();
   await page.getByLabel("دلیل مستند",{exact:true}).fill("جلسه متعلق به نوبت دیگری بوده است");
   await page.getByLabel("مرجع مدرک",{exact:true}).fill(`مدرک تطبیق بسته ${marker}`);
   await page.getByLabel("تأیید می‌کنم هزینه برای این انجامِ اشتباه ثبت شده",{exact:false}).check();

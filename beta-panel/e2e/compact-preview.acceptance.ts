@@ -187,6 +187,9 @@ test("the Persian archival fixture resumes a pending correction without moving c
   const correction = page.getByTestId("exceptional-correction-page");
   await correction.getByRole("button", { name: "نتیجه بررسی انجام خدمت" }).click();
   await page.getByRole("option", { name: "انجام خدمت به اشتباه ثبت شده" }).click();
+  await page.getByRole("button", { name: "وضعیت عملیاتی پس از رسیدگی" }).click();
+  await page.getByRole("option", { name: "لغوشده", exact: true }).click();
+  await expect(page.getByTestId("exceptional-plan-facts")).toBeVisible();
   await expect(correction.getByText("بازبینی سند سهم تاریخی")).toBeVisible();
   await expect(correction.getByText(/ماندهٔ ثبت‌شده 9,000 تومان/)).toBeVisible();
   await correction.getByLabel("دلیل مستند").fill("اصلاح ثبت اشتباه انجام پس از بازبینی آزمایشی");
@@ -243,7 +246,7 @@ test("the compact guide's free service records a clinic-funded obligation with n
   await page.getByRole("option", { name: "تخفیف حمایتی یا مناسبتی" }).click();
   await expect(policy.getByTestId("finance-drawer-share-preview")).toContainText("8,500 تومان");
   await drawer.getByTestId("finance-drawer-submit").click();
-  await expect(drawer.getByText("تخفیف ثبت شد")).toBeVisible();
+  await expect(drawer.getByTestId("toast-item").getByText("تخفیف ثبت شد")).toBeVisible();
   await drawer.getByTestId("finance-drawer-post").click();
   await expect.poll(async () => (await bff(page, "GET", `/api/v1/finance/invoices/${invoice}`)).body?.status)
     .toBe("POSTED");

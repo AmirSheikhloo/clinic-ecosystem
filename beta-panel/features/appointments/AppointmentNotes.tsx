@@ -85,6 +85,9 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
   const search = useNoteSearch(url,report,full ? 25 : 5);
   const query = useApiQuery<{items:Note[];can_add:boolean;has_more:boolean}>(activated ? search.path : null,
     "بارگذاری یادداشت‌های نوبت ناموفق بود");
+  const history = useApiQuery<{ items: Note[] }>(activated && !full ? `${url}?limit=1` : null,
+    "بررسی وجود تاریخچهٔ یادداشت‌ها ناموفق بود");
+  const hasHistory = !history.error && (history.data?.items.length ?? 0) > 0;
   const revisions = useApiQuery<{items: NoteRevision[]; has_more: boolean}>(
     versions && open ? `${url}/${versions.note}/revisions?offset=${versions.offset}` : null,
     "بارگذاری نسخه‌های یادداشت ناموفق بود",
@@ -149,15 +152,17 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
     setBusy(true);
     setError("");
     try {
+      const feedback = toast.capture();
       const result = await apiJson(target ? url+"/"+target+"/retract" : url, {
         method:"POST",body:payload,idempotencyKey:intent.keyFor({target,payload}),fallbackMessage:"ثبت تغییر یادداشت ناموفق بود",
       });
-      if (!result.ok) {setError(result.message);return;}
+      if (!result.ok) {feedback.failureAfterClose(result.status === 0 || result.status >= 500);setError(result.message);return;}
       intent.reset();
       if (target) {setReason("");setRetract(undefined);}
       else {cancelEditor();}
-      toast.success(target ? "یادداشت پس گرفته شد" : "یادداشت نوبت ثبت شد");
+      feedback.success(target ? "یادداشت پس گرفته شد" : "یادداشت نوبت ثبت شد");
       query.reload();
+      history.reload();
       onChanged();
     } finally {setBusy(false);}
   }
@@ -168,19 +173,22 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
     setBusy(true);
     setError("");
     try {
+      const feedback = toast.capture();
       const result = await apiJson(`${url}/${draft.id}/revisions`, {
         method: "POST", body: payload, idempotencyKey: intent.keyFor({ target: draft.id, payload }),
         fallbackMessage: "ثبت نسخهٔ جدید یادداشت ناموفق بود",
       });
       if (!result.ok) {
+        feedback.failureAfterClose(result.status === 0 || result.status >= 500);
         setError(result.status === 409 ? "یادداشت تغییر کرده است. نسخهٔ تازه را بررسی و دوباره ویرایش کنید." : result.message);
         if (result.status === 409) query.reload();
         return;
       }
       intent.reset();
       setEdit(undefined);
-      toast.success("نسخهٔ جدید یادداشت ثبت شد");
+      feedback.success("نسخهٔ جدید یادداشت ثبت شد");
       query.reload();
+      history.reload();
       if (versions?.note === draft.id) revisions.reload();
       onChanged();
     } finally {
@@ -304,7 +312,8 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
         </li>)}
       </ul> : null}
       {full ? <NotePages search={search} hasMore={query.data?.has_more} disabled={!ready || reportExport.busy || !!edit || !!retract || dirty} /> : null}
-      {!full && !dirty && !edit && !retract ? <Link href={`/appointments/notes/${appointmentId}`} className="ds-btn ds-btn-ghost ds-btn-sm"
+      {!full ? <Collapsible open={hasHistory && !dirty && !edit && !retract} label="دسترسی به تاریخچهٔ یادداشت‌ها">
+        {hasHistory ? <Link href={`/appointments/notes/${appointmentId}`} className="ds-btn ds-btn-ghost ds-btn-sm"
         data-testid="appointment-note-history-link"
         onClick={(event) => {
           if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -312,6 +321,7 @@ export function AppointmentNotes({ appointmentId, onChanged, onDraftChange, full
               { kind: "appointment", notes: true }, event.currentTarget);
           }
         }}>تاریخچه و گزارش یادداشت‌ها <Icon name="chevronLeft" size="sm" /></Link> : null}
+      </Collapsible> : null}
       {full && report && rows.length ? <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(false)}>CSV یادداشت‌ها</Button>
         <Button size="sm" variant="subtle" disabled={reportExport.busy} onClick={()=>void reportExport.run(true)}>چاپ یادداشت‌ها</Button>

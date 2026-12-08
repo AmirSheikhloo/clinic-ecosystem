@@ -151,18 +151,16 @@
     justify-content: center;
     text-align: center;
   }
-  .ds-correction-effects {
-    border-inline-start: 2px solid var(--ds-border-strong);
-    padding-inline-start: .75rem;
+  .ds-correction-disclosure {
+    border-radius: .75rem;
+    background: var(--ds-surface-muted);
+    padding: .625rem;
   }
-  .ds-correction-effect-list {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 1.4rem;
-    row-gap: .25rem;
-    list-style: disc;
-    padding-inline-start: 1rem;
-  }
+  .ds-correction-disclosure-trigger { justify-content: flex-start; gap: .625rem; inline-size: 100%; }
+  .ds-correction-disclosure-trigger > svg:last-child { margin-inline-start: auto; }
+  .ds-correction-effects, .ds-correction-effect-list { display: grid; gap: .75rem; }
+  .ds-correction-effects { padding: .75rem; }
+  .ds-correction-effect-list { list-style: disc; padding-inline-start: 1.1rem; }
 
   .ds-menu-item {
     display: flex;

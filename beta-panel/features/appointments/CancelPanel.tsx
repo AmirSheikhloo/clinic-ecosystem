@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useToast, type ToastEmitter } from "@/components/feedback/Toast";
 import { Alert } from "@/components/feedback/Alert";
 import { SelectField } from "@/components/forms/SelectField";
 import { TextAreaField } from "@/components/forms/TextAreaField";
@@ -11,7 +12,7 @@ import { CANCEL_REASONS, reasonRequiresExplanation } from "@/features/finance/fi
 import { failureMessage } from "./action-errors";
 import type { AppointmentDetails } from "./types";
 
-type Props = { appointment: AppointmentDetails; onDone: (message: string) => void; onStale: () => void; onBack: () => void };
+type Props = { appointment: AppointmentDetails; onDone: (message: string, feedback: ToastEmitter) => void; onStale: () => void; onBack: () => void };
 
 export function CancelPanel({ appointment, onDone, onStale, onBack }: Props) {
   const [reasonCode, setReasonCode] = useState("");
@@ -20,6 +21,8 @@ export function CancelPanel({ appointment, onDone, onStale, onBack }: Props) {
   const [failure, setFailure] = useState<ApiFail | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const idem = useIdempotencyKey();
+
+  const toast = useToast();
 
   async function submit() {
     if (busy) return;
@@ -39,6 +42,7 @@ export function CancelPanel({ appointment, onDone, onStale, onBack }: Props) {
       reason: reason.trim() ? `${label}: ${reason.trim()}` : label,
       reason_code: reasonCode,
     };
+    const feedback = toast.capture();
     const result = await apiJson(`/api/v1/appointments/${appointment.appointment_id}/cancel`, {
       method: "POST",
       version: appointment.aggregate_version,
@@ -48,11 +52,12 @@ export function CancelPanel({ appointment, onDone, onStale, onBack }: Props) {
     });
     setBusy(false);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       setFailure(result);
       return;
     }
     idem.reset();
-    onDone(result.replayed ? "درخواست لغو قبلاً ثبت شده بود" : "نوبت لغو شد");
+    onDone(result.replayed ? "درخواست لغو قبلاً ثبت شده بود" : "نوبت لغو شد", feedback);
   }
 
   return (

@@ -88,6 +88,7 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
   const [financeTarget, setFinanceTarget] = useState<FinanceDrawerTarget | null>(null);
   const [detailMode, setDetailMode] = useState<"view" | "reschedule" | "cancel" | "outcome" | "notes">("view");
   const [detailScrollTop, setDetailScrollTop] = useState<number>();
+  const [correctionFocus, setCorrectionFocus] = useState(false);
   const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return parseDashboardHash(window.location.hash).openId;
@@ -223,7 +224,8 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
   useReturnedDrawer({
     sourcePath: "/dashboard",
     baseReady: (!!day.data && !day.stale && !day.loading && !day.refreshing) || Boolean(day.error),
-    onAppointment: (id, notes, scrollTop) => {
+    onAppointment: (id, notes, scrollTop, focusCorrection) => {
+      setCorrectionFocus(!!focusCorrection);
       setFinanceTarget(null);
       setDetailMode(notes ? "notes" : "view");
       setDetailScrollTop(scrollTop);
@@ -433,7 +435,12 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
             setDetailAppointmentId(null);
             setFinanceTarget(target);
           }}
-          onOpenAppointment={(id, mode = "view") => { setDetailScrollTop(undefined); setDetailMode(mode); setDetailAppointmentId(id); }}
+          onOpenAppointment={(id, mode = "view") => {
+            setDetailScrollTop(undefined);
+            setCorrectionFocus(false);
+            setDetailMode(mode);
+            setDetailAppointmentId(id);
+          }}
           filtersOpen={filtersOpen}
           onToggleFilters={() => setFiltersOpen((v) => !v)}
           hasActiveFilters={hasActiveFilters}
@@ -460,10 +467,12 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
           key={`${detailAppointmentId}:${detailMode}`}
           initialMode={detailMode}
           restoreScrollTop={detailScrollTop}
+          restoreCorrectionFocus={correctionFocus}
           appointmentId={detailAppointmentId}
           onClose={() => {
             setDetailAppointmentId(null);
             setDetailScrollTop(undefined);
+            setCorrectionFocus(false);
             // Drop open= from hash so refresh does not reopen the same drawer.
             const raw = window.location.hash.replace(/^#/, "");
             if (raw.startsWith("dash-") && raw.includes("open=")) {

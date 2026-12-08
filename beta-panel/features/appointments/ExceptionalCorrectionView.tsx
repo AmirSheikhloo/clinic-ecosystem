@@ -14,6 +14,7 @@ import { formatToman } from "@/lib/format/money";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import { takeCorrectionReason } from "./correction-draft";
 import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
 
 type Target="COMPLETED"|"CANCELLED"|"NO_SHOW";
@@ -46,8 +47,8 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   const {can,status,me}=useSession();
   const search=useSearchParams();
   const hint=search.get("target");
-  const [assessment,setAssessment]=useState<Review["assessment"]>("ACTUAL");
-  const [target,setTarget]=useState<Target>(hint==="NO_SHOW"?"NO_SHOW":"CANCELLED");
+  const [assessment,setAssessment]=useState<Review["assessment"]|"">("");
+  const [target,setTarget]=useState<Target|"">("");
   const [reason,setReason]=useState("");
   const [evidence,setEvidence]=useState("");
   const [confirmRelease,setConfirmRelease]=useState(false);
@@ -62,8 +63,13 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   const idem=useIdempotencyKey();
   const allowed=status==="ready"&&can(P.appointmentsDetails)&&can(P.appointmentsCorrectStatus);
   const path=`/api/v1/appointments/${appointmentId}/exceptional-review`;
-  const targetStatus=assessment==="ACTUAL"?"COMPLETED":target;
-  const query=useApiQuery<Plan>(allowed&&result?.state!=="APPLIED"?path+buildQuery({assessment,target_status:targetStatus}):null,
+  const carriedVersion=search.get("version");
+  const preflight=useApiQuery<Plan>(allowed ? path : null,"بارگذاری سوابق رسیدگی ناموفق بود");
+  const validHint=Boolean((hint==="CANCELLED"||hint==="NO_SHOW") && carriedVersion &&
+    String(preflight.data?.appointment.aggregate_version)===carriedVersion && !preflight.error);
+  const chosenTarget=target || (validHint ? hint as Target : "");
+  const targetStatus=assessment==="ACTUAL"?"COMPLETED":chosenTarget;
+  const query=useApiQuery<Plan>(allowed&&assessment&&targetStatus&&result?.state!=="APPLIED"?path+buildQuery({assessment,target_status:targetStatus}):null,
     "بارگذاری طرح اصلاح ناموفق بود");
   const plan=query.data;
   const eligibleShares=plan?.facts.historical_share.filter(share=>share.evidence_eligible)??[];
@@ -71,7 +77,7 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
   const shareEvidenceReady=Boolean(shareArchive.trim()&&shareDocument?.size&&shareVerified);
   const returnHref=workspaceReturnHref(me?.account_id);
   async function submit(){
-    if(busy||!plan||query.loading||query.refreshing||query.error||!reason.trim()||!evidence.trim()
+    if(busy||!assessment||!targetStatus||!plan||query.loading||query.refreshing||query.error||!reason.trim()||!evidence.trim()
         ||(shareEvidenceStarted&&!shareEvidenceReady))return;
     setBusy(true);setError("");
     try{
@@ -86,7 +92,7 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
         stock_movement_evidence:stockEvidence.trim()||null,resume_review_id:resume?.id??null,historical_share_evidence:shareEvidence};
       const response=await apiJson<Result>(path,{method:"POST",body,idempotencyKey:idem.keyFor(body),fallbackMessage:"ثبت اصلاح ناموفق بود"});
       if(response.ok){
-        setResult(response.data);idem.reset();query.reload();
+        setResult(response.data);idem.reset();query.reload();preflight.reload();
       }else setError(response.message);
     }catch{setError("خواندن مدرک سهم ناموفق بود. فایل را دوباره انتخاب کنید.");}finally{setBusy(false);}
   }
@@ -97,14 +103,24 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
     {status==="loading"?<p role="status">در حال بررسی دسترسی…</p>:!allowed?<Alert>مجوز بررسی استثنایی نوبت لازم است.</Alert>:null}
     {allowed&&result?.state==="APPLIED"?<Alert tone="ok">نتیجه بررسی ثبت شد و سوابق اولیه حفظ شدند.</Alert>:null}
     {allowed&&result?.state!=="APPLIED"?<section className="ds-card space-y-4 p-4 sm:p-6" aria-label="طرح اصلاح">
+      {hint && !validHint && !preflight.loading ? <Alert tone="warn">وضعیت پیشنهادی تأیید نشد؛ وضعیت مقصد را از طرح جاری انتخاب کنید.</Alert> : null}
       <div className="grid gap-3 sm:grid-cols-2">
-        <SelectMenu label="نتیجه بررسی انجام خدمت" value={assessment} disabled={busy||!!resume}
+        <SelectMenu placeholder="انتخاب نتیجهٔ بررسی" label="نتیجه بررسی انجام خدمت" value={assessment} disabled={busy||!!resume}
           options={[{value:"ACTUAL",label:"خدمت واقعاً انجام شده"},{value:"ERRONEOUS",label:"انجام خدمت به اشتباه ثبت شده"}]}
-          onChange={value=>{setAssessment(value as Review["assessment"]);setResult(null);setError("");setConfirmRelease(false);}}/>
-        {assessment==="ERRONEOUS"?<SelectMenu label="وضعیت عملیاتی پس از رسیدگی" value={target} disabled={busy||!!resume}
+          onChange={value=>{
+            if (value==="ERRONEOUS" && validHint && chosenTarget && preflight.data && !reason) {
+              setReason(takeCorrectionReason(me, appointmentId, preflight.data.appointment.aggregate_version, chosenTarget));
+            }
+            setAssessment(value as Review["assessment"]);setResult(null);setError("");setConfirmRelease(false);
+          }}/>
+        {assessment==="ERRONEOUS"?<SelectMenu label="وضعیت عملیاتی پس از رسیدگی" placeholder="انتخاب وضعیت مقصد" value={chosenTarget} disabled={busy||!!resume}
           options={[{value:"CANCELLED",label:"لغوشده"},{value:"NO_SHOW",label:"انجام‌نشده"}]}
           onChange={value=>{setTarget(value as Target);setResult(null);setError("");setConfirmRelease(false);}}/>:null}
       </div>
+      {preflight.data?.history.filter(row=>row.state==="AWAITING_EFFECTS").map(row=><Button size="sm" variant="subtle"
+        disabled={busy || !!resume} key={row.id}
+        onClick={()=>{setAssessment(row.assessment);setTarget(row.requested_status);setResume(row);
+          setEvidence(row.evidence_reference);setResult(null);}}>ادامه رسیدگی {formatJalaliDateTime(row.recorded_at_utc)}</Button>)}
       {query.error?<Alert>{query.error.message}</Alert>:query.loading?<p role="status">در حال دریافت سوابق…</p>:null}
       {plan&&!query.error?<><div className="space-y-2" data-testid="exceptional-plan-facts">
         <p className="font-medium">انجام ثبت‌شده در {formatJalaliDateTime(plan.performance.occurred_at_utc)}</p>
@@ -124,8 +140,6 @@ export function ExceptionalCorrectionView({appointmentId}:{appointmentId:string}
       {plan.pending_effects.length?<Alert tone="warn">موارد نیازمند رسیدگی پیش از اعمال نتیجه
         <ul className="mt-2 list-disc ps-5">{plan.pending_effects.map(effect=><li key={effect}>{copy[effect]}</li>)}</ul></Alert>:null}
       {result?.state==="AWAITING_EFFECTS"?<Alert tone="info">پرونده رسیدگی ذخیره شد. پس از ثبت آثار لازم، طرح را دوباره بررسی کنید.</Alert>:null}
-      {plan.history.filter(row=>row.state==="AWAITING_EFFECTS"&&row.requested_status===targetStatus).map(row=><Button size="sm" variant="subtle" key={row.id}
-        onClick={()=>{setResume(row);setEvidence(row.evidence_reference);setResult(null);}}>ادامه رسیدگی {formatJalaliDateTime(row.recorded_at_utc)}</Button>)}
       <div className="grid gap-3 sm:grid-cols-2">
         <label><span className="ds-field-label">دلیل مستند</span><input className="ds-input" maxLength={500}
           value={reason} disabled={busy} onChange={event=>setReason(event.target.value)}/></label>

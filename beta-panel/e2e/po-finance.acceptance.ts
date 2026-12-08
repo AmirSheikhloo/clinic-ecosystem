@@ -298,6 +298,10 @@ test("blocked correction preserves linked facts and shows only authorized except
   await loginAs(page, credsFromEnv("OWNER"));
   await page.setViewportSize({ width: 1024, height: 580 });
   const entry = await seededAppointment("COR-01");
+  // Exercise the target-dependent path using an unavailable alternate target.
+  // The selected cancellation impact and every mutation still use the real BFF.
+  await page.route(`**/api/v1/appointments/${entry.appointment}/correction-impact?target_status=NO_SHOW`,
+    route => route.abort("failed"));
   await page.goto(`${entry.list}&open=${entry.appointment}`);
   const details = page.getByTestId("appointment-dialog");
   await details.getByTestId("appointment-correct-status").click();
@@ -308,7 +312,7 @@ test("blocked correction preserves linked facts and shows only authorized except
   await expect(panel.getByTestId("appointment-correct-submit")).toHaveCount(0);
   await expect(panel.getByTestId("appointment-correct-reason")).toHaveCount(0);
   const effects = panel.getByRole("button", { name: "آثار اصلاح وضعیت" });
-  await expect(effects).toHaveAttribute("aria-expanded", "false");
+  await expect(effects).toHaveAttribute("aria-expanded", "true");
   const controls = panel.getByTestId("correction-actions").locator("a, button");
   const geometry = await controls.evaluateAll(nodes => nodes.map(node => {
     const { x, y, width, height } = node.getBoundingClientRect();
@@ -316,6 +320,8 @@ test("blocked correction preserves linked facts and shows only authorized except
   }));
   expect(geometry).toHaveLength(3);
   expect(Math.max(...geometry.map(box => box.height)) - Math.min(...geometry.map(box => box.height))).toBeLessThan(.5);
+  await effects.click();
+  await expect(effects).toHaveAttribute("aria-expanded", "false");
   await page.screenshot({ path: info.outputPath("correction-blocked-collapsed.png") });
   await effects.click();
   await expect(panel.getByRole("region", { name: "آثار اصلاح وضعیت" })).toContainText("تخصیص وجه یا اعتبار");
@@ -781,8 +787,14 @@ test("a correction invoice returns to its original appointment with Back and an 
   await row.getByTestId("appointment-open").click();
 
   async function openCorrectionInvoice() {
-    await drawer.getByRole("link", {name:"رسیدگی به ثبت انجام خدمت"}).click();
+    const entry = drawer.getByTestId("appointment-correct-status");
+    await entry.click();
+    if (await page.getByTestId("appointment-correct-panel").isVisible()) {
+      await page.getByTestId("review-recorded-performance").click();
+    }
     await expect(correction).toBeVisible();
+    await correction.getByRole("button", {name:"نتیجه بررسی انجام خدمت"}).click();
+    await correction.getByRole("option", {name:"خدمت واقعاً انجام شده",exact:true}).click();
     const link = correction.getByRole("link", { name: "مشاهده صورتحساب مرتبط" });
     const invoice = await link.getAttribute("href");
     expect(invoice).toMatch(/\/finance\?invoice=[a-f0-9-]{36}/);

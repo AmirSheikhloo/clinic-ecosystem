@@ -11,7 +11,7 @@ import type { AppointmentDetails } from "./types";
 export function useReturnedDrawer({
   onAppointment, onFinance, baseReady, sourcePath,
 }: {
-  onAppointment: (id: string, notes: boolean, scrollTop: number) => void;
+  onAppointment: (id: string, notes: boolean, scrollTop: number, focusCorrection?: boolean) => void;
   onFinance: (target: FinanceDrawerTarget) => void;
   baseReady: boolean;
   sourcePath: "/appointments" | "/dashboard";
@@ -45,7 +45,7 @@ export function useReturnedDrawer({
       if (drawer.kind === "appointment") {
         if (drawer.patientId && drawer.patientId !== data.patient_profile_id) return;
         focusWorkspaceRow(saved.appointmentId, drawer);
-        onAppointment(data.appointment_id, drawer.notes, drawer.scrollTop);
+        onAppointment(data.appointment_id, drawer.notes, drawer.scrollTop, drawer.focusCorrection);
       } else if (data.patient_profile_id === drawer.patientId &&
         (!invoiceId || (!invoice.error && invoice.data?.id === invoiceId &&
           invoice.data.patient_id === drawer.patientId &&

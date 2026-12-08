@@ -16,6 +16,12 @@ import { AppointmentNotes } from "./AppointmentNotes";
 import type { AppointmentDetails } from "./types";
 
 export function AppointmentNotesWorkspace({ appointmentId }: { appointmentId: string }) {
+  const { me } = useSession();
+  return <ScopedAppointmentNotes key={`${me?.account_id}:${me?.dashboard_scope_revision}:${appointmentId}`}
+    appointmentId={appointmentId} />;
+}
+
+function ScopedAppointmentNotes({ appointmentId }: { appointmentId: string }) {
   const { can, status, me } = useSession();
   const returnHref = workspaceReturnHref(me?.account_id);
   const [dirty, setDirty] = useState(false);

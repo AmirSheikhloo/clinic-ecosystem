@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
-import { useToast } from "@/components/feedback/Toast";
+import { useToast, type ToastEmitter } from "@/components/feedback/Toast";
 import { useSession } from "@/components/session/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -26,6 +26,7 @@ import { failureMessage } from "./action-errors";
 import { AppointmentPackageCoverage } from "@/features/finance/TreatmentPackages";
 import type { FinanceDrawerTarget } from "@/features/finance/AppointmentFinanceDrawer";
 import { rememberWorkspace, restoreDrawerScroll } from "@/lib/workspace-return";
+import { rememberCorrectionReason } from "./correction-draft";
 import { CancelPanel } from "./CancelPanel";
 import { ClinicalEncounter } from "./ClinicalEncounter";
 import { AppointmentNotes } from "./AppointmentNotes";
@@ -36,6 +37,7 @@ type Props = {
   appointmentId: string;
   initialMode?: "view" | "reschedule" | "cancel" | "outcome" | "notes";
   restoreScrollTop?: number;
+  restoreCorrectionFocus?: boolean;
   onClose: () => void;
   onChanged: () => void;
   onOpenFinance?: (target: FinanceDrawerTarget) => void;
@@ -72,7 +74,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", restoreScrollTop, onClose, onChanged, onOpenFinance }: Props) {
+export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", restoreScrollTop, restoreCorrectionFocus, onClose, onChanged, onOpenFinance }: Props) {
   const { can, me } = useSession();
   const now = useNow();
   const toast = useToast();
@@ -89,9 +91,11 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
-  const [impactExpanded, setImpactExpanded] = useState(false);
+  const [impactExpanded, setImpactExpanded] = useState(true);
+  const correctionEntry = useRef<HTMLElement | null>(null);
   const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const reviewing = useRef(false);
   const idem = useIdempotencyKey();
   const query = useApiQuery<AppointmentDetails>(`/api/v1/appointments/${appointmentId}`, "بارگذاری جزئیات نوبت ناموفق بود");
   const detail = query.data;
@@ -115,10 +119,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const showImpact = Boolean(relatedFacts.length || currentImpact?.records_service ||
     currentImpact?.restores_capacity || currentImpact?.has_resource_conflicts);
 
-  function done(message: string) {
-    toast.success(message);
+  function done(message: string, feedback: ToastEmitter) {
+    feedback.success(message);
     onChanged();
-    onClose();
+    if (feedback.isOriginOpen()) onClose();
   }
 
   function backToView(reload: boolean) {
@@ -129,7 +133,9 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   }
 
   async function markOnlineReviewed() {
-    if (!detail || reviewBusy) return;
+    if (!detail || reviewing.current) return;
+    reviewing.current = true;
+    const feedback = toast.capture();
     setReviewBusy(true);
     setFailure(null);
     const result = await apiJson(`/api/v1/dashboard/online-bookings/${detail.appointment_id}/review`, {
@@ -137,12 +143,13 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
       body: {},
       fallbackMessage: "ثبت بررسی رزرو آنلاین ناموفق بود",
     });
+    reviewing.current = false;
     setReviewBusy(false);
     if (!result.ok) {
       setFailure(result);
       return;
     }
-    toast.success("بررسی رزرو آنلاین ثبت شد");
+    feedback.success("بررسی رزرو آنلاین ثبت شد");
     query.reload();
     onChanged();
   }
@@ -152,6 +159,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     setBusy(action);
     setFailure(null);
     const copy = LIFECYCLE_COPY[action];
+    const feedback = toast.capture();
     const result = await apiJson(`/api/v1/appointments/${detail.appointment_id}/${action}`, {
       method: "POST",
       version: detail.aggregate_version,
@@ -160,11 +168,12 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     });
     setBusy(null);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       setFailure(result);
       return;
     }
     idem.reset();
-    done(result.replayed ? copy.replayed : copy.done);
+    done(result.replayed ? copy.replayed : copy.done, feedback);
   }
 
   const hasLifecycle = !!(detail?.can_complete || detail?.can_mark_no_show);
@@ -182,10 +191,55 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     && (value !== "CONFIRMED" || (beforeStart && detail?.can_correct_to_confirmed)));
   const validCorrectionTarget = correctionOptions.some(option => option.value === correctTarget);
 
+  // Verify the recorded performance and its history before offering the exceptional workspace.
+  const reviewPath = `/appointments/correction/${appointmentId}`;
+  const exceptional = useApiQuery<{ appointment: { aggregate_version: number }; history: { state: string }[] }>(
+    canCorrect && detail?.status === "COMPLETED" ? `/api/v1/appointments/${appointmentId}/exceptional-review` : null,
+    "بررسی امکان رسیدگی استثنایی ناموفق بود", detail?.aggregate_version ?? 0,
+  );
+  const canReview = !!detail && !exceptional.loading && !exceptional.refreshing &&
+    !exceptional.error && exceptional.data?.appointment.aggregate_version === detail.aggregate_version;
+  const verifyTarget = (target: string) => canReview && correctionOptions.some(option => option.value === target)
+    ? `/api/v1/appointments/${appointmentId}/correction-impact${buildQuery({ target_status: target })}` : null;
+  const cancellation = useApiQuery<CorrectionImpact>(verifyTarget("CANCELLED"), undefined, detail?.aggregate_version ?? 0);
+  const absence = useApiQuery<CorrectionImpact>(verifyTarget("NO_SHOW"), undefined, detail?.aggregate_version ?? 0);
+  const linkedTarget = (state: typeof cancellation) => !state.loading && !state.refreshing && !state.error &&
+    state.data?.aggregate_version === detail?.aggregate_version && state.data?.blocker === "correction_linked_facts_require_review";
+  const allTargetsLinked = correctionOptions.length > 0 && correctionOptions.every(option => {
+    if (option.value === "CANCELLED") return linkedTarget(cancellation);
+    if (option.value === "NO_SHOW") return linkedTarget(absence);
+    return false;
+  });
+  const routingPending = exceptional.loading || exceptional.refreshing || (canReview && (cancellation.loading || absence.loading));
+  const directReview = canReview && (allTargetsLinked || exceptional.data?.history.some(item => item.state === "AWAITING_EFFECTS"));
+  const didRestoreCorrection = useRef(false);
+  useEffect(() => {
+    if (!restoreCorrectionFocus || !canCorrect || routingPending || didRestoreCorrection.current) return;
+    const frame = requestAnimationFrame(() => {
+      const trigger = document.querySelector<HTMLElement>('[data-testid="appointment-dialog"] [data-testid="appointment-correct-status"]');
+      if (!trigger) return;
+      trigger.focus({ preventScroll: true });
+      didRestoreCorrection.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restoreCorrectionFocus, canCorrect, routingPending]);
+  const reviewHref = (target?: string) => reviewPath + buildQuery({ target, version: detail?.aggregate_version });
+  function rememberCorrection(destination: string, target?: string) {
+    if (!detail || !canReview) return;
+    if (target && correctReason.trim()) {
+      rememberCorrectionReason(me, detail.appointment_id, detail.aggregate_version, target, correctReason);
+    }
+    const notesOpen = correctionEntry.current?.closest('[role="dialog"]')
+      ?.querySelector('[data-testid="appointment-notes-toggle"]')?.getAttribute("aria-expanded") === "true";
+    rememberWorkspace(me?.account_id, destination, detail.appointment_id,
+      { kind: "appointment", notes: notesOpen, patientId: detail.patient_profile_id, focusCorrection: true }, correctionEntry.current ?? undefined);
+  }
+
   async function runCorrection(acknowledge = false) {
     if (!detail || correctBusy || !correctReason.trim() || !validCorrectionTarget || !verifiedImpact || impact.data?.blocker) return;
     setCorrectBusy(true);
     setFailure(null);
+    const feedback = toast.capture();
     const body = { reason: correctReason.trim(), target_status: correctTarget, acknowledge_overlap: acknowledge, acknowledged_conflict_ids: acknowledge && correctionConflicts ? sortedConflictIds(correctionConflicts) : [] };
     const result = await apiJson(`/api/v1/appointments/${detail.appointment_id}/correct-status`, {
       method: "POST",
@@ -196,6 +250,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     });
     setCorrectBusy(false);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       const conflicts = extractOverlapConflicts(result.body);
       if (conflicts && conflicts.length > 0 && can(P.allowManualOverbooking)) {
         setCorrectionConflicts(conflicts);
@@ -207,7 +262,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
     }
     setCorrectionConflicts(null);
     idem.reset();
-    done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت نوبت اصلاح شد");
+    done(result.replayed ? "اصلاح وضعیت قبلاً ثبت شده بود" : "وضعیت نوبت اصلاح شد", feedback);
   }
 
   return (
@@ -294,17 +349,17 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       مدیریت مالی
                     </Button>
                   ) : null}
-                  {String(detail.booking_channel || "").startsWith("ONLINE") &&
-                  detail.online_reviewed !== true &&
+                  {(detail.booking_channel === "ONLINE_WEB" || detail.booking_channel === "ONLINE_BOT") &&
+                  detail.status === "CONFIRMED" && detail.online_reviewed !== true &&
                   can(P.appointmentsList) ? (
                     <Button
-                      variant="subtle"
+                      variant="subtle" icon="check"
                       loading={reviewBusy}
                       disabled={!!busy || reviewBusy}
                       data-testid="appointment-online-mark-reviewed"
                       onClick={() => void markOnlineReviewed()}
                     >
-                      بررسی شد
+                      تأیید بررسی
                     </Button>
                   ) : null}
                   {detail.can_complete ? (
@@ -327,17 +382,19 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       لغو نوبت
                     </Button>
                   ) : null}
-                  {canCorrect ? (
-                    <Button
-                      variant="primary"
-                      className="ds-appointment-correct-action"
-                      icon="refresh"
-                      disabled={!!busy}
-                      onClick={() => { setMode("correct"); setImpactExpanded(false); setCorrectReason(""); setCorrectTarget(""); setFailure(null); setCorrectionConflicts(null); }}
-                      data-testid="appointment-correct-status"
-                    >
-                      اصلاح وضعیت
-                    </Button>
+                  {directReview ? <Link className="ds-btn ds-btn-primary ds-appointment-correct-action"
+                    href={reviewHref()} data-testid="appointment-correct-status"
+                    onClick={event => {
+                      correctionEntry.current = event.currentTarget;
+                      rememberCorrection(event.currentTarget.href);
+                    }}><Icon name="refresh" size="sm" /> اصلاح وضعیت</Link> : canCorrect ? (
+                    <Button variant="primary" className="ds-appointment-correct-action" icon="refresh" disabled={!!busy || routingPending}
+                      onClick={event => {
+                        correctionEntry.current = event.currentTarget;
+                        setMode("correct"); setImpactExpanded(true); setCorrectReason(""); setCorrectTarget("");
+                        setFailure(null); setCorrectionConflicts(null);
+                      }}
+                      data-testid="appointment-correct-status">اصلاح وضعیت</Button>
                   ) : null}
                 </div>
                 {failure ? (
@@ -367,10 +424,6 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 <Button variant="cancel" onClick={() => setConfirmDiscard(false)}>ادامه ویرایش</Button>
                 <Button variant="danger" onClick={onClose}>بستن بدون ذخیره</Button>
               </>}>با بستن نوبت، متن واردشده برای یادداشت از دست می‌رود.</Dialog>
-            {mode==="view" && canCorrect && detail.status==="COMPLETED" ? <Link
-              className="ds-btn ds-btn-subtle" href={`/appointments/correction/${detail.appointment_id}`}
-              onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
-                {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>رسیدگی به ثبت انجام خدمت</Link> : null}
             {mode === "view" && can(P.financeInvoiceView) ? <AppointmentPackageCoverage appointmentId={detail.appointment_id} patientId={detail.patient_profile_id} /> : null}
             {detail.can_view_clinical_encounter && mode === "view" ? <ClinicalEncounter appointmentId={detail.appointment_id} appointmentStatus={detail.status} /> : null}
             {mode === "cancel" ? <CancelPanel appointment={detail} onDone={done} onStale={() => backToView(true)} onBack={() => backToView(false)} /> : null}
@@ -380,7 +433,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                 onClose={() => { if (!correctBusy) backToView(false); }}>
               <div className="ds-correction-layout">
                 <SelectMenu label="وضعیت جدید" placeholder="انتخاب وضعیت" value={correctTarget} disabled={correctBusy}
-                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setImpactExpanded(false); setCorrectionConflicts(null); setFailure(null); }}
+                  options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setCorrectReason(""); setImpactExpanded(true); setCorrectionConflicts(null); setFailure(null); }}
                   testId="appointment-correct-target" />
                 <div aria-live="polite" className="space-y-2">
                   {impact.loading || impact.refreshing ? <p className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
@@ -391,17 +444,15 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       : failureMessage({ status:409, error:blocker, message:"این اصلاح در وضعیت فعلی مجاز نیست." })}
                   </Alert> : null}
                   {currentImpact && !blocker ? <p className="ds-hint" data-testid="correction-ordinary-help">
-                    {currentImpact.records_service ? "با این اصلاح، انجام خدمت ثبت می‌شود و اقلام طبق دستور خدمت از انبار کسر می‌شوند."
-                      : currentImpact.restores_capacity ? "با ثبت اصلاح، ظرفیت این نوبت دوباره رزرو می‌شود."
-                        : "دلیل اصلاح برای ثبت در سوابق نوبت الزامی است."}
+                    دلیل اصلاح در سوابق نوبت ثبت می‌شود.
                   </p> : null}
                 </div>
-                {showImpact && currentImpact ? <div data-testid="appointment-correction-impact">
-                  <Button variant="ghost" size="sm" icon={impactExpanded ? "chevronUp" : "chevronDown"}
+                {showImpact && currentImpact ? <div className="ds-correction-disclosure" data-testid="appointment-correction-impact">
+                  <Button variant="ghost" size="sm" className="ds-correction-disclosure-trigger"
                     aria-expanded={impactExpanded} aria-controls="appointment-impact-details"
-                    onClick={() => setImpactExpanded(!impactExpanded)}>آثار اصلاح وضعیت</Button>
+                    onClick={() => setImpactExpanded(!impactExpanded)}><Icon name="info" size="sm" /> آثار اصلاح وضعیت <Icon name={impactExpanded ? "chevronUp" : "chevronDown"} size="sm" /></Button>
                   <Collapsible open={impactExpanded} id="appointment-impact-details" label="آثار اصلاح وضعیت">
-                    <div className="ds-correction-effects space-y-2 text-sm">
+                    <div className="ds-correction-effects text-sm">
                       {relatedFacts.length ? <ul className="ds-correction-effect-list">
                         {relatedFacts.map(fact => <li key={fact}>{CORRECTION_FACT_LABELS[fact]}</li>)}
                       </ul> : null}
@@ -413,22 +464,24 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                     </div>
                   </Collapsible>
                 </div> : null}
-                {!blocker ? <label className="grid gap-1 text-sm">
+                {currentImpact && !blocker ? <label className="grid gap-1 text-sm">
                   دلیل اصلاح وضعیت
                   <input className="ds-input" placeholder="دلیل اصلاح را وارد کنید" value={correctReason}
                     onChange={(e) => setCorrectReason(e.target.value)} maxLength={200} required disabled={correctBusy}
                     data-testid="appointment-correct-reason" />
                 </label> : null}
                 <div className="ds-correction-actions" data-testid="correction-actions">
-                  {!blocker ? <Button variant="warning" loading={correctBusy}
+                  {currentImpact && !blocker ? <Button variant="warning" loading={correctBusy}
                     disabled={!correctReason.trim() || !validCorrectionTarget || correctBusy || !verifiedImpact}
                     onClick={() => void runCorrection()} data-testid="appointment-correct-submit">
                     ثبت اصلاح وضعیت
                   </Button> : null}
-                  {linkedReview && detail.status==="COMPLETED" ? <Link className="ds-btn ds-btn-warning"
-                    data-testid="open-exceptional-review" href={`/appointments/correction/${detail.appointment_id}?target=${correctTarget}`}
-                    onClick={(event)=>rememberWorkspace(me?.account_id,event.currentTarget.href,detail.appointment_id,
-                      {kind:"appointment",notes:false,patientId:detail.patient_profile_id},event.currentTarget)}>رسیدگی استثنایی</Link> : null}
+                  {linkedReview && canReview && ["CANCELLED", "NO_SHOW"].includes(correctTarget) ? <Link className="ds-btn ds-btn-warning"
+                    data-testid="open-exceptional-review" href={reviewHref(correctTarget)}
+                    onClick={event => rememberCorrection(event.currentTarget.href, correctTarget)}>رسیدگی استثنایی</Link> : null}
+                  {!correctTarget && canReview ? <Link className="ds-btn ds-btn-subtle"
+                    data-testid="review-recorded-performance" href={reviewHref()}
+                    onClick={event => rememberCorrection(event.currentTarget.href)}>بررسی ثبت انجام خدمت</Link> : null}
                   {linkedReview && onOpenFinance && can(P.financeInvoiceView) && currentImpact &&
                     (currentImpact.facts.invoice || currentImpact.facts.payment || currentImpact.facts.refund || currentImpact.facts.adjustment)
                     ? <Button variant="subtle" icon="wallet" data-testid="correction-review-finance"

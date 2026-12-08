@@ -40,9 +40,12 @@ test("a documented mistaken completion releases the charge and preserves actual 
   const status=await call("GET",appointment);
   await call("POST",appointment+"/complete",undefined,200,Number(status?.aggregate_version));
   await page.goto(`/appointments/correction/${booking?.appointment_id}`);
-  await expect(page.getByTestId("exceptional-plan-facts")).toBeVisible();
+  await expect(page.getByTestId("exceptional-plan-facts")).toHaveCount(0);
   await page.getByRole("button",{name:"نتیجه بررسی انجام خدمت",exact:true}).click();
   await page.getByRole("option",{name:"انجام خدمت به اشتباه ثبت شده",exact:true}).click();
+  await page.getByRole("button", { name: "وضعیت عملیاتی پس از رسیدگی" }).click();
+  await page.getByRole("option", { name: "لغوشده", exact: true }).click();
+  await expect(page.getByTestId("exceptional-plan-facts")).toBeVisible();
   await page.getByLabel("دلیل مستند",{exact:true}).fill("ثبت انجام به اشتباه به این نوبت نسبت داده شد");
   await page.getByLabel("مرجع مدرک",{exact:true}).fill(`گزارش مصنوعی ${tag}`);
   await expect(page.getByText("موارد نیازمند رسیدگی پیش از اعمال نتیجه")).toBeVisible();

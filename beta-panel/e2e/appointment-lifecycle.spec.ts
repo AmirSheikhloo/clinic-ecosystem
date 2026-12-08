@@ -83,12 +83,17 @@ test("manager: list workspace completes without attendance; dashboard upcoming s
   await cancelledOption.click();
   const panel = page.getByTestId("appointment-correct-panel");
   const effects = panel.getByRole("button", { name: "آثار اصلاح وضعیت" });
+  await expect(effects).toHaveAttribute("aria-expanded", "true");
+  await effects.click();
   await expect(effects).toHaveAttribute("aria-expanded", "false");
   await effects.click();
   await expect(page.getByTestId("appointment-correction-impact")).toContainText("سابقهٔ انجام خدمت");
   await expect(page.getByTestId("appointment-correction-impact")).toContainText("سوابق ثبت‌شده حفظ می‌شوند");
   const ready = panel.getByTestId("appointment-correct-submit");
   const cancel = panel.getByRole("button", { name: "انصراف", exact: true });
+  await panel.evaluate(async node => {
+    await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+  });
   const [submitBox, cancelBox] = await Promise.all([ready.boundingBox(), cancel.boundingBox()]);
   expect(submitBox?.height).toEqual(cancelBox?.height);
   expect(submitBox?.y).toEqual(cancelBox?.y);

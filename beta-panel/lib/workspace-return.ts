@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 type WorkspaceKey = "dashboard" | "appointment-list" | "appointment-calendar";
 type DrawerContext =
-  | { kind: "appointment"; notes: boolean; patientId?: string }
+  | { kind: "appointment"; notes: boolean; patientId?: string; focusCorrection?: boolean }
   | { kind: "finance"; patientId: string; invoiceId?: string; lineId?: string };
 type SavedDrawer = DrawerContext & { scrollTop: number };
 type Location = {
