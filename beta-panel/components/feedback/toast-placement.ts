@@ -13,13 +13,17 @@ function intersects(a: Box, b: Box, clearance: number) {
     a.top < b.bottom + clearance && a.bottom > b.top - clearance;
 }
 
-export function toastPlacement(width: number, height: number, expanded: boolean, host: HTMLElement, surface?: DialogSurface): Placement | null {
+export function toastPlacement(width: number, heightForWidth: (width: number) => number, expanded: boolean, host: HTMLElement, surface?: DialogSurface): Placement | null {
   const visual = window.visualViewport;
+  const hostStyle = getComputedStyle(host);
+  const safeInset = (edge: string) => Number.parseFloat(hostStyle.getPropertyValue(`--toast-safe-${edge}`)) || 0;
+  const visualLeft = visual?.offsetLeft ?? 0;
+  const visualTop = visual?.offsetTop ?? 0;
   const viewport: Box = {
-    left: visual?.offsetLeft ?? 0,
-    top: visual?.offsetTop ?? 0,
-    right: Math.min(document.documentElement.clientWidth, (visual?.offsetLeft ?? 0) + (visual?.width ?? innerWidth)),
-    bottom: Math.min(document.documentElement.clientHeight, (visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight)),
+    left: Math.max(visualLeft, safeInset("left")),
+    top: Math.max(visualTop, safeInset("top")),
+    right: Math.min(document.documentElement.clientWidth - safeInset("right"), visualLeft + (visual?.width ?? innerWidth)),
+    bottom: Math.min(document.documentElement.clientHeight - safeInset("bottom"), visualTop + (visual?.height ?? innerHeight)),
   };
   const shell = document.querySelector<HTMLElement>(".ds-main");
   const header = document.querySelector<HTMLElement>(".ds-topbar, [data-toast-page-header]")?.getBoundingClientRect();
@@ -74,14 +78,16 @@ export function toastPlacement(width: number, height: number, expanded: boolean,
   for (const strict of [true, false]) {
     for (const { box, edge, bottom } of attempts) {
       const available = box.bottom - box.top - 2 * inset;
-      const maxHeight = expanded ? Math.min(320, available) : height;
-      const usableHeight = Math.min(height, maxHeight);
       const maximum = Math.min(width, MAX_WIDTH, box.right - box.left - 2 * inset);
       const minimum = Math.min(MIN_WIDTH, viewport.right - viewport.left - 2 * inset);
-      if (maximum < minimum || available < usableHeight || usableHeight < 36) continue;
+      if (maximum < minimum || available < 36) continue;
       const left = box.left + inset;
-      const top = bottom ? box.bottom - inset - usableHeight : box.top + inset;
       for (const usableWidth of new Set([maximum, minimum])) {
+        const height = heightForWidth(usableWidth);
+        const maxHeight = expanded ? Math.min(320, available) : height;
+        const usableHeight = Math.min(height, maxHeight);
+        if (available < usableHeight || usableHeight < 36) continue;
+        const top = bottom ? box.bottom - inset - usableHeight : box.top + inset;
         const target = { left, top, right: left + usableWidth, bottom: top + usableHeight };
         if (controls.some(control => intersects(target, control.bounds, strict ? inset : control.minimum))) continue;
         // The host stays inside the modal's focus trap, relative to the panel padding box.

@@ -40,7 +40,13 @@ test("the patient-reported source updates the management count without a financi
   await page.getByRole("option", { name: "جستجو یا وب‌سایت" }).click();
   await source.getByRole("button", { name: "ذخیرهٔ منبع مراجعه" }).click();
   const stale = page.getByTestId("toast-item").filter({ hasText: "منبع مراجعه تغییر کرده است" });
-  await expect(stale.getByRole("alert")).toBeVisible();
+  const announcement = page.locator(".ds-toast-host").getByRole("alert");
+  await expect(stale).toBeVisible();
+  await expect(stale).toHaveAttribute("data-toast-tone", "danger");
+  await expect(announcement).toHaveAttribute("role", "alert");
+  await expect(announcement).toHaveAttribute("aria-live", "assertive");
+  await expect(announcement).toHaveText("منبع مراجعه تغییر کرده است. آخرین نسخه بارگذاری می‌شود.");
+  const staleId = await stale.getAttribute("data-toast-id");
   await expect(stale.getByTestId("toast-progress")).toHaveCount(0);
   await expect(source.getByTestId("referral-source-select")).toContainText("شبکه‌های اجتماعی");
   const beforeNotices = await source.boundingBox();
@@ -49,7 +55,8 @@ test("the patient-reported source updates the management count without a financi
   await source.getByRole("button", { name: "ذخیرهٔ منبع مراجعه" }).click();
   const success = page.getByTestId("toast-item").filter({ hasText: "منبع مراجعه ذخیره شد" });
   await expect(success).toBeVisible();
-  await expect(stale.getByRole("alert")).toBeVisible();
+  await expect(stale).toBeVisible();
+  await expect(stale).toHaveAttribute("data-toast-id", staleId!);
   const duringNotices = await source.boundingBox();
   expect(duringNotices?.y).toBe(beforeNotices?.y);
   await page.screenshot({ path: info.outputPath("persistent-and-success-toasts.png"), animations: "disabled" });

@@ -181,7 +181,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => {
       warnedFor.current = deadline;
       if (idleExpiry && idleExpiry !== absoluteExpiry) {
-        toast.notify("warning", "نشست در آستانه پایان به دلیل عدم فعالیت است.", {
+        toast.notify("warning", "عدم فعالیت. نشست رو به پایان است.", {
           dedupeKey: "session-idle-warning", pageOrigin: true, action: { label: "ادامه کار", run: () => void markActivity(true) },
         });
       } else {

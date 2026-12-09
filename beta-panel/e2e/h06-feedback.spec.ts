@@ -211,6 +211,28 @@ for (const [width, height] of [[390, 420], [768, 580], [1024, 850], [1280, 580],
   });
 }
 
+test.describe("zoomed touch feedback", () => {
+  // A 768×580 physical viewport at 125% browser zoom has about 614×464 CSS pixels.
+  test.use({ viewport: { width: 614, height: 464 }, deviceScaleFactor: 1.25, hasTouch: true, reducedMotion: "reduce" });
+
+  test("UX73-Z01: a 125% zoom-equivalent layout keeps a long Persian Undo usable by touch", async ({ page }, info) => {
+    await openFixture(page);
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1.25);
+    await page.getByRole("button", { name: "آزمایش بازگردانی صفحه" }).tap();
+    const message = "فیلتر آزمایشی پاک شد";
+    const card = notice(page, message);
+    const frame = await placement(page, message);
+    const viewport = await page.evaluate(() => ({ width: visualViewport!.width, height: visualViewport!.height }));
+    expect(frame.bounds.right).toBeLessThanOrEqual(viewport.width - 15);
+    expect(frame.bounds.bottom).toBeLessThanOrEqual(viewport.height - 15);
+    expect(frame.closest).toBeGreaterThanOrEqual(8);
+    await page.screenshot({ path: info.outputPath("toast-zoom-125-touch.png") });
+    await card.getByRole("button", { name: "بازگردانی آزمایشی" }).tap();
+    await expect(page.getByTestId("feedback-background").locator("output")).toHaveText("بازگردانی شد");
+    await expect(card).toHaveCount(0);
+  });
+});
+
 test("UX73-X01: same notification survives nested modal, drawer and page transfer once", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 850 });
   const modal = await openFeedback(page);

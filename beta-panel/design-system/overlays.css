@@ -214,6 +214,10 @@
 
   /* ---- Toasts ---- */
   .ds-toast-host {
+    --toast-safe-left: env(safe-area-inset-left, 0px);
+    --toast-safe-top: env(safe-area-inset-top, 0px);
+    --toast-safe-right: env(safe-area-inset-right, 0px);
+    --toast-safe-bottom: env(safe-area-inset-bottom, 0px);
     position: fixed;
     width: min(26rem, calc(100vw - 32px));
     z-index: var(--ds-z-toast);

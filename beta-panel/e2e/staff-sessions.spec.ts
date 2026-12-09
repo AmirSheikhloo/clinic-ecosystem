@@ -50,7 +50,11 @@ test("warns before idle time and records intentional continuation", async ({ pag
   }, { times: 1 });
   await page.reload();
   const notice = page.getByTestId("toast-item").filter({ hasText: "عدم فعالیت" });
+  // Verify the action after the schedule replaces its loading state with real row controls.
+  await expect(page.getByTestId("dashboard-day-toolbar")).toBeVisible();
+  await expect(page.getByRole("table").getByRole("row").nth(1)).toBeVisible();
   await expect(notice).toBeVisible();
+  await expect(notice.getByTestId("toast-progress")).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("staff-idle-warning.png") });
   await notice.getByRole("button", { name: "ادامه کار" }).click();
   await expect.poll(async () => {

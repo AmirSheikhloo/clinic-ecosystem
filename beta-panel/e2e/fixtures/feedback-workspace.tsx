@@ -44,7 +44,7 @@ function FeedbackWorkspace() {
       <button onClick={() => complete?.()}>آزاد کردن پاسخ</button>
       <button onClick={() => {toast.setScope("other");complete?.();}}>تغییر محدوده و آزاد کردن پاسخ</button>
       <button onClick={() => toast.setRoute("/another")}>تغییر مسیر</button>
-      <button onClick={() => toast.notify("info", "فیلتر آزمایشی پاک شد", {
+      <button onClick={() => toast.notify("info", "فیلتر آزمایشی پاک شد. برای مشاهدهٔ نتایج قبلی، همین ترکیب فیلترها را بازگردانید.", {
         timedUndo: true, pageOrigin: true, action: { label: "بازگردانی آزمایشی", run: () => setActed("بازگردانی شد") },
       })}>آزمایش بازگردانی صفحه</button>
       <div style={{ height: "24vh" }} />

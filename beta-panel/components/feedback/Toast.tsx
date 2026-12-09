@@ -220,8 +220,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       unseen.forEach(card => seen.current.add(Number(card.dataset.toastId)));
       const message = (urgent: boolean) => unseen.filter(card => (card.dataset.toastTone === "danger") === urgent)
         .map(card => card.querySelector("[data-toast-message]")?.textContent ?? "").join(" · ");
-      if (politeLive.current) politeLive.current.textContent = message(false);
-      if (urgentLive.current) urgentLive.current.textContent = message(true);
+      const polite = message(false);
+      const urgent = message(true);
+      if (polite && politeLive.current) politeLive.current.textContent = polite;
+      if (urgent && urgentLive.current) urgentLive.current.textContent = urgent;
     };
     function measure() {
       if (disposed || !host || !node) return;
@@ -231,13 +233,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         frame = requestAnimationFrame(measure);
         return;
       }
-      const place = (width: number) => toastPlacement(width, node.scrollHeight, expanded, host, surface);
-      const width = Math.min(416, document.documentElement.clientWidth - 32);
-      let shape = place(width);
-      if (shape && Math.abs(host.offsetWidth - shape.width) > 1) {
-        host.style.width = `${shape.width}px`;
-        shape = place(shape.width);
-      }
+      const heights = new Map<number, number>();
+      const heightForWidth = (width: number) => {
+        const cached = heights.get(width);
+        if (cached !== undefined) return cached;
+        host.style.width = `${width}px`;
+        const height = node.scrollHeight;
+        heights.set(width, height);
+        return height;
+      };
+      const width = document.documentElement.clientWidth - 32;
+      const shape = toastPlacement(width, heightForWidth, expanded, host, surface);
       host.toggleAttribute("data-toast-placed", Boolean(shape));
       if (!shape) {
         painted.current.clear();
