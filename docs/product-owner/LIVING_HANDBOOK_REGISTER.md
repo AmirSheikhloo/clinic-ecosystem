@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.16 — 2026-12-09
+**Revision:** H0.17 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -463,3 +463,16 @@ Implementation commit `b018918d2076d5d0d4cf688f9eac2ea14c432428` directly pushed
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-09 | H0.16 | Recorded owner approval, direct fixed page anchor and optional online acknowledgement implementation, remaining executable verification and financial/seed integration scope. |
+
+
+## 22. Interrupted H0.16 Work execution — remote recovery checkpoint H0.17 (2026-12-09)
+
+Work usage exhausted before the final handoff. ChatGPT independently verified open/unmerged PR #10 on `2d27688e5fd5801847376815e1b5faa03a5ab6a9`, three commits and 26 changed files relative to `b018918d2076d5d0d4cf688f9eac2ea14c432428`. Both exact-head CI runs concluded SUCCESS: M0 48296794617 and M1 48296794599. Job logs establish 432 Python pass/1 skip, 176 frontend pass/0 fail, 166 main Chromium pass, 5 isolated staff Chromium pass; typecheck, lint, production build and CI evidence steps succeeded. No merge or deploy observed. PR body still describes older handoff; do not confuse it with this head.
+
+Read-back source findings: `appointment_finance_presentation.py` and `finance_ops.py` now distinguish authorized NO_INVOICE and FINANCE_REVIEW from UNKNOWN, with shared projection/filter changes. Persian labels «هنوز صورتحساب ندارد» and «نیازمند رسیدگی مالی» exist in mapping and dashboard filter. Existing agreement/draft paths are preserved. `persist_ops.py` limits synthetic agreements to two named cases (preserved price and clinic funding), preserves four named online finance examples and reports fixture model h016-checkout-cohorts. Updated acceptance guide includes future draft, missing historic evidence and preserved price cases. Deterministic Toast resolver no longer scans scrolling controls; page fixed top-left; overlay geometry chooses adjacent or bounded body lane, reserves scroll room and considers focused elements. NotificationBell now uses native hash navigation for same-dashboard links; DashboardView synchronizes drawer open ID. Optional online review remains, with explicit date semantics in filter.
+
+Work reported before interruption: 17 targeted Toast tests passing, successful workday and independent backup/restore row counts and SHA-256 across 119 tables. These are user-forwarded Work reports, not independently retrieved final-head local artifacts. Full compact Persian acceptance result, exact final distribution, measured screenshots and final handoff/delta not yet independently available. No claim of final H0.16 acceptance, all-screen-reader coverage or production readiness. Existing 68/71 strict baseline unchanged. Windows synthetic preview of exact CI-green SHA is reasonable; user acceptance and any missing final local evidence remain open. No restart of Work needed merely to retrieve pushed code; no new package authorized. Handbook final badge/action coverage remains required.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.17 | Recorded interrupted Work recovery, exact remote SHA/CI evidence and remaining final acceptance/documentation gaps. |
