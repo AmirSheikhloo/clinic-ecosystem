@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.13 — 2026-12-09
+**Revision:** H0.14 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -389,3 +389,28 @@ Work reports 432 backend PASS / 1 existing SKIP, 176 frontend, 164 Chromium regr
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-09 | H0.13 | Registered UX-67–76 implementation and evidence; explicitly retained UX-73 partial status and adaptive placement variance for owner review. |
+
+
+## 19. Owner Windows review and direct ChatGPT UI hotfix — H0.14 (2026-12-09)
+
+Owner reported active-note cursor mismatch, reception badge and review action not centered, duplicate invoice-required icons, Undo/Toast vanishing during scroll, review action color too similar to waiting state. Owner expressly requested direct small UI fixes without Work where feasible and requested an exhaustive dashboard badge inventory and online review explanation.
+
+ChatGPT directly inspected actual source at d9911b1 and pushed two scoped frontend/test commits to the existing PR #10: `4cf8fab2826021067fd25dce0826c6485022776e` and `5a1b2810e010ccda5ce01c44a6aa05ca759ccaf5`. Actual PR HEAD verified, open/unmerged. Six files changed in total; no backend, schema, ledger, permission or appointment state rules changed. Do not describe new HEAD as fully verified before actual CI and Windows evidence.
+
+- UX-77 active note marker: shared note button cursor help, existing click/keyboard opens the authorized appointment notes; preserve red dot.
+- UX-78 dashboard reception status: centered three-column grid with status in center and optional note on left in RTL; narrow container puts note on separate centered row; review action centered independently. Review button uses existing neutral ghost variant rather than waiting-like teal fill. Existing server-driven reviewed badge and authorization unchanged.
+- UX-79 agreement status: suppress redundant static icon; exactly one tooltip icon for agreement. Combine any actual financial warning into that same tooltip, preserving warning semantics and action/menu chevron. Other status warnings unchanged.
+- UX-80 Toast scroll: actual root in placement resolver which returns null if candidate anchors collide, hiding host and pausing visible timer. Replaced table-relative fallback with search of remaining safe vertical viewport gaps. Preferred top/bottom anchors, control collision checks, host ownership, queue and timer policies preserved. This improves candidate coverage, but does not promise a continuously visible or fixed top position in all geometries; no-safe-space suspension still exists. Actual Windows reproduction and verification are pending. New real dashboard scroll test asserts same ID, viewport bounds and usable Undo at sampled positions. No claim that all possible scroll frames or device combinations are fixed. Further design decision may be needed on dedicated safe notification lane if no-safe-space suspension persists.
+
+Added/extended Playwright assertions for note cursor and click, badge/review centering within 1px, single agreement tooltip and chevron, neutral review styling, real-dashboard scroll. Tests committed, not independently run here. Final commit-associated CI at observation: [{"id":48282080805,"status":"in_progress","conclusion":null,"name":"M1 Appointment Vertical Slice"},{"id":48282080785,"status":"in_progress","conclusion":null,"name":"M0 PostgreSQL integration"}]. The previous d9911b1 CI is not evidence for this new SHA.
+
+### Online acknowledgment and badges (source-confirmed current behavior)
+
+- Dashboard daily filter uses scheduled_start Tehran day and includes all authorized statuses/channels. Online card total counts CONFIRMED online web/bot bookings created on that Tehran day; its unread counter counts CONFIRMED unreviewed across dates. Clicking online defaults to unreviewed across dates; all/reviewed views are creation-date limited and CONFIRMED only. Review stores reviewer/time via scoped idempotent endpoint, not appointment state/payment/attendance. Review action shown in online filter for authorized confirmed online row; after success row leaves unreviewed filter. Reviewed chip in online view; today table remains scheduled-date based. If start reached but scheduled end not reached, waiting; on end reached CONFIRMED/CHECKED_IN becomes needs-status in UI (not automatic cancellation or completion, independent of review). No auto-approval or auto-outcome asserted. Terminal appointments leave the confirmed-only online view and remain in relevant scheduled-day/history views. Actual online intake outside internal panel not activated by this UI.
+- Ops mapping: waiting, completed, needs_status, cancelled, not_performed (NO_SHOW); no separate attendance state; CHECKED_IN projected as CONFIRMED in dashboard. Review action and reviewed indicator are independent.
+- Financial projection: PAID, UNPAID, PARTIAL, ZERO_PAYABLE, NO_PAYMENT (cancelled without recorded finance where eligible), PACKAGE_COVERED, INVOICE_REQUIRED (eligible «نیازمند صدور» else «مبلغ توافق‌شده»), DRAFT, FULL_REFUND, PARTIAL_REFUND, REFUND_PENDING, UNKNOWN/NONE/null fallback. Refund states reflect actual cash/refund obligations separately from settlement/debt; paid may include allocated credit. Draft is not posted debt. Warnings and method/balance are independent details, not additional core states. Invoice lifecycle DRAFT/POSTED/VOID or VOIDED/CANCELLED distinct from financial status.
+- Historical acceptance score unchanged. UX-73 remains partial; owner acceptance not yet complete. No merge/deploy or reception redesign.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.14 | Recorded direct UI hotfix and tests, online lifecycle and status inventory, and unresolved toast scroll verification. |
