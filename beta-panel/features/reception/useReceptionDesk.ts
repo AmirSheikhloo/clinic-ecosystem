@@ -8,6 +8,7 @@ import { useDeskFeedback } from "./useDeskFeedback";
 import { useDeskPatients } from "./useDeskPatients";
 import { useDeskSubmit } from "./useDeskSubmit";
 import type { Patient } from "./types";
+import { unsubmittedDeskDraft } from "./checkout-line-binding";
 
 /** Composes the focused desk hooks into the single model consumed by DeskView. */
 export function useReceptionDesk() {
@@ -66,6 +67,7 @@ export function useReceptionDesk() {
   /** After successful checkout: drop lines AND lastBooking so the next charge cannot re-bind. */
   function afterCheckoutCleared() {
     drafts.clearDraftLines();
+    booking.setLocalStart("");
     booking.invalidate();
     feedback.setMessage(null);
     feedback.setError(null);
@@ -96,8 +98,10 @@ export function useReceptionDesk() {
     selectionOk: submit.selectionCheck.ok,
   };
 
+  const pendingDraft = unsubmittedDeskDraft(drafts.liveDraftLine(lineArgs), drafts.draftLines);
+
   function addDraftLine() {
-    if (!drafts.addDraftLine(lineArgs)) {
+    if (!pendingDraft || !drafts.addDraftLine(lineArgs)) {
       feedback.setError("برای افزودن خدمت، بیمار/خدمت/منابع/زمان را کامل کنید");
       return;
     }
@@ -173,10 +177,11 @@ export function useReceptionDesk() {
     clearPatient,
     lastBooking: booking.lastBooking,
     draftLines: drafts.draftLines,
-    liveDraftLine: drafts.liveDraftLine(lineArgs),
+    liveDraftLine: pendingDraft,
     addDraftLine,
     canAddDraftLine:
       !submit.waitlistEntryId &&
+      !!pendingDraft &&
       !!patients.selectedPatient &&
       catalog.requirementsReady &&
       submit.selectionCheck.ok &&

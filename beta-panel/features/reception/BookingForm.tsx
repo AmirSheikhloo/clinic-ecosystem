@@ -133,7 +133,7 @@ export function BookingForm(props: Props) {
     [allResources, eligibleResources],
   );
 
-  // Preferred practitioner is a resource preselect — service list stays full (eligibility is per-service).
+  // The full service catalog is retained until a scoped staff/service eligibility API is available.
   const visibleServices = useMemo(
     () => services.filter((s) => s.is_active !== false),
     [services],
@@ -152,6 +152,23 @@ export function BookingForm(props: Props) {
     label: r.resource_name,
     description: resourceTypeLabel(r.resource_type),
   }));
+
+  // Apply the preferred practitioner once the selected service's requirements arrive.
+  const appliedPreference = useRef("");
+  useEffect(() => {
+    if (!serviceId || !requirementsReady || !preferredPractitionerId || pendingConflicts) {
+      appliedPreference.current = "";
+      return;
+    }
+    const signature = serviceId + ":" + preferredPractitionerId;
+    if (appliedPreference.current === signature) return;
+    appliedPreference.current = signature;
+    if (!eligibleResources.some(r => r.id === preferredPractitionerId && r.resource_type === "PRACTITIONER")) {
+      onPreferredPractitionerChange?.("");
+      return;
+    }
+    if (!selectedResourceIds.includes(preferredPractitionerId)) onToggleResource(preferredPractitionerId);
+  }, [serviceId, requirementsReady, preferredPractitionerId, pendingConflicts, eligibleResources, selectedResourceIds, onToggleResource, onPreferredPractitionerChange]);
 
   useEffect(() => {
     const form = formRef.current;
@@ -216,19 +233,20 @@ export function BookingForm(props: Props) {
         </div>
       ) : (
         <>
+          <div className="grid items-end gap-3 sm:grid-cols-2">
           {onPreferredPractitionerChange ? (
             <SearchableCombobox
               label="ارائه‌دهندهٔ ترجیحی"
               options={practitionerOptions}
               value={preferredPractitionerId}
               onChange={(id) => {
+                if (preferredPractitionerId && preferredPractitionerId !== id && selectedResourceIds.includes(preferredPractitionerId)) onToggleResource(preferredPractitionerId);
                 onPreferredPractitionerChange(id);
-                if (id && !selectedResourceIds.includes(id)) onToggleResource(id);
               }}
               placeholder="جستجوی ارائه‌دهنده…"
               disabled={!!pendingConflicts}
               testId="practitioner-combobox"
-              hint="پیش‌انتخاب ارائه‌دهنده در منابع خدمت؛ فهرست خدمات کامل می‌ماند."
+              hint="پس از انتخاب خدمت، سازگاری منابع بررسی می‌شود."
             />
           ) : null}
 
@@ -242,6 +260,7 @@ export function BookingForm(props: Props) {
             testId="service-select"
             placeholder="جستجو و انتخاب خدمت…"
           />
+          </div>
 
           <fieldset
             className="space-y-2"
@@ -289,7 +308,7 @@ export function BookingForm(props: Props) {
                         type="checkbox"
                         className="ds-check"
                         checked={checked}
-                        onChange={() => onToggleResource(resource.id)}
+                        onChange={() => { if (checked && resource.id === preferredPractitionerId) onPreferredPractitionerChange?.(""); onToggleResource(resource.id); }}
                       />
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{resource.resource_name}</span>

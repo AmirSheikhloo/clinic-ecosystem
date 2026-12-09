@@ -26,9 +26,16 @@ def test_exact_lookups_use_department_grant_without_full_profile_access(ops, mon
     seed = ops.seed.base
     identifiers = {"national_id":synthetic_national_id(192034,13),"phone":"09122221043"}
     created = client.post("/api/v1/patients", headers=owner,
-        json={**identifiers, "first_name":"Scoped", "last_name":"Synthetic"})
+        json={**identifiers, "first_name":"Scoped", "last_name":"Synthetic", "gender":"FEMALE", "coverage_status":"UNINSURED"})
     assert created.status_code == 201, created.text
     patient = created.json()["patient_profile_id"]
+    assert created.json()["gender"] == "FEMALE"
+    coverage = client.get(f"/api/v1/patients/{patient}/insurance", headers=owner)
+    assert coverage.status_code == 200, coverage.text
+    assert coverage.json()["coverage_status"] == "UNINSURED"
+    identified = client.post("/api/v1/patients/lookup/identifier", headers=owner, json={"value":identifiers["national_id"]})
+    assert identified.status_code == 200, identified.text
+    assert identified.json()["gender"] == "FEMALE" and identified.json()["is_active"] is True
     department_ids = []
     for idx in range(2):
         department = client.post("/api/v1/ops/departments", headers=owner,
@@ -59,4 +66,4 @@ def test_exact_lookups_use_department_grant_without_full_profile_access(ops, mon
         row = found.json()["items"][0] if kind=="phone" else found.json()
         assert (row["patient_profile_id"],row["first_name"],row["last_name"]) == (patient,"Scoped","Synthetic")
         assert row["person_id"] is None
-        assert all(row.get(field) is None for field in ("masked_display","masked_phone","verification_status","id_type","birth_date"))
+        assert all(row.get(field) is None for field in ("masked_display","masked_phone","verification_status","id_type","birth_date","gender"))

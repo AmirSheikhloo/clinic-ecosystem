@@ -119,7 +119,7 @@ export function PatientPicker({
     }
   }
 
-  if (selectedPatient) return <SelectedSummary patient={selectedPatient} onClear={onClear} allowProfile={allowProfile} />;
+  if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} onClear={onClear} allowProfile={allowProfile} />;
   return (
     <div className="space-y-3">
       <div className="grid items-end gap-3 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]">

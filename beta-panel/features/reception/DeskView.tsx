@@ -60,7 +60,7 @@ function StageRail({
     },
   ];
   return (
-    <nav className="desk-stage-rail grid grid-cols-3 gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
+    <nav className="desk-stage-rail grid max-w-3xl grid-cols-3 gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
       {steps.map((step) => {
         const active = stage === step.id;
         const done = step.id === 1 ? patientDone : step.id === 2 ? linesCount > 0 && stage === 3 : false;
@@ -363,7 +363,7 @@ export function DeskView() {
       </div> : null}
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
-      {stage > 1 && desk.selectedPatient ? <SelectedSummary patient={desk.selectedPatient} onClear={() => setStage(1)} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
+      {stage > 1 && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} onClear={() => setStage(1)} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
       <div className={`grid grid-cols-1 items-start gap-5 ${stage === 2 ? "xl:grid-cols-[minmax(0,65fr)_minmax(18rem,35fr)]" : ""}`}>
         <div className={`min-w-0 space-y-5 ${stage === 1 ? "w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
@@ -503,11 +503,10 @@ export function DeskView() {
                 preferredPractitionerId={preferredPractitionerId}
                 onPreferredPractitionerChange={setPreferredPractitionerId}
               />
-              {desk.draftLines.length > 0 ? (
-                <Button variant="primary" className="w-full" onClick={() => setStage(3)} data-testid="desk-goto-review">
-                  بازبینی صورتحساب
-                </Button>
-              ) : null}
+              <Button variant="primary" className="w-full" disabled={!desk.draftLines.length || desk.submitting || !!desk.pendingConflicts} onClick={() => setStage(3)} data-testid="desk-goto-review">
+                بازبینی صورتحساب
+              </Button>
+              {!desk.draftLines.length ? <p className="text-xs text-[var(--ds-text-muted)]">برای ادامه، ابتدا خدمت و منابع لازم را انتخاب و یک خدمت به پیش‌فاکتور اضافه یا نوبت را ثبت کنید.</p> : null}
             </section>
           ) : null}
 

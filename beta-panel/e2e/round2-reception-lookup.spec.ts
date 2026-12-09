@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { isValidNationalIdChecksum } from "../lib/national-id";
 import { bff, credsFromEnv, loginAs } from "./ops-helpers";
 
-test("reception can select a patient using an exact phone in the chosen department", async ({ page }) => {
+test("reception can select a patient using an exact phone without an ordinary department selector", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   const marker = Date.now().toString();
   const department = `جستجوی پذیرش ${marker}`;
@@ -22,8 +22,7 @@ test("reception can select a patient using an exact phone in the chosen departme
   expect(patient.status).toBe(201);
   await page.setViewportSize({width:820,height:1100});
   await page.goto("/desk");
-  await page.getByTestId("desk-lookup-department").getByRole("button").click();
-  await page.getByTestId("desk-lookup-department-panel").getByRole("option",{name:department,exact:true}).click();
+  await expect(page.getByTestId("desk-lookup-department")).toHaveCount(0);
   await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("desk-search-phone").click();
   const seen: string[] = [];
@@ -43,10 +42,13 @@ test("reception can select a patient using an exact phone in the chosen departme
   await page.getByTestId("patient-search-query").fill(phone);
   const response = await lookup;
   expect(response.status()).toBe(200);
-  expect(response.request().postDataJSON().department_id).toBe(created.body?.id);
+  expect(response.request().postDataJSON().department_id).toBeUndefined();
   await expect(page.getByTestId("patient-results")).toContainText(marker);
   await page.screenshot({path:test.info().outputPath("reception-exact-lookup-tablet.png")});
   await page.getByTestId("patient-result").filter({hasText:marker}).click();
+  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
+  await page.getByTestId("desk-department").getByRole("button").click();
+  await page.getByTestId("desk-department-panel").getByRole("option",{name:department,exact:true}).click();
   await expect(page.getByTestId("desk-department").getByRole("button")).toContainText(department);
 });
 
@@ -86,9 +88,9 @@ test("reception national-ID search waits for a complete valid value and distingu
   expect(lookups).toBe(1);
   expect(generic).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("reception-identification-clean.png") });
-  await page.getByTestId("desk-open-registration").click();
+  await expect(page.getByTestId("patient-first-name")).toBeVisible();
   await expect(page.getByTestId("patient-national-id")).toHaveValue(synthetic);
-  await expect(field).toHaveCount(0);
+  await expect(field).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("reception-registration-clean.png") });
   await page.getByTestId("desk-back-to-search").click();
   await expect(field).toHaveValue(synthetic);
@@ -100,5 +102,20 @@ test("reception national-ID search waits for a complete valid value and distingu
   await page.getByTestId("patient-search-submit").click();
   await expect(page.getByTestId("desk-error")).toBeVisible();
   await expect(page.getByTestId("patient-search-empty")).toHaveCount(0);
-  await expect(page.getByTestId("desk-open-registration")).toHaveCount(0);
+  await expect(page.getByTestId("desk-open-registration")).toBeDisabled();
+});
+
+
+test("unique active national lookup selects automatically", async ({page}) => {
+  await loginAs(page, credsFromEnv("MANAGER"), "manager");
+  const prefix = "123456789";
+  const digit = Array.from({length:10}, (_,n)=>n).find(n=>isValidNationalIdChecksum(prefix+n));
+  expect(digit).toBeDefined();
+  await page.route("**/api/patients/lookup/identifier", route => route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",is_active:true,gender:"FEMALE"}}));
+  await page.goto("/desk");
+  await page.getByTestId("patient-search-query").fill(prefix+digit);
+  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
+  await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
+  await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
+  await expect(page.getByTestId("patient-result")).toHaveCount(0);
 });

@@ -24,3 +24,14 @@ export function appointmentIdForLine(
   if (booked.length === 1) return booked[0].appointmentId;
   return null;
 }
+
+/** A booked form may remain visible for idempotent replay; it is not a pending charge. */
+export function unsubmittedDeskDraft(draft: DraftServiceLine | null, lines: DraftServiceLine[]): DraftServiceLine | null {
+  if (!draft) return null;
+  const alreadyBooked = lines.some(line => Boolean(line.appointmentId) &&
+    line.serviceId === draft.serviceId && (line.departmentId || "") === (draft.departmentId || "") &&
+    line.localStart === draft.localStart && line.durationMinutes === draft.durationMinutes &&
+    line.resourceIds.length === draft.resourceIds.length &&
+    [...line.resourceIds].sort().every((id, index) => id === [...draft.resourceIds].sort()[index]));
+  return alreadyBooked ? null : draft;
+}
