@@ -5,7 +5,7 @@
 import { expect, test } from "@playwright/test";
 import { loginAsReceptionist, navLink, requireCreds } from "./helpers";
 
-test("Task 35: desk booking exposes add-service-line and group-submit affordances", async ({ page }) => {
+test("Task 35: desk booking exposes add-service-line and unified review affordances", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
 
@@ -29,8 +29,8 @@ test("Task 35: desk booking exposes add-service-line and group-submit affordance
   if (!(await addLine.isVisible({ timeout: 10_000 }).catch(() => false))) return;
 
   await expect(addLine).toBeVisible();
-  // group-submit appears when ≥1 queued draft line exists — soft assert if present.
-  const group = page.getByTestId("group-submit");
+  // Unified review replaces the separate group-submit control.
+  const group = page.getByTestId("desk-goto-review");
   if (await group.isVisible().catch(() => false)) {
     await expect(group).toBeVisible();
   }

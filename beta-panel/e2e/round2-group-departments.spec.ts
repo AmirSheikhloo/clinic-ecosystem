@@ -42,14 +42,9 @@ test("reception submits queued rows for two departments in one booking", async (
   for (const department of departments) await expect(queue).toContainText(department);
   await expect(page.getByTestId("cashier-shared-department-hint")).toContainText("ابتدا گروه پذیرش را ثبت کنید");
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
-  await page.getByTestId("desk-goto-review").click();
-  await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
-  await expect(page.getByTestId("cashier-checkout")).toBeDisabled();
-  await page.getByTestId("desk-back").click();
-  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
-  for (const department of departments) await expect(queue).toContainText(department);
+  await expect(page.getByTestId("group-submit")).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("reception-two-departments.png")});
-  await page.getByTestId("group-submit").click();
+  await page.getByTestId("desk-goto-review").click();
   const overlap = page.getByTestId("overlap-dialog");
   const status = page.getByTestId("desk-status");
   await expect(overlap.or(status)).toBeVisible();
@@ -71,7 +66,6 @@ test("reception submits queued rows for two departments in one booking", async (
     expect(shift.body?.id).toBeTruthy();
     createdShift = String(shift.body!.id);
   }
-  await page.getByTestId("desk-goto-review").click();
   await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
   const paid = page.waitForResponse(response => response.url().endsWith("/api/v1/finance/desk-checkout") && response.request().method() === "POST");
   await page.getByTestId("cashier-checkout").click();

@@ -93,7 +93,7 @@ export function PatientQuickRegister({
         ? identityType === "IR_NATIONAL_ID"
           ? "کد ملی معتبر 10 رقمی وارد کنید"
           : "شناسه خارجی را کامل وارد کنید"
-        : undefined;
+        : !gender ? "جنسیت را انتخاب کنید" : !isDeskSearchReady("phone",phone) ? "شماره تماس معتبر وارد کنید" : identityType==="EXCEPTION" && !identityExceptionReason.trim() ? "دلیل ثبت بدون شناسه را وارد کنید" : undefined;
 
   return (
     <form onSubmit={onRegister} className="space-y-4 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
@@ -109,8 +109,8 @@ export function PatientQuickRegister({
             {value:"FEMALE",label:"زن",testId:"desk-gender-female"},
           ]} />
         </div>
-        <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} disabled={registering} testId="patient-birth-date" compact allowClear />
-        <div><SelectMenu label="نوع بیمه" value={initialCoverage} onChange={onInitialCoverageChange} disabled={registering || insuranceUnavailable} searchable testId="desk-registration-insurance" options={[
+        <JalaliDateField label="تاریخ تولد (اختیاری):" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} disabled={registering} testId="patient-birth-date" compact allowClear />
+        <div><SelectMenu label="نوع بیمه (اختیاری)" value={initialCoverage} onChange={onInitialCoverageChange} disabled={registering || insuranceUnavailable} searchable testId="desk-registration-insurance" options={[
           {value:"",label:"نامشخص"},
           {value:"UNINSURED",label:"بدون بیمه / آزاد"},
           ...insurers.map(item => ({value:item.id,label:item.insurer_name})),

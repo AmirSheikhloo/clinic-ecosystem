@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Icon } from "@/components/ui/Icon";
 import { SelectMenu } from "@/components/forms/SelectMenu";
@@ -19,7 +19,6 @@ import { CashierPanel } from "./CashierPanel";
 import { PatientQuickRegister } from "./PatientQuickRegister";
 import { MultiPatientCartPanel } from "./MultiPatientCartPanel";
 import {
-  addLineToPatient,
   removeLineFromPatient,
   removePatientSlot,
   upsertPatientSlot,
@@ -163,6 +162,14 @@ export function DeskView() {
     }
   }
 
+  useLayoutEffect(()=>{
+    if(!patientId)return;
+    const saved=cartSlots.find(slot=>slot.patient.patient_profile_id===patientId);
+    if(saved){desk.restoreDraftLines(patientId,saved.lines);setCartSlots(previous=>removePatientSlot(previous,patientId));}
+    // Restore once upon selecting a saved patient. Queue edits are independent of inactive slots.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[patientId]);
+
   useEffect(()=>{if(!reviewRequested || desk.submitting || desk.pendingConflicts)return;if(desk.draftLines.length && desk.draftLines.every(line=>!!line.appointmentId)){setReviewRequested(false);setStage(3);}else if(desk.error){setReviewRequested(false);}},[reviewRequested,desk.submitting,desk.pendingConflicts,desk.draftLines,desk.error]);
 
   if (desk.bootError) {
@@ -267,9 +274,21 @@ export function DeskView() {
     setShowRegistration(true);
   }
 
+  function snapshotCurrent(slots:CartPatientSlot[]) {
+    if(!desk.selectedPatient || !desk.draftLines.length)return slots;
+    const id=desk.selectedPatient.patient_profile_id;
+    return upsertPatientSlot(slots,desk.selectedPatient,insuranceCode).map(slot=>slot.patient.patient_profile_id===id?{...slot,lines:desk.draftLines.map(line=>({...line}))}:slot);
+  }
+
   function selectCartPatient(slot: CartPatientSlot) {
-    setPreserveInsuranceFor(slot.patient.patient_profile_id === patientId ? null : slot.patient.patient_profile_id);
+    if(desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy)return;
+    if(desk.serviceId && desk.liveDraftLine && !window.confirm("خدمت اضافه‌نشده کنار گذاشته شود؟"))return;
+    setCartSlots(previous=>removePatientSlot(snapshotCurrent(previous),slot.patient.patient_profile_id));
+    setPreserveInsuranceFor(slot.patient.patient_profile_id);
     desk.selectPatient(slot.patient);
+    desk.clearBookingForm();
+    desk.restoreDraftLines(slot.patient.patient_profile_id,slot.lines);
+    setPreferredPractitionerId("");
     setInsuranceCode(slot.insuranceCode);
     setStage(2);
   }
@@ -280,24 +299,17 @@ export function DeskView() {
   }
 
   function addCurrentPatientToMultiCart() {
-    if (!desk.selectedPatient) return;
-    setCartSlots((prev) => upsertPatientSlot(prev, desk.selectedPatient!, insuranceCode));
+    if(!desk.selectedPatient || desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy)return;
+    if(desk.liveDraftLine && !window.confirm("خدمت اضافه‌نشده کنار گذاشته شود؟"))return;
+    setCartSlots(previous=>snapshotCurrent(previous));
     setShowMulti(true);
-  }
-
-  function addLineToMultiCart() {
-    if (!desk.selectedPatient) return;
-    const live = desk.liveDraftLine;
-    if (!live) {
-      desk.addDraftLine();
-      return;
-    }
-    setCartSlots((prev) => {
-      const withPatient = upsertPatientSlot(prev, desk.selectedPatient!, insuranceCode);
-      return addLineToPatient(withPatient, desk.selectedPatient!.patient_profile_id, live);
-    });
-    setShowMulti(true);
-    desk.addDraftLine();
+    desk.startNext();
+    desk.setDepartmentId("");
+    setPreferredPractitionerId("");
+    setShowRegistration(false);
+    setRegistrationKey(null);
+    setReviewRequested(false);
+    setStage(1);
   }
 
   const dirty = !!(desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length);
@@ -479,8 +491,7 @@ export function DeskView() {
                 submitting={desk.submitting}
                 onSubmit={desk.submitAppointment}
                 onAddToInvoice={() => {
-                  if (showMulti || cartSlots.length > 0) addLineToMultiCart();
-                  else desk.addDraftLine();
+                  desk.addDraftLine();
                   setPreferredPractitionerId("");
                 }}
                 canAddToInvoice={desk.canAddDraftLine}
@@ -506,6 +517,7 @@ export function DeskView() {
           {stage > 1 && (showMulti || cartSlots.length > 0) ? (
             <MultiPatientCartPanel
               bookingsByPatientId={bookingBinds}
+              navigationOnly
               onBusyChange={setMultiBusy}
               slots={cartSlots}
               activePatientId={desk.selectedPatient?.patient_profile_id ?? null}

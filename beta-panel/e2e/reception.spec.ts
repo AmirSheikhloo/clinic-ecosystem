@@ -70,10 +70,12 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
   if (await nextPatient.first().isVisible().catch(() => false)) {
     await nextPatient.first().click();
   }
-  await page.getByTestId("desk-open-registration").click();
+  await page.getByTestId("desk-search-other").click();
   await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("patient-first-name").fill(first);
   await page.getByTestId("patient-last-name").fill(last);
+  await page.getByTestId("patient-phone").fill("09123456789");
+  await page.getByTestId("desk-gender-male").click();
   await page.getByTestId("desk-identity-exception").click();
   await page.getByTestId("patient-identity-exception").fill(`e2e reception ${Date.now().toString().slice(-6)}`);
   await expect(page.getByTestId("patient-register-submit")).toBeEnabled({ timeout: 10_000 });

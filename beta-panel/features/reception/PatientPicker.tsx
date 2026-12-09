@@ -70,7 +70,7 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
           {details.dossier_number ? <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number}</b></span> : null}
           {phoneDisplay ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{phoneDisplay}</b></span> : null}
           {coverageLabel ? <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel}</span> : null}
-          {details.birth_date ? <span className="desk-patient-fact"><Icon name="calendar" size="sm" /><b dir="ltr">{birthDateLabel(details.birth_date)}</b></span> : null}
+          {details.masked_identifier && lookup?.mode !== "national" ? <span className="desk-patient-fact"><Icon name="user" size="sm"/><b dir="ltr">{details.masked_identifier}</b></span> : null}
         </div>
       </div>
       </div>

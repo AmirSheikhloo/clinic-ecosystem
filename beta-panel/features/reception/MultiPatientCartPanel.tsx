@@ -28,6 +28,7 @@ type Props = {
   onRemoveLine: (patientId: string, lineKey: string) => void;
   onClear: () => void;
   onBusyChange?: (busy:boolean)=>void;
+  navigationOnly?: boolean;
 };
 
 /**
@@ -43,6 +44,7 @@ export function MultiPatientCartPanel({
   onRemoveLine,
   onClear,
   onBusyChange,
+  navigationOnly=false,
 }: Props) {
   const { can } = useSession();
   const intentStores = useRef(new Map<string, CheckoutIntentStore>());
@@ -175,7 +177,7 @@ export function MultiPatientCartPanel({
 
   return (
     <section className="ds-card space-y-3 p-4" aria-label="سبد چندبیمار موقت" data-testid="multi-patient-cart">
-      {slots.some((slot) =>
+      {!navigationOnly && slots.some((slot) =>
         slot.lines.some((line) => !appointmentIdForLine(line, bookingsByPatientId[slot.patient.patient_profile_id] ?? null)),
       ) ? (
         <Alert tone="info" testId="multi-cart-unlinked-hint">
@@ -186,8 +188,7 @@ export function MultiPatientCartPanel({
       <div>
         <h2 className="ds-section-title">سبد چندبیمار (موقت)</h2>
         <p className="ds-hint">
-          هر بیمار صورتحساب مستقل دارد. تسویهٔ مشترک تک‌ورودی فعلاً{" "}
-          {sharedOff ? "در دسترس نیست" : "فعال است"}.
+          {navigationOnly ? "برای ادامه نوبت‌دهی یا تسویه مستقل، بیمار را انتخاب کنید." : <>هر بیمار صورتحساب مستقل دارد. تسویهٔ مشترک تک‌ورودی فعلاً{" "}{sharedOff ? "در دسترس نیست" : "فعال است"}.</>}
         </p>
       </div>
 
@@ -249,7 +250,7 @@ export function MultiPatientCartPanel({
         </ul>
       )}
 
-      <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
+      {!navigationOnly ? <div className="flex flex-wrap gap-2 border-t border-[var(--ds-border)] pt-3">
         <Button
           disabled={!canCheckout || busy || slots.every((s) => s.lines.length === 0)}
           title={
@@ -275,7 +276,7 @@ export function MultiPatientCartPanel({
         >
           تسویهٔ مشترک (غیرفعال)
         </Button>
-      </div>
+      </div> : null}
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 

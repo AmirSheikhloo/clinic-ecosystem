@@ -56,6 +56,8 @@ export function useDeskDraftLines(patientId: string | null = null) {
     setDraftLines([]);
   }
 
+  function restoreForPatient(id:string,lines:DraftServiceLine[]){setSeenPatientId(id);setDraftLines(lines.map(line=>({...line})));}
+
   /** Replace the queue (e.g. group book → booked-* cashier lines). */
   function replaceDraftLines(lines: DraftServiceLine[]) {
     setDraftLines(lines);
@@ -81,6 +83,7 @@ export function useDeskDraftLines(patientId: string | null = null) {
     removeDraftLine,
     clearDraftLines,
     replaceDraftLines,
+    restoreForPatient,
     liveDraftLine,
     setWalkInNow,
     canSubmitGroup: draftLines.length > 0,

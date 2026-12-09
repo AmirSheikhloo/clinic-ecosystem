@@ -25,7 +25,9 @@ test("Task 35: initial identification has no visible cashier or registration for
   await expect(page.getByTestId("patient-first-name")).toBeVisible();
   await expect(page.getByTestId("patient-search-query")).toBeVisible();
   await expect(page.getByTestId("cashier-panel")).toBeHidden();
-  await page.getByTestId("desk-back-to-search").click();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByTestId("desk-reset").click();
+  await expect(page.getByTestId("desk-reset")).toHaveCount(0);
   await expect(page.getByTestId("patient-search-query")).toBeFocused();
 });
 

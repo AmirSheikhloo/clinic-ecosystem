@@ -94,14 +94,17 @@ export async function deskRegisterPatient(page: Page, first: string, last: strin
     await nextPatient.first().click();
   }
   const stage1 = page.getByTestId("desk-stage-1");
+  if(await page.getByTestId("desk-edit-patient").isVisible()){page.once("dialog",dialog=>dialog.accept());await page.getByTestId("desk-edit-patient").click();}
   if (!(await page.getByTestId("patient-first-name").isVisible())) {
     if (await stage1.isVisible().catch(() => false)) await stage1.click();
-    await page.getByTestId("desk-open-registration").click();
+    await page.getByTestId("desk-search-other").click();
   }
   await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("patient-first-name").fill(first);
   await page.getByTestId("patient-last-name").fill(last);
   // Identity is required for submit readiness; use the approved exception path (no forged ID).
+  await page.getByTestId("patient-phone").fill("09123456789");
+  await page.getByTestId("desk-gender-male").click();
   await page.getByTestId("desk-identity-exception").click();
   await page.getByTestId("patient-identity-exception").fill(`e2e synthetic ${Date.now().toString().slice(-6)}`);
   await expect(page.getByTestId("patient-register-submit")).toBeEnabled({ timeout: 10_000 });

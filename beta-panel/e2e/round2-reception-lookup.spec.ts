@@ -91,17 +91,19 @@ test("reception national-ID search waits for a complete valid value and distingu
   await page.screenshot({ path: test.info().outputPath("reception-identification-clean.png") });
   await expect(page.getByTestId("patient-first-name")).toBeVisible();
   await expect(page.getByTestId("desk-registration-insurance")).toBeVisible();
-  await expect(page.getByTestId("patient-national-id")).toHaveValue(synthetic);
+  await expect(page.getByTestId("patient-national-id")).toHaveCount(0);
+  await expect(field).toHaveValue(synthetic);
   await expect(field).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("reception-registration-clean.png") });
-  await page.getByTestId("desk-back-to-search").click();
-  await expect(field).toHaveValue(synthetic);
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByTestId("desk-reset").click();
+  await expect(field).toHaveValue("");
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
 
   await page.unroute("**/api/patients/lookup/identifier");
   await page.route("**/api/patients/lookup/identifier", route =>
     route.fulfill({ status: 503, json: { detail: "synthetic lookup outage" } }));
-  await page.getByTestId("patient-search-submit").click();
+  await field.fill(synthetic);
   await expect(page.getByTestId("desk-error")).toBeVisible();
   await expect(page.getByTestId("patient-search-empty")).toHaveCount(0);
   await expect(page.getByTestId("desk-open-registration")).toBeDisabled();
@@ -130,9 +132,11 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   const digit=Array.from({length:10},(_,n)=>n).find(n=>isValidNationalIdChecksum(prefix+n));
   await page.route("**/api/patients/lookup/identifier",route=>route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",is_active:true,gender:"MALE"}}));
   await page.goto("/desk");
-  await expect(page.getByTestId("desk-reset")).toBeVisible();
+  await expect(page.getByTestId("desk-reset")).toHaveCount(0);
   await page.getByTestId("patient-search-query").fill(prefix+digit);
-  await expect(page.getByTestId("desk-identified-search")).toContainText(prefix+digit);
+  await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
+  await expect(page.getByTestId("desk-identified-search")).toHaveCount(0);
+  await expect(page.getByTestId("desk-reset")).toBeVisible();
   const fields=page.getByTestId("desk-booking-fields");
   await expect(fields).toBeVisible();
   const service=await page.getByTestId("service-select-input").boundingBox();

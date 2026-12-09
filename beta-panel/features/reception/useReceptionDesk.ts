@@ -200,6 +200,7 @@ export function useReceptionDesk() {
       !submit.submitting,
     removeDraftLine: drafts.removeDraftLine,
     clearDraftLines: drafts.clearDraftLines,
+    restoreDraftLines: drafts.restoreForPatient,
     clearBookingForm,
     afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
