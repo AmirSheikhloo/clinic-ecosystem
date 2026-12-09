@@ -22,7 +22,9 @@ from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
     SqlResourcesCatalogRepository,
 )
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, eligible_agreed_appointments, financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import (
+    appointment_finance_projection, appointment_finance_status, eligible_agreed_appointments, financial_review_reason,
+)
 from clinic_ecosystem.presentation.http.common import actor_of, load_granted, require, set_etag
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
@@ -301,22 +303,17 @@ async def management_list(
     finance = SqlFinanceOps(uow.session)
     if items and SqlPermissionService(uow.session).is_unrestricted(finance_scopes) and await finance.schema_ready():
         ids = [row["appointment_id"] for row in page]
-        balances = await finance.balances_for_appointments(tenant_id=tenant_id, appointment_ids=ids)
+        balances, unbilled = await appointment_finance_projection(
+            finance, tenant_id, page, evidence_ready=await finance.no_payment_evidence_ready(),
+        )
         agreements = await finance.agreed_booking_prices(
             tenant_id=tenant_id, appointment_ids=[appointment for appointment in ids if appointment not in balances],
         )
         draft_eligible = await eligible_agreed_appointments(principal, uow, finance, tenant_id, page, agreements)
-        cancelled = await finance.cancelled_without_recorded_finance(
-            tenant_id=tenant_id,
-            appointment_ids=[row["appointment_id"] for row in page if row["status"] == "CANCELLED"],
-        ) if await finance.no_payment_evidence_ready() else set()
         for row, item in zip(page, items, strict=True):
             balance = balances.get(row["appointment_id"])
-            agreement_status = booked_agreement_status(row["status"], agreements.get(row["appointment_id"]))
-            code = ("DRAFT" if balance.get("draft_only") else balance["financial_status"]) if balance else agreement_status or (
-                "NO_PAYMENT" if row["appointment_id"] in cancelled else "UNKNOWN"
-            )
-            outstanding = balance["outstanding"] if balance and code != "DRAFT" else None
+            code = appointment_finance_status(row["appointment_id"], balances, unbilled)
+            outstanding = 0 if code == "NO_PAYMENT" else balance["outstanding"] if balance and code != "DRAFT" else None
             reason = financial_review_reason(item["status"], code, outstanding)
             item.update(
                 financial_status_code=code,

@@ -37,9 +37,8 @@ BOOKING_AGREEMENT_SQL = """
 
 # Fixed SQL fragment; callers use the literal appointments alias a.
 # Conservative absence of appointment-linked facts, not general patient debt.
-NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
-    a.status = 'CANCELLED'
-    AND NOT EXISTS (
+NO_APPOINTMENT_FINANCE_FACTS_SQL = """
+    NOT EXISTS (
         SELECT 1 FROM invoice_lines il
         WHERE il.tenant_id = a.tenant_id AND il.appointment_id = a.id
     )
@@ -63,6 +62,17 @@ NO_RECORDED_APPOINTMENT_FINANCE_SQL = """
           ON inv.tenant_id = va.tenant_id AND inv.visit_id = va.visit_id
         WHERE va.tenant_id = a.tenant_id AND va.appointment_id = a.id
     )
+"""
+
+# Used both for read projection and filtering before pagination. This says
+# nothing about unrelated patient credit or whether a new charge is allowed.
+APPOINTMENT_NO_DOCUMENT_CASES_SQL = f"""
+    WHEN a.status = 'COMPLETED' THEN 'FINANCE_REVIEW'
+    WHEN a.status = 'CANCELLED' AND ({NO_APPOINTMENT_FINANCE_FACTS_SQL}) THEN 'NO_PAYMENT'
+    WHEN a.status IN ('CONFIRMED', 'CHECKED_IN') AND ({NO_APPOINTMENT_FINANCE_FACTS_SQL})
+      AND NOT EXISTS (SELECT 1 FROM reception_group_appointments g
+                      WHERE g.tenant_id = a.tenant_id AND g.appointment_id = a.id)
+      THEN 'NO_INVOICE'
 """
 
 
@@ -158,6 +168,7 @@ JOIN invoice_documents document ON document.tenant_id = il.tenant_id AND documen
 WHERE il.tenant_id = :tenant_id
   AND il.appointment_id = :appointment_id
   AND il.line_status = 'ACTIVE'
+  AND document.status IN ('DRAFT', 'POSTED')
 """
 
 
@@ -198,21 +209,21 @@ class SqlFinanceOps:
         )
         return bool(result.mappings().one()["ok"])
 
-    async def cancelled_without_recorded_finance(
+    async def appointment_no_document_statuses(
         self, *, tenant_id: UUID, appointment_ids: list[UUID]
-    ) -> set[UUID]:
-        """Read-only projection; caller must have unrestricted finance-view scope."""
-        if not appointment_ids or not await self.no_payment_evidence_ready():
-            return set()
+    ) -> dict[UUID, str]:
+        """Classify rows with no active balance after the caller checks full visibility and schema."""
+        if not appointment_ids:
+            return {}
         result = await self._session.execute(
             text(f"""
-                SELECT a.id FROM appointments a
+                SELECT a.id, CASE {APPOINTMENT_NO_DOCUMENT_CASES_SQL} ELSE 'UNKNOWN' END
+                FROM appointments a
                 WHERE a.tenant_id = :tenant_id AND a.id = ANY(:appointment_ids)
-                  AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})
             """),
             {"tenant_id": tenant_id, "appointment_ids": appointment_ids},
         )
-        return set(result.scalars().all())
+        return {appointment_id: code for appointment_id, code in result.all()}
 
     async def list_invoices(
         self,

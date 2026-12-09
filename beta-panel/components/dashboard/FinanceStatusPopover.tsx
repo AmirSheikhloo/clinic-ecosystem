@@ -170,7 +170,9 @@ export function FinanceStatusPopover({
                 </button>
               ) : (
                 <p className="ds-hint p-2" data-testid="finance-quick-resolution">
-                  {quoteMessages[quote.data?.state ?? ""] ?? "صورتحساب قابل مشاهده‌ای در محدودهٔ دسترسی شما یافت نشد. برای بررسی به مسئول مالی ارجاع دهید."}
+                  {quoteMessages[quote.data?.state ?? ""] ?? (code === "NO_INVOICE"
+                    ? "این نوبت هنوز صورتحساب ندارد. دریافت وجه از این منو در دسترس نیست."
+                    : "صورتحساب قابل مشاهده‌ای در محدودهٔ دسترسی شما یافت نشد. برای بررسی به مسئول مالی ارجاع دهید.")}
                 </p>
               )}
               {capabilities?.shift_closed && states.some(({ state }) => state &&

@@ -9,11 +9,13 @@ export function financeTone(code: string | null | undefined): FinanceTone {
     case "PARTIAL": return "partial";
     case "UNPAID": return "unpaid";
     case "PARTIAL_REFUND": case "FULL_REFUND": return "refund";
-    case "ZERO_PAYABLE": case "NO_PAYMENT": case "INVOICE_REQUIRED": case "PACKAGE_COVERED": return "neutral";
+    case "ZERO_PAYABLE": case "NO_PAYMENT": case "NO_INVOICE": case "DRAFT":
+    case "INVOICE_REQUIRED": case "PACKAGE_COVERED": return "neutral";
     default: return "review";
   }
 }
 export function financeStatusIcon(code: string | null | undefined): IconName {
+  if (code === "DRAFT") return "list";
   switch (financeTone(code)) {
     case "paid": return "check";
     case "partial": return "clock";

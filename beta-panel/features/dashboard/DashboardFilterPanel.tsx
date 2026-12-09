@@ -43,7 +43,8 @@ const FINANCE = [
   { value: "PARTIAL_REFUND", label: "بازپرداخت جزئی" },
   { value: "REFUND_PENDING", label: "نیازمند بازپرداخت" },
   { value: "PACKAGE_COVERED", label: "ثبت در بسته درمان" },
-  { value: "INVOICE_REQUIRED", label: "مبلغ توافق‌شده" },
+  { value: "NO_INVOICE", label: "هنوز صورتحساب ندارد" },
+  { value: "FINANCE_REVIEW", label: "نیازمند رسیدگی مالی" },
   { value: "DRAFT", label: "پیش‌نویس" },
   { value: "NO_PAYMENT", label: "بدون پرداخت" },
   { value: "UNKNOWN", label: "وضعیت مالی نامشخص" },
@@ -66,9 +67,9 @@ const CHANNEL = [
 ];
 
 const ONLINE_REVIEW = [
-  { value: "all", label: "همه رزروهای آنلاین" },
-  { value: "unreviewed", label: "بررسی‌نشده" },
-  { value: "reviewed", label: "بررسی‌شده" },
+  { value: "all", label: "همهٔ رزروهای ثبت‌شده امروز" },
+  { value: "unreviewed", label: "بررسی‌نشده · همهٔ تاریخ‌ها" },
+  { value: "reviewed", label: "بررسی‌شده · ثبت‌شده امروز" },
 ];
 
 export function DashboardFilterPanel({

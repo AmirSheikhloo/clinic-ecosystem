@@ -10,9 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.infrastructure.persistence.finance_ops import (
+    APPOINTMENT_NO_DOCUMENT_CASES_SQL,
     BOOKING_AGREEMENT_SQL,
     APPOINTMENT_FINANCE_TOTALS_SQL,
-    NO_RECORDED_APPOINTMENT_FINANCE_SQL,
 )
 from clinic_ecosystem.infrastructure.persistence.permissions import (
     PermissionScope, SqlPermissionService, appointment_scope_predicate,
@@ -202,7 +202,7 @@ class SqlOverviewQueries:
         time_to: str | None = None,
         service_id: UUID | None = None,
         financial_status: str | None = None,
-        allow_no_payment_projection: bool = False,
+        allow_no_document_projection: bool = False,
         allow_agreement_projection: bool = False,
         ops_status: str | None = None,
         patient_profile_ids: list[UUID] | None = None,
@@ -264,21 +264,21 @@ class SqlOverviewQueries:
         if gender in {"MALE", "FEMALE"}:
             extra_clause += " AND p.gender = :gender"
             params["gender"] = gender
-        if financial_status == "NO_PAYMENT":
-            if not allow_no_payment_projection:
-                return [], 0
-            extra_clause += f" AND ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
-        if financial_status in {"PACKAGE_COVERED", "DRAFT", "PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE", "INVOICE_REQUIRED",
+        if financial_status in {"PACKAGE_COVERED", "DRAFT", "PAID", "UNPAID", "PARTIAL", "UNKNOWN", "ZERO_PAYABLE",
+                                "NO_INVOICE", "NO_PAYMENT", "FINANCE_REVIEW", "INVOICE_REQUIRED",
                                 "REFUND_PENDING", "PARTIAL_REFUND", "FULL_REFUND"}:
             finance_totals = APPOINTMENT_FINANCE_TOTALS_SQL.replace(
                 ":tenant_id", "a.tenant_id",
             ).replace(":appointment_id", "a.id")
-            agreed_cases = f"""
+            # Keep the historical API's agreement selector. It is not a routine badge.
+            agreement_case = f"""
                 WHEN line_count=0 AND a.status IN ('CONFIRMED','CHECKED_IN','COMPLETED')
                     AND EXISTS ({BOOKING_AGREEMENT_SQL}) THEN 'INVOICE_REQUIRED'
-                WHEN line_count=0 AND a.status='NO_SHOW'
-                    AND EXISTS ({BOOKING_AGREEMENT_SQL} AND c.agreed_amount_irr=0) THEN 'ZERO_PAYABLE'
-            """ if allow_agreement_projection else ""
+            """ if financial_status == "INVOICE_REQUIRED" and allow_agreement_projection else ""
+            no_document_status = (
+                f"CASE {APPOINTMENT_NO_DOCUMENT_CASES_SQL} ELSE 'UNKNOWN' END"
+                if allow_no_document_projection else "'UNKNOWN'"
+            )
             package_case = ""
             if await self._session.scalar(text("SELECT to_regclass('public.effective_package_uses') IS NOT NULL")):
                 package_case = """WHEN line_count=0 AND EXISTS (
@@ -290,8 +290,8 @@ class SqlOverviewQueries:
                 AND EXISTS (SELECT 1 FROM ({finance_totals}) totals
                     WHERE (CASE
                         {package_case}
-                        {agreed_cases}
-                        WHEN line_count=0 THEN 'UNKNOWN'
+                        {agreement_case}
+                        WHEN line_count=0 THEN {no_document_status}
                         WHEN draft_only THEN 'DRAFT'
                         WHEN pending>0 THEN 'REFUND_PENDING'
                         WHEN refunded>0 AND refunded=received THEN 'FULL_REFUND'
@@ -303,8 +303,6 @@ class SqlOverviewQueries:
                     END) = :financial_status)
             """
             params["financial_status"] = financial_status
-            if financial_status == "UNKNOWN" and allow_no_payment_projection:
-                extra_clause += f" AND NOT ({NO_RECORDED_APPOINTMENT_FINANCE_SQL})"
         if insurance:
             coverages_ok = await self._session.execute(
                 text(

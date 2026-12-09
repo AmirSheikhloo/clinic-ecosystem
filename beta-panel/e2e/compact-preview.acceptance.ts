@@ -34,6 +34,8 @@ test("cashier sees realized shares backed by recorded cases", async ({ page }) =
   await loginAs(page, login("cashier"));
   await page.goto("/finance/shares");
   const report = page.getByTestId("practitioner-share-report");
+  await report.getByRole("button", {name: "خدمت", exact: true}).click();
+  await page.getByRole("option", {name: "تمرین‌درمانی", exact: true}).click();
   await expect(report.getByRole("cell", { name: "تمرین‌درمانی", exact: true })).toHaveCount(2);
   await expect(report.getByRole("row",{name:/شادی کاشانی.*تمرین‌درمانی/}).getByRole("cell").last()).toHaveText("257,500");
   const fixed = report.getByRole("row",{name:/امین واعظی.*تمرین‌درمانی/});
@@ -91,7 +93,7 @@ test("the dashboard distinguishes real invoices and records their actual badge d
     for (const row of rows) {
       const status = row.financial_status_code ?? "NO_VISIBLE_BADGE";
       statuses[status] = (statuses[status]??0)+1;
-      if (status==="UNKNOWN" || status==="NO_VISIBLE_BADGE") {
+      if (status==="UNKNOWN" || status==="NO_VISIBLE_BADGE" || status==="FINANCE_REVIEW") {
         const label = row.finance_review_reason ?? "NO_REVIEW_REASON";
         reasons[label] = (reasons[label]??0)+1;
       }
@@ -99,7 +101,8 @@ test("the dashboard distinguishes real invoices and records their actual badge d
     distributions.push({day,endpoint,...days[day],without_posted_invoice:rows.length-days[day].posted_invoices,statuses,reasons});
   }
   const snapshot = distributions.find(day=>day.day===today)!;
-  expect(snapshot.posted_invoices).toBeGreaterThanOrEqual(36);
+  const postedStatuses = ["UNPAID","PARTIAL","PAID","REFUND_PENDING","PARTIAL_REFUND","FULL_REFUND","ZERO_PAYABLE"];
+  expect(postedStatuses.reduce((total, status) => total + (snapshot.statuses[status] ?? 0), 0)).toBe(snapshot.posted_invoices);
   for (const status of ["UNPAID","PARTIAL","PAID","REFUND_PENDING","FULL_REFUND","ZERO_PAYABLE"]) {
     expect(snapshot.statuses[status]??0,status).toBeGreaterThan(0);
   }
@@ -113,7 +116,7 @@ test("the dashboard distinguishes real invoices and records their actual badge d
     expect(row).toBeTruthy();
     unresolved.push({id,day,status:row?.financial_status_code??"NO_VISIBLE_BADGE",reason:row?.finance_review_reason??null});
   }
-  expect(unresolved[0].status).toBe("UNKNOWN");
+  expect(unresolved.map(row => row.status)).toEqual(["FINANCE_REVIEW", "NO_INVOICE"]);
   await writeFile(info.outputPath("visible-financial-badge-distribution.json"),JSON.stringify({distributions,unresolved},null,2));
   await page.goto("/dashboard");
   const schedule = page.getByTestId("today-schedule");

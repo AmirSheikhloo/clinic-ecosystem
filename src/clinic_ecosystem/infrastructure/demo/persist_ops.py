@@ -57,7 +57,7 @@ def _acceptance_finance_additions(appointments: list[AppointmentRow], *, now: da
     for appointment in appointments:
         day = appointment.start_utc.astimezone(TEHRAN).date()
         if (appointment.case_key is None and appointment.id not in preserved and day <= today
-                and appointment.status in {"COMPLETED", "CONFIRMED"}):
+                and appointment.status == "COMPLETED"):
             by_day.setdefault(day, []).append(appointment)
     prior_days = sorted((day for day in by_day if day < today), reverse=True)
     history = []
@@ -458,7 +458,9 @@ async def persist_ops_demo(
     # Invoices: mix of unpaid / partial / paid / discounted / refunded
     invoice_plan = demo_invoice_appointments(appts.appointments, today=today, invoice_budget=targets.invoices)
     online_case_by_id = {}
+    ordinary_performed_ids = set()
     if acceptance:
+        missing, preserved, _ = acceptance_agreement_cases(appts.appointments, now)
         online_cases = acceptance_online_finance_cases(appts.appointments, now)
         online_case_by_id = {row.id: key for key, row in online_cases.items()}
         finance_cases = {a.case_key: a for a in appts.appointments if a.case_key}
@@ -470,7 +472,14 @@ async def persist_ops_demo(
             finance_cases["COR-LEGACY-SHARE"],
             *online_cases.values(),
         ]
-    invoice_n = max(targets.invoices, len(invoice_plan))
+        evidence_dates = {appointment.start_utc.astimezone(TEHRAN).date().isoformat() for appointment in invoice_plan}
+        existing = {appointment.id for appointment in invoice_plan}
+        existing.update((missing.id, preserved.id, finance_cases["FIN-PACKAGE-UNIT"].id))
+        ordinary_performed = [appointment for appointment in appts.appointments
+                              if appointment.status == "COMPLETED" and appointment.id not in existing]
+        ordinary_performed_ids = {appointment.id for appointment in ordinary_performed}
+        invoice_plan.extend(ordinary_performed)
+    invoice_n = len(invoice_plan) if acceptance else max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
     refund_budget = targets.refunds
     primary_acceptance_cases = 17
@@ -480,29 +489,16 @@ async def persist_ops_demo(
     patients_by_id = {p.id: p for p in people.patients}
     services_by_id = {s.id: s for s in catalog.services}
 
-    agreement_count = before_missing = after_missing = 0
     if acceptance:
-        missing, preserved, future = acceptance_agreement_cases(appts.appointments, now)
-        invoiced = {appointment.id for appointment in invoice_plan} | {finance_cases["FIN-PACKAGE-UNIT"].id}
-        ordinary = [appointment for appointment in appts.appointments
-                    if appointment.id not in invoiced and appointment.status in {"CONFIRMED", "COMPLETED", "NO_SHOW"}]
-        before_missing = len(ordinary)
-        agreements = [
-            (
-                tenant_id, appointment.id, appointment.service_id, appointment.patient_id,
-                0 if appointment.status == "NO_SHOW" else 750_000 if appointment.id == preserved.id
-                else services_by_id[appointment.service_id].price_irr,
-                appointment.created_at, operator_account_id,
-            )
-            for appointment in ordinary if appointment.id not in {missing.id, future.id}
-        ]
+        # Explicit preserved-price and pre-performance funding exercises only.
+        funding = finance_cases["FIN-FUND-EXERCISE"]
+        agreements = [(preserved, 750_000), (funding, services_by_id[funding.service_id].price_irr)]
         await conn.executemany("""
             INSERT INTO appointment_agreed_charges (
               tenant_id,appointment_id,service_id,patient_id,agreed_amount_irr,agreed_at_utc,recorded_by_user_id
             ) VALUES ($1,$2,$3,$4,$5,$6,$7)
-        """, agreements)
-        agreement_count = len(agreements)
-        after_missing = before_missing - agreement_count
+        """, [(tenant_id, a.id, a.service_id, a.patient_id, amount, a.created_at, operator_account_id)
+              for a, amount in agreements])
 
     for i in range(invoice_n):
         appointment = invoice_plan[i] if i < len(invoice_plan) else None
@@ -517,6 +513,7 @@ async def persist_ops_demo(
             linked_appt = None
             pract = None
         online_case = online_case_by_id.get(linked_appt)
+        ordinary_performed = linked_appt in ordinary_performed_ids
         inv_id = demo_uuid(seed, "invoice", i)
         line_id = demo_uuid(seed, "inv_line", i)
         legacy_share = acceptance and appointment is not None and appointment.case_key == "COR-LEGACY-SHARE"
@@ -547,6 +544,11 @@ async def persist_ops_demo(
         # Cycle: unpaid, partial, paid, paid+refund
         if online_case:
             mode = {"FIN-ONLINE-DRAFT": 0, "FIN-ONLINE-UNPAID": 0, "FIN-ONLINE-PARTIAL": 1, "FIN-ONLINE-PAID": 3}[online_case]
+        elif ordinary_performed:
+            # Routine historic checkout has a matching staff cash receipt.
+            # The fixture's exercise-therapy cohort leaves ordinary charges
+            # open, so the named fixed/percentage realization cases are isolated.
+            mode = 0 if svc.id == catalog.services[0].id else 3
         elif legacy_share:
             mode = 0
         elif acceptance and i >= primary_acceptance_cases:
@@ -656,7 +658,7 @@ async def persist_ops_demo(
             pay_amount = payable if mode >= 3 else max(1, payable // 2)
         if pay_amount > 0:
             receipt_id = demo_uuid(seed, "receipt", i)
-            method = "CASH" if i % 2 == 0 else "POS"
+            method = "CASH" if ordinary_performed or online_case or i % 2 == 0 else "POS"
             evidence = None if method == "CASH" else f"pos-sim-evidence-{i}"
             instrument = None if method == "CASH" else terminal_instrument
             terminal = None if method == "CASH" else "SETTLED"
@@ -1044,7 +1046,7 @@ async def persist_ops_demo(
     if acceptance:
         posted_days.setdefault(package_appointment.start_utc.astimezone(TEHRAN).date().isoformat(),0)
     evidence_days = {day: {"appointments": appointment_days[day], "posted_invoices": count}
-                     for day,count in sorted(posted_days.items())}
+                     for day,count in sorted(posted_days.items()) if not acceptance or day in evidence_dates}
     return {
         "skipped": False,
         "department_id": str(dept_id),
@@ -1055,8 +1057,9 @@ async def persist_ops_demo(
         "invoices": invoice_n + int(acceptance),
         "appointment_linked_invoices": len(invoice_plan),
         "today_appointment_linked_invoices": sum(a.start_utc.astimezone(TEHRAN).date() == today for a in invoice_plan),
-        **({"booking_charge_agreements": agreement_count, "missing_invoice_or_agreement_before": before_missing,
-            "missing_invoice_or_agreement_after": after_missing, "finance_fixture_days": evidence_days, "independent_packages": 1} if acceptance else {}),
+        **({"finance_fixture_model": "h016-checkout-cohorts", "booking_charge_agreements": len(agreements),
+            "performed_without_invoice_or_package": 2, "finance_fixture_days": evidence_days,
+            "independent_packages": 1} if acceptance else {}),
         "discounts": discounts_made,
         "receipts": receipts_made,
         "refunds": refunds_made,

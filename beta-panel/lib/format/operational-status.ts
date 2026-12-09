@@ -63,6 +63,8 @@ export function financialStatusFa(code: string | null | undefined): string {
     PARTIAL: "پرداخت ناقص",
     ZERO_PAYABLE: "بدون هزینه",
     NO_PAYMENT: "بدون پرداخت",
+    NO_INVOICE: "هنوز صورتحساب ندارد",
+    FINANCE_REVIEW: "نیازمند رسیدگی مالی",
     PACKAGE_COVERED: "ثبت در بسته درمان",
     INVOICE_REQUIRED: "مبلغ توافق‌شده",
     DRAFT: "پیش‌نویس",

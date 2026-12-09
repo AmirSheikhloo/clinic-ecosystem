@@ -154,7 +154,7 @@ test("completed and cancelled rows use one icon and keep details reachable", asy
   await page.screenshot({path:info.outputPath("terminal-statuses.png")});
 });
 
-test.describe("compact UNKNOWN finance badge", () => {
+test.describe("compact financial reconciliation badge", () => {
   test.use({ hasTouch: true });
   test("shows one warning inside the badge and keeps the financial workflow accessible", async ({ page }, info) => {
     await loginAs(page, receptionistCreds());
@@ -166,6 +166,7 @@ test.describe("compact UNKNOWN finance badge", () => {
     const warning = badge.getByTestId("finance-review-warn");
     const quick = row.getByTestId("list-open-finance");
     const tip = page.getByTestId("finance-review-tooltip");
+    await expect(badge).toContainText("نیازمند رسیدگی مالی");
     await expect(row.getByTestId("finance-review-warn")).toHaveCount(1);
     await expect(badge.locator("svg")).toHaveCount(1);
     await expect(badge).toHaveCSS("white-space", "nowrap");
@@ -176,7 +177,7 @@ test.describe("compact UNKNOWN finance badge", () => {
     await badge.screenshot({ path: info.outputPath("unknown-badge-close-up.png") });
 
     await warning.hover();
-    await expect(tip).toContainText("ردیف مالی فعالی برای این نوبت یافت نشد.");
+    await expect(tip).toContainText("برای نوبت انجام‌شده ردیف مالی فعالی یافت نشد.");
     await page.keyboard.press("Escape");
     await expect(tip).toBeHidden();
     await warning.focus();

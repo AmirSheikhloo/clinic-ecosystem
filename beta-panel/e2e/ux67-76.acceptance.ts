@@ -15,6 +15,7 @@ type Row = {
   online_reviewed: boolean;
   has_operational_notes?: boolean;
   financial_status_code?: string;
+  outstanding_irr?: number | null;
   finance_draft_eligible?: boolean;
 };
 
@@ -38,7 +39,7 @@ async function rows(page: Page, metric: "today" | "online", online_review = "all
 const rowFor = (page: Page, appointment: string) =>
   page.getByTestId("dashboard-row").and(page.locator(`[data-row-key="${appointment}"]`));
 
-test("UX76-F01: compact PostgreSQL seed, daily versus online source and authorized issuance", async ({ page, browser }, info) => {
+test("H016-F01: posted balances, unbilled bookings and authorized issuance agree across list and filter", async ({ page, browser }, info) => {
   await loginAs(page, credsFromEnv("OWNER"));
   const daily = await rows(page, "today");
   const online = await rows(page, "online");
@@ -72,46 +73,54 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
     unreviewedAllDates: counts(unreviewed),
   };
   await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify(initialCounts, null, 2));
-  for (const status of ["DRAFT", "UNPAID", "PARTIAL", "PAID", "INVOICE_REQUIRED"]) {
+  for (const status of ["DRAFT", "UNPAID", "PARTIAL", "PAID", "NO_INVOICE"]) {
     expect(online.some(row => row.financial_status_code === status)).toBe(true);
     expect(unreviewed.some(row => row.financial_status_code === status)).toBe(true);
   }
-  const eligible = online.find(row => row.finance_draft_eligible);
+  const unbilled = online.filter(row => row.financial_status_code === "NO_INVOICE");
+  expect(unbilled).toHaveLength(online.length - 4);
+  expect(unbilled.every(row => row.outstanding_irr == null && !row.finance_draft_eligible)).toBe(true);
+  const filtered = await bff(page, "GET", `/api/v1/dashboard/day?${new URLSearchParams({
+    ...bounds, metric: "online", financial_status: "NO_INVOICE", limit: "10", offset: "10",
+  })}`);
+  expect(filtered.body).toMatchObject({ total: unbilled.length, items: unbilled.slice(10, 20) });
+  const eligible = unbilled[0];
   expect(eligible).toBeDefined();
-  expect(eligible?.financial_status_code).toBe("INVOICE_REQUIRED");
-  const invoiceQuery = `/api/v1/finance/invoices?appointment_id=${eligible!.appointment_id}&patient_id=${eligible!.patient_profile_id}`;
+  const invoiceQuery = `/api/v1/finance/invoices?appointment_id=${eligible.appointment_id}&patient_id=${eligible.patient_profile_id}`;
   expect((await bff(page, "GET", invoiceQuery)).body?.items).toEqual([]);
   const quote = await bff(page, "GET",
-    `/api/v1/finance/appointments/${eligible!.appointment_id}/draft-quote?patient_id=${eligible!.patient_profile_id}`);
-  expect(quote).toMatchObject({ status: 200, body: { state: "AVAILABLE", price_source: "AGREEMENT" } });
+    `/api/v1/finance/appointments/${eligible.appointment_id}/draft-quote?patient_id=${eligible.patient_profile_id}`);
+  expect(quote).toMatchObject({ status: 200, body: { state: "AVAILABLE", can_freeze_tariff: true } });
   await page.goto("/dashboard#dash-online?review=all");
   const table = page.getByTestId("today-schedule");
-  const firstEligible = table.getByTestId("finance-status-cell").filter({ hasText: "نیازمند صدور" }).first();
+  const firstEligible = table.getByTestId("finance-status-cell").filter({ hasText: "هنوز صورتحساب ندارد" }).first();
   await expect(firstEligible).toBeVisible();
-  await expect(firstEligible.locator(".ds-finance-review-trigger")).toHaveCount(1);
+  await expect(firstEligible.locator(".ds-finance-review-trigger")).toHaveCount(0);
   await expect(firstEligible.locator(".ds-finance-cell-btn svg")).toHaveCount(1); // chevron only
-  await firstEligible.getByRole("button", { name: "توضیح مبلغ توافق‌شده" }).hover();
-  await expect(page.getByTestId("finance-agreement-tooltip")).toContainText("هنوز صورتحسابی صادر نشده");
-  await page.screenshot({ path: info.outputPath("online-agreement-status.png") });
+  await page.screenshot({ path: info.outputPath("h016-online-finance-status.png") });
   await page.keyboard.press("Escape");
   const desk = await browser.newPage();
   try {
     await loginAs(desk, { login: "desk.rehab", password: receptionistCreds().password });
-    const scoped = await rows(desk, "online");
-    const hiddenEligibility = scoped.every(row => !row.finance_draft_eligible);
-    expect(hiddenEligibility).toBe(true);
+    const scoped = await rows(desk, "today");
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(scoped.every(row => !row.finance_draft_eligible && !row.financial_status_code)).toBe(true);
+    const deniedFilter = await bff(desk, "GET", `/api/v1/dashboard/day?${new URLSearchParams({
+      ...bounds, financial_status: "NO_INVOICE",
+    })}`);
+    expect(deniedFilter.body).toMatchObject({ total: 0, items: [] });
     await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify({
       ...initialCounts,
       departmentRestricted: { ...counts(scoped), issuanceHints: 0 },
-      agreementQuote: { state: quote.body?.state, priceSource: quote.body?.price_source, amountIrr: quote.body?.price_irr },
+      authorizedQuote: { state: quote.body?.state, amountIrr: quote.body?.price_irr },
     }, null, 2));
   } finally { await desk.close(); }
   const after = await financeSummary();
   expect(after.body?.finance).toEqual(before.body?.finance);
   expect((await bff(page, "GET", invoiceQuery)).body?.items).toEqual([]);
 
-  const draft = await bff(page, "POST", `/api/v1/finance/appointments/${eligible!.appointment_id}/draft`, {
-    body: { patient_id: eligible!.patient_profile_id, expected_price_irr: quote.body?.price_irr },
+  const draft = await bff(page, "POST", `/api/v1/finance/appointments/${eligible.appointment_id}/draft`, {
+    body: { patient_id: eligible.patient_profile_id, expected_price_irr: quote.body?.price_irr },
     headers: { "Idempotency-Key": "ux76-verify-standalone-draft" },
   });
   expect(draft.status, JSON.stringify(draft.body)).toBeLessThan(300);
@@ -119,7 +128,7 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
     ...bounds, metric: "online", financial_status: "DRAFT", limit: "100",
   })}`);
   expect(list.body?.items).toEqual(expect.arrayContaining([expect.objectContaining({
-    appointment_id: eligible!.appointment_id, financial_status_code: "DRAFT", outstanding_irr: null,
+    appointment_id: eligible.appointment_id, financial_status_code: "DRAFT", outstanding_irr: null,
   })]));
   const stored = await bff(page, "GET", `/api/v1/finance/invoices/${draft.body?.id}`);
   expect(stored.body).toMatchObject({ status: "DRAFT", received_attributed_total: 0, allocations: [] });
@@ -129,11 +138,26 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
   await page.setViewportSize({ width: 1280, height: 760 });
   await loginAs(page, receptionistCreds());
   const available = await rows(page, "online", "unreviewed");
+  const todayOnline = await rows(page, "online");
   expect(available.length).toBeGreaterThan(0);
+  const onlineMetric = page.getByTestId("dashboard-online");
+  await expect(onlineMetric).toHaveText(String(todayOnline.length));
+  await onlineMetric.locator("xpath=ancestor::button[1]").click();
+  await expect(page).toHaveURL(/#dash-online$/);
+  await expect(page.getByTestId("online-mark-reviewed")).toHaveCount(0);
   await page.goto("/dashboard#dash-online");
   await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
   await expect(page.getByTestId("online-mark-reviewed")).toHaveCount(0);
   await expect(page.getByTestId("online-reviewed-chip")).toHaveCount(0);
+  const bell = page.getByTestId("notification-bell");
+  await bell.getByRole("button").first().click();
+  await bell.getByRole("button", { name: /نوبت آنلاین جدید/ }).click();
+  await expect(page).toHaveURL(/#dash-online\?open=[\w-]+&review=unreviewed$/);
+  await expect(page.getByTestId("appointment-dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#dash-online$/);
+  await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("online-mark-reviewed")).toHaveCount(0);
   await page.goto("/dashboard#dash-online?review=unreviewed");
   const action = page.getByTestId("online-mark-reviewed").first();
   await expect(action).toHaveText("تأیید بررسی");
@@ -179,6 +203,8 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
   await page.screenshot({ path: info.outputPath("online-reviewed.png") });
   const after = await bff(page, "GET", `/api/v1/appointments/${appointment}`);
   for (const key of ["status", "aggregate_version", "scheduled_start_at_utc"]) expect(after.body?.[key]).toBe(before.body?.[key]);
+  expect(await rows(page, "online", "unreviewed")).toHaveLength(available.length - 1);
+  expect(await rows(page, "online")).toHaveLength(todayOnline.length);
 
   const touch = await browser.newPage({ hasTouch: true, reducedMotion: "reduce" });
   try {

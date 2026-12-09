@@ -158,8 +158,7 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
             SELECT count(*) FROM invoice_lines l JOIN appointments a ON a.tenant_id=l.tenant_id AND a.id=l.appointment_id
             WHERE l.tenant_id=$1 AND l.id=ANY($2::uuid[]) AND (a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date=$3
         """,tenant,[demo_uuid(demo.manifest["seed"],"inv_line",i) for i in range(15)],today) == 7
-        assert 36 <= demo.counts["ops"]["today_appointment_linked_invoices"] < DAILY_APPOINTMENTS
-        assert demo.counts["ops"]["invoices"] < 80
+        assert 7 <= demo.counts["ops"]["today_appointment_linked_invoices"] < DAILY_APPOINTMENTS
         free = await conn.fetch("""
             SELECT l.gross_service_amount,l.discount_amount,l.patient_payable_amount,
                 sum(e.delta_irr) AS share, count(a.id) AS allocations,
@@ -171,18 +170,36 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
             GROUP BY l.id ORDER BY share
         """,tenant,[demo_uuid(demo.manifest["seed"],"inv_line",i) for i in (15,16)])
         assert [tuple(row) for row in free] == [(400_000,400_000,0,0,0,False),(400_000,400_000,0,85_000,0,True)]
-        missing_documents, number_frozen = await conn.fetchrow("""
-            SELECT count(*) FILTER (WHERE n.id IS NULL AND c.appointment_id IS NULL AND x.id IS NULL),
-                   count(*) FILTER (WHERE c.appointment_id IS NOT NULL)
-            FROM appointments a
-            LEFT JOIN invoice_lines n ON n.tenant_id=a.tenant_id AND n.appointment_id=a.id AND n.line_status='ACTIVE'
-            LEFT JOIN appointment_agreed_charges c ON c.tenant_id=a.tenant_id AND c.appointment_id=a.id
-            LEFT JOIN effective_service_records s ON s.tenant_id=a.tenant_id AND s.appointment_id=a.id
-            LEFT JOIN effective_package_uses x ON x.tenant_id=s.tenant_id AND x.service_record_id=s.id
-            WHERE a.tenant_id=$1 AND a.status IN ('CONFIRMED','COMPLETED','NO_SHOW')
+        case_appointments = {case["id"]: parse_qs(urlsplit(case["target"]).query).get("open", [None])[0]
+                             for case in demo.manifest["acceptance_cases"]}
+        missing_documents = await conn.fetch("""
+            SELECT s.appointment_id FROM effective_service_records s
+            WHERE s.tenant_id=$1 AND s.record_kind='PERFORMED'
+              AND NOT EXISTS (SELECT 1 FROM invoice_lines l JOIN invoice_documents d
+                              ON d.tenant_id=l.tenant_id AND d.id=l.invoice_id
+                              WHERE l.tenant_id=s.tenant_id AND l.appointment_id=s.appointment_id
+                                AND l.line_status='ACTIVE' AND d.status='POSTED')
+              AND NOT EXISTS (SELECT 1 FROM effective_package_uses u
+                              WHERE u.tenant_id=s.tenant_id AND u.service_record_id=s.id)
         """, tenant)
-        assert missing_documents == 2 == demo.counts["ops"]["missing_invoice_or_agreement_after"]
-        assert number_frozen == demo.counts["ops"]["booking_charge_agreements"] > 4000
+        assert {str(row[0]) for row in missing_documents} == {
+            case_appointments["FIN-UNKNOWN"], case_appointments["FIN-PRESERVED-PRICE"],
+        }
+        agreements = await conn.fetch("SELECT appointment_id FROM appointment_agreed_charges WHERE tenant_id=$1", tenant)
+        assert {str(row[0]) for row in agreements} == {
+            case_appointments["FIN-PRESERVED-PRICE"], case_appointments["FIN-FUND-CREATE"],
+        }
+        assert await conn.fetchval("""
+            SELECT count(*) FROM appointments a WHERE a.tenant_id=$1 AND a.status='CONFIRMED'
+              AND a.scheduled_start_at_utc > $2
+              AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.tenant_id=a.tenant_id AND l.appointment_id=a.id)
+              AND NOT EXISTS (SELECT 1 FROM appointment_agreed_charges c WHERE c.tenant_id=a.tenant_id AND c.appointment_id=a.id)
+        """, tenant, CLOCK) > 1500
+        assert not await conn.fetchval("""
+            SELECT EXISTS (SELECT appointment_id FROM invoice_lines
+              WHERE tenant_id=$1 AND appointment_id IS NOT NULL AND line_status='ACTIVE'
+              GROUP BY appointment_id HAVING count(*) > 1)
+        """, tenant)
         package_fixture = await conn.fetchrow("""
             SELECT p.agreed_irr,u.value_irr,r.amount_irr,i.status
             FROM treatment_package_agreements p JOIN invoice_documents i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id

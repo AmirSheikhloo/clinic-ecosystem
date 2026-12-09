@@ -7,24 +7,32 @@ from clinic_ecosystem.infrastructure.persistence.permissions import appointment_
 from clinic_ecosystem.presentation.http.scope_access import load_scopes
 
 
-def booked_agreement_status(status: str, agreed_amount: int | None) -> str | None:
-    if agreed_amount is None:
-        return None
-    if status in {"CONFIRMED", "CHECKED_IN", "COMPLETED"}:
-        return "INVOICE_REQUIRED"
-    if status == "NO_SHOW" and agreed_amount == 0:
-        return "ZERO_PAYABLE"
-    return None
-
-
 def financial_review_reason(status: str, code: str | None, outstanding: int | None) -> str | None:
     if code == "REFUND_PENDING" and outstanding is not None and outstanding > 0:
         return "این نوبت هم ماندهٔ صورتحساب و هم مبلغ نیازمند بازپرداخت دارد."
     if status == "COMPLETED" and code == "UNPAID":
         return "خدمت انجام شده و دریافت بابت صورتحساب آن ثبت نشده است."
-    if code == "UNKNOWN" or (status == "COMPLETED" and code in {None, "NONE"}):
-        return "ردیف مالی فعالی برای این نوبت یافت نشد."
+    if code == "FINANCE_REVIEW":
+        return "برای نوبت انجام‌شده ردیف مالی فعالی یافت نشد. سند مبلغ و سوابق دریافت را با مسئول مالی تطبیق دهید."
     return None
+
+
+async def appointment_finance_projection(finance, tenant_id, rows, *, evidence_ready):
+    balances = await finance.balances_for_appointments(
+        tenant_id=tenant_id, appointment_ids=[row["appointment_id"] for row in rows],
+    )
+    missing = [row["appointment_id"] for row in rows if row["appointment_id"] not in balances]
+    unbilled = await finance.appointment_no_document_statuses(
+        tenant_id=tenant_id, appointment_ids=missing,
+    ) if evidence_ready else {}
+    return balances, unbilled
+
+
+def appointment_finance_status(appointment_id, balances, unbilled):
+    balance = balances.get(appointment_id)
+    if balance is not None:
+        return "DRAFT" if balance.get("draft_only") else balance["financial_status"]
+    return unbilled.get(appointment_id, "UNKNOWN")
 
 
 async def eligible_agreed_appointments(principal, uow, finance, tenant_id, rows, agreements):
@@ -35,7 +43,7 @@ async def eligible_agreed_appointments(principal, uow, finance, tenant_id, rows,
     """
     candidates = [
         row["appointment_id"] for row in rows
-        if booked_agreement_status(row["status"], agreements.get(row["appointment_id"])) == "INVOICE_REQUIRED"
+        if row["status"] in {"CONFIRMED", "CHECKED_IN", "COMPLETED"} and row["appointment_id"] in agreements
     ]
     if not candidates:
         return set()

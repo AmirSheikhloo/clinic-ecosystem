@@ -130,10 +130,10 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
             {"t": str(tenant_id)},
         )
         assert await finance.no_payment_evidence_ready()
-        assert await finance.cancelled_without_recorded_finance(
+        assert await finance.appointment_no_document_statuses(
             tenant_id=tenant_id,
             appointment_ids=[appt_a, appt_b, appt_cancelled_empty, new_uuid7()],
-        ) == {appt_cancelled_empty}
+        ) == {appt_a: "NO_INVOICE", appt_b: "NO_INVOICE", appt_cancelled_empty: "NO_PAYMENT"}
         invoice_id = await finance.create_draft_invoice(
             tenant_id=tenant_id,
             patient_id=patient_id,
@@ -165,6 +165,10 @@ async def test_quick_refund_and_balance_are_appointment_line_scoped(plane_topolo
                 status=None, limit=10, offset=0,
             )
             assert [row["id"] for row in rows] == expected
+        assert (await finance.appointment_balance(tenant_id=tenant_id, appointment_id=appt_a))["draft_only"] is True
+        assert await finance.appointment_no_document_statuses(
+            tenant_id=tenant_id, appointment_ids=[appt_a, appt_b],
+        ) == {appt_a: "UNKNOWN", appt_b: "UNKNOWN"}
         await finance.post_invoice(
             tenant_id=tenant_id, invoice_id=invoice_id, user_id=user_id, now=now
         )

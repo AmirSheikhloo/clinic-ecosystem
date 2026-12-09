@@ -32,8 +32,8 @@ export function FinanceStatusContent({
   const balance = ![null, undefined, "UNKNOWN", "NONE", "REFUND_PENDING"].includes(code)
     && typeof outstandingIrr === "number" && outstandingIrr > 0;
   const method = code === "PAID" && !balance && paymentMethodLabel;
-  const warning = (status === "UNKNOWN" || financeReviewRequired) ? financeReviewReason?.trim() : "";
-  const showStatusIcon = !agreement && !warning && status !== "UNKNOWN" && status !== "NONE" && !!status;
+  const warning = (status === "UNKNOWN" || status === "FINANCE_REVIEW" || financeReviewRequired) ? financeReviewReason?.trim() : "";
+  const showStatusIcon = !agreement && !warning && !["UNKNOWN", "NONE", "NO_INVOICE"].includes(status ?? "NONE");
   const title = (
     <>
       {showStatusIcon ? <Icon name={financeStatusIcon(code)} size="sm" /> : null}

@@ -33,7 +33,9 @@ from clinic_ecosystem.infrastructure.persistence.person_identifiers import SqlPe
 from clinic_ecosystem.infrastructure.persistence.person_phones import SqlPersonPhoneStore
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.waitlist_ops import SqlWaitlistOps
-from clinic_ecosystem.presentation.http.appointment_finance_presentation import booked_agreement_status, eligible_agreed_appointments, financial_review_reason
+from clinic_ecosystem.presentation.http.appointment_finance_presentation import (
+    appointment_finance_projection, appointment_finance_status, eligible_agreed_appointments, financial_review_reason,
+)
 from clinic_ecosystem.presentation.http.appointment_notes import appointments_with_notes
 from clinic_ecosystem.presentation.http.common import load_granted
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
@@ -53,6 +55,8 @@ FINANCIAL_STATUS_FA: dict[str, str] = {
     "PAID": "پرداخت‌شده",
     "ZERO_PAYABLE": "بدون هزینه",
     "NO_PAYMENT": "بدون پرداخت",
+    "NO_INVOICE": "هنوز صورتحساب ندارد",
+    "FINANCE_REVIEW": "نیازمند رسیدگی مالی",
     "FULL_REFUND": "بازپرداخت کامل",
     "PARTIAL_REFUND": "بازپرداخت جزئی",
     "REFUND_PENDING": "نیازمند بازپرداخت",
@@ -452,10 +456,11 @@ async def dashboard_day(
     can_view_finance = perm.FINANCE_INVOICE_VIEW in granted and SqlPermissionService(uow.session).is_unrestricted(
         await load_scopes(principal, uow, perm.FINANCE_INVOICE_VIEW)
     )
-    if financial_status and (not can_view_finance or not await finance_ops.schema_ready()):
+    finance_ready = can_view_finance and await finance_ops.schema_ready()
+    if financial_status and not finance_ready:
         return {"items": [], "total": 0, "limit": limit, "offset": offset, "metric": metric}
-    allow_no_payment_projection = can_view_finance and await finance_ops.no_payment_evidence_ready()
-    allow_agreement_projection = can_view_finance and await finance_ops.booking_agreements_ready()
+    evidence_ready = finance_ready and await finance_ops.no_payment_evidence_ready()
+    allow_agreement_projection = finance_ready and await finance_ops.booking_agreements_ready()
     rows, total = await queries.list_operational_day(
         tenant_id=tenant_id,
         start_at_utc=start,
@@ -476,7 +481,7 @@ async def dashboard_day(
         time_to=time_to,
         service_id=service_id,
         financial_status=financial_status,
-        allow_no_payment_projection=allow_no_payment_projection,
+        allow_no_document_projection=evidence_ready,
         allow_agreement_projection=allow_agreement_projection,
         ops_status=ops_status,
         patient_profile_ids=patient_ids,
@@ -485,32 +490,20 @@ async def dashboard_day(
     insurance_by_patient = await queries.insurance_labels_for_patients(
         tenant_id=tenant_id, patient_ids=patient_ids
     )
-    finance_by_appt: dict[UUID, dict] = {}
     # This aggregate is tenant-wide and has no invoice-scope filter.
-    finance_projected = bool(can_view_finance and rows and await finance_ops.schema_ready())
-    if finance_projected:
-        finance_by_appt = await finance_ops.balances_for_appointments(
-            tenant_id=tenant_id,
-            appointment_ids=[r["appointment_id"] for r in rows],
-        )
-    no_payment_ids: set[UUID] = set()
-    if allow_no_payment_projection:
-        no_payment_ids = await finance_ops.cancelled_without_recorded_finance(
-            tenant_id=tenant_id,
-            appointment_ids=[r["appointment_id"] for r in rows if r["status"] == "CANCELLED"],
-        )
+    finance_by_appt, unbilled = await appointment_finance_projection(
+        finance_ops, tenant_id, rows, evidence_ready=evidence_ready,
+    ) if finance_ready else ({}, {})
     agreed_amounts = await finance_ops.agreed_booking_prices(
         tenant_id=tenant_id, appointment_ids=[r["appointment_id"] for r in rows if r["appointment_id"] not in finance_by_appt],
     ) if allow_agreement_projection else {}
     draft_eligible = await eligible_agreed_appointments(
         principal, uow, finance_ops, tenant_id, rows, agreed_amounts,
-    ) if finance_projected else set()
+    ) if allow_agreement_projection else set()
     with_notes = await appointments_with_notes(principal, uow, [r["appointment_id"] for r in rows])
     items: list[dict] = []
     for r in rows:
         resources = list(r.get("resource_names") or [])
-        fin = finance_by_appt.get(r["appointment_id"])
-        agreement_status = booked_agreement_status(r["status"], agreed_amounts.get(r["appointment_id"]))
         item: dict = {
             "appointment_id": str(r["appointment_id"]),
             "patient_profile_id": str(r["patient_profile_id"]),
@@ -534,12 +527,15 @@ async def dashboard_day(
             "practitioner_name": r.get("practitioner_name"),
             "online_reviewed": bool(r.get("online_reviewed")),
         }
-        if fin is not None:
-            code = "DRAFT" if fin.get("draft_only") else fin.get("financial_status")
+        if finance_ready:
+            fin = finance_by_appt.get(r["appointment_id"], {})
+            code = appointment_finance_status(r["appointment_id"], finance_by_appt, unbilled)
             item["financial_status_code"] = code
-            item["financial_status_label"] = FINANCIAL_STATUS_FA.get(str(code), str(code))
-            item["outstanding_irr"] = None if code == "DRAFT" else fin.get("outstanding")
+            item["financial_status_label"] = FINANCIAL_STATUS_FA[code]
+            item["outstanding_irr"] = 0 if code == "NO_PAYMENT" else None if code == "DRAFT" else fin.get("outstanding")
             item["pending_refund_irr"] = fin.get("pending_refund_irr")
+            if r["appointment_id"] in agreed_amounts:
+                item["finance_draft_eligible"] = r["appointment_id"] in draft_eligible
             method = fin.get("payment_method")
             if method:
                 item["payment_method_label"] = PAYMENT_METHOD_FA.get(
@@ -549,20 +545,6 @@ async def dashboard_day(
             if reason:
                 item["finance_review_required"] = True
                 item["finance_review_reason"] = reason
-        elif r["appointment_id"] in no_payment_ids:
-            item["financial_status_code"] = "NO_PAYMENT"
-            item["financial_status_label"] = FINANCIAL_STATUS_FA["NO_PAYMENT"]
-            item["outstanding_irr"] = 0
-        elif agreement_status:
-            item["financial_status_code"] = agreement_status
-            item["financial_status_label"] = FINANCIAL_STATUS_FA[agreement_status]
-            item["finance_draft_eligible"] = r["appointment_id"] in draft_eligible
-        elif r["status"] == "COMPLETED":
-            item["finance_review_required"] = True
-            item["financial_status_code"] = "UNKNOWN"
-            item["financial_status_label"] = FINANCIAL_STATUS_FA["UNKNOWN"]
-            if finance_projected:
-                item["finance_review_reason"] = financial_review_reason(item["status"], "UNKNOWN", None)
         items.append(item)
     return {
         "items": items,
