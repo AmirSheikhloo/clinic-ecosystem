@@ -64,6 +64,12 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
     channels: Object.fromEntries(["MANUAL_STAFF", "ONLINE_WEB", "ONLINE_BOT"]
       .map(channel => [channel, list.filter(row => row.booking_channel === channel).length])),
   });
+  const initialCounts = {
+    tehranDay: tehranTodayYmd(), daily: counts(daily), online: counts(online),
+    onlineScheduledToday: online.filter(row => inDay(row.scheduled_start_at_utc)).length,
+    unreviewed: counts(online.filter(row => !row.online_reviewed)),
+  };
+  await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify(initialCounts, null, 2));
   const eligible = online.find(row => row.finance_draft_eligible);
   expect(eligible).toBeDefined();
   expect(eligible?.financial_status_code).toBe("INVOICE_REQUIRED");
@@ -87,9 +93,7 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
     const hiddenEligibility = scoped.every(row => !row.finance_draft_eligible);
     expect(hiddenEligibility).toBe(true);
     await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify({
-      tehranDay: tehranTodayYmd(), daily: counts(daily), online: counts(online),
-      onlineScheduledToday: online.filter(row => inDay(row.scheduled_start_at_utc)).length,
-      unreviewed: counts(online.filter(row => !row.online_reviewed)),
+      ...initialCounts,
       departmentRestricted: { ...counts(scoped), issuanceHints: 0 },
       agreementQuote: { state: quote.body?.state, priceSource: quote.body?.price_source, amountIrr: quote.body?.price_irr },
     }, null, 2));

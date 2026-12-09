@@ -794,7 +794,7 @@ test("a correction invoice returns to its original appointment with Back and an 
     }
     await expect(correction).toBeVisible();
     await correction.getByRole("button", {name:"نتیجه بررسی انجام خدمت"}).click();
-    await correction.getByRole("option", {name:"خدمت واقعاً انجام شده",exact:true}).click();
+    await page.getByRole("option", {name:"خدمت واقعاً انجام شده",exact:true}).click();
     const link = correction.getByRole("link", { name: "مشاهده صورتحساب مرتبط" });
     const invoice = await link.getAttribute("href");
     expect(invoice).toMatch(/\/finance\?invoice=[a-f0-9-]{36}/);
