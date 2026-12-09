@@ -15,7 +15,7 @@ import { useApiQuery } from "@/lib/use-api-query";
 import { BookingConfirmation } from "./BookingConfirmation";
 import { BookingForm, type BillableItem } from "./BookingForm";
 import { OverlapDialog } from "./OverlapDialog";
-import { PatientPicker } from "./PatientPicker";
+import { PatientPicker, SelectedSummary } from "./PatientPicker";
 import { CashierPanel } from "./CashierPanel";
 import { PatientQuickRegister } from "./PatientQuickRegister";
 import { MultiPatientCartPanel } from "./MultiPatientCartPanel";
@@ -53,14 +53,14 @@ function StageRail({
     {
       id: 3,
       title: "بازبینی صورتحساب",
-      enabled: patientDone && linesCount > 0,
+      enabled: patientDone && (linesCount > 0 || stage === 3),
       disabledTitle: !patientDone
         ? "ابتدا بیمار را شناسایی یا ثبت کنید"
         : "حداقل یک خدمت در صف صورتحساب لازم است",
     },
   ];
   return (
-    <nav className="flex flex-wrap gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
+    <nav className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
       {steps.map((step) => {
         const active = stage === step.id;
         const done = step.id === 1 ? patientDone : step.id === 2 ? linesCount > 0 && stage === 3 : false;
@@ -71,7 +71,7 @@ function StageRail({
             disabled={!step.enabled}
             title={!step.enabled ? step.disabledTitle : undefined}
             aria-current={active ? "step" : undefined}
-            className={`ds-btn ds-btn-sm ${active ? "ds-btn-primary" : "ds-btn-ghost"}`}
+            className={`ds-btn min-h-[44px] justify-center ${active ? "ds-btn-primary" : "ds-btn-ghost"}`}
             onClick={() => onJump(step.id)}
             data-testid={`desk-stage-${step.id}`}
           >
@@ -95,6 +95,7 @@ export function DeskView() {
   const activeDepartments = departments.data?.items.filter(dept => dept.is_active) ?? [];
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
+  const [showRegistration, setShowRegistration] = useState(false);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
   const [billableItems, setBillableItems] = useState<BillableItem[]>([]);
@@ -107,6 +108,7 @@ export function DeskView() {
 
   // Patient-scoped state must be synchronized before the new patient's checkout can render.
   if (seenPatientId !== patientId) {
+    setShowRegistration(false);
     if (!patientId) {
       setStage(1);
       setInsuranceCode("NONE");
@@ -121,6 +123,10 @@ export function DeskView() {
     setPreserveInsuranceFor(null);
     setSeenPatientId(patientId);
   }
+
+  useEffect(() => {
+    if (desk.ready && stage === 1 && !showRegistration && !patientId) searchInput.current?.focus();
+  }, [desk.ready, stage, showRegistration, patientId]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -189,6 +195,7 @@ export function DeskView() {
     clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
+    setShowRegistration(false);
     setStage(1);
   }
 
@@ -201,7 +208,7 @@ export function DeskView() {
 
   // Stage-3 / cashier checkout needs queued lines; a live draft alone is not chargeable.
   const hasQueuedCheckoutLines = desk.draftLines.length > 0;
-  const hasCheckoutLines = hasQueuedCheckoutLines || !!desk.liveDraftLine;
+
 
   function startNext() {
     const patientId = desk.selectedPatient?.patient_profile_id;
@@ -209,8 +216,19 @@ export function DeskView() {
     clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
+    setShowRegistration(false);
     setStage(1);
     window.requestAnimationFrame(() => searchInput.current?.focus());
+  }
+
+  function openRegistration() {
+    if (desk.searchReady && desk.searchMode === "national") {
+      desk.setIdentityType("IR_NATIONAL_ID");
+      desk.setNationalId(desk.query.trim());
+    } else if (desk.searchReady && desk.searchMode === "phone") {
+      desk.setPhone(desk.query.trim());
+    }
+    setShowRegistration(true);
   }
 
   function goBack() {
@@ -241,21 +259,7 @@ export function DeskView() {
 
   return (
     <main className="space-y-5" data-testid="desk-page">
-      <PageHeader
-        title="میز پذیرش"
-        description={
-          <>
-            پذیرش سه‌مرحله‌ای: شناسایی بیمار، انتخاب خدمت/منابع، بازبینی صورتحساب سرور.{" "}
-            <a
-              className="text-[var(--ds-primary)] underline-offset-2 hover:underline"
-              href="/appointments?view=list&date=today"
-              data-testid="today-appointments-link"
-            >
-              نوبت‌های امروز
-            </a>
-          </>
-        }
-      />
+      <PageHeader title="میز پذیرش" />
 
       <StageRail
         stage={stage}
@@ -263,6 +267,7 @@ export function DeskView() {
         linesCount={desk.draftLines.length}
         onJump={(s) => {
           if (s === 1) {
+            setShowRegistration(false);
             setStage(1);
             return;
           }
@@ -297,51 +302,42 @@ export function DeskView() {
             بازگشت (پیش‌نویس حفظ می‌شود)
           </Button>
         ) : null}
-        {stage < 3 && desk.selectedPatient ? (
+        {stage === 1 && desk.selectedPatient ? (
           <Button
             variant="ghost"
             size="sm"
-            disabled={stage === 2 && !hasQueuedCheckoutLines}
-            title={
-              stage === 2 && !hasQueuedCheckoutLines
-                ? hasCheckoutLines
-                  ? "ابتدا پیش‌نویس زنده را به پیش‌فاکتور اضافه کنید"
-                  : "ابتدا خدمت و زمان را به پیش‌فاکتور اضافه کنید"
-                : undefined
-            }
-            onClick={() =>
-              setStage((s) => {
-                if (s === 1) return 2;
-                return hasQueuedCheckoutLines ? 3 : 2;
-              })
-            }
+            onClick={() => setStage(2)}
             data-testid="desk-forward"
           >
             مرحله بعد
           </Button>
         ) : null}
-        {FEATURE_FLAGS.multiPatientCart && desk.selectedPatient ? (
+        {FEATURE_FLAGS.multiPatientCart && desk.selectedPatient && stage === 2 ? (
           <Button variant="ghost" size="sm" onClick={addCurrentPatientToMultiCart} data-testid="desk-add-multi-patient">
             افزودن بیمار به سبد چندنفره
           </Button>
         ) : null}
-        <Button variant="subtle" size="sm" onClick={startNext} data-testid="desk-next-patient">
+        {desk.selectedPatient ? <Button variant="subtle" size="sm" onClick={startNext} data-testid="desk-next-patient">
           بیمار بعدی
-        </Button>
+        </Button> : null}
       </div>
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,65fr)_minmax(18rem,35fr)]">
-        <div className="space-y-5 min-w-0">
+      {stage > 1 && desk.selectedPatient ? <SelectedSummary patient={desk.selectedPatient} onClear={() => setStage(1)} /> : null}
+      <div className={`grid grid-cols-1 items-start gap-5 ${stage === 2 ? "xl:grid-cols-[minmax(0,65fr)_minmax(18rem,35fr)]" : ""}`}>
+        <div className={`min-w-0 space-y-5 ${stage === 1 ? "mx-auto w-full max-w-2xl" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card space-y-4 p-5" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
-              <h2 className="ds-section-title">1. شناسایی فشرده بیمار</h2>
-              <p className="ds-hint">جستجوی دقیق کد ملی، تلفن، یا نام — ثبت درون‌خطی با استثناهای هویت/تماس مستقل.</p>
-              {activeDepartments.length > 0 && !desk.waitlistEntryId ? <SelectMenu label="بخش برای جستجوی دقیق"
+              {!showRegistration ? <>
+              <h2 className="ds-section-title">شناسایی بیمار</h2>
+              {activeDepartments.length > 0 && !desk.waitlistEntryId ? <SelectMenu label="بخش (در صورت نیاز)"
                 value={desk.departmentId} onChange={desk.setDepartmentId} testId="desk-lookup-department" searchable
                 options={[{value:"",label:"انتخاب بخش در صورت نیاز"},...activeDepartments.map(department=>({value:department.id,label:department.department_name}))]} /> : null}
               <PatientPicker
                 query={desk.query}
+                searchMode={desk.searchMode}
+                onSearchModeChange={desk.setSearchMode}
+                searchReady={desk.searchReady}
                 onQueryChange={desk.setQuery}
                 onSearch={desk.searchPatients}
                 patients={desk.patients}
@@ -363,27 +359,17 @@ export function DeskView() {
                 onClear={clearPatientContext}
                 inputRef={searchInput}
               />
-              <SearchableCombobox
-                label="بیمه (فهرست قابل پیکربندی)"
-                options={PERSIAN_INSURANCE_CATALOG.map((e) => ({
-                  value: e.code,
-                  label: e.nameFa,
-                  description: coverageKindFa(e.coverageKind),
-                  disabled: !e.clinicContractActive && e.code !== "NONE" && e.code !== "OTHER",
-                }))}
-                value={insuranceCode}
-                onChange={setInsuranceCode}
-                testId="desk-insurance"
-                hint="انتخاب بیمه فقط برای یادداشت پذیرش است و فعلاً در پرونده بیمار ذخیره نمی‌شود؛ تسویه بیمه‌گر زنده فعال نیست."
-              />
+              {!desk.selectedPatient && !desk.patientSearching && !(desk.patientSearched && desk.patients.length > 0) ? (
+                <Button variant="ghost" icon="plus" onClick={openRegistration} className="w-full" data-testid="desk-open-registration">ثبت بیمار جدید</Button>
+              ) : null}
+              </> : <>
+              <Button variant="ghost" size="sm" onClick={() => setShowRegistration(false)} disabled={desk.registering} data-testid="desk-back-to-search">بازگشت به جستجو</Button>
               <PatientQuickRegister
                 firstName={desk.firstName}
                 lastName={desk.lastName}
                 birthDate={desk.birthDate}
                 nationalId={desk.nationalId}
                 phone={desk.phone}
-                insuranceCode={insuranceCode}
-                onInsuranceCodeChange={setInsuranceCode}
                 identityType={desk.identityType}
                 identityExceptionReason={desk.identityExceptionReason}
                 onFirstNameChange={desk.setFirstName}
@@ -394,15 +380,13 @@ export function DeskView() {
                 onIdentityTypeChange={desk.setIdentityType}
                 onIdentityExceptionReasonChange={desk.setIdentityExceptionReason}
                 registering={desk.registering}
-                onRegister={(event) => {
-                  desk.registerPatient(event);
-                  setStage(2);
-                }}
+                onRegister={desk.registerPatient}
               />
+              </>}
             </section>
           ) : null}
 
-          {stage >= 2 && desk.selectedPatient ? (
+          {stage === 2 && desk.selectedPatient ? (
             <section className="ds-card space-y-4 p-5" aria-label="کاتالوگ و نوبت" data-testid="desk-stage-booking">
               {desk.waitlistEntryId ? <div className="space-y-2" data-testid="desk-waitlist-conversion">
                 <p className="text-sm font-medium">تبدیل درخواست لیست انتظار به نوبت</p>
@@ -412,10 +396,7 @@ export function DeskView() {
               </div> : null}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="ds-section-title">2. خدمت، منابع و زمان مستقل</h2>
-                <Button variant="ghost" size="sm" onClick={() => setStage(1)} data-testid="desk-edit-patient">
-                  تغییر بیمار
-                </Button>
+                <h2 className="ds-section-title">خدمت و نوبت</h2>
               </div>
               {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
                 label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
@@ -423,6 +404,19 @@ export function DeskView() {
                 options={[{value:"",label:"بدون بخش"},...activeDepartments.map(dept=>({value:dept.id,label:dept.department_name}))]}
               /> : null}
               {departments.error ? <Alert>{departments.error.message}</Alert> : null}
+              <SearchableCombobox
+                label="بیمه"
+                options={PERSIAN_INSURANCE_CATALOG.map((e) => ({
+                  value: e.code,
+                  label: e.nameFa,
+                  description: coverageKindFa(e.coverageKind),
+                  disabled: !e.clinicContractActive && e.code !== "NONE" && e.code !== "OTHER",
+                }))}
+                value={insuranceCode}
+                onChange={setInsuranceCode}
+                testId="desk-insurance"
+                hint="یادداشت پذیرش؛ بدون اثر مالی"
+              />
               <BookingForm
                 selectedPatient={desk.selectedPatient}
                 services={desk.services}
@@ -457,22 +451,15 @@ export function DeskView() {
                 preferredPractitionerId={preferredPractitionerId}
                 onPreferredPractitionerChange={setPreferredPractitionerId}
               />
-              {desk.draftLines.length > 0 || desk.liveDraftLine ? (
-                <Button variant="primary" onClick={() => setStage(3)} data-testid="desk-goto-review">
+              {desk.draftLines.length > 0 ? (
+                <Button variant="primary" className="w-full" onClick={() => setStage(3)} data-testid="desk-goto-review">
                   بازبینی صورتحساب
                 </Button>
               ) : null}
             </section>
           ) : null}
 
-          {stage === 3 ? (
-            <section className="ds-card space-y-3 p-5 xl:hidden" aria-label="بازبینی موبایل" data-testid="desk-stage-review-mobile">
-              <h2 className="ds-section-title">3. بازبینی صورتحساب</h2>
-              <p className="ds-hint">پیش‌فاکتور زنده؛ ثبت نهایی سمت سرور است و با تکرار درخواست تکراری ساخته نمی‌شود.</p>
-            </section>
-          ) : null}
-
-          {showMulti || cartSlots.length > 0 ? (
+          {stage > 1 && (showMulti || cartSlots.length > 0) ? (
             <MultiPatientCartPanel
               bookingsByPatientId={bookingBinds}
               slots={cartSlots}
@@ -507,12 +494,13 @@ export function DeskView() {
         </div>
 
         <aside
-          className="xl:sticky xl:top-[calc(var(--ds-header-height)+0.5rem)] space-y-4 min-w-0"
+          className={`min-w-0 space-y-4 ${stage === 1 ? "hidden" : stage === 2 ? "xl:sticky xl:top-[calc(var(--ds-header-height)+0.5rem)]" : "mx-auto w-full max-w-3xl"}`}
           aria-label="سبد و صندوق زنده"
           data-testid="desk-cart-column"
         >
-          <div className="ds-card p-2" data-testid="desk-stage-review">
+          <div data-testid="desk-stage-review">
             <CashierPanel
+              summaryOnly={stage !== 3}
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}

@@ -19,6 +19,7 @@ import type { BookedSummary } from "./useDeskBookingState";
 
 type Props = {
   departmentNames?: Map<string, string>;
+  summaryOnly?: boolean;
   patient: Patient | null;
   lines: DraftServiceLine[];
   draft?: DraftServiceLine | null;
@@ -42,7 +43,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames, summaryOnly = false }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -110,7 +111,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
   );
 
   async function checkout(mode: "post_only" | "pay") {
-    if (!patient || checkoutLines.length === 0 || busy || unsavedDraft || missingGroupBooking) return;
+    if (summaryOnly || !patient || checkoutLines.length === 0 || busy || unsavedDraft || missingGroupBooking) return;
     if (mode === "pay" && !canPay) return;
     if (mode === "post_only" && !canPost) return;
     if (discountFixed > 0 && discountBps > 0) {
@@ -187,12 +188,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
   return (
     <section className="ds-card space-y-3 p-5" aria-label="صندوق پذیرش" data-testid="cashier-panel">
-      <div>
-        <h2 className="ds-section-title">صندوق و صورتحساب</h2>
-        <p className="ds-hint">
-          ثبت دریافت نقدی، کارت‌خوان آزمایشی و کارت‌به‌کارت دستی؛ بدون اتصال به بانک.
-        </p>
-      </div>
+      <h2 className="ds-section-title">{summaryOnly ? "سبد خدمات" : "صورتحساب و پرداخت"}</h2>
       <p className="text-sm" data-testid="invoice-patient">
         بیمار:{" "}
         <span className="font-medium">
@@ -261,7 +257,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         </span>
       </div>
 
-      {canDiscount ? (
+      {!summaryOnly && canDiscount ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block text-sm">
             تخفیف ثابت (تومان)
@@ -286,22 +282,22 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between text-sm">
+      {!summaryOnly ? <div className="flex items-center justify-between text-sm">
         <span>قابل پرداخت پس از تخفیف</span>
         <span className="tabular-nums font-semibold" data-testid="cashier-payable">
           {formatToman(payablePreview)} تومان
         </span>
-      </div>
+      </div> : null}
 
-      {canPost ? (
+      {!summaryOnly && canPost ? (
         <div className="space-y-2 border-t border-[var(--ds-border)] pt-3">
           {canPay ? (
-            <div className="flex flex-wrap gap-2" role="group" aria-label="روش پرداخت">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="روش پرداخت">
               {(["CASH", "POS", "MANUAL_CARD_TRANSFER", "NONE"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  className={`ds-btn ds-btn-sm ${payMethod === m ? "ds-btn-primary" : "ds-btn-ghost"}`}
+                  className={`ds-btn min-h-[44px] justify-center ${payMethod === m ? "ds-btn-primary" : "ds-btn-ghost"}`}
                   onClick={() => setPayMethod(m)}
                   data-testid={`cashier-pay-${m.toLowerCase()}`}
                 >
@@ -378,8 +374,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         </div>
       ) : null}
 
-      {error ? <Alert testId="cashier-error">{error}</Alert> : null}
-      {result ? (
+      {!summaryOnly && error ? <Alert testId="cashier-error">{error}</Alert> : null}
+      {!summaryOnly && result ? (
         <div className="space-y-3" data-testid="cashier-result">
           <div className="rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">

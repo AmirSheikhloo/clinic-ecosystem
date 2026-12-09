@@ -78,10 +78,10 @@ export function PatientQuickRegister({
         : undefined;
 
   return (
-    <form onSubmit={onRegister} className="space-y-3 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
+    <form onSubmit={onRegister} className="space-y-4" aria-label="ثبت بیمار جدید">
       <div>
         <h3 className="ds-section-title">ثبت بیمار جدید</h3>
-        <p className="ds-hint">فقط اطلاعات هویتی اولیه ثبت می‌شود؛ پس از ثبت، بیمار خودکار انتخاب می‌شود.</p>
+        <p className="ds-hint">اطلاعات اولیه بیمار</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <TextField label="نام" data-testid="patient-first-name" value={firstName} onChange={(e) => onFirstNameChange(e.target.value)} required maxLength={100} autoComplete="off" />
@@ -158,7 +158,7 @@ export function PatientQuickRegister({
       />
       <Button
         type="submit"
-        variant="ghost"
+        variant="primary"
         icon="plus"
         loading={registering}
         disabled={!ready}

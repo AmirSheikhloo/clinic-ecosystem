@@ -5,11 +5,20 @@ import { useId, useState, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
 import { SearchField } from "@/components/forms/SearchField";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
-import { PATIENT_SEARCH_MIN } from "./useDeskPatients";
+import { SegmentedControl } from "@/components/forms/SegmentedControl";
+import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
+const SEARCH_MODES = [
+  { value: "national", label: "کد ملی", testId: "desk-search-national" },
+  { value: "phone", label: "تلفن", testId: "desk-search-phone" },
+  { value: "name", label: "نام", testId: "desk-search-name" },
+] as const;
 import type { Patient } from "./types";
 
 type Props = {
   query: string;
+  searchMode: PatientSearchMode;
+  onSearchModeChange: (mode: PatientSearchMode) => void;
+  searchReady: boolean;
   onQueryChange: (value: string) => void;
   onSearch: () => void;
   patients: Patient[];
@@ -29,7 +38,7 @@ export function birthDateLabel(birthDate: string | null): string {
   return birthDate ? formatJalaliFromTehranYmd(birthDate) : "ثبت نشده";
 }
 
-function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () => void }) {
+export function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () => void }) {
   return (
     <div
       className="flex flex-wrap items-center gap-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] p-3"
@@ -63,6 +72,9 @@ function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () =
 
 export function PatientPicker({
   query,
+  searchMode,
+  onSearchModeChange,
+  searchReady,
   onQueryChange,
   onSearch,
   patients,
@@ -95,19 +107,23 @@ export function PatientPicker({
   return (
     <div className="space-y-3">
       {selectedPatient ? <SelectedSummary patient={selectedPatient} onClear={onClear} /> : null}
-      <div className="space-y-1.5">
+      <div className="space-y-3">
+        <SegmentedControl label="روش جستجو" value={searchMode} options={SEARCH_MODES}
+          onChange={value => { setActiveIndex(0); onSearchModeChange(value); inputRef.current?.focus(); }}
+          testId="desk-search-mode" />
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <SearchField
-              label="جستجوی بیمار"
+              label={searchMode === "national" ? "کد ملی" : searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
+              inputMode={searchMode === "national" ? "numeric" : searchMode === "phone" ? "tel" : "text"}
               inputRef={inputRef}
               data-testid="patient-search-query"
               role="combobox"
               aria-expanded={patients.length > 0}
               aria-controls={listId}
-              aria-autocomplete="list"
+              aria-autocomplete={searchMode === "name" ? "list" : "none"}
               aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-              placeholder="نام یا نام خانوادگی"
+              placeholder={searchMode === "national" ? "کد ملی 10 رقمی" : searchMode === "phone" ? "شماره کامل تلفن" : "نام یا نام خانوادگی"}
               value={query}
               busy={searching}
               onValueChange={(value) => {
@@ -117,13 +133,11 @@ export function PatientPicker({
               onKeyDown={onKeyDown}
             />
           </div>
-          <Button variant="ghost" data-testid="patient-search-submit" onClick={onSearch}>
+          <Button variant="primary" data-testid="patient-search-submit" disabled={!searchReady || searching} onClick={onSearch}>
             جستجو
           </Button>
         </div>
-        <p className="ds-hint">
-          با تایپ، نتایج خودکار نمایش داده می‌شود؛ با کلیدهای جهت‌نما انتخاب و با Enter تأیید کنید.
-        </p>
+        <p className="ds-hint">{searchMode === "name" ? "جستجو با تایپ نام" : "بررسی خودکار پس از تکمیل شماره"}</p>
       </div>
 
       <div aria-live="polite" className="sr-only">
@@ -133,12 +147,12 @@ export function PatientPicker({
       {searching ? (
         <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-loading">در حال جستجو…</p>
       ) : null}
-      {term.length > 0 && term.length < PATIENT_SEARCH_MIN ? (
-        <p className="text-sm text-[var(--ds-text-muted)]">حداقل {PATIENT_SEARCH_MIN} حرف وارد کنید.</p>
+      {term.length > 0 && !searchReady ? (
+        <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-incomplete">{searchMode === "name" ? `حداقل ${PATIENT_SEARCH_MIN} حرف` : searchMode === "national" ? "کد ملی معتبر 10 رقمی وارد کنید." : "شماره تلفن کامل وارد کنید."}</p>
       ) : null}
       {searched && !patients.length ? (
         <p className="rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-muted)] px-3 py-2 text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-empty">
-          بیماری با این مشخصات پیدا نشد. می‌توانید در بخش پایین بیمار جدید ثبت کنید.
+          بیماری با این مشخصات پیدا نشد.
         </p>
       ) : null}
       {patients.length ? (
@@ -162,7 +176,7 @@ export function PatientPicker({
                 <span className="block truncate font-medium">
                   {patient.first_name} {patient.last_name}
                 </span>
-                {patient.person_id ? <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
+                {patient.person_id && patient.birth_date ? <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
                   تاریخ تولد: {birthDateLabel(patient.birth_date)}
                 </span> : null}
               </span>
