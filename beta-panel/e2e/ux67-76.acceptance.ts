@@ -253,13 +253,31 @@ test("UX68-N01: history only after first verified note and stays after filtering
   await expect(history).toBeVisible();
   await history.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("note-history-filtered.png") });
+  // The committed note is now discoverable in today's dashboard without shifting the status.
+  await page.goto("/dashboard");
+  const schedule = page.getByTestId("today-schedule");
+  await schedule.getByTestId("dashboard-day-page-size-select").getByRole("button").click();
+  await page.getByRole("option", { name: "50", exact: true }).click();
+  const dashboardRow = rowFor(page, sample.appointment_id);
+  const marker = dashboardRow.getByTestId("appointment-note-marker");
+  await expect(marker).toHaveCSS("cursor", "help");
+  await marker.hover();
+  await expect(page.getByTestId("appointment-note-tooltip")).toBeVisible();
+  const offset = await marker.evaluate(node => {
+    const cell = node.closest("td")!.getBoundingClientRect();
+    const status = node.closest("td")!.querySelector(".ds-ops-badge")!.getBoundingClientRect();
+    return Math.abs((status.left + status.right - cell.left - cell.right) / 2);
+  });
+  expect(offset).toBeLessThanOrEqual(1);
+  await marker.click();
+  await expect(drawer.getByTestId("appointment-note-list")).toContainText(body);
   const entries = (await bff(page, "GET", path)).body?.items as { id: string }[];
   const withdrawn = await bff(page, "POST", `${path}/${entries[0].id}/retract`, {
     body: { reason: "ثبت آزمایشی برای تاریخچه کافی بود." },
     headers: { "Idempotency-Key": "ux68-withdrawn-note-case" },
   });
   expect(withdrawn.status).toBeLessThan(300);
-  await page.reload();
+  await page.goto(`/appointments?view=day&date=${tehranTodayYmd()}&open=${sample.appointment_id}`);
   await drawer.getByTestId("appointment-notes-toggle").click();
   await expect(history).toBeVisible();
   await history.click();

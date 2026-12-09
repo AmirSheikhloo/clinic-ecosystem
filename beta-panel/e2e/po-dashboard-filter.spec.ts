@@ -155,3 +155,37 @@ test("local filter Undo pauses, expires after ten usable seconds and never resto
   await expect(input).toBeFocused();
   await writeFile(info.outputPath("filter-undo-timing.json"), JSON.stringify({ duration, elapsed, hovered }, null, 2));
 });
+
+test("dashboard Undo stays reachable through representative real-page scroll positions", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  await loginAs(page, receptionistCreds());
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
+  const input = page.getByTestId("dashboard-day-search");
+  await input.fill("بررسی اسکرول");
+  await page.getByTestId("clear-all-filters").click();
+  const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
+  await expect(toast).toBeVisible();
+  const id = await toast.getAttribute("data-toast-id");
+  await page.mouse.move(4, 4);
+  const samples = [];
+  for (const top of [0, 180, 450, 0]) {
+    await page.evaluate(value => window.scrollTo(0, value), top);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(toast).toBeVisible({ timeout: 1500 });
+    await expect(toast).toHaveAttribute("data-toast-id", id!);
+    const frame = await toast.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const viewport = document.documentElement;
+      return { x: box.left, y: box.top, right: box.right, bottom: box.bottom,
+        width: viewport.clientWidth, height: viewport.clientHeight, scroll: window.scrollY };
+    });
+    expect(frame.x).toBeGreaterThanOrEqual(0);
+    expect(frame.y).toBeGreaterThanOrEqual(0);
+    expect(frame.right).toBeLessThanOrEqual(frame.width);
+    expect(frame.bottom).toBeLessThanOrEqual(frame.height);
+    samples.push(frame);
+  }
+  await toast.getByRole("button", { name: "بازگردانی" }).click();
+  await expect(input).toHaveValue("بررسی اسکرول");
+  await writeFile(info.outputPath("dashboard-undo-scroll.json"), JSON.stringify(samples, null, 2));
+});
