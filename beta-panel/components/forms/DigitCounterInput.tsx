@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type InputHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type Ref } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { toLatinDigits } from "@/lib/format/digits";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
@@ -9,6 +9,7 @@ export type DigitCounterKind = "national_id" | "phone";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
   kind: DigitCounterKind;
+  inputRef?: Ref<HTMLInputElement>;
   label?: string;
   value: string;
   onValueChange: (value: string) => void;
@@ -45,6 +46,7 @@ export function digitCounterState(kind: DigitCounterKind, value: string): {
 /** Fixed-length digit input with remaining-count badge and valid/invalid affordance. */
 export function DigitCounterInput({
   kind,
+  inputRef,
   label,
   value,
   onValueChange,
@@ -65,6 +67,7 @@ export function DigitCounterInput({
         <input
           {...props}
           placeholder={props.placeholder ?? (kind === "national_id" ? "کد ملی را وارد کنید" : "شماره تلفن را وارد کنید")}
+          ref={inputRef}
           id={fieldId}
           type="text"
           inputMode="numeric"

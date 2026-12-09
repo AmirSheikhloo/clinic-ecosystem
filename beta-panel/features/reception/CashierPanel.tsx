@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
+import { Icon } from "@/components/ui/Icon";
+import { formatJalaliInput } from "@/lib/calendar/jalali-input";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson } from "@/lib/api";
@@ -21,6 +23,13 @@ import type { BookedSummary } from "./useDeskBookingState";
 type Props = {
   departmentNames?: Map<string, string>;
   summaryOnly?: boolean;
+  resourceNames?: Map<string,string>;
+  onReview?: () => void;
+  reviewDisabled?: boolean;
+  onBookQueued?: () => void;
+  canBookQueued?: boolean;
+  onAddPatient?: () => void;
+  onBusyChange?: (busy: boolean) => void;
   patient: Patient | null;
   lines: DraftServiceLine[];
   draft?: DraftServiceLine | null;
@@ -44,7 +53,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames, summaryOnly = false }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames, summaryOnly = false, resourceNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -126,6 +135,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       return;
     }
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
 
     const submittedLines = checkoutLines.map((line, idx) => ({
@@ -173,6 +183,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     });
     if (response.ok) intentStore.current.complete();
     setBusy(false);
+    onBusyChange?.(false);
     // The receipt belongs to the submitted patient, never the patient now on screen.
     if (!requestContext || requestContext !== committedPatient.current || requestContext.id !== patient.patient_profile_id) return;
     if (!response.ok) {
@@ -195,8 +206,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
   return (
     <section className="ds-card space-y-3 p-5" aria-label="صندوق پذیرش" data-testid="cashier-panel">
-      <h2 className="ds-section-title">{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "سبد خدمات" : "صورتحساب و پرداخت"}</h2>
-      <p className="text-sm" data-testid="invoice-patient">
+      <div className="desk-cart-heading"><h2 className="ds-section-title">{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "سبد خدمات" : "صورتحساب و پرداخت"}</h2>{summaryOnly ? <span className="desk-cart-count">{checkoutLines.length} خدمت</span> : null}</div>
+      <p className={summaryOnly ? "sr-only" : "text-sm"} data-testid="invoice-patient">
         بیمار:{" "}
         <span className="font-medium">
           {patient ? `${patient.first_name} ${patient.last_name}` : "—"}
@@ -215,27 +226,26 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
           {checkoutLines.map((line) => (
             <li
               key={line.key}
-              className="rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] px-3 py-2 text-sm"
+              className="desk-cart-line"
               data-testid="invoice-line"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium truncate">{line.serviceName}</p>
-                  <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">
-                    {line.departmentId && departmentNames?.get(line.departmentId) ? `${departmentNames.get(line.departmentId)} · ` : ""}
-                    {line.localStart || "زمان؟"} · {line.durationMinutes} دقیقه
-                  </p>
+                  <p className="desk-cart-line-title">{line.serviceName}{line.resourceIds.some(id=>resourceNames?.has(id)) ? <span> | {line.resourceIds.map(id=>resourceNames?.get(id)).filter(Boolean).join("، ")}</span> : null}</p>
+                  <p className="desk-cart-line-date" dir="ltr">{line.localStart ? formatJalaliInput(line.localStart.split("T")[0]) + " - " + line.localStart.split("T")[1]?.slice(0,5) : "—"}</p>
                 </div>
                 <div className="shrink-0 text-end">
                   <p className="tabular-nums font-medium">{formatToman(line.priceIrr)} تومان</p>
                   {onRemove ? (
                     <button
                       type="button"
-                      className="text-xs text-[var(--ds-danger)]"
-                      onClick={() => onRemove(line.key)}
+                      className="desk-cart-remove"
+                      aria-label="حذف از سبد"
+                      disabled={busy}
+                      onClick={() => { if (!line.appointmentId || window.confirm("این ردیف از سبد حذف می‌شود، اما نوبت ثبت‌شده باقی می‌ماند. ادامه می‌دهید؟")) onRemove(line.key); }}
                       data-testid="invoice-remove-line"
                     >
-                      حذف
+                      <Icon name="trash" size="sm" />
                     </button>
                   ) : null}
                 </div>
@@ -266,6 +276,11 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         </span>
       </div>
 
+      {summaryOnly ? <div className="space-y-2">
+        {checkoutLines.some(line=>!line.appointmentId) && onBookQueued ? <Button variant="ghost" icon="calendar" className="w-full" disabled={!canBookQueued || busy} onClick={onBookQueued} data-testid="group-submit">ثبت نوبت‌های سبد</Button> : null}
+        <Button variant="primary" icon="arrowLeft" className="w-full" disabled={reviewDisabled || busy} onClick={onReview} data-testid="desk-goto-review">ادامه به بازبینی</Button>
+        {onAddPatient ? <Button variant="ghost" icon="patients" className="w-full" disabled={busy} onClick={onAddPatient} data-testid="desk-add-multi-patient">افزودن بیمار دیگر</Button> : null}
+      </div> : null}
       {!summaryOnly && canDiscount ? (
         <div className="space-y-2">
           <span className="ds-field-label">تخفیف</span>

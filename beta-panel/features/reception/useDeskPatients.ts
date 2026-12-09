@@ -6,7 +6,7 @@ import { apiFetch, formatApiError, type ApiErrorBody } from "@/lib/client";
 import { apiJson, buildQuery } from "@/lib/api";
 import { useSession } from "@/components/session/SessionProvider";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
-import { isValidNationalIdChecksum } from "@/lib/national-id";
+import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { normalizePhoneInput } from "@/lib/phone";
@@ -229,7 +229,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }
 
   function changeSearchQuery(value: string) {
-    const normalized = searchMode === "phone" ? normalizePhoneInput(value) : normalizeInputDigits(value);
+    const normalized = searchMode === "national" ? normalizeNationalIdInput(value) : searchMode === "phone" ? normalizePhoneInput(value).slice(0,13) : normalizeInputDigits(value).slice(0,120);
     if (normalized === query) return;
     setQuery(normalized);
     setSearchState(null);

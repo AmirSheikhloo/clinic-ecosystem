@@ -7,6 +7,7 @@ import { useDeskDraftLines } from "./useDeskDraftLines";
 import { useDeskFeedback } from "./useDeskFeedback";
 import { useDeskPatients } from "./useDeskPatients";
 import { useDeskSubmit } from "./useDeskSubmit";
+import { tehranNowLocalInput } from "@/lib/tehran";
 import type { Patient } from "./types";
 import { unsubmittedDeskDraft } from "./checkout-line-binding";
 
@@ -67,7 +68,7 @@ export function useReceptionDesk() {
   /** After successful checkout: drop lines AND lastBooking so the next charge cannot re-bind. */
   function afterCheckoutCleared() {
     drafts.clearDraftLines();
-    booking.setLocalStart("");
+    booking.setLocalStart(tehranNowLocalInput());
     booking.invalidate();
     feedback.setMessage(null);
     feedback.setError(null);
@@ -76,7 +77,8 @@ export function useReceptionDesk() {
   /** Next-patient shortcut: keeps service and resources, clears patient, time and banners. */
   function startNext() {
     clearPatient();
-    booking.setLocalStart("");
+    catalog.changeService("");
+    booking.setLocalStart(tehranNowLocalInput());
   }
 
   const resourceNames = useMemo(

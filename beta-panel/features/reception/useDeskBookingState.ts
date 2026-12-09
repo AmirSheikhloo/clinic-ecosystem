@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { tehranNowLocalInput } from "@/lib/tehran";
 import { IdempotencyKeyStore, type OverlapConflict } from "@/lib/client";
 
 export type BookedLineLink = {
@@ -24,7 +25,7 @@ export type BookedSummary = {
 /** Mutable booking-intent state; any change to the intent invalidates cached keys and pending overlap. */
 export function useDeskBookingState() {
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
-  const [localStart, setLocalStartRaw] = useState("");
+  const [localStart, setLocalStartRaw] = useState(() => tehranNowLocalInput());
   const [pendingConflicts, setPendingConflicts] = useState<OverlapConflict[] | null>(null);
   /** When set, pendingConflicts belong to this draft client_line_id (group ack must target it). */
   const [pendingConflictLineId, setPendingConflictLineId] = useState<string | null>(null);

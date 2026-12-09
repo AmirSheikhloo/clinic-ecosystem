@@ -78,7 +78,7 @@ export function validateResourceSelection(
       return {
         ok: false,
         code: "insufficient",
-        message: `الزام گروه «${req.requirement_group}» برآورده نشده است`,
+        message: `انتخاب ${resourceTypeLabel(req.required_resource_type)} برای این خدمت کامل نیست`,
       };
     }
   }
