@@ -96,6 +96,7 @@ export function DeskView() {
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
   const [bookingFormRevision,setBookingFormRevision]=useState(0);
+  const [bookingTimeEdited,setBookingTimeEdited]=useState(false);
   const [showRegistration, setShowRegistration] = useState(false);
   const canRegister = can(P.patientsRegister);
   const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
@@ -237,6 +238,8 @@ export function DeskView() {
     setPreferredPractitionerId("");
     setShowRegistration(false);
     setRegistrationKey(null);
+    setBookingTimeEdited(false);
+    setBookingFormRevision(v=>v+1);
     setStage(1);
     window.requestAnimationFrame(() => searchInput.current?.focus());
   }
@@ -342,7 +345,7 @@ export function DeskView() {
           booking={desk.lastBooking}
           showPatientProfile={!!desk.selectedPatient?.person_id && can(P.patientsViewProfile)}
           onNext={startNext}
-          onContinueToCashier={() => setStage(3)}
+          onContinueToCashier={requestReview}
         />
       ) : desk.message ? (
         <Alert tone="ok" testId="desk-status">
@@ -467,7 +470,7 @@ export function DeskView() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="ds-section-title">افزودن خدمت و نوبت</h2>
-                {(desk.serviceId || preferredPractitionerId || desk.departmentId) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{setBookingFormRevision(v=>v+1);desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
+                {(desk.serviceId || preferredPractitionerId || desk.departmentId || bookingTimeEdited) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{setBookingFormRevision(v=>v+1);setBookingTimeEdited(false);desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
               </div>
               <BookingForm
                 key={bookingFormRevision}
@@ -484,7 +487,7 @@ export function DeskView() {
                 selectionCheck={desk.selectionCheck}
                 neededCount={desk.neededCount}
                 localStart={desk.localStart}
-                onLocalStartChange={desk.setLocalStart}
+                onLocalStartChange={value=>{setBookingTimeEdited(true);desk.setLocalStart(value);}}
                 durationMinutes={desk.durationMinutes}
                 pendingConflicts={desk.pendingConflicts}
                 canSubmit={desk.canSubmit}

@@ -117,7 +117,7 @@ export function PatientPicker({
       setActiveIndex((active - 1 + patients.length) % patients.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (active >= 0 && patients[active].is_active !== false) onSelect(patients[active]);
+      if (!disabled && active >= 0 && patients[active].is_active !== false) onSelect(patients[active]);
       else onSearch();
     }
   }

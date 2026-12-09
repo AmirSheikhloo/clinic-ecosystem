@@ -158,3 +158,26 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   await page.keyboard.press("Escape");
   await expect(calendar).toHaveCount(0);
 });
+
+
+test("desk supports shared phone, registration without repeated phone and other identity types", async ({page}) => {
+  await loginAs(page,credsFromEnv("MANAGER"),"manager");
+  await page.route("**/api/patients/lookup/phone", route=>route.fulfill({status:200,json:{items:[
+    {patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"اول",is_active:true},
+    {patient_profile_id:"d673a917-12a3-4bc9-a3aa-222222222222",person_id:null,first_name:"بیمار",last_name:"دوم",is_active:true}
+  ]}}));
+  await page.goto("/desk");
+  await expect(page.getByTestId("desk-reset")).toHaveCount(0);
+  await page.getByTestId("desk-search-phone").click();
+  await page.getByTestId("patient-search-query").fill("09123456789");
+  await expect(page.getByTestId("patient-result")).toHaveCount(2);
+  await page.getByTestId("desk-open-registration").click();
+  await expect(page.getByTestId("patient-phone")).toHaveCount(0);
+  await expect(page.getByTestId("patient-national-id")).toBeVisible();
+  await expect(page.getByTestId("desk-gender-unknown")).toHaveCount(0);
+  await expect(page.getByTestId("patient-register-submit")).toBeDisabled();
+  await page.getByTestId("desk-search-other").click();
+  await expect(page.getByTestId("desk-identity-fida")).toBeVisible();
+  await expect(page.getByTestId("desk-identity-passport")).toBeVisible();
+  await expect(page.getByTestId("desk-identity-exception")).toBeVisible();
+});

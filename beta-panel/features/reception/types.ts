@@ -9,6 +9,7 @@ export type Patient = {
   birth_date: string | null;
   gender?: string | null;
   masked_phone?: string | null;
+  masked_identifier?: string | null;
   dossier_number?: string | null;
 };
 

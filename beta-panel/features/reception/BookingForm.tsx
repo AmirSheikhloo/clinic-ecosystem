@@ -115,7 +115,7 @@ export function BookingForm(props: Props) {
         <button type="button" className="desk-advanced-trigger" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)} data-testid="desk-advanced-toggle">
           <span>تنظیمات تکمیلی نوبت</span><span aria-hidden="true" className={advanced?"desk-chevron is-open":"desk-chevron"}>⌄</span>
         </button>
-        {requiresAdvanced && !advanced ? <p className="ds-field-error" role="alert">منابع الزامی این خدمت را در گزینه‌های بیشتر تکمیل کنید.</p> : null}
+        {requiresAdvanced && !advanced && selectedPractitioner ? <p className="ds-field-error" role="alert">تنظیمات الزامی این خدمت را تکمیل کنید.</p> : null}
         {advanced ? <div className="space-y-3" data-testid="desk-advanced-panel">
           {advancedOptions}
           {serviceId && requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER") ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
@@ -142,7 +142,7 @@ export function BookingForm(props: Props) {
       </div>
       <div className="desk-booking-secondary">
         <Button type="submit" variant="ghost" icon="calendar" loading={submitting && queuedCount===0} disabled={!canSubmit || queuedCount>0 || locked || eligibilityBlocked} data-testid="appointment-submit">ثبت این نوبت</Button>
-        {props.onAddPatient ? <Button type="button" variant="ghost" icon="patients" onClick={props.onAddPatient} disabled={locked} data-testid="desk-add-multi-patient">سبد چندبیمار</Button> : null}
+        {props.onAddPatient ? <Button type="button" variant="ghost" icon="patients" onClick={props.onAddPatient} disabled={locked} data-testid="desk-add-multi-patient">افزودن بیمار دیگر</Button> : null}
       </div>
     </form>
   );

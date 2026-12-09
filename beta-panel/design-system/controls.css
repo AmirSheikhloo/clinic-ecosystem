@@ -1800,3 +1800,10 @@
 .reception-workspace .desk-partial-segment{color:var(--ds-text-muted)}
 .reception-workspace [data-testid="service-select-clear"],.reception-workspace [data-testid="practitioner-combobox-clear"]{color:var(--ds-danger)!important}
 }
+
+@layer components {
+.reception-workspace .desk-cart-card .desk-cart-line .shrink-0{align-items:flex-end}
+.reception-workspace .desk-cart-card .desk-cart-line-title{color:var(--ds-heading)}
+.reception-workspace .desk-cart-card .desk-cart-line-date{color:var(--ds-primary);font-variant-numeric:tabular-nums}
+.reception-workspace .desk-advanced-trigger:focus-visible{outline:2px solid var(--ds-primary);outline-offset:3px}
+}
