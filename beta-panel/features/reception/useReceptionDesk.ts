@@ -113,6 +113,14 @@ export function useReceptionDesk() {
     booking.resetForServiceChange();
   }
 
+  function clearBookingForm() {
+    catalog.changeService("");
+    booking.resetForServiceChange();
+    booking.setLocalStart(tehranNowLocalInput());
+    feedback.setError(null);
+    feedback.setMessage(null);
+  }
+
   const ready = catalog.sessionStatus === "ready" && catalog.catalogReady;
   const bootError =
     catalog.sessionStatus === "error" ? "نشست معتبر نیست" : catalog.catalogError;
@@ -192,6 +200,7 @@ export function useReceptionDesk() {
       !submit.submitting,
     removeDraftLine: drafts.removeDraftLine,
     clearDraftLines: drafts.clearDraftLines,
+    clearBookingForm,
     afterCheckoutCleared,
     setWalkInNow: () => drafts.setWalkInNow(booking.markWalkInNow),
     canSubmitGroup: !submit.waitlistEntryId && drafts.draftLines.some(line => !line.appointmentId) && !!patients.selectedPatient && !submit.submitting,

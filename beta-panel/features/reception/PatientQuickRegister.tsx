@@ -7,6 +7,8 @@ import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { isDeskSearchReady, type PatientSearchMode } from "./useDeskPatients";
+import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { normalizePhoneInput } from "@/lib/phone";
 import { tehranTodayYmd } from "@/lib/tehran";
 import { SelectMenu } from "@/components/forms/SelectMenu";
@@ -19,6 +21,9 @@ const IDENTITY_OPTIONS = [
 ];
 
 type Props = {
+  searchMode: PatientSearchMode;
+  identityPrefilled: boolean;
+  phonePrefilled: boolean;
   firstName: string;
   lastName: string;
   birthDate: string;
@@ -45,6 +50,9 @@ type Props = {
 };
 
 export function PatientQuickRegister({
+  searchMode,
+  identityPrefilled,
+  phonePrefilled,
   firstName,
   lastName,
   birthDate,
@@ -76,7 +84,7 @@ export function PatientQuickRegister({
     (identityType === "IR_NATIONAL_ID"
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
       : nationalId.trim().length >= 3);
-  const ready = firstName.trim().length > 0 && lastName.trim().length > 0 && idOk;
+  const ready = firstName.trim().length > 0 && lastName.trim().length > 0 && idOk && !!gender && isDeskSearchReady("phone",phone) && (identityType !== "EXCEPTION" || !!identityExceptionReason.trim());
   const submitDisabledTitle = registering
     ? undefined
     : !firstName.trim() || !lastName.trim()
@@ -93,13 +101,12 @@ export function PatientQuickRegister({
       <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <TextField label="نام" data-testid="patient-first-name" value={firstName} onChange={e => onFirstNameChange(e.target.value)} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام" />
         <TextField label="نام خانوادگی" data-testid="patient-last-name" value={lastName} onChange={e => onLastNameChange(e.target.value)} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام خانوادگی" />
-        <TextField label="تلفن (اختیاری)" data-testid="patient-phone" value={phone} onChange={e => onPhoneChange(normalizePhoneInput(e.target.value))} inputMode="tel" dir="ltr" disabled={registering} maxLength={20} autoComplete="off" placeholder="شماره تماس" />
+        {phonePrefilled ? <DigitCounterInput kind="national_id" label="کد ملی" dir="ltr" className="desk-national-input" value={nationalId} onValueChange={onNationalIdChange} required disabled={registering} data-testid="patient-national-id"/> : <TextField label="تلفن" required data-testid="patient-phone" value={phone} onChange={e => onPhoneChange(normalizePhoneInput(e.target.value))} inputMode="tel" dir="ltr" disabled={registering} maxLength={20} autoComplete="off" placeholder="شماره تماس" />}
         <div className="space-y-1">
-          <span className="ds-field-label">جنسیت</span>
+          <span className="ds-field-label">جنسیت: *</span>
           <SegmentedControl label="جنسیت" value={gender} onChange={onGenderChange} disabled={registering} testId="desk-gender" options={[
             {value:"MALE",label:"مرد",testId:"desk-gender-male"},
             {value:"FEMALE",label:"زن",testId:"desk-gender-female"},
-            {value:"",label:"نامشخص",testId:"desk-gender-unknown"},
           ]} />
         </div>
         <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} disabled={registering} testId="patient-birth-date" compact allowClear />
@@ -109,25 +116,25 @@ export function PatientQuickRegister({
           ...insurers.map(item => ({value:item.id,label:item.insurer_name})),
         ]} />{insuranceUnavailable ? <p className="ds-hint">فهرست بیمه در دسترس نیست. <button type="button" onClick={onRetryInsurance} disabled={registering} className="underline">تلاش مجدد</button></p> : null}</div>
       </div>
-      <div className="grid items-start gap-3 lg:grid-cols-2">
-        <div className="space-y-1">
-          <span className="ds-field-label">نوع شناسه</span>
-          <SegmentedControl label="نوع شناسه" value={identityType} options={IDENTITY_OPTIONS}
+      {!identityPrefilled && !phonePrefilled ? <div className="grid items-start gap-3 lg:grid-cols-2">
+        {searchMode === "other" ? <div className="space-y-1">
+          <span className="ds-field-label">نوع شناسه:</span>
+          <SegmentedControl label="نوع شناسه" value={identityType} options={IDENTITY_OPTIONS.filter(option=>option.value!=="IR_NATIONAL_ID")}
             onChange={onIdentityTypeChange} disabled={registering} testId="desk-identity-type" />
-        </div>
+        </div> : null}
         {identityType === "EXCEPTION" ? (
-          <TextField label="دلیل ثبت بدون شناسه (اختیاری)" data-testid="patient-identity-exception"
+          <TextField label="دلیل ثبت بدون شناسه" required data-testid="patient-identity-exception"
             value={identityExceptionReason} onChange={e => onIdentityExceptionReasonChange(e.target.value)}
             maxLength={200} autoComplete="off" disabled={registering} />
-        ) : (
-          <TextField label={identityType === "IR_NATIONAL_ID" ? "کد ملی" : identityType === "FOREIGN_FIDA_CODE" ? "کد فیدا" : "شماره گذرنامه"}
+        ) : identityType === "IR_NATIONAL_ID" ? <DigitCounterInput kind="national_id" label="کد ملی" dir="ltr" className="desk-national-input" value={nationalId} onValueChange={onNationalIdChange} required disabled={registering} data-testid="patient-national-id"/> : (
+          <TextField required label={identityType === "FOREIGN_FIDA_CODE" ? "کد فیدا" : "شماره گذرنامه"}
             data-testid="patient-national-id" value={nationalId}
-            onChange={e => onNationalIdChange(identityType === "IR_NATIONAL_ID" ? normalizeNationalIdInput(e.target.value) : e.target.value)}
-            inputMode={identityType === "IR_NATIONAL_ID" ? "numeric" : "text"} dir="ltr" disabled={registering}
-            maxLength={identityType === "IR_NATIONAL_ID" ? 10 : 40} autoComplete="off"
-            hint={identityType === "IR_NATIONAL_ID" && digits.length > 0 && !idOk ? "کد ملی نامعتبر است" : undefined} />
+            onChange={e => onNationalIdChange(e.target.value)}
+            inputMode="text" dir="ltr" disabled={registering}
+            maxLength={40} autoComplete="off"
+ />
         )}
-      </div>
+      </div> : null}
       <div className="flex justify-end">
         <Button type="submit" variant="primary" icon="plus" loading={registering} disabled={!ready || registering}
           title={submitDisabledTitle} data-testid="patient-register-submit">ثبت و ادامه</Button>

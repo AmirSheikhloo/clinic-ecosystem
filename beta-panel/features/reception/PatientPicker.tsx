@@ -14,6 +14,7 @@ const SEARCH_MODES = [
   { value: "national", label: "کد ملی", testId: "desk-search-national" },
   { value: "phone", label: "تلفن", testId: "desk-search-phone" },
   { value: "name", label: "نام", testId: "desk-search-name" },
+  { value: "other", label: "سایر", testId: "desk-search-other" },
 ] as const;
 import type { Patient } from "./types";
 
@@ -61,15 +62,12 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   return (
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
-      {lookup ? <div className="desk-identified-search" data-testid="desk-identified-search">
-        <SegmentedControl label="روش شناسایی انجام‌شده" value={lookup.mode} options={SEARCH_MODES} disabled onChange={()=>{}} />
-        <div className="desk-identified-value"><Icon name="success" size="sm"/><span dir={lookup.mode==="name"?"rtl":"ltr"}>{lookup.value}</span><button type="button" aria-label="تغییر بیمار" onClick={onClear}><Icon name="close" size="sm"/></button></div>
-        <p className="desk-valid-label">{lookup.mode === "national" ? "کد ملی معتبر است (10 رقم)" : "بیمار شناسایی شد"}</p>
-      </div> : null}
       <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
       <div className="desk-patient-identity">
-        <p className="desk-patient-name" data-testid="summary-patient">{patient.first_name} {patient.last_name}<Icon name="success" size="sm" /></p>
+        <p className="desk-patient-name" data-testid="summary-patient">{patient.first_name} {patient.last_name}</p>
         <div className="desk-patient-facts">
+          {lookup?.mode === "national" ? <span className="desk-patient-fact"><Icon name="user" size="sm"/><b dir="ltr">{lookup.value}</b></span> : null}
+          {details.dossier_number ? <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number}</b></span> : null}
           {phoneDisplay ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{phoneDisplay}</b></span> : null}
           {coverageLabel ? <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel}</span> : null}
           {details.birth_date ? <span className="desk-patient-fact"><Icon name="calendar" size="sm" /><b dir="ltr">{birthDateLabel(details.birth_date)}</b></span> : null}
@@ -133,10 +131,10 @@ export function PatientPicker({
             onChange={value => { setActiveIndex(0); onSearchModeChange(value); }}
             testId="desk-search-mode" />
         </div>
-        <div className="flex items-end gap-2 desk-search-row">
-          <div className="min-w-0 flex-1">
-            {searchMode === "national" ? <DigitCounterInput kind="national_id" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label="کد ملی" placeholder="کد ملی 10 رقمی" value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
-              label={searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
+        {searchMode !== "other" ? <div className="flex items-end gap-2 desk-search-row">
+          <div className="min-w-0 flex-1 desk-search-input-wrap">
+            {searchMode === "national" ? <DigitCounterInput kind="national_id" className="desk-national-input" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label="کد ملی" placeholder="کد ملی 10 رقمی" value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
+              aria-label={searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
               inputMode={searchMode === "phone" ? "tel" : "text"}
               dir={searchMode === "name" ? "rtl" : "ltr"}
               inputRef={inputRef}
@@ -157,12 +155,12 @@ export function PatientPicker({
               }}
               onKeyDown={onKeyDown}
             />}
-          </div>
           {searchMode === "phone" ? <span data-testid="desk-phone-counter" className={`desk-phone-counter ${searchReady ? "is-valid" : phoneInvalid ? "is-invalid" : ""}`} aria-label={searchReady ? "شماره معتبر" : phoneInvalid ? "شماره نامعتبر" : `${phoneRemaining} رقم باقی مانده`}>{searchReady ? <Icon name="check" size="sm" /> : phoneInvalid ? <Icon name="close" size="sm" /> : phoneRemaining}</span> : null}
+          </div>
           <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>
             جستجو
           </Button>
-        </div>
+        </div> : null}
 
       </div>
 

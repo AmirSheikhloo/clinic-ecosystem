@@ -25,6 +25,7 @@ type Props = {
   departmentNames?: Map<string, string>;
   summaryOnly?: boolean;
   resourceNames?: Map<string,string>;
+  onClearCart?: () => void;
   onReview?: () => void;
   reviewDisabled?: boolean;
   onBookQueued?: () => void;
@@ -54,7 +55,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onClearCart, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -207,7 +208,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
   return (
     <section className={`ds-card space-y-3 ${summaryOnly ? "desk-cart-card" : "p-5"}`} aria-label="صندوق پذیرش" data-testid="cashier-panel">
-      <div className="desk-cart-heading"><h2 className="ds-section-title"><span className="desk-cart-title-icon"><Icon name="wallet" size="lg"/></span>{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "سبد خدمات" : "صورتحساب و پرداخت"}</h2>{summaryOnly ? <span className="desk-cart-count">{checkoutLines.length} خدمت</span> : null}</div>
+      <div className="desk-cart-heading"><h2 className="ds-section-title"><span className="desk-cart-title-icon"><Icon name="wallet" size="lg"/></span>{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "پیش‌فاکتور موقت" : "صورتحساب و پرداخت"}</h2>{summaryOnly ? <div className="desk-cart-tools">{onClearCart && checkoutLines.length ? <button type="button" className="desk-cart-clear" onClick={onClearCart} data-testid="desk-clear-cart"><Icon name="trash" size="sm"/> پاک کردن سبد</button> : null}<span className="desk-cart-count">{checkoutLines.length} آیتم</span></div> : null}</div>
       <p className={summaryOnly ? "sr-only" : "text-sm"} data-testid="invoice-patient">
         بیمار:{" "}
         <span className="font-medium">

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeField";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { Button } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
 import { tehranLocalToUtcIso } from "@/lib/tehran";
 import { splitLocalDateTime } from "@/lib/calendar/jalali-input";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -51,6 +50,7 @@ type Props = {
   canSubmitGroup?: boolean;
   billableItems?: BillableItem[];
   advancedOptions?: ReactNode;
+  hasAdvancedDepartments?: boolean;
   onAddPatient?: () => void;
   departmentId?: string;
   preferredPractitionerId?: string;
@@ -94,7 +94,8 @@ export function BookingForm(props: Props) {
     }
   }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
-  const requiresAdvanced = requirementsReady && !selectionCheck.ok;
+  const showAdvanced = !!props.hasAdvancedDepartments || (requirementsReady && eligibleResources.some(r=>r.resource_type!=="PRACTITIONER"));
+  const requiresAdvanced = showAdvanced && requirementsReady && !selectionCheck.ok;
   const {date,time} = splitLocalDateTime(localStart);
   const dateLabel = date ? new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00"))) : "";
   return (
@@ -110,15 +111,15 @@ export function BookingForm(props: Props) {
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
         <JalaliDateTimeField label="زمان نوبت" testId="appointment-start" value={localStart} onChange={onLocalStartChange} required disabled={locked} compact hidePreview />
       </div>
-      <div className="desk-booking-advanced">
+      {showAdvanced ? <div className="desk-booking-advanced">
         <button type="button" className="desk-advanced-trigger" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)} data-testid="desk-advanced-toggle">
-          <span>گزینه‌های بیشتر</span><span aria-hidden="true">{advanced ? "⌃" : "⌄"}</span>
+          <span>تنظیمات تکمیلی نوبت</span><span aria-hidden="true" className={advanced?"desk-chevron is-open":"desk-chevron"}>⌄</span>
         </button>
         {requiresAdvanced && !advanced ? <p className="ds-field-error" role="alert">منابع الزامی این خدمت را در گزینه‌های بیشتر تکمیل کنید.</p> : null}
         {advanced ? <div className="space-y-3" data-testid="desk-advanced-panel">
           {advancedOptions}
           {serviceId && requirementsReady ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
-            <legend className="ds-field-label">منابع مورد نیاز</legend>
+            <legend className="ds-field-label">اتاق، تجهیزات و امکانات خدمت</legend>
             <p className="ds-hint" data-testid="requirements-summary">{requirementsState.status === "ready" ? requirementsState.items.map(req=>`${req.quantity_required} × ${resourceTypeLabel(req.required_resource_type)}`).join("، ") || "حداقل یک منبع فعال" : ""}</p>
             <div className="grid gap-2 sm:grid-cols-2">{eligibleResources.map(r=><label key={r.id} className="desk-resource-option" data-testid="resource-option" data-checked={selectedResourceIds.includes(r.id)}>
               <input type="checkbox" className="ds-check" checked={selectedResourceIds.includes(r.id)} onChange={()=>{
@@ -129,8 +130,8 @@ export function BookingForm(props: Props) {
             {!selectionCheck.ok ? <p className="ds-field-error">{selectionCheck.message}</p> : null}
           </fieldset> : null}
         </div> : null}
-      </div>
-      {dateLabel && time ? <div className="desk-date-summary" data-testid="appointment-start-date-label"><span><Icon name="calendar" size="sm"/>{dateLabel}</span><span className="desk-time-chip"><Icon name="clock" size="sm"/> ساعت <b dir="ltr">{time}</b></span></div> : null}
+      </div> : null}
+      {dateLabel && time ? <p className="desk-date-caption" data-testid="appointment-start-date-label">{dateLabel} · <b dir="ltr">{time}</b></p> : null}
       {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
       {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده با خدمت یا محدوده پذیرش سازگار نیست.</p> : null}

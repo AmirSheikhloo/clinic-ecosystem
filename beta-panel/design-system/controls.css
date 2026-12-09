@@ -1758,3 +1758,40 @@
 .reception-workspace .desk-inline-picker>.ds-input{padding-left:2.2rem}
 .reception-workspace .desk-inline-picker>.ds-btn{width:2rem}
 }
+
+@layer components {
+.reception-workspace .desk-title-row{grid-template-columns:minmax(0,1fr) minmax(0,2.6fr) minmax(0,1fr)}
+.reception-workspace .desk-title-row .desk-progress{width:100%;justify-self:center}
+.reception-workspace .desk-progress-dot{display:grid;place-items:center;line-height:1;padding:0;text-align:center}
+.reception-workspace .desk-reset{background:var(--ds-danger);color:white;border-color:var(--ds-danger)}
+.reception-workspace .desk-reset:hover{filter:brightness(.92)}
+.reception-workspace .desk-identification-fields [data-testid="desk-search-mode"]{grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,23rem)}
+.reception-workspace .ds-digit-counter-wrap:has(.desk-national-input){direction:ltr}
+.reception-workspace .desk-national-input{direction:ltr;text-align:left;padding-left:12px!important;padding-right:42px!important}
+.reception-workspace .desk-national-input::placeholder{direction:rtl;text-align:right}
+.reception-workspace .ds-digit-counter-wrap:has(.desk-national-input) .ds-digit-counter-badge{left:auto!important;right:9px!important;inset-inline-start:auto;inset-inline-end:9px}
+.reception-workspace .desk-search-input-wrap{position:relative}
+.reception-workspace .desk-search-input-wrap:has(.desk-phone-counter) input{padding-right:72px;text-align:left}
+.reception-workspace .desk-search-input-wrap:has(.desk-phone-counter) input::placeholder{text-align:right}
+.reception-workspace .desk-phone-counter{position:absolute;right:32px;top:50%;transform:translateY(-50%);pointer-events:none}
+.reception-workspace [data-testid="desk-gender"]{grid-template-columns:repeat(2,minmax(0,1fr));position:relative;isolation:isolate}
+.reception-workspace [data-testid="desk-gender"]:has([aria-checked=true])::before{content:"";position:absolute;inset-block:3px;right:3px;width:calc(50% - 3px);background:var(--ds-primary);border-radius:8px;z-index:-1;transition:transform .18s ease}
+.reception-workspace [data-testid="desk-gender"]:has([data-testid="desk-gender-female"][aria-checked=true])::before{transform:translateX(-100%)}
+.reception-workspace [data-testid="desk-gender"] [aria-checked=true]{background:transparent!important;color:white}
+.reception-workspace .desk-patient-summary{grid-template-columns:minmax(0,1fr) auto;padding:14px 16px}
+.reception-workspace .desk-patient-avatar svg{width:42px;height:42px}
+.reception-workspace .desk-advanced-trigger{border:1px solid var(--ds-border);border-radius:8px;padding:9px 12px;gap:8px;background:var(--ds-surface-muted)}
+.reception-workspace .desk-chevron{transition:transform .18s}.reception-workspace .desk-chevron.is-open{transform:rotate(180deg)}
+.reception-workspace [data-testid="desk-advanced-panel"],.reception-workspace .desk-identification-card form{animation:desk-enter .18s ease both}
+@keyframes desk-enter{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.reception-workspace .desk-date-caption{font-size:.78rem;color:var(--ds-text-muted);text-align:end}
+.reception-workspace .desk-cart-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.reception-workspace .desk-cart-clear{display:flex;align-items:center;gap:4px;color:var(--ds-danger);font-size:.72rem;background:color-mix(in srgb,var(--ds-danger) 8%,var(--ds-surface));border-radius:5px;padding:4px 6px}
+.reception-workspace .desk-cart-card [data-testid="invoice-lines"]{max-height:420px;overflow:auto;padding:2px}
+.reception-workspace .desk-cart-card .desk-cart-line{background:color-mix(in srgb,var(--ds-primary) 5%,var(--ds-surface));border-color:color-mix(in srgb,var(--ds-primary) 18%,var(--ds-border));min-height:68px}
+.reception-workspace .desk-cart-card .desk-cart-line .shrink-0 p{color:var(--ds-primary);font-weight:700;font-size:.8rem}
+.reception-workspace .desk-cart-card .desk-cart-line-date{background:var(--ds-surface);font-size:.7rem}
+.reception-workspace .desk-cart-card .desk-cart-total{background:transparent;border-top:1px solid var(--ds-border);border-radius:0;padding:12px 0}
+@media(max-width:1000px){.reception-workspace .desk-title-row{grid-template-columns:1fr auto}.reception-workspace .desk-title-row .desk-progress{grid-column:1/-1;grid-row:2}}
+@media(prefers-reduced-motion:reduce){.reception-workspace *{animation-duration:0s!important;transition-duration:0s!important}}
+}

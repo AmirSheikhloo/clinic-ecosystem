@@ -289,6 +289,7 @@ export function DeskView() {
     desk.addDraftLine();
   }
 
+  const dirty = !!(desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length);
   return (
     <main className="space-y-5 reception-workspace" data-testid="desk-page">
       <div className="desk-title-row"><PageHeader title="میز پذیرش" />
@@ -309,7 +310,7 @@ export function DeskView() {
           setStage(s);
         }}
       />
-      <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy || multiBusy} onClick={resetDesk} data-testid="desk-reset">پاک کردن</Button></div>
+      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy || multiBusy} onClick={resetDesk} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
 
       {desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
         <BookingConfirmation
@@ -356,16 +357,14 @@ export function DeskView() {
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
       <div className={`desk-layout ${stage === 2 ? "desk-layout-booking" : ""}`}>
-        <div className={`min-w-0 space-y-3 ${stage === 1 ? "max-w-[64rem] w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
+        <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card desk-identification-card" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="ds-section-title">شناسایی بیمار</h2>
-                {!desk.selectedPatient && canRegister ? showRegistration ? (
-                  <Button variant="ghost" onClick={() => setShowRegistration(false)} disabled={desk.registering} data-testid="desk-back-to-search">انصراف از ثبت</Button>
-                ) : (
+                {!desk.selectedPatient && canRegister && !showRegistration ? (
                   <Button variant="primary" icon="plus" onClick={openRegistration}
-                    disabled={desk.patientSearching || (desk.searchReady && (!desk.patientSearched || desk.patients.length > 0))}
+                    disabled={desk.patientSearching || (desk.searchReady && !desk.patientSearched)}
                     data-testid="desk-open-registration">بیمار جدید</Button>
                 ) : null}
               </div>
@@ -375,7 +374,7 @@ export function DeskView() {
               <PatientPicker
                 query={desk.query}
                 searchMode={desk.searchMode}
-                onSearchModeChange={value => { setShowRegistration(false); setRegistrationKey(null); desk.setSearchMode(value); }}
+                onSearchModeChange={value => { setShowRegistration(value === "other" && canRegister); setRegistrationKey(null); desk.setSearchMode(value); desk.setIdentityType(value === "other" ? "FOREIGN_FIDA_CODE" : "IR_NATIONAL_ID"); desk.setNationalId("");desk.setPhone("");desk.setFirstName("");desk.setLastName("");desk.setGender("");desk.setBirthDate("");desk.setInitialCoverage("");desk.setIdentityExceptionReason(""); }}
                 searchReady={desk.searchReady}
                 onQueryChange={value => { if (value !== desk.query) { setShowRegistration(false); setRegistrationKey(null); } desk.setQuery(value); }}
                 onSearch={desk.searchPatients}
@@ -401,6 +400,9 @@ export function DeskView() {
               {showRegistration && canRegister && !desk.selectedPatient ? <>
               {insurers.error ? <Alert>{insurers.error.message}</Alert> : null}
               <PatientQuickRegister
+                searchMode={desk.searchMode}
+                identityPrefilled={desk.searchMode === "national" && desk.patientSearched && desk.searchReady}
+                phonePrefilled={desk.searchMode === "phone" && desk.patientSearched && desk.searchReady}
                 firstName={desk.firstName}
                 lastName={desk.lastName}
                 birthDate={desk.birthDate}
@@ -441,6 +443,7 @@ export function DeskView() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="ds-section-title">افزودن خدمت و نوبت</h2>
+                {(desk.serviceId || preferredPractitionerId || desk.departmentId) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
               </div>
               <BookingForm
                 selectedPatient={desk.selectedPatient}
@@ -470,6 +473,7 @@ export function DeskView() {
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}
+                hasAdvancedDepartments={activeDepartments.length > 0 && !desk.waitlistEntryId}
                 departmentId={desk.departmentId}
                 advancedOptions={<>              {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
                 label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
@@ -532,7 +536,8 @@ export function DeskView() {
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}
-              draft={stage >= 2 ? desk.liveDraftLine : null}
+              draft={stage === 3 ? desk.liveDraftLine : null}
+              onClearCart={desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy ? undefined : ()=>{if(window.confirm("سبد فعلی پاک شود؟ نوبت‌های ثبت‌شده باقی می‌مانند."))desk.clearDraftLines();}}
               onRemove={desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy ? undefined : desk.removeDraftLine}
               lastBooking={desk.lastBooking?.patientId === patientId ? desk.lastBooking : null}
               onCleared={onCashierCleared}

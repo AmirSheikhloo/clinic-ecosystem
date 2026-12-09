@@ -16,11 +16,12 @@ import type { Patient } from "./types";
 const SEARCH_DEBOUNCE_MS = 300;
 export const PATIENT_SEARCH_MIN = 2;
 
-export type PatientSearchMode = "national" | "phone" | "name";
+export type PatientSearchMode = "national" | "phone" | "name" | "other";
 type SearchState = { q: string; items: Patient[]; failed?: boolean } | null;
 
 export function isDeskSearchReady(mode: PatientSearchMode, query: string): boolean {
   const term = normalizeInputDigits(query.trim());
+  if (mode === "other") return false;
   if (mode === "national") return /^\d{10}$/.test(term) && isValidNationalIdChecksum(term);
   if (mode === "phone") return /^(?:0[1-9]\d{9}|9\d{9}|\+98[1-9]\d{9})$/.test(term);
   return term.length >= PATIENT_SEARCH_MIN;
@@ -243,6 +244,10 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   async function registerPatient(event: FormEvent) {
     event.preventDefault();
     if (registering) return;
+    if (!firstName.trim() || !lastName.trim() || !gender || !isDeskSearchReady("phone", phone) || (identityType === "EXCEPTION" && !identityExceptionReason.trim())) {
+      setError("نام، نام خانوادگی، جنسیت، شماره تماس معتبر و دلیل ثبت بدون شناسه (در صورت نیاز) الزامی است.");
+      return;
+    }
     setError(null);
     setMessage(null);
     setRegistering(true);

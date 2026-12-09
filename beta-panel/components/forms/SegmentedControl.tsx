@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={selected || (!options.some(item=>item.value===value) && index===0) ? 0 : -1}
             disabled={disabled}
             data-testid={option.testId}
             onClick={() => onChange(option.value)}
