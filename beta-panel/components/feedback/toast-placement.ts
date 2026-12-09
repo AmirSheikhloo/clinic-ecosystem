@@ -70,9 +70,14 @@ export function toastPlacement(width: number, heightForWidth: (width: number) =>
       attempts.push({ box: { ...page, top: heading.bottom }, edge: "page-heading" });
     }
     attempts.push({ box: page, edge: "page-bottom", bottom: true });
-    const tableTop = shell?.querySelector("table")?.getBoundingClientRect().top;
-    if (tableTop !== undefined && tableTop > page.top && tableTop < page.bottom) {
-      attempts.push({ box: { ...page, top: tableTop }, edge: "page-table" });
+    // During scroll, a control can move into either preferred viewport anchor.
+    // Search the remaining safe vertical gaps rather than losing the notice just
+    // because the moving table boundary is not a suitable anchor.
+    const gapTops = new Set(controls
+      .filter(({ bounds }) => bounds.bottom > page.top && bounds.bottom < page.bottom)
+      .map(({ bounds }) => bounds.bottom));
+    for (const top of [...gapTops].sort((a, b) => a - b)) {
+      attempts.push({ box: { ...page, top }, edge: "page-gap" });
     }
   }
   for (const strict of [true, false]) {

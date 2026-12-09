@@ -444,6 +444,24 @@
   }
   .ds-booking-time { color: var(--ds-text-muted); font-size: .75rem; }
   .ds-online-review { align-self: center; white-space: nowrap; }
+  /* The status itself, not the status plus the optional note icon, is centered. */
+  .ds-schedule-ops-stack { container-type: inline-size; }
+  .ds-schedule-ops-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: .25rem;
+    width: 100%;
+  }
+  .ds-schedule-ops-main { grid-column: 2; grid-row: 1; display: inline-flex; justify-content: center; }
+  .ds-schedule-ops-row > .ds-appointment-note-slot {
+    grid-column: 3; grid-row: 1; justify-self: start;
+  }
+  @container (max-width: 14rem) {
+    .ds-schedule-ops-row > .ds-appointment-note-slot {
+      grid-column: 2; grid-row: 2; justify-self: center;
+    }
+  }
   .ds-timestamp-info:hover,
   .ds-timestamp-info:focus-visible { text-decoration: underline dotted; text-underline-offset: .175em; }
   .ds-icon-tooltip {
@@ -1474,7 +1492,7 @@
     border-radius: 50%;
     background: var(--ds-danger);
   }
-  .ds-appointment-note-button { height: 1.75rem; width: 1.75rem; border-radius: .375rem; }
+  .ds-appointment-note-button { height: 1.75rem; width: 1.75rem; border-radius: .375rem; cursor: help; }
   .ds-appointment-note-button::after { inset-block-start: .2rem; inset-inline-end: .25rem; }
   .ds-appointment-note-button:hover { background: var(--ds-surface-muted); }
   .ds-appointment-note-button:focus-visible { outline: 2px solid var(--ds-primary); outline-offset: 1px; }

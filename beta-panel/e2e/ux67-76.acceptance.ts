@@ -88,6 +88,8 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
   const table = page.getByTestId("today-schedule");
   const firstEligible = table.getByTestId("finance-status-cell").filter({ hasText: "نیازمند صدور" }).first();
   await expect(firstEligible).toBeVisible();
+  await expect(firstEligible.locator(".ds-finance-review-trigger")).toHaveCount(1);
+  await expect(firstEligible.locator(".ds-finance-cell-btn svg")).toHaveCount(1); // chevron only
   await firstEligible.getByRole("button", { name: "توضیح مبلغ توافق‌شده" }).hover();
   await expect(page.getByTestId("finance-agreement-tooltip")).toContainText("هنوز صورتحسابی صادر نشده");
   await page.screenshot({ path: info.outputPath("online-agreement-status.png") });
@@ -131,6 +133,15 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
   await page.goto("/dashboard#dash-online");
   const action = page.getByTestId("online-mark-reviewed").first();
   await expect(action).toHaveText("تأیید بررسی");
+  await expect(action).toHaveClass(/ds-btn-ghost/);
+  const alignment = await action.evaluate(button => {
+    const cell = button.closest("td")!.getBoundingClientRect();
+    const status = button.closest("td")!.querySelector(".ds-ops-badge")!.getBoundingClientRect();
+    const review = button.getBoundingClientRect();
+    const center = (box: DOMRect) => (box.left + box.right) / 2;
+    return [Math.abs(center(status) - center(cell)), Math.abs(center(review) - center(cell))];
+  });
+  expect(Math.max(...alignment)).toBeLessThanOrEqual(1);
   const appointment = await action.locator("xpath=ancestor::tr[1]").getAttribute("data-row-key");
   const original = available.find(row => row.appointment_id === appointment)!;
   expect(original).toBeDefined();

@@ -33,7 +33,7 @@ export function FinanceStatusContent({
     && typeof outstandingIrr === "number" && outstandingIrr > 0;
   const method = code === "PAID" && !balance && paymentMethodLabel;
   const warning = (status === "UNKNOWN" || financeReviewRequired) ? financeReviewReason?.trim() : "";
-  const showStatusIcon = !warning && status !== "UNKNOWN" && status !== "NONE" && !!status;
+  const showStatusIcon = !agreement && !warning && status !== "UNKNOWN" && status !== "NONE" && !!status;
   const title = (
     <>
       {showStatusIcon ? <Icon name={financeStatusIcon(code)} size="sm" /> : null}
@@ -48,9 +48,11 @@ export function FinanceStatusContent({
         {button ? <button type="button" className="ds-finance-cell-btn is-editable" {...button}>{title}</button>
           : <span className="ds-finance-status-text">{title}</span>}
         {agreement ? <IconTooltip className="ds-finance-review-trigger ds-finance-agreement-trigger"
-          aria-label="توضیح مبلغ توافق‌شده" icon="info" tone="info"
-          tooltipTestId="finance-agreement-tooltip" description={agreementHelp} /> : null}
-        {warning ? (
+          aria-label="توضیح مبلغ توافق‌شده" icon="info" tone={warning ? "warning" : "info"}
+          {...(warning ? { "data-testid": "finance-review-warn" } : {})}
+          tooltipTestId="finance-agreement-tooltip"
+          description={warning ? `${agreementHelp} ${warning}` : agreementHelp} /> : null}
+        {!agreement && warning ? (
           <IconTooltip className="ds-finance-review-trigger" data-testid="finance-review-warn"
             aria-label="نیازمند بررسی مالی" icon="alert" tone="warning"
             tooltipTestId="finance-review-tooltip" description={warning} />

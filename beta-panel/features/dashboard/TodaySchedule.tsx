@@ -333,8 +333,9 @@ export function TodaySchedule({
               width: "22%",
               className: "ds-cell-center ds-schedule-status-cell",
               cell: (row) => (
-                <span className="ds-cell-stack gap-1">
-                  <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-1">
+                <span className="ds-cell-stack ds-schedule-ops-stack gap-1">
+                  <span className="ds-schedule-ops-row">
+                  <span className="ds-schedule-ops-main">
                   <OpsStatusMenu
                     appointmentId={row.appointment_id}
                     aggregateVersion={row.aggregate_version}
@@ -347,10 +348,12 @@ export function TodaySchedule({
                     onChanged={onMutated}
                     onOpenDetail={can(P.appointmentsDetails) && onOpenAppointment ? (mode) => onOpenAppointment(row.appointment_id, mode ?? "view") : undefined}
                   />
-                  <span className="ds-appointment-note-slot">
-                    {row.has_operational_notes && can(P.appointmentsDetails) && onOpenAppointment
-                      ? <AppointmentNoteMarker onOpen={() => onOpenAppointment(row.appointment_id, "notes")} /> : null}
                   </span>
+                  {row.has_operational_notes && can(P.appointmentsDetails) && onOpenAppointment ? (
+                  <span className="ds-appointment-note-slot">
+                    <AppointmentNoteMarker onOpen={() => onOpenAppointment(row.appointment_id, "notes")} />
+                  </span>
+                  ) : null}
                   </span>
                   {isOnline && row.online_reviewed === true ? (
                     <span className="ds-badge ds-badge-ok ds-online-review" data-testid="online-reviewed-chip">
@@ -360,7 +363,7 @@ export function TodaySchedule({
                   {isOnline && can(P.appointmentsList) && row.status === "CONFIRMED" && row.online_reviewed === false && (row.booking_channel === "ONLINE_WEB" || row.booking_channel === "ONLINE_BOT") ? (
                     <button
                       type="button"
-                      className="ds-btn ds-btn-sm ds-btn-subtle ds-online-review"
+                      className="ds-btn ds-btn-sm ds-btn-ghost ds-online-review"
                       data-testid="online-mark-reviewed"
                       disabled={!!reviewBusyId || transitioning}
                       aria-busy={reviewBusyId === row.appointment_id}
