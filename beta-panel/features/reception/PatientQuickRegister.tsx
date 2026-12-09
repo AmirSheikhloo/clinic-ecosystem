@@ -81,7 +81,7 @@ export function PatientQuickRegister({
     <form onSubmit={onRegister} className="space-y-4" aria-label="ثبت بیمار جدید">
       <div>
         <h3 className="ds-section-title">ثبت بیمار جدید</h3>
-        <p className="ds-hint">اطلاعات اولیه بیمار</p>
+
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <TextField label="نام" data-testid="patient-first-name" value={firstName} onChange={(e) => onFirstNameChange(e.target.value)} required maxLength={100} autoComplete="off" />
@@ -120,6 +120,7 @@ export function PatientQuickRegister({
           hint={identityType === "IR_NATIONAL_ID" && digits.length > 0 && !idOk ? "رقم کنترل کد ملی نامعتبر است" : undefined}
         />
       )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <TextField
         label="تلفن (اختیاری)"
         data-testid="patient-phone"
@@ -156,6 +157,7 @@ export function PatientQuickRegister({
         testId="patient-birth-date"
         allowClear
       />
+      </div>
       <Button
         type="submit"
         variant="primary"

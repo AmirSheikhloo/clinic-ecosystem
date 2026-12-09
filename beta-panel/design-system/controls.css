@@ -1025,6 +1025,40 @@
     font-weight: var(--ds-font-weight-semibold);
   }
 
+
+  /* Reception-only rhythm: the shared panel theme and all other workspaces stay unchanged. */
+  .reception-workspace {
+    --ds-control-height: 44px;
+    --ds-control-height-sm: 36px;
+  }
+  .reception-workspace .desk-stage-rail > button {
+    min-height: 44px;
+    white-space: normal;
+    padding-inline: 0.35rem;
+  }
+  .reception-workspace [data-testid="desk-search-mode"],
+  .reception-workspace [data-testid="cashier-discount-mode"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .reception-workspace [data-testid="desk-identity-type"] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+  .reception-workspace [data-testid="desk-search-mode"] > button,
+  .reception-workspace [data-testid="cashier-discount-mode"] > button,
+  .reception-workspace [data-testid="desk-identity-type"] > button {
+    min-height: 34px;
+    padding-inline: 0.25rem;
+    line-height: 1.3;
+  }
+  .reception-workspace .desk-search-row > .ds-btn {
+    min-height: var(--ds-control-height);
+    flex: none;
+  }
+
   /* ---- Search field and filter grid ---- */
   .ds-search {
     position: relative;

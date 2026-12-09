@@ -25,6 +25,7 @@ type Props = {
   searching: boolean;
   searched: boolean;
   selectedPatient: Patient | null;
+  allowProfile: boolean;
   onSelect: (patient: Patient) => void;
   onClear: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -38,7 +39,7 @@ export function birthDateLabel(birthDate: string | null): string {
   return birthDate ? formatJalaliFromTehranYmd(birthDate) : "ثبت نشده";
 }
 
-export function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () => void }) {
+export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean }) {
   return (
     <div
       className="flex flex-wrap items-center gap-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] p-3"
@@ -52,17 +53,17 @@ export function SelectedSummary({ patient, onClear }: { patient: Patient; onClea
         <p className="truncate font-semibold text-[var(--ds-heading)]">
           {patient.first_name} {patient.last_name}
         </p>
-        {patient.person_id ? <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">تاریخ تولد: {birthDateLabel(patient.birth_date)}</p> : null}
+        {patient.person_id && patient.birth_date ? <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">تاریخ تولد: {birthDateLabel(patient.birth_date)}</p> : null}
       </div>
       <div className="flex items-center gap-1">
-        {patient.person_id ? <Link
+        {allowProfile && patient.person_id ? <Link
           href={`/patients/${patient.patient_profile_id}`}
           className="ds-btn ds-btn-ghost ds-btn-sm"
           data-testid="selected-patient-profile"
         >
           پرونده
         </Link> : null}
-        <Button variant="subtle" size="sm" icon="close" onClick={onClear} data-testid="selected-patient-clear">
+        <Button variant="subtle" size="sm" icon="close" onClick={onClear} data-testid={clearTestId}>
           تغییر بیمار
         </Button>
       </div>
@@ -81,6 +82,7 @@ export function PatientPicker({
   searching,
   searched,
   selectedPatient,
+  allowProfile,
   onSelect,
   onClear,
   inputRef,
@@ -106,16 +108,17 @@ export function PatientPicker({
 
   return (
     <div className="space-y-3">
-      {selectedPatient ? <SelectedSummary patient={selectedPatient} onClear={onClear} /> : null}
+      {selectedPatient ? <SelectedSummary patient={selectedPatient} onClear={onClear} allowProfile={allowProfile} /> : null}
       <div className="space-y-3">
         <SegmentedControl label="روش جستجو" value={searchMode} options={SEARCH_MODES}
-          onChange={value => { setActiveIndex(0); onSearchModeChange(value); inputRef.current?.focus(); }}
+          onChange={value => { setActiveIndex(0); onSearchModeChange(value); }}
           testId="desk-search-mode" />
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 desk-search-row">
           <div className="min-w-0 flex-1">
             <SearchField
               label={searchMode === "national" ? "کد ملی" : searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
               inputMode={searchMode === "national" ? "numeric" : searchMode === "phone" ? "tel" : "text"}
+              dir={searchMode === "name" ? "rtl" : "ltr"}
               inputRef={inputRef}
               data-testid="patient-search-query"
               role="combobox"

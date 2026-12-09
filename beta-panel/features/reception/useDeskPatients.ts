@@ -152,6 +152,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }, [requestedPatientId, status, setError]);
 
   function selectPatient(patient: Patient) {
+    setQuery("");
+    setSearchState(null);
     setSelectedPatient(patient);
     onSelectionChange();
   }
@@ -170,6 +172,13 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setQuery("");
     setSearchModeState("national");
     setSearchState(null);
+    setFirstName("");
+    setLastName("");
+    setBirthDate("");
+    setNationalId("");
+    setPhone("");
+    setIdentityType("IR_NATIONAL_ID");
+    setIdentityExceptionReason("");
     onSelectionChange();
     stripPatientQueryParam();
   }
@@ -189,7 +198,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }
 
   function changeSearchQuery(value: string) {
-    const normalized = normalizeInputDigits(value);
+    const normalized = searchMode === "phone" ? normalizePhoneInput(value) : normalizeInputDigits(value);
     if (normalized === query) return;
     setQuery(normalized);
     setSearchState(null);
@@ -225,6 +234,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
         setError(formatApiError(data, "ثبت بیمار ناموفق بود"));
         return;
       }
+      setQuery("");
+      setSearchState(null);
       setSelectedPatient(data);
       onSelectionChange();
       setMessage(`بیمار ثبت شد: ${data.first_name} ${data.last_name}`);

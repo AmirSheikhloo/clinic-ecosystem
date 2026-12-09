@@ -60,7 +60,7 @@ function StageRail({
     },
   ];
   return (
-    <nav className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
+    <nav className="desk-stage-rail grid grid-cols-3 gap-2" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
       {steps.map((step) => {
         const active = stage === step.id;
         const done = step.id === 1 ? patientDone : step.id === 2 ? linesCount > 0 && stage === 3 : false;
@@ -96,6 +96,7 @@ export function DeskView() {
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
   const [showRegistration, setShowRegistration] = useState(false);
+  const [registrationKey, setRegistrationKey] = useState<string | null>(null);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
   const [billableItems, setBillableItems] = useState<BillableItem[]>([]);
@@ -109,6 +110,7 @@ export function DeskView() {
   // Patient-scoped state must be synchronized before the new patient's checkout can render.
   if (seenPatientId !== patientId) {
     setShowRegistration(false);
+    setRegistrationKey(null);
     if (!patientId) {
       setStage(1);
       setInsuranceCode("NONE");
@@ -125,7 +127,9 @@ export function DeskView() {
   }
 
   useEffect(() => {
-    if (desk.ready && stage === 1 && !showRegistration && !patientId) searchInput.current?.focus();
+    if (!desk.ready || stage !== 1 || patientId) return;
+    if (showRegistration) document.querySelector<HTMLInputElement>('[data-testid="patient-first-name"]')?.focus();
+    else searchInput.current?.focus();
   }, [desk.ready, stage, showRegistration, patientId]);
 
   useEffect(() => {
@@ -196,6 +200,7 @@ export function DeskView() {
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setShowRegistration(false);
+    setRegistrationKey(null);
     setStage(1);
   }
 
@@ -217,18 +222,31 @@ export function DeskView() {
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setShowRegistration(false);
+    setRegistrationKey(null);
     setStage(1);
     window.requestAnimationFrame(() => searchInput.current?.focus());
   }
 
   function openRegistration() {
-    if (desk.searchReady && desk.searchMode === "national") {
+    const key = JSON.stringify([desk.searchMode, desk.query, desk.departmentId]);
+    if (registrationKey !== key) {
+      desk.setFirstName("");
+      desk.setLastName("");
+      desk.setBirthDate("");
       desk.setIdentityType("IR_NATIONAL_ID");
-      desk.setNationalId(desk.query.trim());
-    } else if (desk.searchReady && desk.searchMode === "phone") {
-      desk.setPhone(desk.query.trim());
+      desk.setIdentityExceptionReason("");
+      desk.setNationalId(desk.patientSearched && desk.searchMode === "national" ? desk.query.trim() : "");
+      desk.setPhone(desk.patientSearched && desk.searchMode === "phone" ? desk.query.trim() : "");
+      setRegistrationKey(key);
     }
     setShowRegistration(true);
+  }
+
+  function selectCartPatient(slot: CartPatientSlot) {
+    setPreserveInsuranceFor(slot.patient.patient_profile_id === patientId ? null : slot.patient.patient_profile_id);
+    desk.selectPatient(slot.patient);
+    setInsuranceCode(slot.insuranceCode);
+    setStage(2);
   }
 
   function goBack() {
@@ -258,7 +276,7 @@ export function DeskView() {
   }
 
   return (
-    <main className="space-y-5" data-testid="desk-page">
+    <main className="space-y-5 reception-workspace" data-testid="desk-page">
       <PageHeader title="میز پذیرش" />
 
       <StageRail
@@ -266,6 +284,7 @@ export function DeskView() {
         patientDone={!!desk.selectedPatient}
         linesCount={desk.draftLines.length}
         onJump={(s) => {
+          if (desk.registering) return;
           if (s === 1) {
             setShowRegistration(false);
             setStage(1);
@@ -299,7 +318,7 @@ export function DeskView() {
       <div className="flex flex-wrap gap-2">
         {stage > 1 ? (
           <Button variant="ghost" size="sm" onClick={goBack} data-testid="desk-back">
-            بازگشت (پیش‌نویس حفظ می‌شود)
+            بازگشت
           </Button>
         ) : null}
         {stage === 1 && desk.selectedPatient ? (
@@ -317,13 +336,16 @@ export function DeskView() {
             افزودن بیمار به سبد چندنفره
           </Button>
         ) : null}
+        {stage === 1 && !showRegistration && cartSlots.length > 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => selectCartPatient(cartSlots[0])} data-testid="desk-resume-multi-cart">سبد چندبیمار ({cartSlots.length})</Button>
+        ) : null}
         {desk.selectedPatient ? <Button variant="subtle" size="sm" onClick={startNext} data-testid="desk-next-patient">
           بیمار بعدی
         </Button> : null}
       </div>
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
-      {stage > 1 && desk.selectedPatient ? <SelectedSummary patient={desk.selectedPatient} onClear={() => setStage(1)} /> : null}
+      {stage > 1 && desk.selectedPatient ? <SelectedSummary patient={desk.selectedPatient} onClear={() => setStage(1)} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
       <div className={`grid grid-cols-1 items-start gap-5 ${stage === 2 ? "xl:grid-cols-[minmax(0,65fr)_minmax(18rem,35fr)]" : ""}`}>
         <div className={`min-w-0 space-y-5 ${stage === 1 ? "mx-auto w-full max-w-2xl" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
@@ -344,6 +366,7 @@ export function DeskView() {
                 searching={desk.patientSearching}
                 searched={desk.patientSearched}
                 selectedPatient={desk.selectedPatient}
+                allowProfile={can(P.patientsViewProfile)}
                 onSelect={(patient) => {
                   const prevId = desk.selectedPatient?.patient_profile_id;
                   desk.selectPatient(patient);
@@ -359,7 +382,7 @@ export function DeskView() {
                 onClear={clearPatientContext}
                 inputRef={searchInput}
               />
-              {!desk.selectedPatient && !desk.patientSearching && !(desk.patientSearched && desk.patients.length > 0) ? (
+              {!desk.selectedPatient && !desk.patientSearching && (!desk.searchReady || (desk.patientSearched && desk.patients.length === 0)) ? (
                 <Button variant="ghost" icon="plus" onClick={openRegistration} className="w-full" data-testid="desk-open-registration">ثبت بیمار جدید</Button>
               ) : null}
               </> : <>
@@ -466,12 +489,7 @@ export function DeskView() {
               activePatientId={desk.selectedPatient?.patient_profile_id ?? null}
               onSelectPatient={(id) => {
                 const slot = cartSlots.find((s) => s.patient.patient_profile_id === id);
-                if (slot) {
-                  setPreserveInsuranceFor(slot.patient.patient_profile_id === patientId ? null : slot.patient.patient_profile_id);
-                  desk.selectPatient(slot.patient);
-                  setInsuranceCode(slot.insuranceCode);
-                  setStage(2);
-                }
+                if (slot) selectCartPatient(slot);
               }}
               onRemoveLine={(patientId, lineKey) =>
                 setCartSlots((prev) => removeLineFromPatient(prev, patientId, lineKey))
