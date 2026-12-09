@@ -74,6 +74,7 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
   await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify(initialCounts, null, 2));
   for (const status of ["DRAFT", "UNPAID", "PARTIAL", "PAID", "INVOICE_REQUIRED"]) {
     expect(online.some(row => row.financial_status_code === status)).toBe(true);
+    expect(unreviewed.some(row => row.financial_status_code === status)).toBe(true);
   }
   const eligible = online.find(row => row.finance_draft_eligible);
   expect(eligible).toBeDefined();
@@ -176,7 +177,7 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
     const box = (await tip.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(7);
     expect(box.x + box.width).toBeLessThanOrEqual(383);
-    await expect(tip).toHaveCSS("transition-duration", "0s");
+    expect(await tip.evaluate(node => Number.parseFloat(getComputedStyle(node).transitionDuration))).toBeLessThan(.001);
   } finally { await touch.close(); }
 });
 

@@ -143,6 +143,9 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
             GROUP BY a.id, d.status, il.patient_payable_amount
         """, tenant, list(online_cases.values()), CLOCK, today)}
         assert len(online_invoices) == 4
+        assert not await conn.fetchval("""
+            SELECT EXISTS (SELECT 1 FROM online_booking_reviews WHERE tenant_id=$1 AND appointment_id=ANY($2::uuid[]))
+        """, tenant, list(online_cases.values()))
         assert {row["booking_channel"] for row in online_invoices.values()} == {"ONLINE_WEB", "ONLINE_BOT"}
         assert all(row["appointment_status"] == "CONFIRMED" for row in online_invoices.values())
         for key, appointment_id in online_cases.items():

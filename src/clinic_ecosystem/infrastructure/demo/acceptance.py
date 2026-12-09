@@ -104,9 +104,13 @@ def acceptance_online_finance_cases(appointments: list[AppointmentRow], now: dat
     """Reuse four online bookings created today for the standalone finance journeys."""
     today = now.astimezone(TEHRAN).date()
     future_exercise = acceptance_agreement_cases(appointments, now)[2].id
+    online = [row for row in appointments if row.status == "CONFIRMED"
+              and row.booking_channel in {"ONLINE_WEB", "ONLINE_BOT"}]
+    # Keep the four examples in the dashboard's default unreviewed list as well.
+    reviewed = {row.id for row in online[:max(1, min(len(online) // 4, 40))]}
     eligible = sorted(
-        (row for row in appointments if row.case_key is None and row.id != future_exercise
-         and row.status == "CONFIRMED" and row.created_at.astimezone(TEHRAN).date() == today
+        (row for row in online if row.case_key is None and row.id != future_exercise and row.id not in reviewed
+         and row.created_at.astimezone(TEHRAN).date() == today
          and row.start_utc.astimezone(TEHRAN).date() > today),
         key=lambda row: (row.start_utc, row.id),
     )
