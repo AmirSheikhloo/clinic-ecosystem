@@ -45,14 +45,10 @@ export function InformationalTooltip({ children, description, tooltipTestId, ton
         onPointerEnter: (event) => { if (event.pointerType === "mouse") setHovered(true); },
         onPointerLeave: (event) => { if (event.pointerType === "mouse") setHovered(false); },
         onPointerUp: (event) => { if (event.pointerType === "touch" || event.pointerType === "pen") setTouched(true); },
-        onClick: (event) => {
-          if (button.onClick) button.onClick(event);
-          else setTouched(true);
-        },
         onKeyDown: (event) => { if (event.key === "Escape" && open) { event.preventDefault(); dismiss(); } },
         onFocus: () => setFocused(true),
         onBlur: () => { setFocused(false); setTouched(false); },
-      })}>
+      })} onClick={button.onClick ?? (() => setTouched(true))}>
         {children}
       </button>
       {isMounted ? (

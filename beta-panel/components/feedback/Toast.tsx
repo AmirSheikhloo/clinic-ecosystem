@@ -330,7 +330,12 @@ function ToastCard({ item, canAct, dismiss, pause, run }: {
     if (!card.contains(document.activeElement)) return;
     const before = previousFocus.current;
     const dialog = card.closest<HTMLElement>('[role="dialog"]');
-    const fallback = dialog ?? document.querySelector<HTMLElement>('[data-toast-focus], [data-testid="page-frame"]');
+    const undoInput = item.timedUndo ? document.querySelector<HTMLElement>("[data-toast-focus]") : null;
+    if (undoInput?.isConnected && !undoInput.closest("[inert]")) {
+      undoInput.focus({ preventScroll: true });
+      return;
+    }
+    const fallback = dialog ?? document.querySelector<HTMLElement>('[data-testid="page-frame"]');
     if (before?.isConnected && !before.closest("[inert]") && (!dialog || dialog.contains(before))) before.focus({ preventScroll: true });
     else fallback?.focus({ preventScroll: true });
   }
