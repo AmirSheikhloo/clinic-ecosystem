@@ -94,8 +94,9 @@ export async function deskRegisterPatient(page: Page, first: string, last: strin
     await nextPatient.first().click();
   }
   const stage1 = page.getByTestId("desk-stage-1");
-  if (await stage1.isVisible().catch(() => false)) {
-    await stage1.click();
+  if (!(await page.getByTestId("patient-first-name").isVisible())) {
+    if (await stage1.isVisible().catch(() => false)) await stage1.click();
+    await page.getByTestId("desk-open-registration").click();
   }
   await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("patient-first-name").fill(first);

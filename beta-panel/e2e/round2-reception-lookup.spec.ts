@@ -24,6 +24,17 @@ test("reception can select a patient using an exact phone in the chosen departme
   await page.goto("/desk");
   await page.getByTestId("desk-lookup-department").getByRole("button").click();
   await page.getByTestId("desk-lookup-department-panel").getByRole("option",{name:department,exact:true}).click();
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("desk-search-phone").click();
+  const seen: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/patients/lookup/") || path === "/api/patients") seen.push(path);
+  });
+  await page.getByTestId("patient-search-query").fill(phone.slice(0, 10));
+  await page.waitForTimeout(400);
+  expect(seen).toEqual([]);
+  await expect(page.getByTestId("patient-results")).toHaveCount(0);
   const lookup = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/patients/lookup/phone") && response.request().method() === "POST",
@@ -37,4 +48,57 @@ test("reception can select a patient using an exact phone in the chosen departme
   await page.screenshot({path:test.info().outputPath("reception-exact-lookup-tablet.png")});
   await page.getByTestId("patient-result").filter({hasText:marker}).click();
   await expect(page.getByTestId("desk-department").getByRole("button")).toContainText(department);
+});
+
+
+test("reception national-ID search waits for a complete valid value and distinguishes no-match from failure", async ({ page }) => {
+  await loginAs(page, credsFromEnv("MANAGER"), "manager");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/desk");
+  const field = page.getByTestId("patient-search-query");
+  await expect(field).toBeFocused();
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("cashier-panel")).toBeHidden();
+  await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
+
+  const prefix = "123456789";
+  const digit = Array.from({ length: 10 }, (_, n) => n).find(n => isValidNationalIdChecksum(prefix + n));
+  expect(digit).toBeDefined();
+  const synthetic = prefix + digit;
+  let lookups = 0;
+  const generic: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/patients" && url.searchParams.has("q")) generic.push(url.pathname);
+  });
+  await page.route("**/api/patients/lookup/identifier", async route => {
+    lookups += 1;
+    expect(route.request().postDataJSON().value).toBe(synthetic);
+    await route.fulfill({ status: 200, json: { found: false } });
+  });
+  await field.fill(prefix);
+  await page.waitForTimeout(400);
+  expect(lookups).toBe(0);
+  expect(generic).toEqual([]);
+  await expect(page.getByTestId("patient-search-empty")).toHaveCount(0);
+  await field.fill(synthetic);
+  await expect(page.getByTestId("patient-search-empty")).toBeVisible();
+  expect(lookups).toBe(1);
+  expect(generic).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("reception-identification-clean.png") });
+  await page.getByTestId("desk-open-registration").click();
+  await expect(page.getByTestId("patient-national-id")).toHaveValue(synthetic);
+  await expect(field).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("reception-registration-clean.png") });
+  await page.getByTestId("desk-back-to-search").click();
+  await expect(field).toHaveValue(synthetic);
+  await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
+
+  await page.unroute("**/api/patients/lookup/identifier");
+  await page.route("**/api/patients/lookup/identifier", route =>
+    route.fulfill({ status: 503, json: { detail: "synthetic lookup outage" } }));
+  await page.getByTestId("patient-search-submit").click();
+  await expect(page.getByTestId("desk-error")).toBeVisible();
+  await expect(page.getByTestId("patient-search-empty")).toHaveCount(0);
+  await expect(page.getByTestId("desk-open-registration")).toHaveCount(0);
 });

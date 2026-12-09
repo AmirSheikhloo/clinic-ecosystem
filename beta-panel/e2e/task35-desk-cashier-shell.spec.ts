@@ -10,32 +10,23 @@ import {
 
 test.describe.configure({ mode: "serial" });
 
-test("Task 35: desk cashier shows disabled hint until lines are queued", async ({ page }) => {
+test("Task 35: initial identification has no visible cashier or registration form", async ({ page }) => {
   requireCreds();
   await loginAsReceptionist(page);
   await assertRtlDocument(page);
-
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
-
-  const cashier = page.getByTestId("cashier-panel");
-  if (!(await cashier.isVisible().catch(() => false))) {
-    const stage3 = page.getByTestId("desk-stage-3");
-    if (await stage3.isEnabled().catch(() => false)) {
-      await stage3.click();
-    }
-  }
-  await expect(cashier).toBeVisible({ timeout: 30_000 });
-
-  const checkout = cashier.getByTestId("cashier-checkout");
-  if (await checkout.isVisible().catch(() => false)) {
-    await expect(checkout).toBeDisabled();
-    const hint = cashier.getByTestId("cashier-disabled-hint");
-    await expect(hint).toBeVisible();
-    const hintText = await hint.innerText();
-    expect(hintText.length).toBeGreaterThan(0);
-    expect(hintText).not.toMatch(/undefined|null/i);
-  }
+  await expect(page.getByTestId("cashier-panel")).toBeHidden();
+  await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
+  await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
+  await expect(page.getByTestId("desk-stage-3")).toBeDisabled();
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("desk-open-registration").click();
+  await expect(page.getByTestId("patient-first-name")).toBeVisible();
+  await expect(page.getByTestId("patient-search-query")).toHaveCount(0);
+  await expect(page.getByTestId("cashier-panel")).toBeHidden();
+  await page.getByTestId("desk-back-to-search").click();
+  await expect(page.getByTestId("patient-search-query")).toBeFocused();
 });
 
 test("Task 35: desk stage-3 jump stays gated without checkout lines", async ({ page }) => {

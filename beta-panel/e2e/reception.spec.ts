@@ -70,6 +70,7 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
   if (await nextPatient.first().isVisible().catch(() => false)) {
     await nextPatient.first().click();
   }
+  await page.getByTestId("desk-open-registration").click();
   await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("patient-first-name").fill(first);
   await page.getByTestId("patient-last-name").fill(last);

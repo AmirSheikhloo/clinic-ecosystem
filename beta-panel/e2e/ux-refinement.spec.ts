@@ -26,7 +26,8 @@ test("Jalali date control: typed input, Persian digits, calendar popover and Esc
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
-  // Birth-date field is on stage 1; appointment-start only mounts after a patient is selected.
+  // Open the independent registration view before exercising its calendar.
+  await page.getByTestId("desk-open-registration").click();
   const today = tehranTodayYmd();
   const dateInput = page.getByTestId("patient-birth-date");
   await page.getByTestId("patient-birth-date-open").click();
@@ -58,6 +59,7 @@ test("reception: keyboard patient search, selection, booking, then next-patient 
 
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
+  await page.getByTestId("desk-search-name").click();
   await page.getByTestId("patient-search-query").fill(last);
   await expect(page.getByTestId("patient-result")).toHaveCount(1, { timeout: 15_000 });
   await page.getByTestId("patient-search-query").press("ArrowDown");
@@ -91,6 +93,7 @@ test("desk shows required resources clearly and registers a patient with a Jalal
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
+  await page.getByTestId("desk-open-registration").click();
   await page.getByTestId("patient-birth-date").fill("1370/05/15");
   await deskRegisterPatient(page, "UxBirth", `Jal${RUN}`);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible({ timeout: 15_000 });

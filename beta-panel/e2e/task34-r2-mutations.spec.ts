@@ -127,6 +127,9 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
     timeout: 15_000,
   });
 
+  await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
+  await page.getByTestId("desk-goto-review").click();
+  await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
   await expect(page.getByTestId("cashier-checkout")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("cashier-pay-cash").click();
   await page.getByTestId("cashier-checkout").click();

@@ -35,7 +35,9 @@ test("Task 34 workspaces: finance, waitlist, ops, desk cashier, patient dossier"
 
   await navLink(page, "میز پذیرش").click();
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("cashier-panel")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("desk-stage-patient")).toBeVisible();
+  await expect(page.getByTestId("cashier-panel")).toBeHidden();
+  await expect(page.getByTestId("desk-stage-3")).toBeDisabled();
 
   await navLink(page, "بیماران").click();
   await expect(page.getByTestId("patients-page")).toBeVisible({ timeout: 30_000 });
