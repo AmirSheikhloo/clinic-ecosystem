@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.12 — 2026-12-09
+**Revision:** H0.13 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -368,3 +368,24 @@ Research reference leads actually reviewed 2026-12-09: Microsoft Fluent 2 Toast 
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-09 | H0.12 | Recorded UX-69..76 and detailed proposed shared notification lifecycle acceptance contract; consolidated UX-67..76 for Work. |
+
+
+## 18. UX-67–76 implementation handoff — H0.13 (2026-12-09)
+
+PR #10 head `d9911b117845e7d3b8f87dfadd1d6b7fb3728758`, compared with `7648dfd0d47a0f31d792632e63d5143ba1677f60`: nine commits, 58 changed files, open/unmerged PR and both commit-associated CI runs 48271304964 and 48271305065 SUCCESS independently confirmed by ChatGPT. Reviewed four supplied Markdown handoffs and supplied 12-panel contact sheet, selected current toast placement/queue and financial presentation/persistence source and financial diff. Full test suite not rerun independently; 31-image/two-recording archive and raw measurements not inspected here.
+
+| ID | Delivered workflow and evidence classification |
+|---|---|
+| UX-67, 71, 72 | One «اصلاح وضعیت» entry. Direct exceptional route only with authorized current plan and pending case or all legitimate targets requiring review; otherwise target chooser, expanded actual impact, ordinary reason only after ordinary eligibility confirmed. Exceptional review explicitly distinguishes real performance from erroneous recording, carries compatible target and optional short-lived tab-memory reason keyed to account/scope/appointment/target/version. Rechecks evidence, permissions and version. Return restores route/filter/page/scroll/drawer subsection/focus. COR-01, COR-LEGACY-SHARE. Work VERIFIED; owner acceptance pending. |
+| UX-68 | Unfiltered authorized note history controls visibility of «تاریخچه و گزارش یادداشت‌ها». Confirmed empty hides; first committed note refreshes; active filter empty or authorized withdrawn history retains link. NOTE-OPS, NOTE-HIGH. Work VERIFIED. |
+| UX-69, 75 | Shared custom scheduled and booking timestamp tooltips, Tehran/Jalali, hover/focus/touch, info cursor help; preserve actual action handlers. Work VERIFIED. |
+| UX-70 | Actual rounded inner fill/track, 0/10/40/50/80/100%, unchanged completed/(open+completed+cancelled+not performed), dash for zero total. Contact sheet shows rounded short fill. Work VERIFIED. |
+| UX-73 | Shared host, lineage captured at dispatch, unique open-interval identity, nearest surviving eligible ancestor, unrelated active drawer suspends old notice, one first-visible announcement, same ID/time on transfer; visible usable 3/4.5/7.5/10-second policies, cumulative pause, route-local Undo invalidation, protected backlog and scope/logout clearing. Work TESTED / comprehensive PARTIAL. Actual toast-placement.ts prefers page-top but also page-heading, page-bottom and page-table; modal adjacent right/left then above/below; narrow dialog-safe bottom. This is an adaptive fallback policy, not a universally fixed top anchor. Contact sheet 02 and 07 show bottom placement. Owner explicitly wanted predictable fixed positions, so this variance requires owner visual decision; do not assume approved or label a defect conclusively without actual acceptance. Placement may defer when no safe geometry. Queue retains up to four ordinary transient notices, protected required actions/errors and timed Undo handled separately. Real success-after-close tested; failure/uncertainty controlled fixtures. Actual Edge/Windows, real screen reader and remaining zoom/transition combinations pending. |
+| UX-74 | Dashboard online booking «تأیید بررسی» uses existing scoped endpoint; busy until response; server-driven «بررسی‌شده» or removal from unreviewed filter. Not attendance, payment or treatment. Work VERIFIED. |
+| UX-76 | «نیازمند صدور» for scoped eligible agreed standalone booking without active draft/posted invoice or group; draft-only shows «پیش‌نویس», not posted debt. Current finance presentation helper and persistence diff inspected: read projection adds draft-only and batched invoice/group existence checks with tenant predicates; no monetary arithmetic change in inspected diff. Command still rechecks actual eligibility. Work VERIFIED; not independent full finance/security audit. On 2026-12-09 Tehran sample daily 50: 3 issuance required, 15 paid, 11 partial, 18 unpaid, 1 refunded, 1 refund pending, 1 no charge. Online booking-date population 185: baseline all unissued, after four coherent synthetic cases 181 unissued + one draft/unpaid/partial/paid each; default unreviewed 155: 151 unissued + same four. FIN-ONLINE-DRAFT/UNPAID/PARTIAL/PAID. Do not fabricate live invoices or force artificial distribution. |
+
+Work reports 432 backend PASS / 1 existing SKIP, 176 frontend, 164 Chromium regression, 53 compact Persian, 5 staff/clinical, zero final FAIL; both final CI conclusions independently checked. Transfer sample 7500 → 7340 → 7174 → 7053 ms, 16px drawer gap, 32px min sampled control clearance, 10s usable Undo. Handoff states 9/10 VERIFIED, UX-73 PARTIAL; 10 implemented is not 10 fully accepted. Original operational 68/71 unchanged (95.77%). Preview-only historical comparison 69/71 unchanged. Preview worktree named `clinic-acceptance-d9911b1` by handoff. Owner Windows review, physical printer, SRC-10, undocumented historical share sources, independent finance/security and release gates remain separate. Do not begin UX-58 reception redesign without owner acceptance/authorization. No code changes, merge or deployment by ChatGPT.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.13 | Registered UX-67–76 implementation and evidence; explicitly retained UX-73 partial status and adaptive placement variance for owner review. |
