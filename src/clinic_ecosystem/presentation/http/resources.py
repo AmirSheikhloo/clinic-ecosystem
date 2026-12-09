@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from clinic_ecosystem.infrastructure.auth.settings import APPOINTMENTS_SCHEDULE_MANUAL, CATALOG_SERVICES_READ
 from clinic_ecosystem.presentation.http.scope_access import filter_rows_by_scope, load_scopes
+from clinic_ecosystem.presentation.http.schedule_validation import staff_service_configuration_exists
 
 from clinic_ecosystem.infrastructure.auth.settings import CATALOG_RESOURCES_READ
 from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
@@ -137,6 +138,12 @@ async def reception_eligibility(
     """Read-only compatibility pairs from the active scheduling catalog, within scheduling scope."""
     for permission in (CATALOG_RESOURCES_READ, CATALOG_SERVICES_READ, APPOINTMENTS_SCHEDULE_MANUAL):
         await require_permission(permission, principal=principal, uow=uow)
+    configured = await staff_service_configuration_exists(uow, principal.claims.tenant_id)
+    # The only interpolated SQL is a fixed internal predicate; all values remain bound.
+    assignments = """ AND EXISTS (SELECT 1 FROM staff_service_links l
+        JOIN staff_practitioner_resources m ON m.tenant_id=l.tenant_id AND m.id=l.practitioner_mapping_id
+        WHERE l.tenant_id=s.tenant_id AND l.service_id=s.id AND l.is_active AND m.is_active
+          AND m.bookable_resource_id=r.id) """ if configured else ""
     result = await uow.session.execute(text("""
         SELECT s.id AS service_id, r.id AS provider_resource_id
         FROM services s JOIN bookable_resources r ON r.tenant_id=s.tenant_id
@@ -148,7 +155,7 @@ async def reception_eligibility(
                           WHERE q.tenant_id=s.tenant_id AND q.service_id=s.id
                             AND q.required_resource_type='PRACTITIONER'
                             AND (q.specific_resource_id IS NULL OR q.specific_resource_id=r.id)))
-        ORDER BY s.id,r.id
+        """ + assignments + """ ORDER BY s.id,r.id
     """), {"tenant": principal.claims.tenant_id})
     rows = [dict(row, department_id=department_id) for row in result.mappings().all()]
     scopes = await load_scopes(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL)

@@ -53,6 +53,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
 from clinic_ecosystem.presentation.http.schedule_validation import (
     require_department_eligibility,
     require_schedule_scope,
+    require_staff_service_eligibility,
     validate_schedule_catalog,
 )
 from clinic_ecosystem.presentation.scheduling import (
@@ -370,8 +371,9 @@ async def schedule_appointment_group(
             for permission in requirements:
                 await require_schedule_scope(principal, booking_uow, permission, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
+            await require_staff_service_eligibility(booking_uow,tenant_id=tenant,service_id=line.service_id,practitioner_ids=practitioners)
             await require_open_hours(session, tenant, line.department_id, list(line.resource_ids),
-                                     line.start_at_utc, line.end_at_utc)
+                                     line.start_at_utc, line.end_at_utc, allow_outside_practitioner_hours=True)
             if line.department_id is not None:
                 await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
@@ -544,7 +546,8 @@ async def schedule_appointment(
         for permission in permissions:
             await require_schedule_scope(principal, booking_uow, permission, department_id=department_id,
                                          service_id=body.service_id, practitioner_ids=practitioners)
-        await require_open_hours(session, tenant, department_id, list(body.resource_ids), start, end)
+        await require_staff_service_eligibility(booking_uow,tenant_id=tenant,service_id=body.service_id,practitioner_ids=practitioners)
+        await require_open_hours(session, tenant, department_id, list(body.resource_ids), start, end, allow_outside_practitioner_hours=True)
         if department_id is not None:
             await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=department_id,
                                                  service_id=body.service_id, practitioner_ids=practitioners)

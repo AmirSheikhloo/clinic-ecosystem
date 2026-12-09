@@ -66,7 +66,7 @@ def disallowed_scopes(schedules: list[dict], department: UUID | None, resources:
 
 async def require_open_hours(session: AsyncSession, tenant_id: UUID, department: UUID | None,
                              resources: list[UUID], start: datetime, end: datetime, *,
-                             appointment_id: UUID | None = None) -> None:
+                             appointment_id: UUID | None = None, allow_outside_practitioner_hours: bool = False) -> None:
     if not await schema_ready(session):
         return
     await lock_configuration(session, tenant_id)
@@ -75,6 +75,8 @@ async def require_open_hours(session: AsyncSession, tenant_id: UUID, department:
                                           {"tenant": tenant_id, "id": appointment_id})
     schedules = await get_schedules(session, tenant_id)
     reasons = disallowed_scopes(schedules, department, set(resources), start, end)
+    if allow_outside_practitioner_hours:
+        reasons.discard("practitioner")
     if reasons:
         raise Conflict("Appointment is outside the configured working hours", code="working_hours_closed",
                        extra={"scopes": sorted(reasons)})

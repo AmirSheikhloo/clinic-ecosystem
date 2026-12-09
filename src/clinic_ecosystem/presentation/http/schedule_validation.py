@@ -153,3 +153,25 @@ async def require_department_eligibility(
         """), params)).all()
         if set(practitioners) != set(practitioner_ids):
             raise Conflict("Practitioner is unavailable in this department", code="department_practitioner_unavailable")
+
+
+async def staff_service_configuration_exists(uow: SqlAlchemyUnitOfWork, tenant_id: UUID) -> bool:
+    """Legacy catalogs without any configured assignments retain resource-based behavior."""
+    if not await uow.session.scalar(text("SELECT to_regclass('public.staff_service_links') IS NOT NULL")):
+        return False
+    return bool(await uow.session.scalar(text("SELECT EXISTS(SELECT 1 FROM staff_service_links WHERE tenant_id=:tenant)"), {"tenant":tenant_id}))
+
+
+async def require_staff_service_eligibility(uow: SqlAlchemyUnitOfWork, *, tenant_id: UUID,
+                                            service_id: UUID, practitioner_ids: list[UUID]) -> None:
+    if not practitioner_ids or not await staff_service_configuration_exists(uow,tenant_id):
+        return
+    rows = await uow.session.scalars(text("""
+        SELECT m.bookable_resource_id FROM staff_service_links l
+        JOIN staff_practitioner_resources m ON m.tenant_id=l.tenant_id AND m.id=l.practitioner_mapping_id
+        WHERE l.tenant_id=:tenant AND l.service_id=:service AND l.is_active AND m.is_active
+          AND m.bookable_resource_id=ANY(:practitioners)
+        FOR SHARE OF l,m
+    """), {"tenant":tenant_id,"service":service_id,"practitioners":practitioner_ids})
+    if set(rows.all()) != set(practitioner_ids):
+        raise Conflict("Practitioner is not assigned to this service",code="staff_service_unavailable")

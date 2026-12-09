@@ -84,6 +84,5 @@ def test_weekly_working_hours_and_exceptions_govern_committed_bookings(ops):
         "service_id": str(seed.service_no_req_id), "resource_ids": [str(seed.resource_a2_id)]}
     practitioner = client.post("/api/v1/appointments", headers={**owner,"Idempotency-Key":str(uuid4())},
         json={"beneficiary_patient_id":str(seed.patient_a_id), **practitioner_line})
-    assert practitioner.status_code == 409, practitioner.text
-    assert practitioner.json()["error"] == "working_hours_closed"
-    assert practitioner.json()["scopes"] == ["practitioner"]
+    # Manual booking may extend a practitioner shift, while clinic/department closures remain enforced.
+    assert practitioner.status_code == 200, practitioner.text

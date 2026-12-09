@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatJalaliInput, parseJalaliInput } from "@/lib/calendar/jalali-input";
-import { selectDeskSegment, editDeskSegment } from "./desk-segment-edit";
+import { selectDeskSegment, editDeskSegment, clampDeskText, resetDeskSegments } from "./desk-segment-edit";
 import { JalaliCalendarPicker } from "./JalaliCalendarPicker";
 
 export type JalaliDateFieldProps = {
@@ -57,9 +57,10 @@ export function JalaliDateField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [partialSegment,setPartialSegment]=useState(false);
 
   const allowed = (ymd: string) => (!min || ymd >= min) && (!max || ymd <= max);
-  const parsedDraft = draft === null ? null : parseJalaliInput(draft);
+  const parsedDraft = draft === null || partialSegment ? null : parseJalaliInput(draft);
   const draftOutOfRange = parsedDraft !== null && !allowed(parsedDraft);
   let shown: string;
   if (draft === null) shown = formatJalaliInput(value);
@@ -68,9 +69,10 @@ export function JalaliDateField({
   else shown = value ? formatJalaliInput(value) : draft;
   const rangeError = draftOutOfRange || (value && !allowed(value)) ? "تاریخ خارج از بازهٔ مجاز است" : undefined;
   const typedInvalid = draft !== null && draft.trim() !== "" && parsedDraft === null && !value;
-  const message = error ?? rangeError ?? (typedInvalid ? "تاریخ شمسی معتبر نیست (نمونه: 1405/09/04)" : undefined);
+  const message = error ?? rangeError ?? (typedInvalid ? "تاریخ معتبر نیست" : undefined);
 
   function commit(next: string) {
+    resetDeskSegments(inputRef.current);setPartialSegment(false);
     onChange(next);
     setDraft(null);
     setOpen(false);
@@ -78,7 +80,9 @@ export function JalaliDateField({
   }
 
   function onInput(event: ChangeEvent<HTMLInputElement>) {
-    const text = autoSlash(normalizeInputDigits(event.target.value));
+    resetDeskSegments(inputRef.current);setPartialSegment(false);
+    const raw = autoSlash(normalizeInputDigits(event.target.value));
+    const text = compact ? clampDeskText(raw,"date") : raw;
     setDraft(text);
     const parsed = parseJalaliInput(text);
     onChange(parsed && allowed(parsed) ? parsed : "");
@@ -99,7 +103,7 @@ export function JalaliDateField({
           dir="ltr"
           inputMode="numeric"
           autoComplete="off"
-          className="ds-input text-right"
+          className={`ds-input text-right${partialSegment?" desk-partial-segment":""}`}
           placeholder="1405/09/04"
           maxLength={10}
           value={shown}
@@ -116,7 +120,7 @@ export function JalaliDateField({
             if (draft !== null && parsedDraft !== null && !draftOutOfRange) setDraft(null);
           }}
           onKeyDown={(event) => {
-            if (compact && editDeskSegment(event,"date",(next)=>{setDraft(next);const parsed=parseJalaliInput(next);onChange(parsed && allowed(parsed) ? parsed : "");})) return;
+            if (compact && editDeskSegment(event,"date",(next,complete)=>{setPartialSegment(!complete);setDraft(next);const parsed=complete?parseJalaliInput(next):null;onChange(parsed && allowed(parsed) ? parsed : "");})) return;
             if (event.key === "ArrowDown" && !disabled) {
               event.preventDefault();
               setOpen(true);

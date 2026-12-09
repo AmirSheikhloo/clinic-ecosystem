@@ -94,7 +94,7 @@ export function BookingForm(props: Props) {
     }
   }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
-  const showAdvanced = !!props.hasAdvancedDepartments || (requirementsReady && eligibleResources.some(r=>r.resource_type!=="PRACTITIONER"));
+  const showAdvanced = !!props.hasAdvancedDepartments || (requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER"));
   const requiresAdvanced = showAdvanced && requirementsReady && !selectionCheck.ok;
   const {date,time} = splitLocalDateTime(localStart);
   const dateLabel = date ? new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00"))) : "";
@@ -118,10 +118,10 @@ export function BookingForm(props: Props) {
         {requiresAdvanced && !advanced ? <p className="ds-field-error" role="alert">منابع الزامی این خدمت را در گزینه‌های بیشتر تکمیل کنید.</p> : null}
         {advanced ? <div className="space-y-3" data-testid="desk-advanced-panel">
           {advancedOptions}
-          {serviceId && requirementsReady ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
+          {serviceId && requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER") ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
             <legend className="ds-field-label">اتاق، تجهیزات و امکانات خدمت</legend>
             <p className="ds-hint" data-testid="requirements-summary">{requirementsState.status === "ready" ? requirementsState.items.map(req=>`${req.quantity_required} × ${resourceTypeLabel(req.required_resource_type)}`).join("، ") || "حداقل یک منبع فعال" : ""}</p>
-            <div className="grid gap-2 sm:grid-cols-2">{eligibleResources.map(r=><label key={r.id} className="desk-resource-option" data-testid="resource-option" data-checked={selectedResourceIds.includes(r.id)}>
+            <div className="grid gap-2 sm:grid-cols-2">{eligibleResources.filter(r=>r.resource_type!=="PRACTITIONER").map(r=><label key={r.id} className="desk-resource-option" data-testid="resource-option" data-checked={selectedResourceIds.includes(r.id)}>
               <input type="checkbox" className="ds-check" checked={selectedResourceIds.includes(r.id)} onChange={()=>{
                 if (r.id===preferredPractitionerId && selectedResourceIds.includes(r.id)) onPreferredPractitionerChange?.("");
                 onToggleResource(r.id);

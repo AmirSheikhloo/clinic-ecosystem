@@ -96,6 +96,7 @@ export function DeskView() {
   const activeDepartments = departments.data?.items.filter(dept => dept.is_active) ?? [];
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
+  const [bookingFormRevision,setBookingFormRevision]=useState(0);
   const [showRegistration, setShowRegistration] = useState(false);
   const canRegister = can(P.patientsRegister);
   const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
@@ -108,6 +109,7 @@ export function DeskView() {
   const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
+  const [reviewRequested,setReviewRequested] = useState(false);
   const patientId = desk.selectedPatient?.patient_profile_id ?? null;
   const [seenPatientId, setSeenPatientId] = useState(patientId);
   const [preserveInsuranceFor, setPreserveInsuranceFor] = useState<string | null>(null);
@@ -161,6 +163,8 @@ export function DeskView() {
     }
   }
 
+  useEffect(()=>{if(!reviewRequested || desk.submitting || desk.pendingConflicts)return;if(desk.draftLines.length && desk.draftLines.every(line=>!!line.appointmentId)){setReviewRequested(false);setStage(3);}else if(desk.error){setReviewRequested(false);}},[reviewRequested,desk.submitting,desk.pendingConflicts,desk.draftLines,desk.error]);
+
   if (desk.bootError) {
     return (
       <Alert tone="danger" testId="desk-boot-error">
@@ -195,6 +199,7 @@ export function DeskView() {
     const patientId = desk.selectedPatient?.patient_profile_id;
     if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
     if (desk.draftLines.length && !window.confirm("با تغییر بیمار، سبد فعلی پاک می‌شود. نوبت‌های ثبت‌شده باقی می‌مانند. ادامه می‌دهید؟")) return;
+    setReviewRequested(false);
     desk.startNext();
     desk.setDepartmentId("");
     clearPatientBinds(patientId);
@@ -229,10 +234,16 @@ export function DeskView() {
     window.requestAnimationFrame(() => searchInput.current?.focus());
   }
 
+  function requestReview() {
+    if(desk.submitting || desk.pendingConflicts || !desk.draftLines.length || desk.liveDraftLine)return;
+    if(desk.draftLines.some(line=>!line.appointmentId)){setReviewRequested(true);void desk.submitGroup();}else setStage(3);
+  }
+
   function resetDesk() {
     if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
     if ((desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length) && !window.confirm("اطلاعات واردشده و سبد فعلی پاک شوند؟ نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.")) return;
     startNext();
+    setReviewRequested(false);
     setCartSlots([]);
     setShowMulti(false);
     setBookingBinds({});
@@ -307,6 +318,7 @@ export function DeskView() {
           }
           if (!desk.selectedPatient) return;
           if (s === 3 && (!hasQueuedCheckoutLines || desk.liveDraftLine || desk.pendingConflicts)) return;
+          if(s===3){requestReview();return;}
           setStage(s);
         }}
       />
@@ -443,9 +455,10 @@ export function DeskView() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="ds-section-title">افزودن خدمت و نوبت</h2>
-                {(desk.serviceId || preferredPractitionerId || desk.departmentId) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
+                {(desk.serviceId || preferredPractitionerId || desk.departmentId) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{setBookingFormRevision(v=>v+1);desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
               </div>
               <BookingForm
+                key={bookingFormRevision}
                 selectedPatient={desk.selectedPatient}
                 services={desk.services}
                 serviceId={desk.serviceId}
@@ -468,6 +481,7 @@ export function DeskView() {
                 onAddToInvoice={() => {
                   if (showMulti || cartSlots.length > 0) addLineToMultiCart();
                   else desk.addDraftLine();
+                  setPreferredPractitionerId("");
                 }}
                 canAddToInvoice={desk.canAddDraftLine}
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
@@ -529,10 +543,8 @@ export function DeskView() {
               summaryOnly={stage !== 3}
               onBusyChange={setCashierBusy}
               resourceNames={new Map(desk.resources.filter(r=>r.resource_type==="PRACTITIONER").map(r=>[r.id,r.resource_name]))}
-              onReview={() => setStage(3)}
+              onReview={requestReview}
               reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || desk.submitting || !!desk.pendingConflicts}
-              onBookQueued={desk.submitGroup}
-              canBookQueued={desk.canSubmitGroup && !desk.pendingConflicts && !desk.liveDraftLine}
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}
@@ -551,7 +563,7 @@ export function DeskView() {
           conflicts={desk.pendingConflicts}
           submitting={desk.submitting}
           onConfirm={desk.confirmOverlap}
-          onDismiss={desk.dismissOverlap}
+          onDismiss={()=>{setReviewRequested(false);desk.dismissOverlap();}}
           lineLabel={desk.draftLines.find((line) => line.key === desk.pendingConflictLineId)?.serviceName}
         />
       ) : null}

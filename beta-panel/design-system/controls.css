@@ -1795,3 +1795,8 @@
 @media(max-width:1000px){.reception-workspace .desk-title-row{grid-template-columns:1fr auto}.reception-workspace .desk-title-row .desk-progress{grid-column:1/-1;grid-row:2}}
 @media(prefers-reduced-motion:reduce){.reception-workspace *{animation-duration:0s!important;transition-duration:0s!important}}
 }
+
+@layer components {
+.reception-workspace .desk-partial-segment{color:var(--ds-text-muted)}
+.reception-workspace [data-testid="service-select-clear"],.reception-workspace [data-testid="practitioner-combobox-clear"]{color:var(--ds-danger)!important}
+}

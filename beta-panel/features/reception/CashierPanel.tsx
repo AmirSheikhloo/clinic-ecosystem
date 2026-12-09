@@ -28,8 +28,6 @@ type Props = {
   onClearCart?: () => void;
   onReview?: () => void;
   reviewDisabled?: boolean;
-  onBookQueued?: () => void;
-  canBookQueued?: boolean;
   onAddPatient?: () => void;
   onBusyChange?: (busy: boolean) => void;
   patient: Patient | null;
@@ -55,7 +53,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onClearCart, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onClearCart, onReview, reviewDisabled, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -280,7 +278,6 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       </div>
 
       {summaryOnly ? <div className="space-y-2">
-        {checkoutLines.some(line=>!line.appointmentId) && onBookQueued ? <Button variant="ghost" icon="calendar" className="w-full" disabled={!canBookQueued || busy} onClick={onBookQueued} data-testid="group-submit">ثبت نوبت‌های سبد</Button> : null}
         <Button variant="primary" icon="arrowLeft" className="w-full" disabled={reviewDisabled || busy} onClick={onReview} data-testid="desk-goto-review">بازبینی و صدور صورتحساب</Button>
         {onAddPatient ? <Button variant="ghost" icon="patients" className="w-full" disabled={busy} onClick={onAddPatient} data-testid="desk-add-multi-patient">سبد چندبیمار</Button> : null}
       </div> : null}
