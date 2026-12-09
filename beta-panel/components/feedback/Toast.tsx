@@ -276,7 +276,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     changed.observe(surface?.panel ?? shell ?? document.body, { childList: true, subtree: true });
     const resize = () => { setConstrained(undefined); schedule(); };
     window.addEventListener("resize", resize);
-    window.addEventListener("scroll", schedule, true);
+    if (surface) window.addEventListener("scroll", schedule, true);
     window.visualViewport?.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("scroll", schedule);
     document.addEventListener("animationend", schedule, true);
@@ -287,7 +287,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       resized.disconnect();
       changed.disconnect();
       window.removeEventListener("resize", resize);
-      window.removeEventListener("scroll", schedule, true);
+      if (surface) window.removeEventListener("scroll", schedule, true);
       window.visualViewport?.removeEventListener("resize", schedule);
       window.visualViewport?.removeEventListener("scroll", schedule);
       document.removeEventListener("animationend", schedule, true);

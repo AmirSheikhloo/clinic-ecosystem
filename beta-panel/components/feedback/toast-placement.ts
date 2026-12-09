@@ -31,18 +31,20 @@ export function toastPlacement(width: number, heightForWidth: (width: number) =>
   const page: Box = {
     left: Math.max(viewport.left, main?.left ?? viewport.left),
     right: Math.min(viewport.right, main?.right ?? viewport.right),
-    top: Math.max(viewport.top, header?.bottom ?? viewport.top),
+    // The sticky header is outside the notification lane. Reserve its height,
+    // not a moving document-coordinate bottom during scroll.
+    top: viewport.top + (header?.height ?? 0),
     bottom: viewport.bottom,
   };
   const panel = surface?.panel?.getBoundingClientRect();
   const inset = TOAST_CLEARANCE;
-  const controls = Array.from((surface?.panel ?? shell ?? document.body).querySelectorAll<HTMLElement>(ACTIONS))
+  const controls = panel ? Array.from(surface!.panel!.querySelectorAll<HTMLElement>(ACTIONS))
     .filter(node => !host.contains(node) && !node.closest("[inert], [hidden], :disabled") &&
       node.getClientRects().length && getComputedStyle(node).visibility === "visible")
     .map(node => ({
       bounds: node.getBoundingClientRect(),
       minimum: node.closest('[data-testid="dashboard-day-toolbar"]') ? 8 : 0,
-    }));
+    })) : [];
   const attempts: { box: Box; edge: string; bottom?: boolean }[] = [];
   if (panel) {
     if (surface?.placement === "drawer") {
@@ -65,20 +67,9 @@ export function toastPlacement(width: number, heightForWidth: (width: number) =>
     }, edge: "dialog-safe", bottom: true });
   } else {
     attempts.push({ box: page, edge: "page-top" });
-    const heading = shell?.querySelector(".ds-page-header:has(.ds-page-header-actions)")?.getBoundingClientRect();
-    if (heading && heading.top < page.top + 80 && heading.bottom > page.top) {
-      attempts.push({ box: { ...page, top: heading.bottom }, edge: "page-heading" });
-    }
-    attempts.push({ box: page, edge: "page-bottom", bottom: true });
-    // During scroll, a control can move into either preferred viewport anchor.
-    // Search the remaining safe vertical gaps rather than losing the notice just
-    // because the moving table boundary is not a suitable anchor.
-    const gapTops = new Set(controls
-      .filter(({ bounds }) => bounds.bottom > page.top && bounds.bottom < page.bottom)
-      .map(({ bounds }) => bounds.bottom));
-    for (const top of [...gapTops].sort((a, b) => a - b)) {
-      attempts.push({ box: { ...page, top }, edge: "page-gap" });
-    }
+    // Normal page content scrolls under a fixed overlay. Never search table
+    // controls or hide a notice because a row crosses its viewport anchor.
+    // A short viewport can constrain the visible queue, not move its anchor.
   }
   for (const strict of [true, false]) {
     for (const { box, edge, bottom } of attempts) {

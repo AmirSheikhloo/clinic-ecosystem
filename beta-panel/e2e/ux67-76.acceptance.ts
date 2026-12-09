@@ -131,6 +131,10 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
   const available = await rows(page, "online", "unreviewed");
   expect(available.length).toBeGreaterThan(0);
   await page.goto("/dashboard#dash-online");
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
+  await expect(page.getByTestId("online-mark-reviewed")).toHaveCount(0);
+  await expect(page.getByTestId("online-reviewed-chip")).toHaveCount(0);
+  await page.goto("/dashboard#dash-online?review=unreviewed");
   const action = page.getByTestId("online-mark-reviewed").first();
   await expect(action).toHaveText("تأیید بررسی");
   await expect(action).toHaveClass(/ds-btn-ghost/);

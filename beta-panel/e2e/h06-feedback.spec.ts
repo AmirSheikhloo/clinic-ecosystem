@@ -200,7 +200,9 @@ for (const [width, height] of [[390, 420], [768, 580], [1024, 850], [1280, 580],
     }
     for (const frame of samples) {
       expect(frame.id).toBe(initial.id);
-      expect(frame.closest).toBeGreaterThanOrEqual(8);
+      expect(frame.anchor).toBe("page-top");
+      expect(Math.abs(frame.bounds.left - initial.bounds.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(frame.bounds.top - initial.bounds.top)).toBeLessThanOrEqual(1);
       expect(frame.bounds.left).toBeGreaterThanOrEqual(15);
       expect(frame.bounds.right).toBeLessThan(frame.viewport.width);
       expect(frame.bounds.bottom).toBeLessThan(frame.viewport.height);
@@ -225,7 +227,8 @@ test.describe("zoomed touch feedback", () => {
     const viewport = await page.evaluate(() => ({ width: visualViewport!.width, height: visualViewport!.height }));
     expect(frame.bounds.right).toBeLessThanOrEqual(viewport.width - 15);
     expect(frame.bounds.bottom).toBeLessThanOrEqual(viewport.height - 15);
-    expect(frame.closest).toBeGreaterThanOrEqual(8);
+    expect(frame.anchor).toBe("page-top");
+    expect(frame.bounds.top).toBeGreaterThanOrEqual(15);
     await page.screenshot({ path: info.outputPath("toast-zoom-125-touch.png") });
     await card.getByRole("button", { name: "بازگردانی آزمایشی" }).tap();
     await expect(page.getByTestId("feedback-background").locator("output")).toHaveText("بازگردانی شد");
@@ -264,7 +267,10 @@ test("UX73-X01: same notification survives nested modal, drawer and page transfe
   await page.screenshot({ path: info.outputPath("04-page-toast.png") });
   expect(new Set(frames.map(frame => frame.id)).size).toBe(1);
   expect(frames.every((frame, index) => index === 0 || frame.remaining <= frames[index - 1].remaining)).toBe(true);
-  expect(frames.every(frame => frame.closest >= 8)).toBe(true);
+  // Preserve dialog clearance assertions; the page uses the owner-approved
+  // fixed overlay policy and may transiently cover ordinary scrolling content.
+  expect(frames.slice(0, 3).every(frame => frame.closest >= 8)).toBe(true);
+  expect(frames[3].anchor).toBe("page-top");
   await writeFile(info.outputPath("toast-transfer.json"), JSON.stringify(frames, null, 2));
 });
 

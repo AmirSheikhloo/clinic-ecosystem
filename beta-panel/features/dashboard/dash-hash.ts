@@ -18,7 +18,7 @@ export function parseDashboardHash(hash: string): {
   const queryPart = qIdx >= 0 ? rest.slice(qIdx + 1) : "";
   const filter = keyPart || "today";
   let openId: string | null = null;
-  let review: OnlineReviewFilter = filter === "online" ? "unreviewed" : "all";
+  let review: OnlineReviewFilter = "all";
   if (queryPart) {
     const params = new URLSearchParams(queryPart);
     openId = parseUuidQueryParam(params.get("open"));

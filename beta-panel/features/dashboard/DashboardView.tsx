@@ -296,7 +296,7 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
               const key = card.href.replace("#dash-", "");
               setActiveFilter(key);
               setOffset(0);
-              const nextReview = key === "online" ? "unreviewed" : "all";
+              const nextReview = "all";
               if (key === "online") setOnlineReview(nextReview);
               else setOnlineReview("all");
               writeDashHash(key, nextReview);
@@ -387,7 +387,7 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
           }
           const next = key === activeFilter ? "today" : key;
           setActiveFilter(next);
-          const nextReview = next === "online" ? "unreviewed" : "all";
+          const nextReview = "all";
           if (next !== "online") setOnlineReview("all");
           else setOnlineReview(nextReview);
           writeDashHash(next, nextReview);

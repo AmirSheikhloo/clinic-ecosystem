@@ -67,7 +67,7 @@ test("dashboard holds the table and operational cards during superseded and empt
     const entryGap = await toast.evaluate(node => {
       const entry = node.getAnimations().find(animation => animation instanceof CSSAnimation);
       const controls = [...document.querySelectorAll(
-        '[data-testid="dashboard-day-toolbar"] :is(button,input,a), .ds-topbar :is(button,a,input)'
+        '.ds-topbar :is(button,a,input)'
       )].filter(control => control.getClientRects().length);
       const gap = () => {
         const toastBox = node.getBoundingClientRect();
@@ -167,7 +167,7 @@ test("dashboard Undo stays reachable through representative real-page scroll pos
   await expect(toast).toBeVisible();
   const id = await toast.getAttribute("data-toast-id");
   await page.mouse.move(4, 4);
-  const samples = [];
+  const samples: { x: number; y: number; right: number; bottom: number; width: number; height: number; scroll: number }[] = [];
   for (const top of [0, 180, 450, 0]) {
     await page.evaluate(value => window.scrollTo(0, value), top);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -183,8 +183,14 @@ test("dashboard Undo stays reachable through representative real-page scroll pos
     expect(frame.y).toBeGreaterThanOrEqual(0);
     expect(frame.right).toBeLessThanOrEqual(frame.width);
     expect(frame.bottom).toBeLessThanOrEqual(frame.height);
+    if (samples.length) {
+      expect(Math.abs(frame.x - samples[0].x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(frame.y - samples[0].y)).toBeLessThanOrEqual(1);
+    }
     samples.push(frame);
   }
+  expect(new Set(samples.map(frame => frame.scroll)).size).toBeGreaterThan(1);
+  await expect(toast.locator("xpath=ancestor::*[@data-anchor][1]")).toHaveAttribute("data-anchor", "page-top");
   await toast.getByRole("button", { name: "بازگردانی" }).click();
   await expect(input).toHaveValue("بررسی اسکرول");
   await writeFile(info.outputPath("dashboard-undo-scroll.json"), JSON.stringify(samples, null, 2));

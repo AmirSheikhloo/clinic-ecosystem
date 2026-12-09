@@ -8,7 +8,7 @@ describe("parseDashboardHash", () => {
     assert.deepEqual(parseDashboardHash(`#dash-online?open=${id}`), {
       filter: "online",
       openId: id,
-      review: "unreviewed",
+      review: "all",
     });
   });
 
@@ -24,7 +24,7 @@ describe("parseDashboardHash", () => {
     assert.deepEqual(parseDashboardHash("#dash-online?open=not-a-uuid"), {
       filter: "online",
       openId: null,
-      review: "unreviewed",
+      review: "all",
     });
   });
 

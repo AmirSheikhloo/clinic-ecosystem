@@ -355,12 +355,12 @@ export function TodaySchedule({
                   </span>
                   ) : null}
                   </span>
-                  {isOnline && row.online_reviewed === true ? (
+                  {isOnline && onlineReview === "reviewed" && row.online_reviewed === true ? (
                     <span className="ds-badge ds-badge-ok ds-online-review" data-testid="online-reviewed-chip">
                       بررسی‌شده
                     </span>
                   ) : null}
-                  {isOnline && can(P.appointmentsList) && row.status === "CONFIRMED" && row.online_reviewed === false && (row.booking_channel === "ONLINE_WEB" || row.booking_channel === "ONLINE_BOT") ? (
+                  {isOnline && onlineReview === "unreviewed" && can(P.appointmentsList) && row.status === "CONFIRMED" && row.online_reviewed === false && (row.booking_channel === "ONLINE_WEB" || row.booking_channel === "ONLINE_BOT") ? (
                     <button
                       type="button"
                       className="ds-btn ds-btn-sm ds-btn-ghost ds-online-review"
