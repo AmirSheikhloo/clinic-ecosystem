@@ -57,6 +57,18 @@ def test_exact_lookups_use_department_grant_without_full_profile_access(ops, mon
     asyncio.run(restrict())
     assert client.get("/api/v1/patients?q=Synthetic",headers=receptionist).status_code == 403
     assert client.get(f"/api/v1/patients/{patient}",headers=receptionist).status_code == 403
+    # Registration options are narrower than profile access and do not grant profile editing.
+    options = client.get("/api/v1/ops/insurance/registration-options",headers=receptionist)
+    assert options.status_code == 200, options.text
+    assert all(set(row) == {"id", "insurer_name"} for row in options.json()["items"])
+    new_patient = client.post("/api/v1/patients",headers=receptionist,json={
+        "first_name":"Coverage", "last_name":"Registration", "identity_type":"EXCEPTION",
+        "coverage_status":"UNINSURED", "gender":"MALE",
+    })
+    assert new_patient.status_code == 201, new_patient.text
+    new_id = new_patient.json()["patient_profile_id"]
+    assert client.get(f"/api/v1/patients/{new_id}/insurance",headers=owner).json()["coverage_status"] == "UNINSURED"
+    assert client.get(f"/api/v1/patients/{new_id}/insurance",headers=receptionist).status_code == 403
     for kind, body in (("phone",{"phone":identifiers["phone"]}), ("identifier",{"value":identifiers["national_id"]})):
         route=f"/api/v1/patients/lookup/{kind}"
         assert client.post(route,headers=receptionist,json=body).status_code == 403

@@ -98,9 +98,8 @@ export function DeskView() {
   const [stage, setStage] = useState<DeskStage>(1);
   const [showRegistration, setShowRegistration] = useState(false);
   const canRegister = can(P.patientsRegister);
-  const maySetCoverage = canRegister;
   const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
-    status === "ready" && showRegistration && maySetCoverage ? "/api/v1/ops/insurance/registration-options" : null,
+    status === "ready" && showRegistration && canRegister ? "/api/v1/ops/insurance/registration-options" : null,
     "بارگذاری بیمه‌ها ناموفق بود",
   );
   const [registrationKey, setRegistrationKey] = useState<string | null>(null);
@@ -306,7 +305,7 @@ export function DeskView() {
             return;
           }
           if (!desk.selectedPatient) return;
-          if (s === 3 && !hasQueuedCheckoutLines) return;
+          if (s === 3 && (!hasQueuedCheckoutLines || desk.liveDraftLine || desk.pendingConflicts)) return;
           setStage(s);
         }}
       />
@@ -359,7 +358,7 @@ export function DeskView() {
       <div className={`desk-layout ${stage === 2 ? "desk-layout-booking" : ""}`}>
         <div className={`min-w-0 space-y-3 ${stage === 1 ? "max-w-[64rem] w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
-            <section className="ds-card space-y-4 p-5" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
+            <section className="ds-card desk-identification-card" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="ds-section-title">شناسایی بیمار</h2>
                 {!desk.selectedPatient && canRegister ? showRegistration ? (

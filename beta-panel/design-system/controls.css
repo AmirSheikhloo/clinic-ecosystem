@@ -1742,3 +1742,19 @@
 @media(max-width:1000px){.reception-workspace .desk-layout-booking{grid-template-columns:1fr}.reception-workspace .desk-cart-sticky{position:static}.reception-workspace .desk-title-row{grid-template-columns:1fr auto}.reception-workspace .desk-title-row .desk-progress{grid-row:2;grid-column:1/-1;justify-self:start}.reception-workspace .desk-reset{grid-column:2;grid-row:1}}
 @media(max-width:560px){.reception-workspace .desk-booking-fields,.reception-workspace .desk-patient-summary,.reception-workspace .desk-patient-summary:has(.desk-identified-search){grid-template-columns:1fr}.reception-workspace .desk-patient-actions{border:0;padding:0;grid-template-columns:1fr 1fr}}
 }
+
+@layer components {
+.reception-workspace .desk-identification-card{padding:20px;display:grid;gap:16px}
+.reception-workspace .desk-date-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--ds-surface-muted);border-radius:8px;padding:9px 12px;font-size:.83rem;color:var(--ds-heading)}
+.reception-workspace .desk-date-summary span{display:flex;align-items:center;gap:7px}
+.reception-workspace .desk-date-summary svg{color:var(--ds-primary)}
+.reception-workspace .desk-time-chip{background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:6px;padding:3px 7px}
+.reception-workspace .desk-booking-card .desk-booking-form{gap:20px}
+.reception-workspace .desk-identified-search [role=radiogroup]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;font-size:.75rem}
+.reception-workspace .desk-identified-search [role=radio]{min-height:30px;opacity:1;cursor:default}
+.desk-month-calendar .desk-month-header{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center;gap:6px;margin-bottom:10px}
+.desk-month-calendar .desk-month-header>.ds-btn:last-child{grid-column:3;grid-row:1}
+.desk-month-calendar .desk-month-jump{grid-column:1/-1;grid-row:2;display:flex;gap:6px;align-items:center}
+.reception-workspace .desk-inline-picker>.ds-input{padding-left:2.2rem}
+.reception-workspace .desk-inline-picker>.ds-btn{width:2rem}
+}

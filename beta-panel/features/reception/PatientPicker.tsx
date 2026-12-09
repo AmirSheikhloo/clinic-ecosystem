@@ -57,19 +57,20 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
   const profile = useApiQuery<Patient>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
   const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
   const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
+  const phoneDisplay = lookup?.mode === "phone" ? lookup.value : details.masked_phone;
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   return (
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
       {lookup ? <div className="desk-identified-search" data-testid="desk-identified-search">
         <SegmentedControl label="روش شناسایی انجام‌شده" value={lookup.mode} options={SEARCH_MODES} disabled onChange={()=>{}} />
         <div className="desk-identified-value"><Icon name="success" size="sm"/><span dir={lookup.mode==="name"?"rtl":"ltr"}>{lookup.value}</span><button type="button" aria-label="تغییر بیمار" onClick={onClear}><Icon name="close" size="sm"/></button></div>
-        <p className="desk-valid-label">بیمار شناسایی شد</p>
+        <p className="desk-valid-label">{lookup.mode === "national" ? "کد ملی معتبر است (10 رقم)" : "بیمار شناسایی شد"}</p>
       </div> : null}
       <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
       <div className="desk-patient-identity">
         <p className="desk-patient-name" data-testid="summary-patient">{patient.first_name} {patient.last_name}<Icon name="success" size="sm" /></p>
         <div className="desk-patient-facts">
-          {details.masked_phone ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{details.masked_phone}</b></span> : null}
+          {phoneDisplay ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{phoneDisplay}</b></span> : null}
           {coverageLabel ? <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel}</span> : null}
           {details.birth_date ? <span className="desk-patient-fact"><Icon name="calendar" size="sm" /><b dir="ltr">{birthDateLabel(details.birth_date)}</b></span> : null}
         </div>

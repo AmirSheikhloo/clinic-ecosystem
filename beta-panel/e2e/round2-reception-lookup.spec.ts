@@ -90,6 +90,7 @@ test("reception national-ID search waits for a complete valid value and distingu
   expect(generic).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("reception-identification-clean.png") });
   await expect(page.getByTestId("patient-first-name")).toBeVisible();
+  await expect(page.getByTestId("desk-registration-insurance")).toBeVisible();
   await expect(page.getByTestId("patient-national-id")).toHaveValue(synthetic);
   await expect(field).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("reception-registration-clean.png") });
@@ -119,4 +120,37 @@ test("unique active national lookup selects automatically", async ({page}) => {
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
   await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
+});
+
+
+test("approved desk reference: compact booking geometry and real monthly calendar", async ({page}) => {
+  await loginAs(page, credsFromEnv("MANAGER"), "manager");
+  await page.setViewportSize({width:1536,height:960});
+  const prefix="123456789";
+  const digit=Array.from({length:10},(_,n)=>n).find(n=>isValidNationalIdChecksum(prefix+n));
+  await page.route("**/api/patients/lookup/identifier",route=>route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",is_active:true,gender:"MALE"}}));
+  await page.goto("/desk");
+  await expect(page.getByTestId("desk-reset")).toBeVisible();
+  await page.getByTestId("patient-search-query").fill(prefix+digit);
+  await expect(page.getByTestId("desk-identified-search")).toContainText(prefix+digit);
+  const fields=page.getByTestId("desk-booking-fields");
+  await expect(fields).toBeVisible();
+  const service=await page.getByTestId("service-select-input").boundingBox();
+  const practitioner=await page.getByTestId("practitioner-combobox-input").boundingBox();
+  const date=await page.getByTestId("appointment-start").boundingBox();
+  const time=await page.getByTestId("appointment-start-time").boundingBox();
+  expect(service && practitioner && date && time).toBeTruthy();
+  for(const box of [practitioner,date,time]) expect(Math.abs(service!.y-box!.y)).toBeLessThanOrEqual(5);
+  await expect(page.getByTestId("desk-advanced-panel")).toHaveCount(0);
+  const cart=await page.getByTestId("desk-cart-column").boundingBox();
+  const form=await page.getByTestId("desk-stage-booking").boundingBox();
+  expect(cart && form && cart.x+cart.width <= form.x+2).toBeTruthy();
+  await page.getByTestId("appointment-start-open").click();
+  const calendar=page.getByTestId("appointment-start-picker");
+  await expect(calendar.locator(".desk-month-title")).toBeVisible();
+  await expect(calendar.locator(".ds-cal-day[aria-pressed=true]")).toHaveCount(1);
+  await expect(page.getByTestId("appointment-start-month")).toHaveCount(0);
+  await page.screenshot({path:test.info().outputPath("approved-reception-calendar-1536.png")});
+  await page.keyboard.press("Escape");
+  await expect(calendar).toHaveCount(0);
 });

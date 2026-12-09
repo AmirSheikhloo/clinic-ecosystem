@@ -77,7 +77,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
 
   return (
     <div className={compact ? "ds-cal desk-month-calendar" : "ds-cal"} data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
-      <div className="mb-2 flex items-center gap-1">
+      <div className={compact ? "desk-month-header" : "mb-2 flex items-center gap-1"}>
         <Button
           variant="subtle"
           size="sm"
@@ -87,7 +87,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
           data-testid={`${testId}-prev`}
         />
         {compact ? <button className="desk-month-title" type="button" aria-expanded={jumpOpen} onClick={()=>setJumpOpen(v=>!v)}>{JALALI_MONTHS[jm - 1]} {jy}</button> : null}
-        {!compact || jumpOpen ? <><select
+        {!compact || jumpOpen ? <div className={compact ? "desk-month-jump" : "flex flex-1 gap-1"}><select
           className="ds-input !min-h-[var(--ds-control-height-sm)] flex-1 !py-0 text-sm"
           aria-label="ماه"
           value={jm}
@@ -112,7 +112,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
               {year}
             </option>
           ))}
-        </select></> : null}
+        </select></div> : null}
         <Button
           variant="subtle"
           size="sm"

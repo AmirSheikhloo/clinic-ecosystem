@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeField";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { tehranLocalToUtcIso } from "@/lib/tehran";
+import { splitLocalDateTime } from "@/lib/calendar/jalali-input";
 import { useApiQuery } from "@/lib/use-api-query";
 import { resourceTypeLabel, type Resource } from "@/lib/resources";
 import type { Patient, RequirementsState, Service } from "./types";
@@ -92,6 +95,8 @@ export function BookingForm(props: Props) {
   }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
   const requiresAdvanced = requirementsReady && !selectionCheck.ok;
+  const {date,time} = splitLocalDateTime(localStart);
+  const dateLabel = date ? new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00"))) : "";
   return (
     <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (canSubmit && queuedCount===0 && !locked && !eligibilityBlocked) onSubmit(event); }}>
       <div className="desk-booking-fields" data-testid="desk-booking-fields">
@@ -103,7 +108,7 @@ export function BookingForm(props: Props) {
             onPreferredPractitionerChange?.(id);
             if (requirementsReady && id && id!==selectedPractitioner && !selectedResourceIds.includes(id)) onToggleResource(id);
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
-        <JalaliDateTimeField label="زمان نوبت" testId="appointment-start" value={localStart} onChange={onLocalStartChange} required disabled={locked} compact />
+        <JalaliDateTimeField label="زمان نوبت" testId="appointment-start" value={localStart} onChange={onLocalStartChange} required disabled={locked} compact hidePreview />
       </div>
       <div className="desk-booking-advanced">
         <button type="button" className="desk-advanced-trigger" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)} data-testid="desk-advanced-toggle">
@@ -125,6 +130,7 @@ export function BookingForm(props: Props) {
           </fieldset> : null}
         </div> : null}
       </div>
+      {dateLabel && time ? <div className="desk-date-summary" data-testid="appointment-start-date-label"><span><Icon name="calendar" size="sm"/>{dateLabel}</span><span className="desk-time-chip"><Icon name="clock" size="sm"/> ساعت <b dir="ltr">{time}</b></span></div> : null}
       {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
       {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده با خدمت یا محدوده پذیرش سازگار نیست.</p> : null}
