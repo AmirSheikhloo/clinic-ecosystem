@@ -101,7 +101,7 @@ test("dashboard holds the table and operational cards during superseded and empt
   }
 });
 
-test("local filter Undo pauses, expires after ten usable seconds and never restores superseded filters", async ({ page }, info) => {
+test("local filter Undo pauses, expires after five usable seconds and never restores superseded filters", async ({ page }, info) => {
   await loginAs(page, receptionistCreds());
   await page.setViewportSize({ width: 1024, height: 780 });
   const input = page.getByTestId("dashboard-day-search");
@@ -121,7 +121,7 @@ test("local filter Undo pauses, expires after ten usable seconds and never resto
   await page.mouse.move(4, 4);
   const started = Date.now();
   await expect.poll(fraction).toBeGreaterThan(.03);
-  await expect(progress).toHaveAttribute("data-duration-ms", "10000");
+  await expect(progress).toHaveAttribute("data-duration-ms", "5000");
   const duration = Number(await progress.getAttribute("data-duration-ms"));
   await undo.hover();
   const hovered = await fraction();
@@ -133,10 +133,10 @@ test("local filter Undo pauses, expires after ten usable seconds and never resto
   expect(await fraction()).toBeCloseTo(hovered, 2);
   await page.screenshot({ path: info.outputPath("filter-undo-paused.png") });
   await input.focus();
-  await expect(toast).toHaveCount(0, { timeout: 12_500 });
+  await expect(toast).toHaveCount(0, { timeout: 7_500 });
   const elapsed = Date.now() - started;
-  expect(elapsed).toBeGreaterThan(10_000);
-  expect(elapsed).toBeLessThan(12_500);
+  expect(elapsed).toBeGreaterThan(5_000);
+  expect(elapsed).toBeLessThan(7_500);
   await expect(input).toHaveValue("");
 
   await reset("فیلتر اول");

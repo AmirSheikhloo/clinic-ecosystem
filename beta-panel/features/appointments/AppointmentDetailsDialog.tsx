@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast, type ToastEmitter } from "@/components/feedback/Toast";
@@ -76,6 +77,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", restoreScrollTop, restoreCorrectionFocus, onClose, onChanged, onOpenFinance }: Props) {
   const { can, me } = useSession();
+  const router = useRouter();
   const now = useNow();
   const toast = useToast();
   const [mode, setMode] = useState<Mode>(initialMode === "outcome" || initialMode === "notes" ? "view" : initialMode);
@@ -91,6 +93,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   const [correctReason, setCorrectReason] = useState("");
   const [correctTarget, setCorrectTarget] = useState("");
   const [correctBusy, setCorrectBusy] = useState(false);
+  const [correctionIntent, setCorrectionIntent] = useState<string | null>(null);
   const [impactExpanded, setImpactExpanded] = useState(true);
   const correctionEntry = useRef<HTMLElement | null>(null);
   const [correctionConflicts, setCorrectionConflicts] = useState<OverlapConflict[] | null>(null);
@@ -199,22 +202,29 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
   );
   const canReview = !!detail && !exceptional.loading && !exceptional.refreshing &&
     !exceptional.error && exceptional.data?.appointment.aggregate_version === detail.aggregate_version;
-  const verifyTarget = (target: string) => canReview && correctionOptions.some(option => option.value === target)
+  // Both read-only impact endpoints authorize independently. Start them in
+  // parallel with exceptional-review; its result gates routing, not dispatch.
+  const verifyTarget = (target: string) => canCorrect && detail?.status === "COMPLETED" && correctionOptions.some(option => option.value === target)
     ? `/api/v1/appointments/${appointmentId}/correction-impact${buildQuery({ target_status: target })}` : null;
   const cancellation = useApiQuery<CorrectionImpact>(verifyTarget("CANCELLED"), undefined, detail?.aggregate_version ?? 0);
   const absence = useApiQuery<CorrectionImpact>(verifyTarget("NO_SHOW"), undefined, detail?.aggregate_version ?? 0);
-  const linkedTarget = (state: typeof cancellation) => !state.loading && !state.refreshing && !state.error &&
-    state.data?.aggregate_version === detail?.aggregate_version && state.data?.blocker === "correction_linked_facts_require_review";
+  const linkedTarget = (state: typeof cancellation, target: string) => !state.loading && !state.refreshing && !state.error &&
+    state.data?.target_status === target && state.data?.aggregate_version === detail?.aggregate_version &&
+    state.data?.blocker === "correction_linked_facts_require_review";
   const allTargetsLinked = correctionOptions.length > 0 && correctionOptions.every(option => {
-    if (option.value === "CANCELLED") return linkedTarget(cancellation);
-    if (option.value === "NO_SHOW") return linkedTarget(absence);
+    if (option.value === "CANCELLED") return linkedTarget(cancellation, "CANCELLED");
+    if (option.value === "NO_SHOW") return linkedTarget(absence, "NO_SHOW");
     return false;
   });
-  const routingPending = exceptional.loading || exceptional.refreshing || (canReview && (cancellation.loading || absence.loading));
   const directReview = canReview && (allTargetsLinked || exceptional.data?.history.some(item => item.state === "AWAITING_EFFECTS"));
+  const routingPending = !directReview && (exceptional.loading || exceptional.refreshing ||
+    (canReview && (cancellation.loading || cancellation.refreshing || absence.loading || absence.refreshing)));
+  const correctionContext = JSON.stringify([me?.account_id, me?.tenant_id, me?.dashboard_scope_revision,
+    me?.permissions, appointmentId, detail?.aggregate_version, detail?.status]);
+  const preparingCorrection = correctionIntent === correctionContext;
   const didRestoreCorrection = useRef(false);
   useEffect(() => {
-    if (!restoreCorrectionFocus || !canCorrect || routingPending || didRestoreCorrection.current) return;
+    if (!restoreCorrectionFocus || !canCorrect || didRestoreCorrection.current) return;
     const frame = requestAnimationFrame(() => {
       const trigger = document.querySelector<HTMLElement>('[data-testid="appointment-dialog"] [data-testid="appointment-correct-status"]');
       if (!trigger) return;
@@ -222,9 +232,9 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
       didRestoreCorrection.current = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [restoreCorrectionFocus, canCorrect, routingPending]);
+  }, [restoreCorrectionFocus, canCorrect]);
   const reviewHref = (target?: string) => reviewPath + buildQuery({ target, version: detail?.aggregate_version });
-  function rememberCorrection(destination: string, target?: string) {
+  const rememberCorrection = useCallback((destination: string, target?: string) => {
     if (!detail || !canReview) return;
     if (target && correctReason.trim()) {
       rememberCorrectionReason(me, detail.appointment_id, detail.aggregate_version, target, correctReason);
@@ -233,7 +243,39 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
       ?.querySelector('[data-testid="appointment-notes-toggle"]')?.getAttribute("aria-expanded") === "true";
     rememberWorkspace(me?.account_id, destination, detail.appointment_id,
       { kind: "appointment", notes: notesOpen, patientId: detail.patient_profile_id, focusCorrection: true }, correctionEntry.current ?? undefined);
-  }
+  }, [detail, canReview, correctReason, me]);
+
+  const openCorrection = useCallback(() => {
+    if (!detail || !canCorrect || busy || correctBusy || query.loading || query.refreshing || query.error) return;
+    if (directReview) {
+      const destination = reviewPath + buildQuery({ version: detail.aggregate_version });
+      rememberCorrection(destination);
+      router.push(destination);
+      return;
+    }
+    // The ordinary selector is still fail-closed: submission requires a fresh
+    // target-specific impact, and the exceptional link requires canReview.
+    setMode("correct"); setImpactExpanded(true); setCorrectReason(""); setCorrectTarget("");
+    setFailure(null); setCorrectionConflicts(null);
+  }, [detail, canCorrect, busy, correctBusy, query.loading, query.refreshing, query.error,
+    directReview, reviewPath, rememberCorrection, router]);
+
+  useEffect(() => {
+    if (correctionIntent === null) return;
+    const valid = preparingCorrection && mode === "view" && canCorrect &&
+      !busy && !correctBusy && !query.loading && !query.refreshing && !query.error;
+    if (valid && routingPending) return;
+    // Defer the queued click to avoid a synchronous state update in an effect.
+    // Cleanup cancels it on drawer close or a changed identity/version/scope.
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setCorrectionIntent(null);
+      if (valid) openCorrection();
+    });
+    return () => { cancelled = true; };
+  }, [correctionIntent, preparingCorrection, mode, canCorrect, busy, correctBusy,
+    query.loading, query.refreshing, query.error, routingPending, openCorrection]);
 
   async function runCorrection(acknowledge = false) {
     if (!detail || correctBusy || !correctReason.trim() || !validCorrectionTarget || !verifiedImpact || impact.data?.blocker) return;
@@ -382,19 +424,15 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                       لغو نوبت
                     </Button>
                   ) : null}
-                  {directReview ? <Link className="ds-btn ds-btn-primary ds-appointment-correct-action"
-                    href={reviewHref()} data-testid="appointment-correct-status"
-                    onClick={event => {
-                      correctionEntry.current = event.currentTarget;
-                      rememberCorrection(event.currentTarget.href);
-                    }}><Icon name="refresh" size="sm" /> اصلاح وضعیت</Link> : canCorrect ? (
-                    <Button variant="primary" className="ds-appointment-correct-action" icon="refresh" disabled={!!busy || routingPending}
+                  {canCorrect ? (
+                    <Button variant="primary" className="ds-appointment-correct-action" icon="refresh"
+                      disabled={!!busy || correctBusy || query.refreshing} loading={preparingCorrection}
                       onClick={event => {
                         correctionEntry.current = event.currentTarget;
-                        setMode("correct"); setImpactExpanded(true); setCorrectReason(""); setCorrectTarget("");
-                        setFailure(null); setCorrectionConflicts(null);
+                        if (routingPending) setCorrectionIntent(correctionContext);
+                        else openCorrection();
                       }}
-                      data-testid="appointment-correct-status">اصلاح وضعیت</Button>
+                      data-testid="appointment-correct-status">{preparingCorrection ? "در حال بررسی…" : "اصلاح وضعیت"}</Button>
                   ) : null}
                 </div>
                 {failure ? (
@@ -436,6 +474,10 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
                   options={correctionOptions} onChange={(value) => { setCorrectTarget(value); setCorrectReason(""); setImpactExpanded(true); setCorrectionConflicts(null); setFailure(null); }}
                   testId="appointment-correct-target" />
                 <div aria-live="polite" className="space-y-2">
+                  {exceptional.error && exceptional.error.status !== 403 && exceptional.error.status !== 404 ? <div className="space-y-2">
+                    <Alert>{exceptional.error.message}</Alert>
+                    <Button size="sm" variant="subtle" onClick={exceptional.reload}>بررسی دوبارهٔ رسیدگی</Button>
+                  </div> : null}
                   {impact.loading || impact.refreshing ? <p className="ds-hint">در حال بررسی آثار اصلاح…</p> : null}
                   {impact.error ? <div className="space-y-2"><Alert>{impact.error.message}</Alert>
                     <Button size="sm" variant="subtle" onClick={impact.reload}>بررسی دوباره</Button></div> : null}

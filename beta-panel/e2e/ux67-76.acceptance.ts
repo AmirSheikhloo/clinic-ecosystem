@@ -320,13 +320,35 @@ test("UX67-71-72: one correction entry and no implicit exceptional assessment", 
   const manifest = JSON.parse(await readFile(path.join(process.env.BETA01B_ARTIFACT_DIR!, "demo_dataset_manifest.json"), "utf8"));
   const entry = manifest.acceptance_cases.find((item: { id: string }) => item.id === "COR-01");
   const appointment = new URL(entry.target, "http://localhost").searchParams.get("open");
-  await page.goto(entry.target);
+  // Hold real server replies until all three independently authorized reads
+  // have started. A serial waterfall cannot satisfy this assertion.
+  const started = new Set<string>();
+  const timings: Record<string, number> = {};
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const match = new RegExp(`/api/v1/appointments/${appointment}/(?:exceptional-review|correction-impact)(?:\\?|$)`);
+  await page.route(match, async route => {
+    const url = new URL(route.request().url());
+    const kind = url.pathname.endsWith("exceptional-review") ? "review" : url.searchParams.get("target_status")!;
+    started.add(kind);
+    timings[kind] = Date.now();
+    await gate;
+    await route.continue();
+  });
   const drawer = page.getByTestId("appointment-dialog");
   const button = drawer.getByTestId("appointment-correct-status");
-  await expect(button).toHaveCount(1);
-  await expect(drawer.getByRole("link", { name: "رسیدگی به ثبت انجام خدمت" })).toHaveCount(0);
-  await button.click();
+  try {
+    await page.goto(entry.target);
+    await expect(button).toHaveCount(1);
+    await expect(button).toBeEnabled();
+    await expect(drawer.getByRole("link", { name: "رسیدگی به ثبت انجام خدمت" })).toHaveCount(0);
+    await expect.poll(() => [...started].sort()).toEqual(["CANCELLED", "NO_SHOW", "review"]);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-busy", "true");
+  } finally { release(); }
+  await writeFile(info.outputPath("correction-parallel-starts.json"), JSON.stringify(timings, null, 2));
   const modal = page.getByTestId("appointment-correct-panel");
+  await expect(modal.or(page.getByTestId("exceptional-correction-page"))).toBeVisible();
   if (await modal.isVisible()) {
     await expect(modal.getByTestId("appointment-correct-reason")).toHaveCount(0);
     await modal.getByTestId("appointment-correct-target").getByRole("button").click();

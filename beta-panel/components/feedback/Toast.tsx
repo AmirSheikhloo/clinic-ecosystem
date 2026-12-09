@@ -104,7 +104,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         if (fence.current.epoch !== captured.epoch || !fence.current.scope) return;
         const origin = opts?.pageOrigin ? { ...captured, surfaces: [] } : captured;
         if (opts?.timedUndo && origin.route !== fence.current.route) return;
-        const duration = opts?.timedUndo ? 10_000 : isPersistentToast({ tone, ...opts }) ? undefined : LIFETIME[tone];
+        const duration = opts?.timedUndo ? 5_000 : isPersistentToast({ tone, ...opts }) ? undefined : LIFETIME[tone];
         const item: ToastItem = {
           ...opts, id: nextId.current++, tone, message, origin, originKey: JSON.stringify(origin),
           total: duration, remaining: duration, created: performance.now(), leaving: false,

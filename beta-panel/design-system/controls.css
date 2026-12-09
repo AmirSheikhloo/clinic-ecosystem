@@ -380,6 +380,13 @@
     flex: none;
   }
 
+  /* Keep the approved channel chip palette and box; enlarge only the bot glyph. */
+  .ds-channel-chip[data-channel="ONLINE_BOT"] .ds-icon {
+    width: 1.125rem;
+    height: 1.125rem;
+    stroke-width: 1.9;
+  }
+
   .ds-ops-badge {
     display: inline-flex;
     align-items: center;
