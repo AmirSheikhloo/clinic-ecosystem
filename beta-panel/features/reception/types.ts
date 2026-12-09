@@ -7,6 +7,9 @@ export type Patient = {
   first_name: string;
   last_name: string;
   birth_date: string | null;
+  gender?: string | null;
+  masked_phone?: string | null;
+  dossier_number?: string | null;
 };
 
 export type Service = {

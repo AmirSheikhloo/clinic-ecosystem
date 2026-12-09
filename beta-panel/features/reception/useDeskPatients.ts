@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useLayoutEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, formatApiError, type ApiErrorBody } from "@/lib/client";
 import { apiJson, buildQuery } from "@/lib/api";
@@ -33,6 +33,9 @@ type IdentifierLookup = {
   first_name?: string | null;
   last_name?: string | null;
   masked_display?: string | null;
+  is_active?: boolean | null;
+  birth_date?: string | null;
+  gender?: string | null;
 };
 
 /** Patient search (debounced, cancellable), quick registration and `?patient=<id>` deep-link selection. */
@@ -44,11 +47,16 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const [query, setQuery] = useState("");
   const [searchMode, setSearchModeState] = useState<PatientSearchMode>("national");
   const [retry, setRetry] = useState(0);
+  const [lookupNeedsScope, setLookupNeedsScope] = useState(false);
+  const selectionChanged = useRef(onSelectionChange);
+  useLayoutEffect(() => { selectionChanged.current = onSelectionChange; }, [onSelectionChange]);
   const [searchState, setSearchState] = useState<SearchState>(null);
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [gender, setGender] = useState<"" | "MALE" | "FEMALE">("");
+  const [initialCoverage, setInitialCoverage] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [phone, setPhone] = useState("");
   const [identityType, setIdentityType] = useState<IdentityType>("IR_NATIONAL_ID");
@@ -77,18 +85,35 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           if (controller.signal.aborted) return;
           if (!result.ok) {
             if (result.aborted) return;
+            if (result.status === 403) setLookupNeedsScope(true);
             setError(result.message);
             setSearchState({ q: searchKey, items: [], failed: true });
             return;
           }
-          items = result.data.found && result.data.patient_profile_id ? [{
-            patient_profile_id: result.data.patient_profile_id,
-            person_id: result.data.person_id ?? null,
-            first_name: result.data.first_name ?? "",
-            last_name: result.data.last_name ?? "",
-            birth_date: null,
-            is_active: true,
-          }] : [];
+          if (result.data.found) {
+            if (!result.data.patient_profile_id || result.data.is_active !== true) {
+              setError("شناسه موجود است، اما پرونده فعال قابل پذیرش نیست.");
+              setSearchState({ q: searchKey, items: [], failed: true });
+              return;
+            }
+            const patient: Patient = {
+              patient_profile_id: result.data.patient_profile_id,
+              person_id: result.data.person_id ?? null,
+              first_name: result.data.first_name ?? "",
+              last_name: result.data.last_name ?? "",
+              birth_date: result.data.birth_date ?? null,
+              gender: result.data.gender ?? null,
+              is_active: true,
+            };
+            // A verified, unique national ID never needs a second selection click.
+            setError(null);
+            setQuery("");
+            setSearchState(null);
+            setSelectedPatient(patient);
+            selectionChanged.current();
+            return;
+          }
+          items = [];
         } else {
           const result = await (searchMode === "phone"
             ? apiJson<{ items?: Patient[] }>("/api/patients/lookup/phone", {
@@ -101,12 +126,14 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           if (controller.signal.aborted) return;
           if (!result.ok) {
             if (result.aborted) return;
+            if (result.status === 403 && searchMode === "phone") setLookupNeedsScope(true);
             setError(result.message);
             setSearchState({ q: searchKey, items: [], failed: true });
             return;
           }
           items = result.data.items ?? [];
         }
+        setError(null);
         setSearchState({ q: searchKey, items });
       } catch {
         if (controller.signal.aborted) return;
@@ -171,10 +198,13 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setSelectedPatient(null);
     setQuery("");
     setSearchModeState("national");
+    setLookupNeedsScope(false);
     setSearchState(null);
     setFirstName("");
     setLastName("");
     setBirthDate("");
+    setGender("");
+    setInitialCoverage("");
     setNationalId("");
     setPhone("");
     setIdentityType("IR_NATIONAL_ID");
@@ -194,6 +224,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setQuery("");
     setSearchState(null);
     setError(null);
+    setLookupNeedsScope(false);
     setSearchModeState(value);
   }
 
@@ -219,6 +250,9 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           birth_date: birthDate || null,
+          gender: gender || null,
+          coverage_status: initialCoverage ? (initialCoverage === "UNINSURED" ? "UNINSURED" : "RECORDED") : null,
+          insurer_id: initialCoverage && initialCoverage !== "UNINSURED" ? initialCoverage : null,
           identity_type: identityType,
           national_id: identityType === "EXCEPTION" ? null : nationalId.trim() || null,
           phone: normalizePhoneInput(phone) || null,
@@ -242,6 +276,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
       setFirstName("");
       setLastName("");
       setBirthDate("");
+      setGender("");
+      setInitialCoverage("");
       setNationalId("");
       setPhone("");
       setIdentityType("IR_NATIONAL_ID");
@@ -259,6 +295,11 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     searchMode,
     setSearchMode: changeSearchMode,
     searchReady: searchable,
+    lookupNeedsScope,
+    gender,
+    setGender,
+    initialCoverage,
+    setInitialCoverage,
     patients,
     searching,
     searched: searchState?.q === searchKey && !searchState.failed && searchable,

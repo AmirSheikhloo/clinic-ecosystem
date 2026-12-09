@@ -1054,6 +1054,36 @@
     padding-inline: 0.25rem;
     line-height: 1.3;
   }
+  .reception-workspace .ds-input::placeholder {
+    direction: rtl;
+    text-align: right;
+  }
+  .reception-workspace [data-testid="desk-gender"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .reception-workspace [data-testid="desk-gender"] > button {
+    min-height: 38px;
+    padding-inline: .3rem;
+  }
+  .reception-workspace .desk-patient-avatar {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    height: 44px;
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-primary-soft);
+    color: var(--ds-primary);
+  }
+  .reception-workspace .desk-patient-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .35rem .6rem;
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius-sm);
+  }
   .reception-workspace .desk-search-row > .ds-btn {
     min-height: var(--ds-control-height);
     flex: none;

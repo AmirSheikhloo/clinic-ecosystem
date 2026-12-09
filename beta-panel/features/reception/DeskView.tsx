@@ -96,6 +96,12 @@ export function DeskView() {
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
   const [showRegistration, setShowRegistration] = useState(false);
+  const canRegister = can(P.patientsRegister);
+  const maySetCoverage = can(P.patientsViewProfile) && can(P.patientsUpdate);
+  const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
+    status === "ready" && showRegistration && maySetCoverage ? "/api/v1/ops/insurance/insurers?active_only=true" : null,
+    "بارگذاری بیمه‌ها ناموفق بود",
+  );
   const [registrationKey, setRegistrationKey] = useState<string | null>(null);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
@@ -125,6 +131,14 @@ export function DeskView() {
     setPreserveInsuranceFor(null);
     setSeenPatientId(patientId);
   }
+
+  useEffect(() => {
+    if (stage !== 1 || patientId || !canRegister || showRegistration || !desk.patientSearched || desk.patients.length || desk.searchMode === "name") return;
+    const key = JSON.stringify([desk.searchMode, desk.query, desk.departmentId]);
+    if (key !== registrationKey) openRegistration();
+    // The search key is the identity of the form; do not reset fields on unrelated renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, patientId, canRegister, showRegistration, desk.patientSearched, desk.patients.length, desk.searchMode, desk.query, desk.departmentId, registrationKey]);
 
   useEffect(() => {
     if (!desk.ready || stage !== 1 || patientId) return;
@@ -196,6 +210,7 @@ export function DeskView() {
   function clearPatientContext() {
     const patientId = desk.selectedPatient?.patient_profile_id;
     desk.clearPatient();
+    desk.setDepartmentId("");
     clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
@@ -218,6 +233,7 @@ export function DeskView() {
   function startNext() {
     const patientId = desk.selectedPatient?.patient_profile_id;
     desk.startNext();
+    desk.setDepartmentId("");
     clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
@@ -233,6 +249,8 @@ export function DeskView() {
       desk.setFirstName("");
       desk.setLastName("");
       desk.setBirthDate("");
+      desk.setGender("");
+      desk.setInitialCoverage("");
       desk.setIdentityType("IR_NATIONAL_ID");
       desk.setIdentityExceptionReason("");
       desk.setNationalId(desk.patientSearched && desk.searchMode === "national" ? desk.query.trim() : "");
@@ -315,7 +333,7 @@ export function DeskView() {
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      {desk.selectedPatient || cartSlots.length > 0 ? <div className="flex flex-wrap gap-2">
         {stage > 1 ? (
           <Button variant="ghost" size="sm" onClick={goBack} data-testid="desk-back">
             بازگشت
@@ -342,31 +360,40 @@ export function DeskView() {
         {desk.selectedPatient ? <Button variant="subtle" size="sm" onClick={startNext} data-testid="desk-next-patient">
           بیمار بعدی
         </Button> : null}
-      </div>
+      </div> : null}
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
       {stage > 1 && desk.selectedPatient ? <SelectedSummary patient={desk.selectedPatient} onClear={() => setStage(1)} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
       <div className={`grid grid-cols-1 items-start gap-5 ${stage === 2 ? "xl:grid-cols-[minmax(0,65fr)_minmax(18rem,35fr)]" : ""}`}>
-        <div className={`min-w-0 space-y-5 ${stage === 1 ? "mx-auto w-full max-w-2xl" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
+        <div className={`min-w-0 space-y-5 ${stage === 1 ? "w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card space-y-4 p-5" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
-              {!showRegistration ? <>
-              <h2 className="ds-section-title">شناسایی بیمار</h2>
-              {activeDepartments.length > 0 && !desk.waitlistEntryId ? <SelectMenu label="بخش (در صورت نیاز)"
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="ds-section-title">شناسایی بیمار</h2>
+                {!desk.selectedPatient && canRegister ? showRegistration ? (
+                  <Button variant="ghost" onClick={() => setShowRegistration(false)} disabled={desk.registering} data-testid="desk-back-to-search">انصراف از ثبت</Button>
+                ) : (
+                  <Button variant="primary" icon="plus" onClick={openRegistration}
+                    disabled={desk.patientSearching || (desk.searchReady && (!desk.patientSearched || desk.patients.length > 0))}
+                    data-testid="desk-open-registration">بیمار جدید</Button>
+                ) : null}
+              </div>
+              {desk.lookupNeedsScope && activeDepartments.length > 0 && !desk.waitlistEntryId && !desk.selectedPatient ? <SelectMenu label="محدوده مجاز جستجو"
                 value={desk.departmentId} onChange={desk.setDepartmentId} testId="desk-lookup-department" searchable
-                options={[{value:"",label:"انتخاب بخش در صورت نیاز"},...activeDepartments.map(department=>({value:department.id,label:department.department_name}))]} /> : null}
+                options={[{value:"",label:"انتخاب محدوده"},...activeDepartments.map(department=>({value:department.id,label:department.department_name}))]} /> : null}
               <PatientPicker
                 query={desk.query}
                 searchMode={desk.searchMode}
-                onSearchModeChange={desk.setSearchMode}
+                onSearchModeChange={value => { setShowRegistration(false); setRegistrationKey(null); desk.setSearchMode(value); }}
                 searchReady={desk.searchReady}
-                onQueryChange={desk.setQuery}
+                onQueryChange={value => { if (value !== desk.query) { setShowRegistration(false); setRegistrationKey(null); } desk.setQuery(value); }}
                 onSearch={desk.searchPatients}
                 patients={desk.patients}
                 searching={desk.patientSearching}
                 searched={desk.patientSearched}
                 selectedPatient={desk.selectedPatient}
                 allowProfile={can(P.patientsViewProfile)}
+                disabled={desk.registering}
                 onSelect={(patient) => {
                   const prevId = desk.selectedPatient?.patient_profile_id;
                   desk.selectPatient(patient);
@@ -382,15 +409,17 @@ export function DeskView() {
                 onClear={clearPatientContext}
                 inputRef={searchInput}
               />
-              {!desk.selectedPatient && !desk.patientSearching && (!desk.searchReady || (desk.patientSearched && desk.patients.length === 0)) ? (
-                <Button variant="ghost" icon="plus" onClick={openRegistration} className="w-full" data-testid="desk-open-registration">ثبت بیمار جدید</Button>
-              ) : null}
-              </> : <>
-              <Button variant="ghost" size="sm" onClick={() => setShowRegistration(false)} disabled={desk.registering} data-testid="desk-back-to-search">بازگشت به جستجو</Button>
+              {showRegistration && canRegister && !desk.selectedPatient ? <>
+              {insurers.error ? <Alert>{insurers.error.message}</Alert> : null}
               <PatientQuickRegister
                 firstName={desk.firstName}
                 lastName={desk.lastName}
                 birthDate={desk.birthDate}
+                gender={desk.gender}
+                onGenderChange={desk.setGender}
+                initialCoverage={desk.initialCoverage}
+                onInitialCoverageChange={desk.setInitialCoverage}
+                insurers={!insurers.error ? insurers.data?.items : undefined}
                 nationalId={desk.nationalId}
                 phone={desk.phone}
                 identityType={desk.identityType}
@@ -405,7 +434,7 @@ export function DeskView() {
                 registering={desk.registering}
                 onRegister={desk.registerPatient}
               />
-              </>}
+              </> : null}
             </section>
           ) : null}
 
