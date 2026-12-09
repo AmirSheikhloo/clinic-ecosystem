@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatJalaliInput, parseJalaliInput } from "@/lib/calendar/jalali-input";
+import { selectDeskSegment, editDeskSegment } from "./desk-segment-edit";
 import { JalaliCalendarPicker } from "./JalaliCalendarPicker";
 
 export type JalaliDateFieldProps = {
@@ -23,6 +24,7 @@ export type JalaliDateFieldProps = {
   ariaLabel?: string;
   allowClear?: boolean;
   className?: string;
+  compact?: boolean;
 };
 
 function autoSlash(text: string): string {
@@ -47,6 +49,7 @@ export function JalaliDateField({
   ariaLabel,
   allowClear = false,
   className = "",
+  compact = false,
 }: JalaliDateFieldProps) {
   const inputId = useId();
   const noteId = `${inputId}-note`;
@@ -88,7 +91,7 @@ export function JalaliDateField({
           {label}
         </label>
       ) : null}
-      <div ref={wrapRef} className="relative flex items-center gap-1.5">
+      <div ref={wrapRef} className={compact ? "desk-inline-picker" : "relative flex items-center gap-1.5"}>
         <input
           ref={inputRef}
           id={inputId}
@@ -108,10 +111,12 @@ export function JalaliDateField({
           aria-haspopup="dialog"
           data-testid={testId}
           onChange={onInput}
+          onClick={e=>{if(compact) selectDeskSegment(e.currentTarget,"date");}}
           onBlur={() => {
             if (draft !== null && parsedDraft !== null && !draftOutOfRange) setDraft(null);
           }}
           onKeyDown={(event) => {
+            if (compact && editDeskSegment(event,"date",(next)=>{setDraft(next);const parsed=parseJalaliInput(next);onChange(parsed && allowed(parsed) ? parsed : "");})) return;
             if (event.key === "ArrowDown" && !disabled) {
               event.preventDefault();
               setOpen(true);

@@ -249,7 +249,6 @@ export function DeskView() {
     if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
     if ((desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length) && !window.confirm("اطلاعات واردشده و سبد فعلی پاک شوند؟ نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.")) return;
     startNext();
-    desk.changeService("");
     setCartSlots([]);
     setShowMulti(false);
     setBookingBinds({});
@@ -544,7 +543,7 @@ export function DeskView() {
               reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || desk.submitting || !!desk.pendingConflicts}
               onBookQueued={desk.submitGroup}
               canBookQueued={desk.canSubmitGroup && !desk.pendingConflicts && !desk.liveDraftLine}
-              onAddPatient={FEATURE_FLAGS.multiPatientCart && stage === 2 ? () => { addCurrentPatientToMultiCart(); } : undefined}
+              onAddPatient={FEATURE_FLAGS.multiPatientCart && stage === 2 && !desk.submitting && !desk.pendingConflicts ? addCurrentPatientToMultiCart : undefined}
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}

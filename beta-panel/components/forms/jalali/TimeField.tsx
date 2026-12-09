@@ -4,6 +4,7 @@ import { useId, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { normalizeInputDigits } from "@/lib/format/digits";
+import { selectDeskSegment, editDeskSegment } from "./desk-segment-edit";
 import { parseTimeInput } from "@/lib/calendar/jalali-input";
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
   required?: boolean;
   testId: string;
   className?: string;
+  compact?: boolean;
 };
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -26,7 +28,7 @@ function autoColon(text: string): string {
 }
 
 /** 24-hour time entry with Latin digits; typed (`1430`) or picked from the clock popover. */
-export function TimeField({ label, ariaLabel, value, onChange, disabled, required, testId, className = "" }: Props) {
+export function TimeField({ label, ariaLabel, value, onChange, disabled, required, testId, className = "", compact = false }: Props) {
   const inputId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,7 +62,7 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
           {label}
         </label>
       ) : null}
-      <div ref={wrapRef} className="flex items-center gap-1.5">
+      <div ref={wrapRef} className={compact ? "desk-inline-picker" : "flex items-center gap-1.5"}>
         <input
           ref={inputRef}
           id={inputId}
@@ -78,6 +80,8 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
           aria-invalid={invalid ? true : undefined}
           data-testid={testId}
           onChange={onInput}
+          onClick={e=>{if(compact) selectDeskSegment(e.currentTarget,"time");}}
+          onKeyDown={e=>{if(compact) editDeskSegment(e,"time",next=>{setDraft(next);onChange(parseTimeInput(next) ?? "");});}}
           onBlur={() => {
             if (draft !== null && parsedDraft !== null) setDraft(null);
           }}

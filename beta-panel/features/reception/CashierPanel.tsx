@@ -53,7 +53,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, departmentNames, summaryOnly = false, resourceNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.

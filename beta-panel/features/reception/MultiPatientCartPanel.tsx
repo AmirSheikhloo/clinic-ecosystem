@@ -27,6 +27,7 @@ type Props = {
   onRemovePatient: (patientId: string) => void;
   onRemoveLine: (patientId: string, lineKey: string) => void;
   onClear: () => void;
+  onBusyChange?: (busy:boolean)=>void;
 };
 
 /**
@@ -41,6 +42,7 @@ export function MultiPatientCartPanel({
   onRemovePatient,
   onRemoveLine,
   onClear,
+  onBusyChange,
 }: Props) {
   const { can } = useSession();
   const intentStores = useRef(new Map<string, CheckoutIntentStore>());
@@ -134,6 +136,7 @@ export function MultiPatientCartPanel({
   async function settleSeparately() {
     if (busy || !canCheckout) return;
     setBusy(true);
+    onBusyChange?.(true);
     setError(null);
     const settled: MultiPatientSettlementResult[] = [];
     for (const slot of slots) {
@@ -142,6 +145,7 @@ export function MultiPatientCartPanel({
     }
     setResults(settled);
     setBusy(false);
+    onBusyChange?.(false);
     if (settled.every((r) => r.ok)) onClear();
   }
 
