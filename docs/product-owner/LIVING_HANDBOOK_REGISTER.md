@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.15 — 2026-12-09
+**Revision:** H0.16 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -447,3 +447,19 @@ Official references checked 2026-12-09: Microsoft Fluent 2 https://fluent2.micro
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-09 | H0.15 | Recorded source-based finance/online workflow audit, seed discrepancy, failed CI evidence, proposed predictable Toast placement and detailed badge/action handbook acceptance coverage. |
+
+
+## 21. Owner-approved dashboard simplification and direct UI change — H0.16 (2026-12-09)
+
+Owner approved all six directions proposed in H0.15: predictable fixed Toast placement with ordinary content overlay tradeoff, removal of routine online acknowledgement, simplified receptionist-facing financial status presentation, workflow-realistic synthetic seed, preservation of financial/accounting logic, and consolidated dashboard acceptance. Owner prefers direct ChatGPT edits for limited UI work and Work only for essential executable integration and verification. No website/bot, reception redesign, merge, deploy or official migration authority.
+
+Implementation commit `b018918d2076d5d0d4cf688f9eac2ea14c432428` directly pushed by ChatGPT on existing PR #10 against `5a1b2810e010ccda5ce01c44a6aa05ca759ccaf5`; current open/unmerged HEAD independently read back. Nine files, frontend and tests only. CI at observation: [{"id":48290429631,"status":"in_progress","conclusion":null,"name":"M1 Appointment Vertical Slice"},{"id":48290429635,"status":"in_progress","conclusion":null,"name":"M0 PostgreSQL integration"}]. No local execution or Windows acceptance, no claim of green CI.
+
+- UX-80 follow-up: normal authenticated and standalone page use a single viewport-relative top-left anchor, 16px inset below reserved header height. No page control collision scan or moving table/heading/bottom fallbacks; normal document scrolling no longer triggers page placement measurement. Header/visual viewport and queue fit behavior retained. Existing modal/drawer placement algorithm and lifecycle remain unchanged in this commit, so complete surface consistency, constrained-screen focus/critical control clearance and transfer verification are outstanding. Updated regression retains visibility, same ID, undo action, actual changed scroll position and fixed x/y within 1px. Superseded page-wide zero-control-overlap test is replaced with fixed-anchor and header clearance assertions under expressly approved overlay tradeoff; dialog clearance tests retained. No assertion weakening merely to obtain green CI.
+- Online acknowledgement: ordinary online card and bare hash now select all current booking-date rows rather than unreviewed across dates; acknowledgement button appears only when user explicitly selects unreviewed view, reviewed marker only in reviewed view. Prior stored acknowledgement and endpoint unchanged. Existing notification deep links explicitly open review view, unread badge still counts unreviewed confirmed rows across dates; these are retained compatibility decisions, not new booking approval. Review remains optional, not a step required for valid booking. Current dashboard completion/cancel/reschedule controls are MANUAL-pool-only; do not imply that online rows support those mutations. Future Cloud-authoritative online operation contract and actual deposit/refund/reschedule integration remain deferred.
+- Financial badge normalization and seed correction are APPROVED / NOT IMPLEMENTED in this commit. Required backend read projection and matching SQL filter, permission boundaries, ledger/credit/package semantics, actual booking/checkout paths, guide and fixture assertions require real PG15 integration. Preserve agreement/draft and historical reconstruction. Only distinguish positively established no-document state from unknown/inaccessible finance; no fake debt, receipts or zero charge. No new policy to charge/retain a deposit or reprice historical services. Existing test cases for valid exceptions remain.
+- User-facing handbook must include every final financial/operational badge with exact label/color/icon, rule, permissions, navigation, examples and transition, plus ordinary vs exceptional paths and online review optionality. Actual verified screenshots and paths must replace provisional presentation after acceptance. Original 68/71 score unchanged; physical Windows, printer, SRC-10 and historical evidence remain independent gates.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.16 | Recorded owner approval, direct fixed page anchor and optional online acknowledgement implementation, remaining executable verification and financial/seed integration scope. |
