@@ -127,8 +127,8 @@ export function PatientPicker({
         <div className="flex items-end gap-2 desk-search-row">
           <div className="min-w-0 flex-1">
             {searchMode === "national" ? <DigitCounterInput kind="national_id" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label="کد ملی" placeholder="کد ملی 10 رقمی" value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
-              label={searchMode === "national" ? "کد ملی" : searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
-              inputMode={searchMode === "national" ? "numeric" : searchMode === "phone" ? "tel" : "text"}
+              label={searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
+              inputMode={searchMode === "phone" ? "tel" : "text"}
               dir={searchMode === "name" ? "rtl" : "ltr"}
               inputRef={inputRef}
               disabled={disabled}
@@ -138,7 +138,7 @@ export function PatientPicker({
               aria-controls={listId}
               aria-autocomplete={searchMode === "name" ? "list" : "none"}
               aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-              placeholder={searchMode === "national" ? "کد ملی 10 رقمی" : searchMode === "phone" ? "شماره کامل تلفن" : "نام یا نام خانوادگی"}
+              placeholder={searchMode === "phone" ? "شماره کامل تلفن" : "نام یا نام خانوادگی"}
               maxLength={searchMode === "phone" ? 13 : 120}
               value={query}
               busy={searching}
@@ -164,7 +164,7 @@ export function PatientPicker({
         <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-loading">در حال جستجو…</p>
       ) : null}
       {idInvalid || phoneInvalid ? <p className="ds-field-error" role="alert" data-testid="patient-search-incomplete">{idInvalid ? "کد ملی نامعتبر است." : "شماره تلفن نامعتبر است."}</p> : term.length > 0 && !searchReady ? (
-        <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-incomplete">{searchMode === "name" ? `حداقل ${PATIENT_SEARCH_MIN} حرف` : searchMode === "national" ? "کد ملی معتبر 10 رقمی وارد کنید." : "شماره تلفن کامل وارد کنید."}</p>
+        <p className="ds-field-error" data-testid="patient-search-incomplete">{searchMode === "name" ? `حداقل ${PATIENT_SEARCH_MIN} حرف` : searchMode === "national" ? "کد ملی معتبر 10 رقمی وارد کنید." : "شماره تلفن کامل وارد کنید."}</p>
       ) : null}
       {searched && !patients.length ? (
         <p className="rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-muted)] px-3 py-2 text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-empty">

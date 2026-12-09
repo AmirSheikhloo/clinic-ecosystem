@@ -98,6 +98,7 @@ test("desk shows required resources clearly and registers a patient with a Jalal
   await deskRegisterPatient(page, "UxBirth", `Jal${RUN}`);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible({ timeout: 15_000 });
   await pickComboboxOption(page, "service-select", process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation");
+  await page.getByTestId("desk-advanced-toggle").click();
   await expect(page.getByTestId("requirements-summary")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("requirements-summary")).toContainText("×");
   await expect(

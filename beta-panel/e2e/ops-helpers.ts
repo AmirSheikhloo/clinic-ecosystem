@@ -169,6 +169,7 @@ export async function deskBook(page: Page, startLocal: string) {
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
   await pickComboboxOption(page, "service-select", service);
+  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   // Ensure no sticky service listbox covers the resource checkboxes.
   await expect(page.getByRole("listbox")).toHaveCount(0);

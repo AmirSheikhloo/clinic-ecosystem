@@ -47,6 +47,7 @@ test("reception can select a patient using an exact phone without an ordinary de
   await page.screenshot({path:test.info().outputPath("reception-exact-lookup-tablet.png")});
   await page.getByTestId("patient-result").filter({hasText:marker}).click();
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
+  await page.getByTestId("desk-advanced-toggle").click();
   await page.getByTestId("desk-department").getByRole("button").click();
   await page.getByTestId("desk-department-panel").getByRole("option",{name:department,exact:true}).click();
   await expect(page.getByTestId("desk-department").getByRole("button")).toContainText(department);

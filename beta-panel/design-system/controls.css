@@ -1664,3 +1664,13 @@
   @media(max-width:640px) {.reception-workspace .desk-progress{gap:.4rem}.reception-workspace .desk-progress-step {white-space:normal;font-size:.7rem;gap:.3rem}.reception-workspace .desk-progress-dot{flex-basis:1.5rem;height:1.5rem}.reception-workspace .desk-booking-fields{grid-template-columns:1fr}}
   @media(prefers-reduced-motion:reduce){.reception-workspace .desk-cart-remove{transition:none}}
 }
+
+@layer components {
+.reception-workspace .desk-inline-picker {position:relative;display:block;min-width:0;}
+.reception-workspace .desk-inline-picker > .ds-input {padding-left:2.6rem;width:100%;}
+.reception-workspace .desk-inline-picker > .ds-btn {position:absolute;left:0;top:0;height:100%;min-height:0;width:2.5rem;padding:0;display:grid;place-items:center;border:0;background:transparent;}
+.reception-workspace .desk-cart-line-title .desk-cart-count {display:inline-block;margin-inline-start:.5rem;vertical-align:middle;}
+.reception-workspace .desk-cart-remove {opacity:0;transition:opacity .12s ease;}
+.reception-workspace .desk-cart-line:hover .desk-cart-remove,.reception-workspace .desk-cart-line:focus-within .desk-cart-remove {opacity:1;}
+@media (hover:none){.reception-workspace .desk-cart-remove{opacity:1;}}
+}

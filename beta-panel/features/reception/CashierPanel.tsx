@@ -17,6 +17,7 @@ import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
 import { PrintActions } from "@/features/print/PrintActions";
 import { tehranTodayJalaliLabel } from "@/lib/tehran";
+import { groupDeskCartLines } from "./group-desk-cart-lines";
 import type { DraftServiceLine, Patient } from "./types";
 import type { BookedSummary } from "./useDeskBookingState";
 
@@ -53,7 +54,7 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onReview, reviewDisabled, onBookQueued, canBookQueued, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
@@ -223,7 +224,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
         <p className="ds-hint">هنوز خدمتی به پیش‌فاکتور اضافه نشده است.</p>
       ) : (
         <ul className="space-y-2" data-testid="invoice-lines">
-          {checkoutLines.map((line) => (
+          {groupDeskCartLines(checkoutLines).map(({line, count, total}) => (
             <li
               key={line.key}
               className="desk-cart-line"
@@ -231,16 +232,17 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="desk-cart-line-title">{line.serviceName}{line.resourceIds.some(id=>resourceNames?.has(id)) ? <span> | {line.resourceIds.map(id=>resourceNames?.get(id)).filter(Boolean).join("، ")}</span> : null}</p>
+                  <p className="desk-cart-line-title">{line.serviceName}{count>1 ? <b className="desk-cart-count" dir="ltr">×{count}</b> : null}{line.resourceIds.some(id=>resourceNames?.has(id)) ? <span> | {line.resourceIds.map(id=>resourceNames?.get(id)).filter(Boolean).join("، ")}</span> : null}</p>
                   <p className="desk-cart-line-date" dir="ltr">{line.localStart ? formatJalaliInput(line.localStart.split("T")[0]) + " - " + line.localStart.split("T")[1]?.slice(0,5) : "—"}</p>
+                  {line.departmentId && departmentNames?.get(line.departmentId) ? <p className="ds-hint">{departmentNames.get(line.departmentId)}</p> : null}
                 </div>
                 <div className="shrink-0 text-end">
-                  <p className="tabular-nums font-medium">{formatToman(line.priceIrr)} تومان</p>
+                  <p className="tabular-nums font-medium">{formatToman(total)} تومان</p>
                   {onRemove ? (
                     <button
                       type="button"
                       className="desk-cart-remove"
-                      aria-label="حذف از سبد"
+                      aria-label={count>1 ? "حذف یک مورد از سبد" : "حذف از سبد"}
                       disabled={busy}
                       onClick={() => { if (!line.appointmentId || window.confirm("این ردیف از سبد حذف می‌شود، اما نوبت ثبت‌شده باقی می‌ماند. ادامه می‌دهید؟")) onRemove(line.key); }}
                       data-testid="invoice-remove-line"
@@ -279,7 +281,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       {summaryOnly ? <div className="space-y-2">
         {checkoutLines.some(line=>!line.appointmentId) && onBookQueued ? <Button variant="ghost" icon="calendar" className="w-full" disabled={!canBookQueued || busy} onClick={onBookQueued} data-testid="group-submit">ثبت نوبت‌های سبد</Button> : null}
         <Button variant="primary" icon="arrowLeft" className="w-full" disabled={reviewDisabled || busy} onClick={onReview} data-testid="desk-goto-review">ادامه به بازبینی</Button>
-        {onAddPatient ? <Button variant="ghost" icon="patients" className="w-full" disabled={busy} onClick={onAddPatient} data-testid="desk-add-multi-patient">افزودن بیمار دیگر</Button> : null}
+        {onAddPatient ? <Button variant="ghost" icon="patients" className="w-full" disabled={busy} onClick={onAddPatient} data-testid="desk-add-multi-patient">سبد چندبیمار</Button> : null}
       </div> : null}
       {!summaryOnly && canDiscount ? (
         <div className="space-y-2">

@@ -93,6 +93,7 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
 
 async function bookConsultation(page: Page, startLocal: string) {
   await page.getByTestId("service-select").selectOption({ label: serviceName() });
+  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName() });
   await expect(resource).toBeVisible();

@@ -7,13 +7,12 @@ import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
-import { apiJson } from "@/lib/api";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
 import { useSession } from "@/components/session/SessionProvider";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
 import { BookingConfirmation } from "./BookingConfirmation";
-import { BookingForm, type BillableItem } from "./BookingForm";
+import { BookingForm } from "./BookingForm";
 import { OverlapDialog } from "./OverlapDialog";
 import { PatientPicker, SelectedSummary } from "./PatientPicker";
 import { CashierPanel } from "./CashierPanel";
@@ -107,7 +106,6 @@ export function DeskView() {
   const [registrationKey, setRegistrationKey] = useState<string | null>(null);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
-  const [billableItems, setBillableItems] = useState<BillableItem[]>([]);
   const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
@@ -147,21 +145,6 @@ export function DeskView() {
     if (showRegistration) document.querySelector<HTMLInputElement>('[data-testid="patient-first-name"]')?.focus();
     else searchInput.current?.focus();
   }, [desk.ready, stage, showRegistration, patientId]);
-
-  useEffect(() => {
-    if (status !== "ready") return;
-    if (!can(P.financeInvoiceView) && !can(P.inventoryView)) return;
-    let cancelled = false;
-    void apiJson<{ items: BillableItem[] }>("/api/v1/ops/billable-items", {
-      fallbackMessage: "بارگذاری اقلام ناموفق بود",
-    }).then((res) => {
-      if (cancelled || !res.ok) return;
-      setBillableItems(res.data.items ?? []);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [status, can]);
 
   const [seenBooking, setSeenBooking] = useState<typeof desk.lastBooking>(null);
   if (seenBooking !== desk.lastBooking) {
@@ -211,7 +194,9 @@ export function DeskView() {
 
   function clearPatientContext() {
     const patientId = desk.selectedPatient?.patient_profile_id;
-    desk.clearPatient();
+    if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
+    if (desk.draftLines.length && !window.confirm("با تغییر بیمار، سبد فعلی پاک می‌شود. نوبت‌های ثبت‌شده باقی می‌مانند. ادامه می‌دهید؟")) return;
+    desk.startNext();
     desk.setDepartmentId("");
     clearPatientBinds(patientId);
     setInsuranceCode("NONE");
@@ -444,7 +429,7 @@ export function DeskView() {
             </section>
           ) : null}
 
-          {stage === 2 && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} onClear={() => { if (!desk.submitting && !cashierBusy && !multiBusy && (!desk.draftLines.length || window.confirm("با تغییر بیمار، سبد فعلی پاک می‌شود. ادامه می‌دهید؟"))) clearPatientContext(); }} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
+          {stage === 2 && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} onClear={clearPatientContext} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
           {stage === 2 && desk.selectedPatient ? (
             <section className="ds-card space-y-4 p-5" aria-label="کاتالوگ و نوبت" data-testid="desk-stage-booking">
               {desk.waitlistEntryId ? <div className="space-y-2" data-testid="desk-waitlist-conversion">
@@ -485,7 +470,7 @@ export function DeskView() {
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}
-                billableItems={billableItems}
+                departmentId={desk.departmentId}
                 advancedOptions={<>              {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
                 label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
                 disabled={desk.submitting || !!desk.pendingConflicts}

@@ -7,6 +7,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import text
+from clinic_ecosystem.infrastructure.auth.settings import APPOINTMENTS_SCHEDULE_MANUAL, CATALOG_SERVICES_READ
+from clinic_ecosystem.presentation.http.scope_access import filter_rows_by_scope, load_scopes
 
 from clinic_ecosystem.infrastructure.auth.settings import CATALOG_RESOURCES_READ
 from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
@@ -123,3 +126,31 @@ async def list_service_requirements(
             for item in rows
         ]
     )
+
+
+@router.get("/reception-eligibility")
+async def reception_eligibility(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    department_id: UUID | None = None,
+) -> dict:
+    """Read-only compatibility pairs from the active scheduling catalog, within scheduling scope."""
+    for permission in (CATALOG_RESOURCES_READ, CATALOG_SERVICES_READ, APPOINTMENTS_SCHEDULE_MANUAL):
+        await require_permission(permission, principal=principal, uow=uow)
+    result = await uow.session.execute(text("""
+        SELECT s.id AS service_id, r.id AS provider_resource_id
+        FROM services s JOIN bookable_resources r ON r.tenant_id=s.tenant_id
+        WHERE s.tenant_id=:tenant AND s.is_active AND r.is_active
+          AND r.resource_type='PRACTITIONER'
+          AND (NOT EXISTS (SELECT 1 FROM service_resource_requirements q
+                           WHERE q.tenant_id=s.tenant_id AND q.service_id=s.id)
+               OR EXISTS (SELECT 1 FROM service_resource_requirements q
+                          WHERE q.tenant_id=s.tenant_id AND q.service_id=s.id
+                            AND q.required_resource_type='PRACTITIONER'
+                            AND (q.specific_resource_id IS NULL OR q.specific_resource_id=r.id)))
+        ORDER BY s.id,r.id
+    """), {"tenant": principal.claims.tenant_id})
+    rows = [dict(row, department_id=department_id) for row in result.mappings().all()]
+    scopes = await load_scopes(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL)
+    return {"items": [{"service_id": str(row["service_id"]), "provider_resource_id": str(row["provider_resource_id"])}
+                      for row in filter_rows_by_scope(scopes, rows)]}

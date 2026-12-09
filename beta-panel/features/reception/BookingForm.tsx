@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeField";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { Button } from "@/components/ui/Button";
+import { useApiQuery } from "@/lib/use-api-query";
 import { resourceTypeLabel, type Resource } from "@/lib/resources";
 import type { Patient, RequirementsState, Service } from "./types";
 
@@ -47,6 +48,7 @@ type Props = {
   canSubmitGroup?: boolean;
   billableItems?: BillableItem[];
   advancedOptions?: ReactNode;
+  departmentId?: string;
   preferredPractitionerId?: string;
   onPreferredPractitionerChange?: (id: string) => void;
 };
@@ -60,7 +62,11 @@ export function BookingForm(props: Props) {
   const [advanced, setAdvanced] = useState(false);
   const locked = submitting || !!pendingConflicts;
   const practitioners = useMemo(() => (requirementsReady ? eligibleResources : allResources).filter(r => r.resource_type === "PRACTITIONER" && r.is_active), [requirementsReady, eligibleResources, allResources]);
-  const visibleServices = services.filter(s => s.is_active !== false);
+  const matrix = useApiQuery<{items: {service_id:string; provider_resource_id:string}[]}>(preferredPractitionerId || serviceId ? `/api/v1/catalog/reception-eligibility${props.departmentId ? `?department_id=${encodeURIComponent(props.departmentId)}` : ""}` : null, "بررسی سازگاری خدمات و درمانگران ناموفق بود");
+  const allowedPairs = matrix.data?.items;
+  const visibleServices = services.filter(s => s.is_active !== false && (!preferredPractitionerId || !!allowedPairs?.some(pair => pair.service_id === s.id && pair.provider_resource_id === preferredPractitionerId)));
+  const visiblePractitioners = useMemo(()=>practitioners.filter(r => !serviceId || !!allowedPairs?.some(pair=>pair.service_id===serviceId && pair.provider_resource_id===r.id)), [practitioners, serviceId, allowedPairs]);
+  const eligibilityBlocked = !!preferredPractitionerId && !!serviceId && !allowedPairs?.some(pair=>pair.service_id===serviceId && pair.provider_resource_id===preferredPractitionerId);
   const selectedPractitioner = practitioners.find(r => selectedResourceIds.includes(r.id))?.id || preferredPractitionerId;
   useEffect(() => {
     if (!requirementsReady || locked) return;
@@ -68,7 +74,8 @@ export function BookingForm(props: Props) {
     const requirements = requirementsState.status === "ready" ? requirementsState.items : [];
     const chosen = new Set(selectedResourceIds);
     if (preferredPractitionerId) {
-      const match = practitioners.some(r => r.id === preferredPractitionerId);
+      if (!allowedPairs) return;
+      const match = visiblePractitioners.some(r => r.id === preferredPractitionerId);
       if (!match) onPreferredPractitionerChange?.("");
       else if (!chosen.has(preferredPractitionerId)) { onToggleResource(preferredPractitionerId); return; }
     }
@@ -80,15 +87,15 @@ export function BookingForm(props: Props) {
         if (next) { onToggleResource(next.id); return; }
       }
     }
-  }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource]);
+  }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
   const requiresAdvanced = requirementsReady && !selectionCheck.ok && !!selectedPractitioner;
   return (
-    <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={onSubmit}>
+    <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (canSubmit && queuedCount===0 && !locked && !eligibilityBlocked) onSubmit(event); }}>
       <div className="desk-booking-fields">
         <SearchableCombobox label="خدمت" options={visibleServices.map(s=>({value:s.id,label:s.service_name}))}
           value={serviceId} onChange={onServiceChange} required disabled={locked} testId="service-select" placeholder="انتخاب خدمت" />
-        <SearchableCombobox label="درمانگر" options={practitioners.map(r=>({value:r.id,label:r.resource_name}))}
+        <SearchableCombobox label="درمانگر" options={visiblePractitioners.map(r=>({value:r.id,label:r.resource_name}))}
           value={selectedPractitioner} onChange={id=>{
             if (selectedPractitioner && selectedPractitioner!==id && selectedResourceIds.includes(selectedPractitioner)) onToggleResource(selectedPractitioner);
             onPreferredPractitionerChange?.(id);
@@ -105,6 +112,7 @@ export function BookingForm(props: Props) {
           {advancedOptions}
           {serviceId && requirementsReady ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
             <legend className="ds-field-label">منابع مورد نیاز</legend>
+            <p className="ds-hint" data-testid="requirements-summary">{requirementsState.status === "ready" ? requirementsState.items.map(req=>`${req.quantity_required} × ${resourceTypeLabel(req.required_resource_type)}`).join("، ") || "حداقل یک منبع فعال" : ""}</p>
             <div className="grid gap-2 sm:grid-cols-2">{eligibleResources.map(r=><label key={r.id} className="desk-resource-option" data-testid="resource-option" data-checked={selectedResourceIds.includes(r.id)}>
               <input type="checkbox" className="ds-check" checked={selectedResourceIds.includes(r.id)} onChange={()=>{
                 if (r.id===preferredPractitionerId && selectedResourceIds.includes(r.id)) onPreferredPractitionerChange?.("");
@@ -117,9 +125,11 @@ export function BookingForm(props: Props) {
       </div>
       {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
+      {matrix.error ? <p className="ds-field-error" role="alert">{matrix.error.message}</p> : null}
+      {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
       <div className="desk-booking-footer">
-        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked} onClick={onAddToInvoice} data-testid="add-service-line">افزودن به سبد</Button> : null}
-        <Button type="submit" variant={onAddToInvoice && canAddToInvoice ? "ghost" : "primary"} icon="calendar" loading={submitting && queuedCount===0} disabled={!canSubmit || queuedCount>0 || locked} data-testid="appointment-submit">ثبت نوبت</Button>
+        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || eligibilityBlocked} onClick={onAddToInvoice} data-testid="add-service-line">افزودن به سبد</Button> : null}
+        <Button type="submit" variant={onAddToInvoice && canAddToInvoice ? "ghost" : "primary"} icon="calendar" loading={submitting && queuedCount===0} disabled={!canSubmit || queuedCount>0 || locked || eligibilityBlocked} data-testid="appointment-submit">ثبت نوبت</Button>
       </div>
     </form>
   );
