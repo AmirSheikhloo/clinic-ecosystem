@@ -185,6 +185,10 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   await expect(page.getByTestId("patient-history-row")).toHaveCount(1);
   await page.getByTestId("history-calendar-link").click();
   await expect(page.getByTestId("appointments-page")).toBeVisible();
+  await expect(dialog.getByTestId("appointment-detail")).toBeVisible();
+  await expect(dialog).toContainText(`A${RUN}`);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await findAppointmentRow(page, `A${RUN}`);
 });
 

@@ -50,11 +50,20 @@ test("reception submits queued rows for two departments in one booking", async (
   await expect(status).toContainText("گروه پذیرش ثبت شد");
   for (const department of departments) await expect(queue).toContainText(department);
   await expect(page.getByTestId("cashier-shared-department-hint")).toContainText("شیفت فعال صندوق مرکزی");
-  const shift = await bff(page, "POST", "/api/v1/finance/shifts", {
-    headers: { "Idempotency-Key": `shared-shift-${Date.now()}` },
-    body: { label: "Synthetic group checkout", opening_cash_irr: 0 },
-  });
-  expect(shift.status, JSON.stringify(shift.body)).toBe(200);
+  const current = await bff(page, "GET", "/api/v1/finance/shifts");
+  expect(current.status).toBe(200);
+  const central = (current.body?.items as { id: string; department_id: string | null; closed_at_utc: string | null }[])
+    .find(row => row.department_id === null && row.closed_at_utc === null);
+  let createdShift: string | undefined;
+  if (!central) {
+    const shift = await bff(page, "POST", "/api/v1/finance/shifts", {
+      headers: { "Idempotency-Key": `shared-shift-${Date.now()}` },
+      body: { label: "Synthetic group checkout", opening_cash_irr: 0 },
+    });
+    expect(shift.status, JSON.stringify(shift.body)).toBe(200);
+    expect(shift.body?.id).toBeTruthy();
+    createdShift = String(shift.body!.id);
+  }
   const paid = page.waitForResponse(response => response.url().endsWith("/api/v1/finance/desk-checkout") && response.request().method() === "POST");
   await page.getByTestId("cashier-checkout").click();
   const response = await paid;
@@ -64,9 +73,16 @@ test("reception submits queued rows for two departments in one booking", async (
   expect(body.allocated_total).toBe(body.patient_payable_total);
   await expect(page.getByTestId("cashier-result")).toBeVisible();
   await page.screenshot({path:test.info().outputPath("reception-shared-checkout.png")});
-  const closed = await bff(page, "POST", `/api/v1/finance/shifts/${shift.body?.id}/close`, {
-    headers: { "Idempotency-Key": `shared-close-${Date.now()}` },
-    body: { counted_cash_irr: body.allocated_total },
-  });
-  expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+  if (createdShift) {
+    const closed = await bff(page, "POST", `/api/v1/finance/shifts/${createdShift}/close`, {
+      headers: { "Idempotency-Key": `shared-close-${Date.now()}` },
+      body: { counted_cash_irr: body.allocated_total },
+    });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+  } else {
+    const refreshed = await bff(page, "GET", "/api/v1/finance/shifts");
+    expect(refreshed.body?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: central!.id, closed_at_utc: null }),
+    ]));
+  }
 });

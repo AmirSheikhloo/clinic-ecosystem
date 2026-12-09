@@ -277,3 +277,42 @@ test("UX73-X02: close before result, defer for new drawer, reject an old scope a
   await page.getByRole("button", { name: "تغییر محدوده و آزاد کردن پاسخ" }).click();
   await expect(page.getByTestId("toast-item")).toHaveCount(0);
 });
+
+test("UX73-X03: suspend a page Undo under a modal stack and discard it on navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 850 });
+  await openFixture(page);
+  await page.getByRole("button", { name: "آزمایش بازگردانی صفحه" }).click();
+  await page.mouse.move(1, 1);
+  const message = "فیلتر آزمایشی پاک شد";
+  const first = await placement(page, message);
+  const opener = page.getByRole("button", { name: "باز کردن دراور", exact: true });
+  await opener.click();
+  const drawer = page.getByTestId("feedback-drawer");
+  await drawer.getByRole("button", { name: "باز کردن پنجره" }).click();
+  await expect(notice(page, message)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "بازگردانی آزمایشی" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(notice(page, message)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const restored = await placement(page, message);
+  expect(restored.id).toBe(first.id);
+  expect(restored.remaining).toBeLessThanOrEqual(first.remaining);
+  expect(restored.remaining).toBeGreaterThan(first.remaining - 1000);
+
+  const progress = notice(page, message).getByTestId("toast-progress");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const hidden = await progress.getAttribute("data-remaining-ms");
+  await page.waitForFunction(() => new Promise(resolve => setTimeout(() => resolve(true), 220)));
+  await expect(progress).toHaveAttribute("data-remaining-ms", hidden!);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await page.getByRole("button", { name: "تغییر مسیر" }).click();
+  await expect(notice(page, message)).toHaveCount(0);
+  await expect(page.getByTestId("feedback-background").locator("output")).toBeEmpty();
+});

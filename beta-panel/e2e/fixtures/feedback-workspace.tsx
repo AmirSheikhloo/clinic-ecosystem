@@ -44,6 +44,9 @@ function FeedbackWorkspace() {
       <button onClick={() => complete?.()}>آزاد کردن پاسخ</button>
       <button onClick={() => {toast.setScope("other");complete?.();}}>تغییر محدوده و آزاد کردن پاسخ</button>
       <button onClick={() => toast.setRoute("/another")}>تغییر مسیر</button>
+      <button onClick={() => toast.notify("info", "فیلتر آزمایشی پاک شد", {
+        timedUndo: true, pageOrigin: true, action: { label: "بازگردانی آزمایشی", run: () => setActed("بازگردانی شد") },
+      })}>آزمایش بازگردانی صفحه</button>
       <div style={{ height: "24vh" }} />
       <Dialog open={drawer} title={caption} placement="drawer" testId="feedback-drawer"
         onClose={() => setDrawer(false)}>
