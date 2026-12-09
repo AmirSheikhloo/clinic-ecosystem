@@ -100,7 +100,8 @@ export function Dialog({ open, title, onClose, children, testId, size = "md", pl
         return;
       }
       if (event.key !== "Tab" || !panel) return;
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => !node.closest("[inert]") && node.getClientRects().length > 0);
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(node => !node.closest("[inert]") &&
+        node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible");
       if (!nodes.length) {
         event.preventDefault();
         return;

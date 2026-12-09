@@ -243,8 +243,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return height;
       };
       const width = document.documentElement.clientWidth - 32;
-      const shape = toastPlacement(width, heightForWidth, expanded, host, surface);
+      const shape = toastPlacement(width, heightForWidth, expanded, renderedCount === 1, host, surface);
       host.toggleAttribute("data-toast-placed", Boolean(shape));
+      if (surface?.panel) {
+        surface.panel.style.setProperty("--toast-body-reserve", `${shape?.reserve ?? 0}px`);
+      }
       if (!shape) {
         painted.current.clear();
         if (renderedCount > 1 && !expanded) setConstrained({ key: placementKey, limit: renderedCount - 1 });
@@ -255,6 +258,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       host.style.setProperty("top", `${shape.top}px`);
       host.style.setProperty("width", `${shape.width}px`);
       node.style.setProperty("--toast-available-height", `${shape.maxHeight}px`);
+      node.toggleAttribute("data-toast-clipped", shape.clipped && !expanded);
+      node.tabIndex = shape.clipped || expanded ? 0 : -1;
       const clip = node.getBoundingClientRect();
       const shown = new Set(Array.from(node.querySelectorAll<HTMLElement>("[data-toast-id]"))
         .filter(card => {
@@ -276,7 +281,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     changed.observe(surface?.panel ?? shell ?? document.body, { childList: true, subtree: true });
     const resize = () => { setConstrained(undefined); schedule(); };
     window.addEventListener("resize", resize);
-    if (surface) window.addEventListener("scroll", schedule, true);
+    if (surface) document.addEventListener("focusin", schedule);
+    node.addEventListener("scroll", schedule);
     window.visualViewport?.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("scroll", schedule);
     document.addEventListener("animationend", schedule, true);
@@ -287,7 +293,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       resized.disconnect();
       changed.disconnect();
       window.removeEventListener("resize", resize);
-      if (surface) window.removeEventListener("scroll", schedule, true);
+      if (surface) document.removeEventListener("focusin", schedule);
+      node.removeEventListener("scroll", schedule);
+      surface?.panel?.style.removeProperty("--toast-body-reserve");
       window.visualViewport?.removeEventListener("resize", schedule);
       window.visualViewport?.removeEventListener("scroll", schedule);
       document.removeEventListener("animationend", schedule, true);

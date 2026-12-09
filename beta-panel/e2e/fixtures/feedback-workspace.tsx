@@ -49,7 +49,7 @@ function FeedbackWorkspace() {
       })}>آزمایش بازگردانی صفحه</button>
       <div style={{ height: "24vh" }} />
       <Dialog open={drawer} title={caption} placement="drawer" testId="feedback-drawer"
-        onClose={() => setDrawer(false)}>
+        onClose={() => setDrawer(false)} footer={<button type="button" onClick={() => setActed("پایان")}>اقدام ثابت پایین</button>}>
         <button className="ds-btn" onClick={() => setModal(true)}>باز کردن پنجره</button>
         <button onClick={() => toast.notify("info", "نتیجهٔ دراور")}>ارسال اعلان دراور</button>
         <button onClick={() => {defer("ok");setDrawer(false);}}>ارسال و بستن دراور</button>
@@ -57,6 +57,7 @@ function FeedbackWorkspace() {
         <button onClick={() => {defer("unknown");setDrawer(false);}}>نتیجه نامشخص پس از بستن</button>
         <button onClick={() => toast.notify("info", "اقدام بافتی دراور", { action: { label: "اقدام دراور", run: () => setActed("دراور") } })}>ارسال اقدام دراور</button>
         <div style={{ minHeight: "80vh" }}>محتوای دراور</div>
+        <button type="button" onClick={() => setActed("انتهای بدنه")}>آخرین اقدام بدنه</button>
         <Dialog open={modal} title="پنجرهٔ آزمایش اعلان" testId="feedback-modal" onClose={() => setModal(false)}>
           <button className="ds-btn" onClick={burst}>ارسال مجموعه اعلان</button>
           <button className="ds-btn" onClick={() => {

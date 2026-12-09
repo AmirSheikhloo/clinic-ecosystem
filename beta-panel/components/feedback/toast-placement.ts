@@ -1,19 +1,13 @@
 import type { DialogSurface } from "@/components/ui/Dialog";
 
 type Box = { left: number; right: number; top: number; bottom: number };
-type Placement = { left: number; top: number; width: number; maxHeight: number; edge: string };
+type Placement = { left: number; top: number; width: number; maxHeight: number; edge: string; clipped: boolean; reserve: number };
 
 export const TOAST_CLEARANCE = 16;
 const MAX_WIDTH = 416;
 const MIN_WIDTH = 232;
-const ACTIONS = 'a[href], button, input, select, textarea, summary, [role="button"], [contenteditable="true"], [tabindex="0"]';
 
-function intersects(a: Box, b: Box, clearance: number) {
-  return a.left < b.right + clearance && a.right > b.left - clearance &&
-    a.top < b.bottom + clearance && a.bottom > b.top - clearance;
-}
-
-export function toastPlacement(width: number, heightForWidth: (width: number) => number, expanded: boolean, host: HTMLElement, surface?: DialogSurface): Placement | null {
+export function toastPlacement(width: number, heightForWidth: (width: number) => number, expanded: boolean, allowClip: boolean, host: HTMLElement, surface?: DialogSurface): Placement | null {
   const visual = window.visualViewport;
   const hostStyle = getComputedStyle(host);
   const safeInset = (edge: string) => Number.parseFloat(hostStyle.getPropertyValue(`--toast-safe-${edge}`)) || 0;
@@ -36,20 +30,15 @@ export function toastPlacement(width: number, heightForWidth: (width: number) =>
     top: viewport.top + (header?.height ?? 0),
     bottom: viewport.bottom,
   };
-  const panel = surface?.panel?.getBoundingClientRect();
+  const dialog = surface?.panel;
+  const panel = dialog?.getBoundingClientRect();
   const inset = TOAST_CLEARANCE;
-  const controls = panel ? Array.from(surface!.panel!.querySelectorAll<HTMLElement>(ACTIONS))
-    .filter(node => !host.contains(node) && !node.closest("[inert], [hidden], :disabled") &&
-      node.getClientRects().length && getComputedStyle(node).visibility === "visible")
-    .map(node => ({
-      bounds: node.getBoundingClientRect(),
-      minimum: node.closest('[data-testid="dashboard-day-toolbar"]') ? 8 : 0,
-    })) : [];
-  const attempts: { box: Box; edge: string; bottom?: boolean }[] = [];
-  if (panel) {
-    if (surface?.placement === "drawer") {
+  const active = document.activeElement;
+  const attempts: { box: Box; edge: string; bottom?: boolean; internal?: boolean }[] = [];
+  if (panel && dialog) {
+    if (surface.placement === "drawer") {
       attempts.push({ box: { ...page, left: Math.max(page.left, panel.right) }, edge: "drawer-adjacent" });
-    } else if (surface?.placement === "drawer-start") {
+    } else if (surface.placement === "drawer-start") {
       attempts.push({ box: { ...page, right: Math.min(page.right, panel.left) }, edge: "drawer-adjacent" });
     } else {
       attempts.push(
@@ -59,37 +48,60 @@ export function toastPlacement(width: number, heightForWidth: (width: number) =>
         { box: { ...viewport, left: panel.left, right: panel.right, top: panel.bottom }, edge: "dialog-below" },
       );
     }
-    const head = surface?.panel?.querySelector(".ds-dialog-head")?.getBoundingClientRect();
-    const footer = surface?.panel?.querySelector(".ds-dialog-footer")?.getBoundingClientRect();
-    attempts.push({ box: {
-      left: Math.max(panel.left, viewport.left), right: Math.min(panel.right, viewport.right),
-      top: Math.max(head?.bottom ?? panel.top, viewport.top), bottom: Math.min(footer?.top ?? panel.bottom, viewport.bottom),
-    }, edge: "dialog-safe", bottom: true });
-  } else {
-    attempts.push({ box: page, edge: "page-top" });
-    // Normal page content scrolls under a fixed overlay. Never search table
-    // controls or hide a notice because a row crosses its viewport anchor.
-    // A short viewport can constrain the visible queue, not move its anchor.
-  }
-  for (const strict of [true, false]) {
-    for (const { box, edge, bottom } of attempts) {
-      const available = box.bottom - box.top - 2 * inset;
-      const maximum = Math.min(width, MAX_WIDTH, box.right - box.left - 2 * inset);
-      const minimum = Math.min(MIN_WIDTH, viewport.right - viewport.left - 2 * inset);
-      if (maximum < minimum || available < 36) continue;
-      const left = box.left + inset;
-      for (const usableWidth of new Set([maximum, minimum])) {
-        const height = heightForWidth(usableWidth);
-        const maxHeight = expanded ? Math.min(320, available) : height;
-        const usableHeight = Math.min(height, maxHeight);
-        if (available < usableHeight || usableHeight < 36) continue;
-        const top = bottom ? box.bottom - inset - usableHeight : box.top + inset;
-        const target = { left, top, right: left + usableWidth, bottom: top + usableHeight };
-        if (controls.some(control => intersects(target, control.bounds, strict ? inset : control.minimum))) continue;
-        // The host stays inside the modal's focus trap, relative to the panel padding box.
-        return { left: left - (panel ? panel.left + (surface?.panel?.clientLeft ?? 0) : 0),
-          top: top - (panel ? panel.top + (surface?.panel?.clientTop ?? 0) : 0), width: usableWidth, maxHeight, edge };
+    const body = dialog.querySelector<HTMLElement>(":scope > .ds-dialog-body");
+    if (body) {
+      const bounds = body.getBoundingClientRect();
+      const contentLeft = bounds.left + body.clientLeft;
+      const box = {
+        left: Math.max(contentLeft, viewport.left),
+        right: Math.min(contentLeft + body.clientWidth, viewport.right),
+        top: Math.max(bounds.top, viewport.top),
+        bottom: Math.min(bounds.bottom, viewport.bottom),
+      };
+      attempts.push({ box, edge: "dialog-safe", bottom: true, internal: true });
+      if (active instanceof HTMLElement && body.contains(active)) {
+        attempts.push({ box, edge: "dialog-safe-top", internal: true });
       }
+    }
+  } else {
+    // Ordinary scrolling content passes behind the fixed page notification.
+    attempts.push({ box: page, edge: "page-top" });
+  }
+
+  const canClip = allowClip || expanded;
+  for (const clip of canClip ? [false, true] : [false]) {
+    for (const { box, edge, bottom, internal } of attempts) {
+      const usableWidth = Math.min(width, MAX_WIDTH, box.right - box.left - 2 * inset);
+      const minimum = Math.min(MIN_WIDTH, viewport.right - viewport.left - 2 * inset);
+      if (usableWidth < minimum) continue;
+      const left = box.left + inset;
+      let first = box.top + inset;
+      let last = box.bottom - inset;
+      if (internal && active instanceof HTMLElement && dialog?.contains(active) && !host.contains(active)) {
+        const focused = active.getBoundingClientRect();
+        if (left < focused.right + inset && left + usableWidth > focused.left - inset &&
+            first < focused.bottom && last > focused.top) {
+          if (bottom) first = Math.max(first, focused.bottom + inset);
+          else last = Math.min(last, focused.top - inset);
+        }
+      }
+      const available = last - first;
+      const height = heightForWidth(usableWidth);
+      const preferred = expanded ? Math.min(320, height) : height;
+      if (available < 36 || (!clip && preferred > available)) continue;
+      const maxHeight = Math.min(preferred, available);
+      const top = bottom ? last - maxHeight : first;
+      return {
+        left: left - (panel ? panel.left + (dialog?.clientLeft ?? 0) : 0),
+        top: top - (panel ? panel.top + (dialog?.clientTop ?? 0) : 0),
+        width: usableWidth,
+        maxHeight,
+        edge,
+        clipped: maxHeight < height,
+        // A persistent lane cannot trap the last body action beneath it.
+        // Reserve scrolling room without changing the panel or the current scroll position.
+        reserve: internal && bottom ? maxHeight + inset : 0,
+      };
     }
   }
   return null;

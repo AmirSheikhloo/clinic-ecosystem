@@ -274,6 +274,47 @@ test("UX73-X01: same notification survives nested modal, drawer and page transfe
   await writeFile(info.outputPath("toast-transfer.json"), JSON.stringify(frames, null, 2));
 });
 
+test("H016-T01: narrow drawer keeps its fixed toast, footer, close and last body action usable", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  await openFixture(page);
+  await page.getByRole("button", { name: "باز کردن دراور", exact: true }).click();
+  const drawer = page.getByTestId("feedback-drawer");
+  await drawer.getByRole("button", { name: "ارسال اقدام دراور" }).click();
+  const message = "اقدام بافتی دراور";
+  const toast = notice(page, message);
+  await expect(toast.locator("xpath=ancestor::*[@data-anchor][1]")).toHaveAttribute("data-anchor", "dialog-safe");
+  const body = drawer.locator(".ds-dialog-body");
+  const footer = drawer.getByRole("button", { name: "اقدام ثابت پایین" });
+  const last = drawer.getByRole("button", { name: "آخرین اقدام بدنه" });
+  const initial = await placement(page, message);
+  const samples = [];
+  for (const fraction of [0, .5, 1]) {
+    const scroll = await body.evaluate((node, value) => {
+      node.scrollTop = (node.scrollHeight - node.clientHeight) * value;
+      return node.scrollTop;
+    }, fraction);
+    const sample = await placement(page, message);
+    expect(sample.id).toBe(initial.id);
+    expect(sample.bounds.top).toBeCloseTo(initial.bounds.top, 0);
+    expect(sample.bounds.left).toBeCloseTo(initial.bounds.left, 0);
+    expect(sample.bounds.bottom).toBeLessThan((await footer.boundingBox())!.y);
+    samples.push({ scroll, x: sample.bounds.left, y: sample.bounds.top, id: sample.id });
+  }
+  expect(samples[0].scroll).toBeLessThan(samples[1].scroll);
+  expect(samples[1].scroll).toBeLessThan(samples[2].scroll);
+  await last.click();
+  await expect(page.locator("output")).toHaveText("انتهای بدنه");
+  await expect(last).toBeFocused();
+  await toast.getByRole("button", { name: "اقدام دراور" }).click();
+  await expect(page.locator("output")).toHaveText("دراور");
+  await expect(toast).toHaveCount(0);
+  await footer.click();
+  await expect(page.locator("output")).toHaveText("پایان");
+  await drawer.getByRole("button", { name: "بستن", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await writeFile(info.outputPath("h016-narrow-drawer-scroll.json"), JSON.stringify(samples, null, 2));
+});
+
 test("UX73-X02: close before result, defer for new drawer, reject an old scope and distinguish uncertainty", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 850 });
   await openFixture(page);

@@ -63,7 +63,7 @@
   .ds-drawer .ds-dialog-head { padding: .875rem 1rem; align-items: center; }
   .ds-drawer .ds-dialog-body {
     flex: 1 1 auto;
-    padding: 1rem 1rem 1.5rem;
+    padding: 1rem 1rem calc(1.5rem + var(--toast-body-reserve, 0px));
     scrollbar-gutter: stable;
   }
   .ds-dialog-body {
@@ -72,6 +72,8 @@
     min-height: 0;
     min-width: 0;
     padding: 1.25rem;
+    padding-block-end: calc(1.25rem + var(--toast-body-reserve, 0px));
+    scroll-padding-block-end: var(--toast-body-reserve, 0px);
   }
 
   @supports not (scrollbar-gutter: stable) {
@@ -251,13 +253,15 @@
     outline: 2px solid var(--ds-primary);
     outline-offset: -2px;
   }
-  .ds-toast-region[data-expanded="true"] {
+  .ds-toast-region[data-expanded="true"],
+  .ds-toast-region[data-toast-clipped] {
     max-height: var(--toast-available-height, min(48dvh, 20rem));
     overflow: auto;
     pointer-events: auto;
     overscroll-behavior: contain;
   }
-  .ds-toast-region[data-expanded="true"] > .ds-toast {
+  .ds-toast-region[data-expanded="true"] > .ds-toast,
+  .ds-toast-region[data-toast-clipped] > .ds-toast {
     flex: none;
   }
   .ds-toast-undo {

@@ -165,11 +165,15 @@ test("dashboard Undo stays reachable through representative real-page scroll pos
   await page.getByTestId("clear-all-filters").click();
   const toast = page.getByTestId("toast-item").filter({ hasText: "فیلترها پاک شدند" });
   await expect(toast).toBeVisible();
+  await expect(page.getByTestId("dashboard-row").first()).toBeVisible();
   const id = await toast.getAttribute("data-toast-id");
   await page.mouse.move(4, 4);
   const samples: { x: number; y: number; right: number; bottom: number; width: number; height: number; scroll: number }[] = [];
-  for (const top of [0, 180, 450, 0]) {
-    await page.evaluate(value => window.scrollTo(0, value), top);
+  for (const fraction of [0, .5, 1, 0]) {
+    await page.evaluate(value => {
+      const scroller = document.scrollingElement!;
+      window.scrollTo(0, (scroller.scrollHeight - scroller.clientHeight) * value);
+    }, fraction);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(toast).toBeVisible({ timeout: 1500 });
     await expect(toast).toHaveAttribute("data-toast-id", id!);
@@ -189,7 +193,8 @@ test("dashboard Undo stays reachable through representative real-page scroll pos
     }
     samples.push(frame);
   }
-  expect(new Set(samples.map(frame => frame.scroll)).size).toBeGreaterThan(1);
+  expect(samples[0].scroll).toBeLessThan(samples[1].scroll);
+  expect(samples[1].scroll).toBeLessThan(samples[2].scroll);
   await expect(toast.locator("xpath=ancestor::*[@data-anchor][1]")).toHaveAttribute("data-anchor", "page-top");
   await toast.getByRole("button", { name: "بازگردانی" }).click();
   await expect(input).toHaveValue("بررسی اسکرول");
