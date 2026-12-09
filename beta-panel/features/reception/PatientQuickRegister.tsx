@@ -39,7 +39,9 @@ type Props = {
   onGenderChange: (value: "" | "MALE" | "FEMALE") => void;
   initialCoverage: string;
   onInitialCoverageChange: (value: string) => void;
-  insurers?: { id: string; insurer_name: string }[];
+  insurers: { id: string; insurer_name: string }[];
+  insuranceUnavailable?: boolean;
+  onRetryInsurance?: () => void;
 };
 
 export function PatientQuickRegister({
@@ -64,6 +66,8 @@ export function PatientQuickRegister({
   initialCoverage,
   onInitialCoverageChange,
   insurers,
+  insuranceUnavailable = false,
+  onRetryInsurance,
 }: Props) {
   const digits = normalizeNationalIdInput(nationalId);
   const needsId = identityType !== "EXCEPTION";
@@ -98,12 +102,12 @@ export function PatientQuickRegister({
             {value:"",label:"نامشخص",testId:"desk-gender-unknown"},
           ]} />
         </div>
-        <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} disabled={registering} testId="patient-birth-date" allowClear />
-        {insurers ? <SelectMenu label="نوع بیمه" value={initialCoverage} onChange={onInitialCoverageChange} disabled={registering} searchable testId="desk-registration-insurance" options={[
+        <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} disabled={registering} testId="patient-birth-date" compact allowClear />
+        <div><SelectMenu label="نوع بیمه" value={initialCoverage} onChange={onInitialCoverageChange} disabled={registering || insuranceUnavailable} searchable testId="desk-registration-insurance" options={[
           {value:"",label:"نامشخص"},
           {value:"UNINSURED",label:"بدون بیمه / آزاد"},
           ...insurers.map(item => ({value:item.id,label:item.insurer_name})),
-        ]} /> : null}
+        ]} />{insuranceUnavailable ? <p className="ds-hint">فهرست بیمه در دسترس نیست. <button type="button" onClick={onRetryInsurance} disabled={registering} className="underline">تلاش مجدد</button></p> : null}</div>
       </div>
       <div className="grid items-start gap-3 lg:grid-cols-2">
         <div className="space-y-1">

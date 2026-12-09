@@ -74,7 +74,8 @@ test("calendar: overlapping visits sit in separate lanes and the toolbar does no
   await expect(page.getByTestId("summary-patient")).toContainText(`Lane A${RUN}`);
   await deskBook(page, slot);
   await acknowledgeIfAsked(page);
-  await expect(page.getByTestId("summary-service")).not.toHaveText("—");
+  await expect(page.getByTestId("desk-status")).toContainText("نوبت");
+  await expect(page.getByTestId("invoice-lines")).toBeVisible();
   await deskRegisterPatient(page, "Lane", `B${RUN}`);
   await deskBook(page, slot);
   await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 45_000 });

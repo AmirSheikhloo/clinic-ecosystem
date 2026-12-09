@@ -48,6 +48,7 @@ type Props = {
   canSubmitGroup?: boolean;
   billableItems?: BillableItem[];
   advancedOptions?: ReactNode;
+  onAddPatient?: () => void;
   departmentId?: string;
   preferredPractitionerId?: string;
   onPreferredPractitionerChange?: (id: string) => void;
@@ -93,7 +94,7 @@ export function BookingForm(props: Props) {
   const requiresAdvanced = requirementsReady && !selectionCheck.ok;
   return (
     <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (canSubmit && queuedCount===0 && !locked && !eligibilityBlocked) onSubmit(event); }}>
-      <div className="desk-booking-fields">
+      <div className="desk-booking-fields" data-testid="desk-booking-fields">
         <SearchableCombobox label="خدمت" options={visibleServices.map(s=>({value:s.id,label:s.service_name}))}
           value={serviceId} onChange={onServiceChange} required disabled={locked} testId="service-select" placeholder="انتخاب خدمت" />
         <SearchableCombobox label="درمانگر" options={visiblePractitioners.map(r=>({value:r.id,label:r.resource_name}))}
@@ -131,7 +132,10 @@ export function BookingForm(props: Props) {
       {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
       <div className="desk-booking-footer">
         {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || eligibilityBlocked} onClick={onAddToInvoice} data-testid="add-service-line">افزودن به سبد</Button> : null}
-        <Button type="submit" variant={onAddToInvoice && canAddToInvoice ? "ghost" : "primary"} icon="calendar" loading={submitting && queuedCount===0} disabled={!canSubmit || queuedCount>0 || locked || eligibilityBlocked} data-testid="appointment-submit">ثبت نوبت</Button>
+      </div>
+      <div className="desk-booking-secondary">
+        <Button type="submit" variant="ghost" icon="calendar" loading={submitting && queuedCount===0} disabled={!canSubmit || queuedCount>0 || locked || eligibilityBlocked} data-testid="appointment-submit">ثبت این نوبت</Button>
+        {props.onAddPatient ? <Button type="button" variant="ghost" icon="patients" onClick={props.onAddPatient} disabled={locked} data-testid="desk-add-multi-patient">سبد چندبیمار</Button> : null}
       </div>
     </form>
   );

@@ -126,6 +126,7 @@ export function useReceptionDesk() {
     ready,
     bootError,
     query: patients.query,
+    selectedLookup: patients.selectedLookup,
     setQuery: patients.setQuery,
     searchMode: patients.searchMode,
     setSearchMode: patients.setSearchMode,

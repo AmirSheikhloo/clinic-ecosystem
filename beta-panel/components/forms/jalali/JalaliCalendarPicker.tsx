@@ -24,6 +24,7 @@ type Props = {
   testId: string;
   onSelect: (ymd: string) => void;
   onClear?: () => void;
+  compact?: boolean;
 };
 
 function inRange(ymd: string, min?: string, max?: string): boolean {
@@ -36,8 +37,9 @@ function dayLabel(ymd: string): string {
 }
 
 /** Keyboard-operable Jalali month grid (Saturday first). Values are Gregorian Tehran dates. */
-export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClear }: Props) {
+export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClear, compact = false }: Props) {
   const today = tehranTodayYmd();
+  const [jumpOpen, setJumpOpen] = useState(false);
   const [focusYmd, setFocusYmd] = useState(() => clampToJalaliRange(value || today));
   const needsFocus = useRef(true);
   const buttons = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -74,7 +76,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
   }
 
   return (
-    <div className="ds-cal" data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
+    <div className={compact ? "ds-cal desk-month-calendar" : "ds-cal"} data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
       <div className="mb-2 flex items-center gap-1">
         <Button
           variant="subtle"
@@ -84,7 +86,8 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
           onClick={() => setFocusYmd(shiftJalaliMonth(focusYmd, -1))}
           data-testid={`${testId}-prev`}
         />
-        <select
+        {compact ? <button className="desk-month-title" type="button" aria-expanded={jumpOpen} onClick={()=>setJumpOpen(v=>!v)}>{JALALI_MONTHS[jm - 1]} {jy}</button> : null}
+        {!compact || jumpOpen ? <><select
           className="ds-input !min-h-[var(--ds-control-height-sm)] flex-1 !py-0 text-sm"
           aria-label="ماه"
           value={jm}
@@ -109,7 +112,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
               {year}
             </option>
           ))}
-        </select>
+        </select></> : null}
         <Button
           variant="subtle"
           size="sm"
@@ -128,7 +131,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
       </div>
       <div className="ds-cal-grid" role="group" aria-label={`${JALALI_MONTHS[jm - 1]} ${jy}`}>
         {cells.map((cell) => {
-          const disabled = !inRange(cell.ymd, min, max);
+          const disabled = !inRange(cell.ymd, min, max) || (compact && !cell.inMonth);
           return (
             <button
               key={cell.ymd}
@@ -149,7 +152,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
               disabled={disabled}
               onClick={() => onSelect(cell.ymd)}
             >
-              {cell.jd}
+              {compact && !cell.inMonth ? "" : cell.jd}
             </button>
           );
         })}

@@ -134,3 +134,15 @@ async def coverage_summary(principal: Principal, uow: Uow) -> dict:
         GROUP BY 1,c.insurer_id,i.insurer_name ORDER BY 1,i.insurer_name,c.insurer_id
     """), {"tenant":principal.claims.tenant_id})).mappings().all()
     return {"items":[dict(row) for row in rows]}
+
+
+@router.get("/ops/insurance/registration-options")
+async def registration_coverage_options(principal: Principal, uow: Uow) -> dict:
+    """Tenant-local active insurer labels for a user authorized to register a new patient."""
+    require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_REGISTER))
+    await require_coverage_schema(uow)
+    rows = (await uow.session.execute(text("""
+        SELECT id, insurer_name FROM clinic_insurers
+        WHERE tenant_id=:tenant AND is_active ORDER BY insurer_name,id
+    """), {"tenant": principal.claims.tenant_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}

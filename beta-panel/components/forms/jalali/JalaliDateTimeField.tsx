@@ -38,11 +38,11 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
   }
 
   return (
-    <div role="group" aria-labelledby={groupId} className="space-y-1">
+    <div role="group" aria-labelledby={groupId} className={compact ? "desk-date-time" : "space-y-1"}>
       <span id={groupId} className={compact ? "sr-only" : "ds-field-label"}>
         {label}
       </span>
-      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+      <div className={compact ? "desk-date-time-inputs" : "grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2"}>
         <JalaliDateField
           label={compact ? "تاریخ" : undefined}
           compact={compact}
@@ -66,7 +66,7 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
           onChange={(next) => update(date, next)}
         />
       </div>
-      {compact && date ? <p className="ds-hint" data-testid={`${testId}-date-label`}>{new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00")))}</p> : hint ? <p className="ds-hint">{hint}</p> : null}
+      {compact && date ? <p className="desk-date-preview" data-testid={`${testId}-date-label`}>{new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00")))}{time ? ` — ساعت ${time}` : ""}</p> : hint ? <p className="ds-hint">{hint}</p> : null}
     </div>
   );
 }

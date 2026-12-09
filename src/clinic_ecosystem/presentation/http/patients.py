@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from clinic_ecosystem.domain.access import permissions as perm
 from clinic_ecosystem.domain.identity.national_id import (
     is_valid_national_id_checksum,
     normalize_national_id,
@@ -143,13 +142,11 @@ async def register_patient(
 ) -> PatientResponse:
     await require_permission(PATIENTS_REGISTER, principal=principal, uow=uow)
     require_object_scope(await load_scopes(principal,uow,PATIENTS_REGISTER))
-    # Initial coverage uses the existing informational coverage permissions.
-    # Registration and initial coverage commit atomically; no pricing path.
+    # Initial coverage belongs only to creation of a new patient, authorized by
+    # the registration scope above. Editing an existing profile keeps its separate permissions.
     if (body.coverage_status == "RECORDED") != (body.insurer_id is not None):
         raise HTTPException(status_code=400, detail={"error": "coverage_insurer_invalid", "message": "An insured profile requires an active insurer"})
     if body.coverage_status is not None:
-        require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
-        require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_UPDATE))
         await require_coverage_schema(uow)
         if body.insurer_id and not await uow.session.scalar(text("""
             SELECT id FROM clinic_insurers WHERE tenant_id=:tenant AND id=:insurer AND is_active

@@ -45,6 +45,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const requestedPatientId = parseUuidQueryParam(useSearchParams().get("patient"));
   const { setError, setMessage } = feedback;
   const [query, setQuery] = useState("");
+  const [selectedLookup, setSelectedLookup] = useState<{mode: PatientSearchMode; value: string} | null>(null);
   const [searchMode, setSearchModeState] = useState<PatientSearchMode>("national");
   const [retry, setRetry] = useState(0);
   const [lookupNeedsScope, setLookupNeedsScope] = useState(false);
@@ -107,6 +108,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
             };
             // A verified, unique national ID never needs a second selection click.
             setError(null);
+            setSelectedLookup({mode: searchMode, value: term});
             setQuery("");
             setSearchState(null);
             setSelectedPatient(patient);
@@ -179,6 +181,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }, [requestedPatientId, status, setError]);
 
   function selectPatient(patient: Patient) {
+    setSelectedLookup(query.trim() ? {mode:searchMode,value:query.trim()} : null);
     setQuery("");
     setSearchState(null);
     setSelectedPatient(patient);
@@ -196,6 +199,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
 
   function clearSelection() {
     setSelectedPatient(null);
+    setSelectedLookup(null);
     setQuery("");
     setSearchModeState("national");
     setLookupNeedsScope(false);
@@ -268,6 +272,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
         setError(formatApiError(data, "ثبت بیمار ناموفق بود"));
         return;
       }
+      setSelectedLookup(identityType === "IR_NATIONAL_ID" && nationalId ? {mode:"national",value:nationalId} : null);
       setQuery("");
       setSearchState(null);
       setSelectedPatient(data);
@@ -291,6 +296,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
 
   return {
     query,
+    selectedLookup,
     setQuery: changeSearchQuery,
     searchMode,
     setSearchMode: changeSearchMode,

@@ -141,8 +141,10 @@ export function JalaliDateField({
           label="انتخاب تاریخ شمسی"
           role="dialog"
           testId={`${testId}-popover`}
+          className={compact ? "desk-calendar-popover" : undefined}
         >
           <JalaliCalendarPicker
+            compact={compact}
             value={value}
             min={min}
             max={max}

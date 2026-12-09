@@ -52,7 +52,7 @@ function PatientAvatar({ gender }: { gender?: string | null }) {
   </span>;
 }
 
-export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean }) {
+export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
   const profile = useApiQuery<Patient>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
   const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
@@ -60,14 +60,20 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   return (
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
-      <PatientAvatar gender={details.gender} />
+      {lookup ? <div className="desk-identified-search" data-testid="desk-identified-search">
+        <SegmentedControl label="روش شناسایی انجام‌شده" value={lookup.mode} options={SEARCH_MODES} disabled onChange={()=>{}} />
+        <div className="desk-identified-value"><Icon name="success" size="sm"/><span dir={lookup.mode==="name"?"rtl":"ltr"}>{lookup.value}</span><button type="button" aria-label="تغییر بیمار" onClick={onClear}><Icon name="close" size="sm"/></button></div>
+        <p className="desk-valid-label">بیمار شناسایی شد</p>
+      </div> : null}
+      <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
       <div className="desk-patient-identity">
-        <p className="desk-patient-name">{patient.first_name} {patient.last_name}<Icon name="success" size="sm" /></p>
+        <p className="desk-patient-name" data-testid="summary-patient">{patient.first_name} {patient.last_name}<Icon name="success" size="sm" /></p>
         <div className="desk-patient-facts">
           {details.masked_phone ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{details.masked_phone}</b></span> : null}
           {coverageLabel ? <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel}</span> : null}
           {details.birth_date ? <span className="desk-patient-fact"><Icon name="calendar" size="sm" /><b dir="ltr">{birthDateLabel(details.birth_date)}</b></span> : null}
         </div>
+      </div>
       </div>
       <div className="desk-patient-actions">
         {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
