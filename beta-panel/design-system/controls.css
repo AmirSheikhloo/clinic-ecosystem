@@ -1674,3 +1674,10 @@
 .reception-workspace .desk-cart-line:hover .desk-cart-remove,.reception-workspace .desk-cart-line:focus-within .desk-cart-remove {opacity:1;}
 @media (hover:none){.reception-workspace .desk-cart-remove{opacity:1;}}
 }
+
+@layer components {
+.reception-workspace .desk-phone-counter {display:grid;place-items:center;align-self:center;min-width:1.8rem;height:1.8rem;border-radius:50%;background:var(--ds-surface-muted);color:var(--ds-text-muted);font-size:.78rem;}
+.reception-workspace .desk-phone-counter.is-valid {color:#087b45;background:#e4f5eb;}
+.reception-workspace .desk-phone-counter.is-invalid {color:var(--ds-danger);background:#fff0f0;}
+.reception-workspace .ds-digit-counter-input::placeholder {text-align:right;direction:rtl;}
+}

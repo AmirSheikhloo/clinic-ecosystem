@@ -99,7 +99,9 @@ export function PatientPicker({
   const active = patients.length ? Math.min(activeIndex, patients.length - 1) : -1;
   const term = query.trim();
   const idInvalid = searchMode === "national" && digitCounterState("national_id", query).invalid;
-  const phoneInvalid = searchMode === "phone" && term.length === 11 && !searchReady;
+  const phoneTarget = term.startsWith("+98") ? 13 : term.startsWith("9") ? 10 : 11;
+  const phoneRemaining = Math.max(0, phoneTarget - term.length);
+  const phoneInvalid = searchMode === "phone" && term.length >= phoneTarget && !searchReady;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" && patients.length) {
@@ -149,6 +151,7 @@ export function PatientPicker({
               onKeyDown={onKeyDown}
             />}
           </div>
+          {searchMode === "phone" ? <span data-testid="desk-phone-counter" className={`desk-phone-counter ${searchReady ? "is-valid" : phoneInvalid ? "is-invalid" : ""}`} aria-label={searchReady ? "شماره معتبر" : phoneInvalid ? "شماره نامعتبر" : `${phoneRemaining} رقم باقی مانده`}>{searchReady ? <Icon name="check" size="sm" /> : phoneInvalid ? <Icon name="close" size="sm" /> : phoneRemaining}</span> : null}
           <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>
             جستجو
           </Button>

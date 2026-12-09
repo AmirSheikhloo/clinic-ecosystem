@@ -66,7 +66,8 @@ export function BookingForm(props: Props) {
   const allowedPairs = matrix.data?.items;
   const visibleServices = services.filter(s => s.is_active !== false && (!preferredPractitionerId || !!allowedPairs?.some(pair => pair.service_id === s.id && pair.provider_resource_id === preferredPractitionerId)));
   const visiblePractitioners = useMemo(()=>practitioners.filter(r => !serviceId || !!allowedPairs?.some(pair=>pair.service_id===serviceId && pair.provider_resource_id===r.id)), [practitioners, serviceId, allowedPairs]);
-  const eligibilityBlocked = !!preferredPractitionerId && !!serviceId && !allowedPairs?.some(pair=>pair.service_id===serviceId && pair.provider_resource_id===preferredPractitionerId);
+  const chosenPractitioners = allResources.filter(r=>r.resource_type==="PRACTITIONER" && selectedResourceIds.includes(r.id));
+  const eligibilityBlocked = !!serviceId && [preferredPractitionerId,...chosenPractitioners.map(r=>r.id)].filter(Boolean).some(id=>!allowedPairs?.some(pair=>pair.service_id===serviceId && pair.provider_resource_id===id));
   const selectedPractitioner = practitioners.find(r => selectedResourceIds.includes(r.id))?.id || preferredPractitionerId;
   useEffect(() => {
     if (!requirementsReady || locked) return;
@@ -80,7 +81,7 @@ export function BookingForm(props: Props) {
       else if (!chosen.has(preferredPractitionerId)) { onToggleResource(preferredPractitionerId); return; }
     }
     for (const req of requirements) {
-      const candidates = eligibleResources.filter(r => r.resource_type === req.required_resource_type && (!req.specific_resource_id || r.id === req.specific_resource_id));
+      const candidates = eligibleResources.filter(r => r.resource_type === req.required_resource_type && (!req.specific_resource_id || r.id === req.specific_resource_id) && (r.resource_type!=="PRACTITIONER" || visiblePractitioners.some(p=>p.id===r.id)));
       if (requirements.filter(r => r.required_resource_type === req.required_resource_type).length !== 1) continue;
       if (candidates.length === req.quantity_required) {
         const next = candidates.find(r => !chosen.has(r.id));
@@ -89,7 +90,7 @@ export function BookingForm(props: Props) {
     }
   }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
-  const requiresAdvanced = requirementsReady && !selectionCheck.ok && !!selectedPractitioner;
+  const requiresAdvanced = requirementsReady && !selectionCheck.ok;
   return (
     <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (canSubmit && queuedCount===0 && !locked && !eligibilityBlocked) onSubmit(event); }}>
       <div className="desk-booking-fields">
@@ -125,6 +126,7 @@ export function BookingForm(props: Props) {
       </div>
       {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
+      {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده با خدمت یا محدوده پذیرش سازگار نیست.</p> : null}
       {matrix.error ? <p className="ds-field-error" role="alert">{matrix.error.message}</p> : null}
       {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
       <div className="desk-booking-footer">
