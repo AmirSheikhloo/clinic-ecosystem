@@ -46,6 +46,7 @@ class PatientProfile(BaseModel):
     first_name: str
     last_name: str
     birth_date: date | None
+    gender: str | None = None
     dossier_number: str | None
     is_active: bool
     aggregate_version: int
@@ -100,6 +101,7 @@ def to_profile(
         first_name=row.first_name,
         last_name=row.last_name,
         birth_date=row.birth_date,
+        gender=row.gender,
         dossier_number=row.dossier_number,
         is_active=row.is_active,
         aggregate_version=row.aggregate_version,

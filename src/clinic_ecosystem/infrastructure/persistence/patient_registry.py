@@ -16,7 +16,7 @@ from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contain
 
 _PROFILE_SELECT = """
     SELECT pp.id AS patient_profile_id, pp.person_id, pp.dossier_number, pp.is_active,
-           pp.created_at_utc, p.first_name, p.last_name, p.birth_date,
+           pp.created_at_utc, p.first_name, p.last_name, p.birth_date, p.gender,
            p.aggregate_version
     FROM patient_profiles pp
     JOIN tenant_persons p ON p.tenant_id = pp.tenant_id AND p.id = pp.person_id
@@ -34,6 +34,7 @@ class PatientProfileRow:
     is_active: bool
     aggregate_version: int
     created_at_utc: datetime
+    gender: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,7 @@ def _row(row) -> PatientProfileRow:
         is_active=row.is_active,
         aggregate_version=int(row.aggregate_version),
         created_at_utc=row.created_at_utc,
+        gender=row.gender,
     )
 
 

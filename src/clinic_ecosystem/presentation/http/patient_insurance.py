@@ -109,13 +109,13 @@ async def save_coverage(principal: Principal, uow: Uow, patient_id: UUID, body: 
 
 
 @router.get("/ops/insurance/insurers")
-async def coverage_insurers(principal: Principal, uow: Uow) -> dict:
+async def coverage_insurers(principal: Principal, uow: Uow, active_only: bool = False) -> dict:
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
     await require_coverage_schema(uow)
     rows = (await uow.session.execute(text("""
         SELECT id, insurer_name FROM clinic_insurers
-        WHERE tenant_id=:tenant ORDER BY insurer_name,id
-    """), {"tenant":principal.claims.tenant_id})).mappings().all()
+        WHERE tenant_id=:tenant AND (NOT :active_only OR is_active) ORDER BY insurer_name,id
+    """), {"tenant":principal.claims.tenant_id, "active_only":active_only})).mappings().all()
     return {"items": [dict(row) for row in rows]}
 
 

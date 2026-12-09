@@ -30,6 +30,7 @@ class PhoneSearchHit:
     is_shared_phone: bool
     is_primary: bool
     is_active: bool | None
+    gender: str | None = None
 
 
 class SqlPersonPhoneStore:
@@ -111,7 +112,7 @@ class SqlPersonPhoneStore:
                        ph.id AS phone_id, ph.person_id, ph.masked_phone,
                        ph.is_shared_phone, ph.is_primary,
                        pp.id AS patient_profile_id, pp.is_active,
-                       tp.first_name, tp.last_name
+                       tp.first_name, tp.last_name, tp.gender
                 FROM person_phones ph
                 JOIN tenant_persons tp
                   ON tp.tenant_id = ph.tenant_id AND tp.id = ph.person_id
@@ -144,6 +145,7 @@ class SqlPersonPhoneStore:
                 is_shared_phone=bool(row["is_shared_phone"]),
                 is_primary=bool(row["is_primary"]),
                 is_active=None if row["is_active"] is None else bool(row["is_active"]),
+                gender=row["gender"],
             )
             for row in result.mappings().all()
         ]
