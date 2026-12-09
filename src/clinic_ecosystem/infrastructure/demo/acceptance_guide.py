@@ -6,7 +6,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 from clinic_ecosystem.domain.treatment_courses import to_jalali
-from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHRAN, acceptance_agreement_cases
+from clinic_ecosystem.infrastructure.demo.acceptance import LIST_PAGE_SIZE, TEHRAN, acceptance_agreement_cases, acceptance_online_finance_cases
 from clinic_ecosystem.infrastructure.demo.builders_appointments import AppointmentBundle
 from clinic_ecosystem.infrastructure.demo.builders_catalog import CatalogBundle
 from clinic_ecosystem.infrastructure.demo.builders_people import PeopleBundle
@@ -274,6 +274,20 @@ def build_scenario_index(
             "در یک نمونهٔ تازه از نوبت تأییدشدهٔ تمرین‌درمانی امین واعظی شروع کنید. وقت نوبت گذشته و نتیجهٔ انجام و صورتحساب هنوز ثبت نشده‌اند. این دو تمرین جایگزین هم هستند. مشاهده، پیش‌نویس، تخفیف، ثبت نهایی و ثبت انجام مجوزهای جداگانه‌اند.",
             f"پیش‌نویس بر اساس 400,000 ریال بسازید. «اعمال تخفیف پیش‌نویس» را بزنید، درصد را 100 بگذارید و دلیل تخفیف را انتخاب کنید. در «سیاست تخفیف برای سهم همین خدمت»، امین واعظی و «{policy}» را انتخاب کنید. دلیل ثبت سیاست و در صورت درخواست فرم «مرجع درخواست یا رضایت درمانگر» را با مدرک آزمایشی وارد کنید. «ثبت تخفیف» و سپس «ثبت نهایی صورتحساب» را بزنید. دراور مالی را ببندید، دوباره جزئیات همان نوبت را باز کنید و «انجام شد» را بزنید. از صفحهٔ سهم، گزارش «تاریخ انجام خدمت» و «تاریخ شناسایی مالی» را روی همان پرونده بررسی کنید.",
             expected, appointment=funding)
+    online_examples = acceptance_online_finance_cases(schedule.appointments, now)
+    for key, label in (("FIN-ONLINE-DRAFT", "پیش‌نویس"), ("FIN-ONLINE-UNPAID", "پرداخت‌نشده"),
+                       ("FIN-ONLINE-PARTIAL", "پرداخت ناقص"), ("FIN-ONLINE-PAID", "پرداخت‌شده")):
+        appointment = online_examples[key]
+        price = service[appointment.service_id].price_irr
+        received = price // 2 if key.endswith("PARTIAL") else price if key == "FIN-ONLINE-PAID" else 0
+        expected = "پیش‌نویس قابل بررسی است. مبلغی به‌عنوان بدهی قطعی یا وجه دریافت‌شده ثبت نشده است." if key.endswith("DRAFT") else (
+            f"صورتحساب نهایی {price:,} ریال، دریافت {received:,} ریال و مانده {price - received:,} ریال."
+        )
+        add(key, f"رزرو آنلاین با وضعیت {label}", "owner",
+            "داشبورد ← رزروهای آنلاین ← وضعیت مالی، یا پیوند جزئیات نوبت ← مدیریت مالی",
+            f"وقت مراجعه در آینده است. رزرو و سند مالی آزمایشی امروز ثبت شده‌اند. وضعیت آغازین «{label}» است.",
+            "امور مالی همین نوبت را باز کنید و وضعیت و مبلغ سند را با نشان فهرست تطبیق دهید.",
+            expected, appointment=appointment)
     add("NOTE-OPS", "یادداشت عملیاتی، تاریخچه و گزارش", "receptionist",
         f"مدیریت نوبت‌ها ({APPOINTMENTS}) ← جزئیات ← یادداشت‌های نوبت ← تاریخچه و گزارش یادداشت‌ها",
         "نوبت بعدی دوره دارای یادداشت فارسی پیگیری تماس است.",

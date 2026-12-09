@@ -100,6 +100,26 @@ def acceptance_agreement_cases(appointments: list[AppointmentRow], now: datetime
     return missing_evidence, preserved_price, future_confirmation
 
 
+def acceptance_online_finance_cases(appointments: list[AppointmentRow], now: datetime) -> dict[str, AppointmentRow]:
+    """Reuse four online bookings created today for the standalone finance journeys."""
+    today = now.astimezone(TEHRAN).date()
+    future_exercise = acceptance_agreement_cases(appointments, now)[2].id
+    eligible = sorted(
+        (row for row in appointments if row.case_key is None and row.id != future_exercise
+         and row.status == "CONFIRMED" and row.created_at.astimezone(TEHRAN).date() == today
+         and row.start_utc.astimezone(TEHRAN).date() > today),
+        key=lambda row: (row.start_utc, row.id),
+    )
+    web = iter(row for row in eligible if row.booking_channel == "ONLINE_WEB")
+    bot = iter(row for row in eligible if row.booking_channel == "ONLINE_BOT")
+    return {
+        "FIN-ONLINE-DRAFT": next(web),
+        "FIN-ONLINE-UNPAID": next(bot),
+        "FIN-ONLINE-PARTIAL": next(web),
+        "FIN-ONLINE-PAID": next(bot),
+    }
+
+
 def department_id(seed: int, index: int) -> UUID:
     return demo_uuid(seed, "acceptance_department", index)
 

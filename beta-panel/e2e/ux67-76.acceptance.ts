@@ -42,6 +42,7 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
   await loginAs(page, credsFromEnv("OWNER"));
   const daily = await rows(page, "today");
   const online = await rows(page, "online");
+  const unreviewed = await rows(page, "online", "unreviewed");
   expect(daily.length).toBeGreaterThan(0);
   expect(online.length).toBeGreaterThan(0);
   expect(online.every(row => ["ONLINE_WEB", "ONLINE_BOT"].includes(row.booking_channel) && row.status === "CONFIRMED")).toBe(true);
@@ -67,9 +68,13 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
   const initialCounts = {
     tehranDay: tehranTodayYmd(), daily: counts(daily), online: counts(online),
     onlineScheduledToday: online.filter(row => inDay(row.scheduled_start_at_utc)).length,
-    unreviewed: counts(online.filter(row => !row.online_reviewed)),
+    unreviewedToday: counts(online.filter(row => !row.online_reviewed)),
+    unreviewedAllDates: counts(unreviewed),
   };
   await writeFile(info.outputPath("compact-finance-distribution.json"), JSON.stringify(initialCounts, null, 2));
+  for (const status of ["DRAFT", "UNPAID", "PARTIAL", "PAID", "INVOICE_REQUIRED"]) {
+    expect(online.some(row => row.financial_status_code === status)).toBe(true);
+  }
   const eligible = online.find(row => row.finance_draft_eligible);
   expect(eligible).toBeDefined();
   expect(eligible?.financial_status_code).toBe("INVOICE_REQUIRED");
@@ -82,7 +87,7 @@ test("UX76-F01: compact PostgreSQL seed, daily versus online source and authoriz
   const table = page.getByTestId("today-schedule");
   const firstEligible = table.getByTestId("finance-status-cell").filter({ hasText: "نیازمند صدور" }).first();
   await expect(firstEligible).toBeVisible();
-  await firstEligible.getByRole("button", { name: "توضیح مبلغ توافق‌شده" }).focus();
+  await firstEligible.getByRole("button", { name: "توضیح مبلغ توافق‌شده" }).hover();
   await expect(page.getByTestId("finance-agreement-tooltip")).toContainText("هنوز صورتحسابی صادر نشده");
   await page.screenshot({ path: info.outputPath("online-agreement-status.png") });
   await page.keyboard.press("Escape");
@@ -159,9 +164,10 @@ test("UX69-74-75: real online acknowledgment and distinct accessible Tehran tool
   const after = await bff(page, "GET", `/api/v1/appointments/${appointment}`);
   for (const key of ["status", "aggregate_version", "scheduled_start_at_utc"]) expect(after.body?.[key]).toBe(before.body?.[key]);
 
-  const touch = await browser.newPage({ viewport: { width: 390, height: 580 }, hasTouch: true, reducedMotion: "reduce" });
+  const touch = await browser.newPage({ hasTouch: true, reducedMotion: "reduce" });
   try {
     await loginAs(touch, receptionistCreds());
+    await touch.setViewportSize({ width: 390, height: 580 });
     await touch.goto("/dashboard#dash-online?review=all");
     const icon = touch.getByTestId("channel-web").or(touch.getByTestId("channel-bot")).first();
     await icon.tap();

@@ -126,6 +126,30 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
                 WHERE r.tenant_id=n.tenant_id AND r.appointment_id=n.appointment_id AND r.retracts_note_id=n.id
             )
         """, tenant, note_appointment) == "پیش از مراجعه برای تأیید ساعت تماس بگیرید."
+        online_cases = {
+            case["id"]: UUID(parse_qs(urlsplit(case["target"]).query)["open"][0])
+            for case in demo.manifest["acceptance_cases"] if case["id"].startswith("FIN-ONLINE-")
+        }
+        assert set(online_cases) == {"FIN-ONLINE-DRAFT", "FIN-ONLINE-UNPAID", "FIN-ONLINE-PARTIAL", "FIN-ONLINE-PAID"}
+        online_invoices = {row["appointment_id"]: row for row in await conn.fetch("""
+            SELECT a.id AS appointment_id, a.booking_channel, a.status AS appointment_status,
+              d.status AS invoice_status, il.patient_payable_amount AS payable,
+              coalesce(sum(ra.amount_irr), 0) AS allocated
+            FROM appointments a JOIN invoice_lines il ON il.tenant_id=a.tenant_id AND il.appointment_id=a.id
+            JOIN invoice_documents d ON d.tenant_id=il.tenant_id AND d.id=il.invoice_id
+            LEFT JOIN receipt_allocations ra ON ra.tenant_id=il.tenant_id AND ra.invoice_line_id=il.id
+            WHERE a.tenant_id=$1 AND a.id=ANY($2::uuid[]) AND d.created_at_utc >= a.created_at_utc
+              AND a.created_at_utc <= $3 AND (a.created_at_utc AT TIME ZONE 'Asia/Tehran')::date = $4
+            GROUP BY a.id, d.status, il.patient_payable_amount
+        """, tenant, list(online_cases.values()), CLOCK, today)}
+        assert len(online_invoices) == 4
+        assert {row["booking_channel"] for row in online_invoices.values()} == {"ONLINE_WEB", "ONLINE_BOT"}
+        assert all(row["appointment_status"] == "CONFIRMED" for row in online_invoices.values())
+        for key, appointment_id in online_cases.items():
+            row = online_invoices[appointment_id]
+            assert row["invoice_status"] == ("DRAFT" if key.endswith("DRAFT") else "POSTED")
+            expected = row["payable"] if key == "FIN-ONLINE-PAID" else row["payable"] // 2 if key.endswith("PARTIAL") else 0
+            assert row["allocated"] == expected
         assert "Clinic123!" not in guide
         assert await conn.fetchval("""
             SELECT count(*) FROM invoice_lines l JOIN appointments a ON a.tenant_id=l.tenant_id AND a.id=l.appointment_id

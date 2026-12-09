@@ -10,7 +10,7 @@ from uuid import UUID
 import asyncpg
 
 from clinic_ecosystem.infrastructure.demo.acceptance import (
-    DEPARTMENTS, ITEMS, PAST_DAYS, acceptance_agreement_cases, department_id,
+    DEPARTMENTS, ITEMS, PAST_DAYS, acceptance_agreement_cases, acceptance_online_finance_cases, department_id,
 )
 from clinic_ecosystem.infrastructure.demo.acceptance_ops import (
     persist_acceptance_course, persist_acceptance_package, persist_acceptance_roles_and_hours,
@@ -457,7 +457,10 @@ async def persist_ops_demo(
 
     # Invoices: mix of unpaid / partial / paid / discounted / refunded
     invoice_plan = demo_invoice_appointments(appts.appointments, today=today, invoice_budget=targets.invoices)
+    online_case_by_id = {}
     if acceptance:
+        online_cases = acceptance_online_finance_cases(appts.appointments, now)
+        online_case_by_id = {row.id: key for key, row in online_cases.items()}
         finance_cases = {a.case_key: a for a in appts.appointments if a.case_key}
         invoice_plan = [
             *(finance_cases[f"FIN-{i:02d}"] for i in range(8)),
@@ -465,6 +468,7 @@ async def persist_ops_demo(
             *(finance_cases[f"FIN-{i:02d}"] for i in range(12, 17)),
             *_acceptance_finance_additions(appts.appointments, now=now),
             finance_cases["COR-LEGACY-SHARE"],
+            *online_cases.values(),
         ]
     invoice_n = max(targets.invoices, len(invoice_plan))
     discount_budget = targets.discounts
@@ -512,6 +516,7 @@ async def persist_ops_demo(
             svc = catalog.services[i % len(catalog.services)]
             linked_appt = None
             pract = None
+        online_case = online_case_by_id.get(linked_appt)
         inv_id = demo_uuid(seed, "invoice", i)
         line_id = demo_uuid(seed, "inv_line", i)
         legacy_share = acceptance and appointment is not None and appointment.case_key == "COR-LEGACY-SHARE"
@@ -536,10 +541,13 @@ async def persist_ops_demo(
                 created = appointment.end_utc + timedelta(minutes=5)
             else:
                 created = now - timedelta(minutes=90 if i in {12, 13} else 20)
-            created = min(created, now-timedelta(minutes=6))
+            created = now if online_case else min(created, now-timedelta(minutes=6))
+        received_at = created if online_case else created + timedelta(minutes=5)
         invoice_department = (appointment.department_id if appointment else dept_id) or dept_id
         # Cycle: unpaid, partial, paid, paid+refund
-        if legacy_share:
+        if online_case:
+            mode = {"FIN-ONLINE-DRAFT": 0, "FIN-ONLINE-UNPAID": 0, "FIN-ONLINE-PARTIAL": 1, "FIN-ONLINE-PAID": 3}[online_case]
+        elif legacy_share:
             mode = 0
         elif acceptance and i >= primary_acceptance_cases:
             mode = (0,1,3,3,0,2,3,0)[(i-primary_acceptance_cases) % 8]
@@ -626,6 +634,9 @@ async def persist_ops_demo(
                 ) VALUES ($1,$2,$3,$4,'DOCTOR',$5,500000,'FIXED_IRR',90000,90000,'acceptance-legacy-share', $6)
             """, demo_uuid(seed, "acceptance_legacy_share", 0), tenant_id, inv_id, line_id, staff.staff[4].id, created)
 
+        if online_case == "FIN-ONLINE-DRAFT":
+            continue
+
         await conn.execute(
             """
             UPDATE invoice_documents SET
@@ -668,7 +679,7 @@ async def persist_ops_demo(
                 f"DR{str(receipt_id).replace('-', '')[:30]}",
                 pay_amount,
                 method,
-                created + timedelta(minutes=5),
+                received_at,
                 operator_account_id,
                 demo_uuid(seed, "rcpt_corr", i),
                 patient.id,
@@ -695,7 +706,7 @@ async def persist_ops_demo(
                 pay_amount,
                 operator_account_id,
                 demo_uuid(seed, "alloc_corr", i),
-                created + timedelta(minutes=5),
+                received_at,
             )
             receipts_made += 1
 
@@ -1028,7 +1039,8 @@ async def persist_ops_demo(
             )
 
     appointment_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in appts.appointments)
-    posted_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in invoice_plan)
+    posted_days = Counter(a.start_utc.astimezone(TEHRAN).date().isoformat() for a in invoice_plan
+                          if online_case_by_id.get(a.id) != "FIN-ONLINE-DRAFT")
     if acceptance:
         posted_days.setdefault(package_appointment.start_utc.astimezone(TEHRAN).date().isoformat(),0)
     evidence_days = {day: {"appointments": appointment_days[day], "posted_invoices": count}

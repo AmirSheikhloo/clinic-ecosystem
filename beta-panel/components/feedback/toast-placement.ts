@@ -66,6 +66,10 @@ export function toastPlacement(width: number, height: number, expanded: boolean,
       attempts.push({ box: { ...page, top: heading.bottom }, edge: "page-heading" });
     }
     attempts.push({ box: page, edge: "page-bottom", bottom: true });
+    const tableTop = shell?.querySelector("table")?.getBoundingClientRect().top;
+    if (tableTop !== undefined && tableTop > page.top && tableTop < page.bottom) {
+      attempts.push({ box: { ...page, top: tableTop }, edge: "page-table" });
+    }
   }
   for (const strict of [true, false]) {
     for (const { box, edge, bottom } of attempts) {
