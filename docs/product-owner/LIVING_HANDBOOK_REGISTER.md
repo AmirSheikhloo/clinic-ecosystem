@@ -1,6 +1,6 @@
 # Clinic Ecosystem — Living Product Owner Handbook Register
 
-**Revision:** H0.17 — 2026-12-09
+**Revision:** H0.18 — 2026-12-09
 **Purpose:** Durable source register for the future comprehensive Persian, illustrated Product Owner handbook and later staff training. This is a working register, not a completed user manual or release acceptance.
 **Implementation reference:** PR #10, observed implementation SHA `3f0c313c401b689f3b90f84a48f438a5b9c94768`.
 **Authority:** `docs/FINAL_MASTER_SPECIFICATION_v3.0.1_FINAL.txt` and explicitly approved amendments. Product decisions below are owner-approved directions, not assertions that architecture amendments, SQL, migrations or tests have been completed.
@@ -476,3 +476,21 @@ Work reported before interruption: 17 targeted Toast tests passing, successful w
 | Date | Revision | Change |
 |---|---|---|
 | 2026-12-09 | H0.17 | Recorded interrupted Work recovery, exact remote SHA/CI evidence and remaining final acceptance/documentation gaps. |
+
+
+## 23. Owner-approved direct UX/performance refinements — H0.18 (2026-12-09)
+
+Owner reports 1–2 seconds of disabled correction button, undersized robot glyph, overly long filter-reset Undo. Explicitly requests direct ChatGPT implementation without Work and actual faster checks, not merely lazy dispatch. Commit `40487dda0b0324c99292ab1d1d1e186922e0d007` on existing PR #10, parent 2d27688e5fd5801847376815e1b5faa03a5ab6a9; six frontend/test files, remote HEAD verified open/unmerged. No backend/schema changes.
+
+- UX-81 / correction responsiveness: source AppointmentDetailsDialog.tsx previously waited for full exceptional-review response before dispatching two independent correction-impact reads (CANCELLED and NO_SHOW). Source appointment_admin.py and exceptional_corrections.py independently authorize reads. Start eligible impact reads in parallel with review immediately after authorized detail; retain independent target/version validation and positive review gate for navigation. Stable correction button immediately usable once detail is loaded, queued click shows spinner and continues to correct ordinary/exceptional route; queued intent fenced by account/tenant/scope/permissions/appointment/version/status and cancelled on invalidation/close. Ordinary submit still requires fresh target-specific impact; server authorization, version and compensation unchanged. Existing pending review may route without waiting for unnecessary target results. Full plan endpoint remains expensive; actual improvement not yet timed. Transient exceptional read errors expose retry in chooser. No cross-mount cache, speculative mutation or lazy-only workaround.
+- UX-82 / robot: existing online bot chip colors and dimensions preserved; larger 18px glyph, broader face, eyes and ears, tooltip/cursor preserved.
+- UX-83 / filter-reset timed Undo: five usable seconds supersede ten, with existing hover/focus pause, progress, manual dismissal, invalidation and persistent critical policy. Updated timed test expects 5000ms and checks expiry window with pause.
+- Tests: extended UX67-71-72 synthetic acceptance with held browser dispatch barrier requiring review and both impact requests to initiate before release, button enabled during pending, loading after click, correct route and explicit assessment/no mutation. This demonstrates concurrency only if executed; not a server timing measurement. Updated po-dashboard-filter.spec.ts. CI at observation M0 48349419083 and M1 48349419895 in progress. No independent browser or PG execution in this chat.
+
+### Independent Work audit after quota returns (do not start automatically)
+
+Pin final remote SHA and compare prior 2d27688. First inspect actual CI and resolve any failure, then verify compact Persian acceptance and actual browser/PG15. Measure correction detail-ready to routing-ready and click-to-destination for cold/warm completed appointments (at least 20 samples per representative role/case, median/p95; compare same fixture/environment with baseline). Record each request dispatch/response and actual server query times; distinguish concurrency benefit from slow individual backend queries. If latency remains excessive, profile full plan read and repeated permission/effect queries; consider a lightweight source-grounded routing summary or shared set-based reads only after proving identical authorization, freshness and eligibility. Do not weaken hard guards or cache authorization across account/scope. Test slow/error/denied/stale response, pending case, ordinary and exceptional paths, multiple clicks, drawer close/account change, correct return/focus, zero unintended mutations; validate 5s usable Undo and bot glyph/color/geometry at responsive widths. Re-run relevant existing suites and both CI, preserving H0.16 behavior. No new feature package, merge or deploy. Owner Windows acceptance remains pending.
+
+| Date | Revision | Change |
+|---|---|---|
+| 2026-12-09 | H0.18 | Logged direct correction concurrency, immediate interaction, robot and shorter Undo changes and pending independent performance/acceptance audit. |
