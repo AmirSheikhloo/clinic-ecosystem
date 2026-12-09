@@ -114,15 +114,16 @@ function ScopedDashboard({ scope: scopeKey }: { scope: string }) {
 
   useEffect(() => {
     function syncHash() {
-      const { filter, openId, review } = parseDashboardHash(window.location.hash);
-      if (!window.location.hash.replace(/^#/, "").startsWith("dash-")) return;
+      const hash = window.location.hash;
+      if (hash && !hash.startsWith("#dash-")) return;
+      const { filter, openId, review } = parseDashboardHash(hash);
       setActiveFilter(filter);
       setOnlineReview(filter === "online" ? review : "all");
       setOffset(0);
-      if (openId) {
-        setDetailMode("view");
-        setDetailAppointmentId(openId);
-      }
+      setDetailMode("view");
+      setDetailAppointmentId(openId);
+      setDetailScrollTop(undefined);
+      setCorrectionFocus(false);
     }
     window.addEventListener("hashchange", syncHash);
     return () => window.removeEventListener("hashchange", syncHash);

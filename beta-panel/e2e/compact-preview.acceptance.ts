@@ -34,8 +34,8 @@ test("cashier sees realized shares backed by recorded cases", async ({ page }) =
   await loginAs(page, login("cashier"));
   await page.goto("/finance/shares");
   const report = page.getByTestId("practitioner-share-report");
-  await report.getByRole("button", {name: "خدمت", exact: true}).click();
-  await page.getByRole("option", {name: "تمرین‌درمانی", exact: true}).click();
+  await report.getByRole("button", {name: "بخش", exact: true}).click();
+  await page.getByRole("option", {name: "توان‌بخشی", exact: true}).click();
   await expect(report.getByRole("cell", { name: "تمرین‌درمانی", exact: true })).toHaveCount(2);
   await expect(report.getByRole("row",{name:/شادی کاشانی.*تمرین‌درمانی/}).getByRole("cell").last()).toHaveText("257,500");
   const fixed = report.getByRole("row",{name:/امین واعظی.*تمرین‌درمانی/});

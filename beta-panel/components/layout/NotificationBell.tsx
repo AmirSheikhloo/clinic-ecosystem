@@ -168,7 +168,12 @@ export function NotificationBell() {
                     className="ds-notify-item"
                     onClick={() => {
                       if (!read) void markRead(item.id);
-                      if (href) router.push(href);
+                      if (href?.startsWith("/dashboard#") && window.location.pathname === "/dashboard") {
+                        // Native fragment navigation emits hashchange and creates a Back entry.
+                        window.location.hash = href.slice("/dashboard".length);
+                      } else if (href) {
+                        router.push(href);
+                      }
                       setOpen(false);
                     }}
                   >
