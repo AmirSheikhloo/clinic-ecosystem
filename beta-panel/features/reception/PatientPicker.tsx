@@ -29,6 +29,7 @@ type Props = {
   searching: boolean;
   searched: boolean;
   selectedPatient: Patient | null;
+  selectedLookup?: {mode: PatientSearchMode; value: string} | null;
   allowProfile: boolean;
   disabled?: boolean;
   onSelect: (patient: Patient) => void;
@@ -94,6 +95,7 @@ export function PatientPicker({
   searching,
   searched,
   selectedPatient,
+  selectedLookup,
   allowProfile,
   disabled = false,
   onSelect,
@@ -123,7 +125,7 @@ export function PatientPicker({
     }
   }
 
-  if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} onClear={onClear} allowProfile={allowProfile} />;
+  if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} lookup={selectedLookup} onClear={onClear} allowProfile={allowProfile} />;
   return (
     <div className="space-y-3">
       <div className="desk-identification-fields">
