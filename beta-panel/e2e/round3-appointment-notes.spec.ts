@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect,test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
-import { bff,credsFromEnv,loginAs } from "./ops-helpers";
+import { bff,credsFromEnv,loginAs,ensurePractitionerService } from "./ops-helpers";
 
 test("reception note persists, marks the calendar and exports only reportable text",async({page})=>{
   await loginAs(page,credsFromEnv("OWNER"),"owner");
@@ -20,6 +20,7 @@ test("reception note persists, marks the calendar and exports only reportable te
   const provider = (resources.body?.items as {id:string;resource_type:string}[])
     .find(item=>item.resource_type==="PRACTITIONER");
   expect(provider).toBeTruthy();
+  await ensurePractitionerService(page, provider!.id, service!.id);
   const date = new Date(`${tehranTodayYmd()}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate()+8);
   const ymd = date.toISOString().slice(0,10);
