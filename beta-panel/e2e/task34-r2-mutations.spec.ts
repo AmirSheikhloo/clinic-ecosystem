@@ -137,7 +137,8 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   }
   await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
   // The queued line is deliberately a second appointment at a different time.
-  await expect(status).toContainText(/گروه پذیرش.*ثبت شد/);
+  // A one-line group is rendered as a single booking confirmation.
+  await expect(status).toContainText(/نوبت.*ثبت شد|گروه پذیرش.*ثبت شد/);
   const groupIds = (await status.innerText()).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? [];
   expect(groupIds).toHaveLength(1);
   const secondAppointmentId = groupIds[0];
