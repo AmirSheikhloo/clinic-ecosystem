@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Icon } from "@/components/ui/Icon";
 import { SelectMenu } from "@/components/forms/SelectMenu";
@@ -129,6 +129,15 @@ export function DeskView() {
     } else {
       setStage((s) => (s === 1 ? 2 : s));
     }
+    // Restore an inactive cart only when the selected identity changes, including
+    // automatic exact-ID lookup. The draft hook belongs to this same component.
+    const saved = patientId ? cartSlots.find(slot => slot.patient.patient_profile_id === patientId) : undefined;
+    if (saved && patientId) {
+      desk.restoreDraftLines(patientId, saved.lines);
+      setCartSlots(previous => removePatientSlot(previous, patientId));
+      setInsuranceCode(saved.insuranceCode);
+    }
+    setReviewRequested(false);
     setPreserveInsuranceFor(null);
     setSeenPatientId(patientId);
   }
@@ -163,15 +172,16 @@ export function DeskView() {
     }
   }
 
-  useLayoutEffect(()=>{
-    if(!patientId)return;
-    const saved=cartSlots.find(slot=>slot.patient.patient_profile_id===patientId);
-    if(saved){desk.restoreDraftLines(patientId,saved.lines);setCartSlots(previous=>removePatientSlot(previous,patientId));}
-    // Restore once upon selecting a saved patient. Queue edits are independent of inactive slots.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[patientId]);
-
-  useEffect(()=>{if(!reviewRequested || desk.submitting || desk.pendingConflicts)return;if(desk.draftLines.length && desk.draftLines.every(line=>!!line.appointmentId)){setReviewRequested(false);setStage(3);}else if(desk.error){setReviewRequested(false);}},[reviewRequested,desk.submitting,desk.pendingConflicts,desk.draftLines,desk.error]);
+  // Review is a state transition driven by the current booking result, not an
+  // external-system effect. Do not advance while an overlap awaits confirmation.
+  if (reviewRequested && !desk.submitting && !desk.pendingConflicts) {
+    if (desk.draftLines.length && desk.draftLines.every(line => !!line.appointmentId)) {
+      setReviewRequested(false);
+      setStage(3);
+    } else if (desk.error) {
+      setReviewRequested(false);
+    }
+  }
 
   if (desk.bootError) {
     return (
