@@ -58,6 +58,11 @@ test("assigned practitioner records a first course session and a shared clinical
   const services = (Array.isArray(catalog.body) ? catalog.body : catalog.body?.items) as {id:string;service_name:string}[];
   const service = services.find(item=>item.service_name==="No Requirement Service");
   expect(service).toBeTruthy();
+  // The synthetic clinician has already been mapped; explicitly grant this service.
+  const eligibility = await bff(page,"POST","/api/v1/ops/eligibility",{
+    body:{practitioner_mapping_id:mapping.body?.id,service_id:service!.id,is_active:true},
+  });
+  expect(eligibility.status,JSON.stringify(eligibility.body)).toBe(200);
   const day = new Date(`${tehranTodayYmd()}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate()+2);
   const ymd = day.toISOString().slice(0,10);
