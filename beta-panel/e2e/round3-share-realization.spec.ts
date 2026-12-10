@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
-import { bff, credsFromEnv, loginAs } from "./ops-helpers";
+import { bff, credsFromEnv, loginAs, ensurePractitionerService } from "./ops-helpers";
 
 test("the authorized report and CSV reconcile a performed share and its refund", async ({page}) => {
   await loginAs(page, credsFromEnv("OWNER"), "owner");
@@ -32,6 +32,7 @@ test("the authorized report and CSV reconcile a performed share and its refund",
   const services = (Array.isArray(catalog) ? catalog : catalog?.items) as {id:string;service_name:string}[];
   const service = services.find(item=>item.service_name==="No Requirement Service");
   expect(service).toBeTruthy();
+  await ensurePractitionerService(page, resource!.id, service!.id);
   const day = new Date(`${tehranTodayYmd()}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate()+9);
   const ymd = day.toISOString().slice(0,10);
@@ -229,6 +230,7 @@ test("freezes a shared funded service with explicit beneficiary bases", async ({
   const services=(Array.isArray(catalog)?catalog:catalog?.items) as {id:string;service_name:string}[];
   const service=services.find(item=>item.service_name==="No Requirement Service");
   expect(service).toBeTruthy();
+  for (const id of resources) await ensurePractitionerService(page, String(id), service!.id);
   const day=new Date(`${tehranTodayYmd()}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate()+13);
   const ymd=day.toISOString().slice(0,10);
@@ -318,6 +320,8 @@ test("purchases a package before booking, redeems a performed unit, and records 
   await expect(ledger.getByText("وجه تخصیص‌یافته",{exact:true}).locator("..")).toContainText("4,000,000");
   const options=await call("GET",finance+`/treatment-packages/purchase-options?patient_id=${patientId}`);
   const service=(options?.services as {id:string;service_name:string}[]).find(row=>row.service_name==="No Requirement Service");
+  expect(service).toBeTruthy();
+  await ensurePractitionerService(page, String(resource?.resource_id), service!.id);
   const date=new Date(`${tehranTodayYmd()}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate()+17);
   const ymd=date.toISOString().slice(0,10);
