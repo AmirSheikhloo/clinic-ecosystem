@@ -233,3 +233,77 @@ def test_two_receptionist_sessions_serialize_and_correction_reports_occupied_cap
     assert occupied.status_code==200,occupied.text
     assert occupied.json()["restores_capacity"] and occupied.json()["has_resource_conflicts"]
     assert occupied.json()["blocker"] is None
+
+
+def test_correction_disclosure_batch_matches_legacy_and_measures_queries(preview_ops, record_property):
+    """Compare the replaced scope read with the batched read on real PostgreSQL."""
+    from statistics import median
+    from time import perf_counter
+
+    from sqlalchemy import event, text
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from clinic_ecosystem.domain.access import permissions as perm
+    from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
+    from tests.integration.beta02_support import _app_url
+
+    ops = preview_ops
+    codes = {perm.FINANCE_INVOICE_VIEW, perm.COURSES_VIEW, perm.INVENTORY_VIEW,
+             perm.PRACTITIONER_SHARE_REPORT}
+    tenant = ops.seed.base.tenant_a_id
+
+    async def measure():
+        engine = create_async_engine(_app_url(ops.topology))
+        queries = 0
+
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def count_queries(*args):
+            nonlocal queries
+            queries += 1
+
+        old_ms, new_ms = [], []
+        try:
+            async with AsyncSession(engine) as session:
+                await session.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                                      {"tid": str(tenant)})
+                service = SqlPermissionService(session)
+
+                async def legacy(account):
+                    return {code for code in codes if any(
+                        scope.scope_mode == "ALL" for scope in await service.permission_scopes(
+                            tenant_id=tenant, principal_id=account, permission_code=code))}
+
+                async def batched(account):
+                    return await service.unrestricted_permission_codes(
+                        tenant_id=tenant, principal_id=account, permission_codes=codes)
+
+                async def timed(call, account, expected_queries):
+                    before = queries
+                    start = perf_counter()
+                    result = await call(account)
+                    elapsed = (perf_counter() - start) * 1000
+                    assert queries - before == expected_queries
+                    return result, elapsed
+
+                for account in (ops.seed.owner_account_id, ops.seed.manager_account_id,
+                                ops.seed.deputy_account_id, ops.seed.target_account_id):
+                    assert await legacy(account) == await batched(account)  # warm up both paths
+                    for repeat in range(5):
+                        if repeat % 2 == 0:
+                            previous, before = await timed(legacy, account, 8)
+                            current, after = await timed(batched, account, 2)
+                        else:
+                            current, after = await timed(batched, account, 2)
+                            previous, before = await timed(legacy, account, 8)
+                        assert previous == current
+                        old_ms.append(before)
+                        new_ms.append(after)
+        finally:
+            await engine.dispose()
+        return median(old_ms), median(new_ms)
+
+    before_ms, after_ms = asyncio.run(measure())
+    record_property("correction_disclosure_queries_before", 8)
+    record_property("correction_disclosure_queries_after", 2)
+    record_property("correction_disclosure_median_ms_before", round(before_ms, 3))
+    record_property("correction_disclosure_median_ms_after", round(after_ms, 3))
