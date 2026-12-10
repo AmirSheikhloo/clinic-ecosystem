@@ -211,6 +211,43 @@ class SqlPermissionService:
             for row in result
         ]
 
+    async def unrestricted_permission_codes(
+        self, *, tenant_id: UUID, principal_id: UUID, permission_codes: set[str]
+    ) -> set[str]:
+        """Read ALL-scope grants together; FILTER and missing rows remain denied.
+
+        Used for optional correction-impact disclosures. No cross-request cache:
+        each request reads the current grants, with the same pre-ops fallback as
+        permission_scopes().
+        """
+        if not permission_codes:
+            return set()
+        if not await self._scopes_table_ready():
+            return permission_codes & await self.effective_permissions(
+                tenant_id=tenant_id, principal_id=principal_id
+            )
+        result = await self._session.execute(
+            text("""
+                SELECT DISTINCT rpa.permission_code
+                FROM user_role_assignments ura
+                JOIN role_permission_assignments rpa
+                  ON rpa.tenant_id = ura.tenant_id AND rpa.role_id = ura.role_id
+                JOIN role_permission_scopes rps
+                  ON rps.tenant_id = rpa.tenant_id
+                 AND rps.role_permission_assignment_id = rpa.id
+                WHERE ura.tenant_id = :tenant_id
+                  AND ura.user_account_id = :principal_id
+                  AND rpa.permission_code = ANY(CAST(:permission_codes AS text[]))
+                  AND rps.scope_mode = 'ALL'
+            """),
+            {
+                "tenant_id": tenant_id,
+                "principal_id": principal_id,
+                "permission_codes": sorted(permission_codes),
+            },
+        )
+        return {row.permission_code for row in result}
+
     def allows(
         self,
         scopes: list[PermissionScope],
