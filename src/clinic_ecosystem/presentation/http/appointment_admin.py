@@ -620,13 +620,18 @@ async def appointment_correction_impact(
         allow_manual_overbooking=perm.ALLOW_MANUAL_OVERBOOKING in granted)
     all_facts = impact.pop("facts")
     visible = {"performed": all_facts["performed"]}
-    for names, permission in (
+    disclosures = (
         (("invoice","payment","refund","adjustment"),perm.FINANCE_INVOICE_VIEW),
         (("course",),perm.COURSES_VIEW), (("stock",),perm.INVENTORY_VIEW),
         (("share",),perm.PRACTITIONER_SHARE_REPORT),
-    ):
-        scopes = await load_scopes(principal, uow, permission)
-        if any(scope.scope_mode == "ALL" for scope in scopes):
+    )
+    unrestricted = await SqlPermissionService(uow.session).unrestricted_permission_codes(
+        tenant_id=principal.claims.tenant_id,
+        principal_id=principal.claims.principal_id,
+        permission_codes={permission for _, permission in disclosures},
+    )
+    for names, permission in disclosures:
+        if permission in unrestricted:
             visible.update({name:all_facts[name] for name in names})
     return {**impact, "facts": visible}
 
