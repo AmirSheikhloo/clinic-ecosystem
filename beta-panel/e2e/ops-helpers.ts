@@ -192,3 +192,29 @@ export async function expectToast(page: Page, text: string) {
     timeout: 20_000,
   });
 }
+
+
+/** Explicit synthetic eligibility fixture; never bypass the scheduling guard. */
+export async function ensurePractitionerService(page: Page, resourceId: string, serviceId: string) {
+  const root = "/api/v1/ops";
+  const read = await bff(page, "GET", root + "/eligibility");
+  expect(read.status, JSON.stringify(read.body)).toBe(200);
+  const mappings = (read.body?.available_mappings ?? []) as {bookable_resource_id:string;practitioner_mapping_id:string}[];
+  let mappingId = mappings.find(row => row.bookable_resource_id === resourceId)?.practitioner_mapping_id;
+  if (!mappingId) {
+    const staff = await bff(page, "POST", "/api/v1/staff", {
+      body: {first_name:"Synthetic eligibility", last_name:crypto.randomUUID(), staff_kind:"DOCTOR"},
+      headers: {"Idempotency-Key":crypto.randomUUID()},
+    });
+    expect(staff.status, JSON.stringify(staff.body)).toBe(201);
+    const mapping = await bff(page, "POST", root + "/practitioner-mappings", {
+      body: {staff_profile_id:staff.body?.staff_profile_id,resource_id:resourceId},
+    });
+    expect(mapping.status, JSON.stringify(mapping.body)).toBe(200);
+    mappingId = String(mapping.body?.id);
+  }
+  const linked = await bff(page, "POST", root + "/eligibility", {
+    body: {practitioner_mapping_id:mappingId,service_id:serviceId,is_active:true},
+  });
+  expect(linked.status, JSON.stringify(linked.body)).toBe(200);
+}
