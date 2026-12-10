@@ -115,13 +115,17 @@ test("unique active national lookup selects automatically", async ({page}) => {
   const prefix = "123456789";
   const digit = Array.from({length:10}, (_,n)=>n).find(n=>isValidNationalIdChecksum(prefix+n));
   expect(digit).toBeDefined();
-  await page.route("**/api/patients/lookup/identifier", route => route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",is_active:true,gender:"FEMALE"}}));
+  await page.route("**/api/patients/lookup/identifier", route => route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",birth_date:"1995-03-21",is_active:true,gender:"FEMALE"}}));
   await page.goto("/desk");
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
   await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
+  await expect(page.getByTestId("summary-patient-birth-date")).toBeVisible();
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
+  await page.getByTestId("desk-back").click();
+  await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
+  await expect(page.getByTestId("summary-patient-birth-date")).toBeVisible();
 });
 
 
