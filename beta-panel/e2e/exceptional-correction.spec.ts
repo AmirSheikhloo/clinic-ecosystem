@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
-import { bff, credsFromEnv, loginAs } from "./ops-helpers";
+import { bff, credsFromEnv, loginAs, ensurePractitionerService } from "./ops-helpers";
 
 test("a documented mistaken completion releases the charge and preserves actual receipts", async ({page})=>{
   await loginAs(page,credsFromEnv("OWNER"),"owner");
@@ -22,6 +22,7 @@ test("a documented mistaken completion releases the charge and preserves actual 
   const service=(Array.isArray(catalog)?catalog:catalog?.items as {id:string;service_name:string}[])
     .find(item=>item.service_name==="No Requirement Service");
   expect(service).toBeTruthy();
+  await ensurePractitionerService(page, String(resource?.resource_id), service!.id);
   const day=new Date(`${tehranTodayYmd()}T12:00:00Z`);
   day.setUTCDate(day.getUTCDate()+18);
   const date=day.toISOString().slice(0,10);
