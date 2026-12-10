@@ -419,6 +419,7 @@ export function DeskView() {
                 searching={desk.patientSearching}
                 searched={desk.patientSearched}
                 selectedPatient={desk.selectedPatient}
+                selectedLookup={desk.selectedLookup}
                 allowProfile={can(P.patientsViewProfile)}
                 disabled={desk.registering}
                 onSelect={(patient) => {
