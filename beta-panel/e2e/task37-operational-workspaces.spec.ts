@@ -13,11 +13,18 @@ async function choose(page: Page, id: string, label: string | RegExp) {
 test("cashier shifts open, close and retain the counted cash variance", async ({ page }) => {
   requireCreds();
   await loginAs(page, credsFromEnv("OWNER"), "owner");
+  const tag = Date.now().toString();
+  const departmentName = "صندوق آزمایشی " + tag;
+  const department = await bff(page, "POST", "/api/v1/ops/departments", {
+    body:{department_code:"SHIFT-"+tag,department_name:departmentName},
+  });
+  expect(department.status, JSON.stringify(department.body)).toBe(200);
   await page.goto("/finance");
   const section = page.getByTestId("cashier-shifts");
-  const label = "Browser shift " + Date.now();
+  const label = "Browser shift " + tag;
   await section.getByTestId("cashier-shift-open").click();
-  await choose(page, "cashier-shift-department", "بدون بخش");
+  // Isolate the cash-variance scenario from any unrelated open central shift.
+  await choose(page, "cashier-shift-department", departmentName);
   const submit = page.getByTestId("cashier-shift-submit");
   await expect(submit).toBeDisabled();
   await page.getByTestId("cashier-shift-label").fill(label);
