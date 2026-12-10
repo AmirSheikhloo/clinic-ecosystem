@@ -129,6 +129,13 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
 
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
   await page.getByTestId("desk-goto-review").click();
+  // The second booking may overlap the dense synthetic calendar.
+  const reviewOverlap = page.getByTestId("overlap-dialog");
+  const reviewCheckout = page.getByTestId("cashier-checkout");
+  await expect(reviewOverlap.or(reviewCheckout)).toBeVisible({ timeout: 45_000 });
+  if (await reviewOverlap.isVisible()) {
+    await page.getByTestId("overlap-confirm").click();
+  }
   await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
   await expect(page.getByTestId("cashier-checkout")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("cashier-pay-cash").click();
