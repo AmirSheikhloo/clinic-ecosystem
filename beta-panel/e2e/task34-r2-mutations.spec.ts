@@ -10,7 +10,6 @@ import {
   bff,
   deskBook,
   deskRegisterPatient,
-  findAppointmentRow,
   gotoNav,
   pickComboboxOption,
   tehranSlot,
@@ -137,6 +136,12 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
     await page.getByTestId("overlap-confirm").click();
   }
   await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
+  // The queued line is deliberately a second appointment at a different time.
+  await expect(status).toContainText(/گروه پذیرش.*ثبت شد/);
+  const groupIds = (await status.innerText()).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? [];
+  expect(groupIds).toHaveLength(1);
+  const secondAppointmentId = groupIds[0];
+  expect(secondAppointmentId).not.toBe(appointmentId);
   await expect(page.getByTestId("cashier-checkout")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("cashier-pay-cash").click();
   await page.getByTestId("cashier-checkout").click();
@@ -204,14 +209,18 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   await expect(page.getByTestId("printer-print")).toBeDisabled();
   await expect(page.getByTestId("printer-reprint")).toBeDisabled();
 
-  // Persist after reload: appointments list still shows the booked row.
+  // Persist after reload: both independently booked appointments must exist exactly once.
   await page.reload();
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
   await gotoNav(page, "مدیریت نوبت‌ها", "appointments-page");
-  await findAppointmentRow(page, last);
-  await expect(page.getByTestId("appointment-row").filter({ hasText: last }).first()).toContainText(
-    first,
-  );
+  await page.getByTestId("list-search").fill(last);
+  const patientRows = page.getByTestId("appointment-row").filter({ hasText: last });
+  await expect(patientRows).toHaveCount(2, { timeout: 30_000 });
+  for (const id of [appointmentId, secondAppointmentId]) {
+    const row = patientRows.and(page.locator(`[data-row-key="${id}"]`));
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(first);
+  }
 
   // API-backed confirmation via BFF helper (management list).
   const ymd = tehranTodayYmd();
@@ -225,12 +234,9 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
     offset: "0",
   });
   const listed = await bff(page, "GET", `/api/v1/appointments/management?${qs}`);
-  if (listed.status === 200) {
-    expect(JSON.stringify(listed.body ?? {})).toContain(appointmentId);
-  } else {
-    // UI persistence already proven; record soft API limitation in assertion message.
-    expect(appointmentId, `BFF management status=${listed.status}`).toBeTruthy();
-  }
+  expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+  const persisted = listed.body?.items as {appointment_id:string}[];
+  expect(persisted.map(row => row.appointment_id).sort()).toEqual([appointmentId, secondAppointmentId].sort());
 });
 
 test("R2-MUT-02 demo role switch clears session and changes permissions", async ({ page }) => {
