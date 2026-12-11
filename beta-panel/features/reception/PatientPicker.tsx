@@ -11,10 +11,10 @@ import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
 const SEARCH_MODES = [
-  { value: "phone", label: "تلفن", testId: "desk-search-phone" },
-  { value: "national", label: "کد ملی", testId: "desk-search-national" },
-  { value: "name", label: "نام", testId: "desk-search-name" },
-  { value: "other", label: "سایر", testId: "desk-search-other" },
+  { value: "phone", label: "تلفن", icon: "phone", testId: "desk-search-phone" },
+  { value: "national", label: "کد ملی", icon: "catalog", testId: "desk-search-national" },
+  { value: "name", label: "نام", icon: "user", testId: "desk-search-name" },
+  { value: "other", label: "سایر", icon: "more", testId: "desk-search-other" },
 ] as const;
 import type { Patient } from "./types";
 
@@ -125,15 +125,15 @@ export function PatientPicker({
   if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} lookup={selectedLookup} onClear={onClear} allowProfile={allowProfile} />;
   return (
     <div className="space-y-3">
-      <div className="desk-identification-fields">
-        {searchMode !== "other" ? <div className="desk-search-row" data-numeric={searchMode !== "name" || undefined}>
+      <div className="desk-identification-fields" data-testid="desk-search-bar">
+        {searchMode !== "other" ? <div className="desk-search-row">
           <div className="min-w-0 desk-search-input-wrap">
             {searchMode !== "name" ? <DigitCounterInput key={searchMode} kind={searchMode === "national" ? "national_id" : "phone"} localPhone={searchMode === "phone"} validateOnBlur className="desk-national-input" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label={searchMode === "phone" ? "شماره تلفن" : "کد ملی"} placeholder={searchMode === "phone" ? "شماره تلفن 11 رقمی" : "کد ملی 10 رقمی"} value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
               aria-label="نام بیمار" dir="rtl" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" role="combobox" aria-expanded={patients.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined} placeholder="نام یا نام خانوادگی" maxLength={120} value={query} busy={searching}
               onValueChange={value => { setActiveIndex(0); onQueryChange(value); }} onKeyDown={onKeyDown} />}
           </div>
           <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>جستجو</Button>
-        </div> : null}
+        </div> : <div className="desk-search-row desk-search-other-note">ثبت بیمار با شناسه دیگر</div>}
         <SegmentedControl animated label="روش جستجو" value={searchMode} options={SEARCH_MODES} disabled={disabled}
           onChange={value => { setActiveIndex(0); onSearchModeChange(value); }} testId="desk-search-mode" />
       </div>

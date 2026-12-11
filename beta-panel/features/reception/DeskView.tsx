@@ -450,7 +450,7 @@ export function DeskView() {
                 onClear={clearPatientContext}
                 inputRef={searchInput}
               />
-              {showRegistration && canRegister && !desk.selectedPatient ? <>
+              {showRegistration && canRegister && !desk.selectedPatient ? <div className="desk-registration-reveal" data-testid="desk-registration-reveal"><div className="desk-registration-reveal-inner">
               {insurers.error ? <Alert>{insurers.error.message}</Alert> : null}
               <PatientQuickRegister
                 key={desk.searchMode + ":" + (registrationKey ?? "manual")}
@@ -481,7 +481,7 @@ export function DeskView() {
                 registering={desk.registering}
                 onRegister={desk.registerPatient}
               />
-              </> : null}
+              </div></div> : null}
             </section>
           ) : null}
 

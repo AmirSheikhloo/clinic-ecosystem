@@ -35,3 +35,19 @@ describe("digitCounterState", () => {
     assert.equal(ok.remaining, 0);
   });
 });
+
+describe("foreign identifiers", () => {
+  it("FIDA has exactly 12 digits", () => {
+    assert.equal(digitCounterState("fida", "123456789012").valid, true);
+    assert.equal(digitCounterState("fida", "12345678901").valid, false);
+    assert.equal(digitCounterState("fida", "1234567890123").invalid, true);
+    assert.equal(digitCounterState("fida", "A23456789012").invalid, true);
+  });
+  it("passport accepts variable-length ASCII alphanumeric identifiers within the API cap", () => {
+    assert.equal(digitCounterState("passport", "A1234567").valid, true);
+    assert.equal(digitCounterState("passport", "123456789").valid, true);
+    assert.equal(digitCounterState("passport", "A1").valid, false);
+    assert.equal(digitCounterState("passport", "A|123").invalid, true);
+    assert.equal(digitCounterState("passport", "A".repeat(41)).invalid, true);
+  });
+});

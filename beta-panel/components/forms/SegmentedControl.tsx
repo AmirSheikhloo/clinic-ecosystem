@@ -1,8 +1,11 @@
 "use client";
 
+import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icon-paths";
+
 import { useRef, type CSSProperties, type KeyboardEvent } from "react";
 
-export type SegmentedOption<T extends string> = { value: T; label: string; testId?: string };
+export type SegmentedOption<T extends string> = { value: T; label: string; testId?: string; icon?: IconName };
 
 type Props<T extends string> = {
   label: string;
@@ -17,7 +20,7 @@ type Props<T extends string> = {
 };
 
 /** Single-choice radio group with roving tabindex and arrow-key navigation (RTL-aware). */
-export function SegmentedControl<T extends string>({ label, value, options, onChange, testId, disabled = false, animated = false, required, invalid }: Props<T>) {
+export function SegmentedControl<T extends string>({ label, value, options, onChange, testId, disabled = false, animated = true, required, invalid }: Props<T>) {
   const selectedIndex = options.findIndex(option => option.value === value);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -51,7 +54,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
-            {option.label}
+            {option.icon ? <Icon name={option.icon} size="sm" /> : null}{option.label}
           </button>
         );
       })}

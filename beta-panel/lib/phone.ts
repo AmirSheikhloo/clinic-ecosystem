@@ -25,5 +25,5 @@ export function normalizeDeskPhoneInput(value: string): string {
   return (normalized.startsWith("+98") ? "0" + normalized.slice(3) : normalized.replace(/\D/g, "")).slice(0, 11);
 }
 export function isValidDeskPhone(value: string): boolean {
-  return /^0[1-9]\d{9}$/.test(value);
+  return /^09\d{9}$/.test(value);
 }

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
 import { isDeskSearchReady, type PatientSearchMode } from "./useDeskPatients";
-import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
+import { DigitCounterInput, digitCounterState } from "@/components/forms/DigitCounterInput";
 import { tehranTodayYmd } from "@/lib/tehran";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 
@@ -87,7 +87,7 @@ export function PatientQuickRegister({
     !needsId ||
     (identityType === "IR_NATIONAL_ID"
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
-      : nationalId.trim().length >= 3);
+      : digitCounterState(identityType === "FOREIGN_FIDA_CODE" ? "fida" : "passport", nationalId).valid);
   const ready = birthValid && firstName.trim().length > 0 && lastName.trim().length > 0 && idOk && !!gender && isDeskSearchReady("phone",phone) && (identityType !== "EXCEPTION" || !!identityExceptionReason.trim());
   const submitDisabledTitle = registering
     ? undefined
@@ -101,7 +101,7 @@ export function PatientQuickRegister({
         : !gender ? "جنسیت را انتخاب کنید" : !isDeskSearchReady("phone",phone) ? "شماره تماس معتبر وارد کنید" : identityType==="EXCEPTION" && !identityExceptionReason.trim() ? "دلیل ثبت بدون شناسه را وارد کنید" : undefined;
 
   return (
-    <form onSubmit={onRegister} className="desk-registration-form space-y-4 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
+    <form onSubmit={event=>{if(!ready || registering) {event.preventDefault();return;}onRegister(event);}} className="desk-registration-form space-y-4 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
       <h3 className="ds-section-title">اطلاعات بیمار جدید</h3>
       <div className="desk-registration-grid">
         <TextField requiredMark label="نام" data-testid="patient-first-name" value={firstName} onChange={e => onFirstNameChange(e.target.value)} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام" onBlur={touch("first")} error={missing("first",firstName,"نام الزامی است.")} />
@@ -135,12 +135,11 @@ export function PatientQuickRegister({
             value={identityExceptionReason} onChange={e => onIdentityExceptionReasonChange(e.target.value)}
             maxLength={200} autoComplete="off" disabled={registering} onBlur={touch("reason")} error={missing("reason",identityExceptionReason,"دلیل ثبت بدون شناسه الزامی است.")} />
         ) : identityType === "IR_NATIONAL_ID" ? <DigitCounterInput validateOnBlur kind="national_id" label="کد ملی" dir="ltr" className="desk-national-input" value={nationalId} onValueChange={onNationalIdChange} required disabled={registering} data-testid="patient-national-id"/> : (
-          <TextField requiredMark required label={identityType === "FOREIGN_FIDA_CODE" ? "کد فیدا" : "شماره گذرنامه"}
-            data-testid="patient-national-id" value={nationalId}
-            onChange={e => onNationalIdChange(e.target.value)}
-            inputMode="text" dir="ltr" disabled={registering}
-            maxLength={40} autoComplete="off" onBlur={touch("foreign")} error={touched.foreign && nationalId.trim().length < 3 ? "شناسه باید حداقل 3 کاراکتر باشد." : undefined}
- />
+          <DigitCounterInput key={identityType} kind={identityType === "FOREIGN_FIDA_CODE" ? "fida" : "passport"} validateOnBlur required
+            label={identityType === "FOREIGN_FIDA_CODE" ? "کد فیدا" : "شماره گذرنامه"}
+            data-testid="patient-national-id" value={nationalId} onValueChange={onNationalIdChange}
+            dir="ltr" className="desk-national-input" disabled={registering}
+            placeholder={identityType === "FOREIGN_FIDA_CODE" ? "کد فیدا 12 رقمی" : "شماره گذرنامه"} />
         )}
       </div> : null}
       <div className="flex justify-end">

@@ -19,12 +19,12 @@ test("normalizePhoneInput preserves leading zeroes as string", () => {
   assert.equal(normalized.startsWith("0"), true);
 });
 
-test("desk phone has a fixed local length and preserves supported local area codes",()=>{
+test("desk phone has a fixed local length and requires a mobile prefix",()=>{
   assert.equal(normalizeDeskPhoneInput("۰۹۱۲۳۴۵۶۷۸۹۰۱۲"),"09123456789");
   assert.equal(normalizeDeskPhoneInput("+98 912 345 6789"),"09123456789");
   assert.equal(normalizeDeskPhoneInput("0912abc"),"0912");
   assert.equal(isValidDeskPhone("09123456789"),true);
-  assert.equal(isValidDeskPhone("02123456789"),true);
+  assert.equal(isValidDeskPhone("02123456789"),false);
   assert.equal(isValidDeskPhone("0912345678"),false);
   assert.equal(isValidDeskPhone("12345678901"),false);
 });

@@ -6,13 +6,13 @@ import { Icon } from "@/components/ui/Icon";
 import { toLatinDigits } from "@/lib/format/digits";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
 
-export type DigitCounterKind = "national_id" | "phone";
+export type DigitCounterKind = "national_id" | "phone" | "fida" | "passport";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
   kind: DigitCounterKind;
   inputRef?: Ref<HTMLInputElement>;
   label?: string;
-  /** Reception supports local 11-digit mobile and landline numbers. */
+  /** Reception supports local 11-digit mobile numbers. */
   localPhone?: boolean;
   validateOnBlur?: boolean;
   value: string;
@@ -37,6 +37,11 @@ export function digitCounterState(kind: DigitCounterKind, value: string): {
     const valid = digits.length === 10 && isValidNationalIdChecksum(digits);
     const invalid = digits.length > 0 && (digits.length > 10 || (digits.length === 10 && !valid));
     return { remaining, target, valid, invalid };
+  }
+  if (kind === "fida" || kind === "passport") {
+    const target = kind === "fida" ? 12 : 40;
+    const valid = kind === "fida" ? /^\d{12}$/.test(value) : /^[A-Za-z0-9]{3,40}$/.test(value);
+    return { remaining: Math.max(0, target - value.length), target, valid, invalid: value.length > 0 && (kind === "fida" ? !/^\d{1,12}$/.test(value) : !/^[A-Za-z0-9]{1,40}$/.test(value)) };
   }
   const digits = normalizePhone(value);
   const target = 11;
@@ -67,12 +72,12 @@ export function DigitCounterInput({
   const state = localPhone && kind === "phone" ? {
     remaining: Math.max(0, 11 - value.length), target: 11,
     valid: isValidDeskPhone(value),
-    invalid: value.length > 0 && (!/^0(?:[1-9]\d*)?$/.test(value) || (value.length === 11 && !/^0[1-9]\d{9}$/.test(value))),
+    invalid: value.length > 0 && (!/^0(?:9\d*)?$/.test(value) || (value.length === 11 && !isValidDeskPhone(value))),
   } : digitCounterState(kind, value);
-  const invalid = validateOnBlur ? (value.length === state.target && !state.valid) || (blurredValue === value && (value.length > 0 || props.required) && !state.valid) : state.invalid;
-  const normalize = (raw: string) => kind === "national_id" ? normalizeNationalIdInput(raw) : localPhone ? normalizeDeskPhoneInput(raw) : normalizePhone(raw);
-  const error = invalid ? (kind === "national_id" ? "کد ملی باید 10 رقم و معتبر باشد." : "شماره تلفن باید 11 رقم و با صفر شروع شود.") : undefined;
-  const maxLen = kind === "national_id" ? 10 : 11;
+  const invalid = validateOnBlur ? state.invalid || (value.length === state.target && !state.valid) || (blurredValue === value && (value.length > 0 || props.required) && !state.valid) : state.invalid;
+  const normalize = (raw: string) => kind === "national_id" ? normalizeNationalIdInput(raw) : kind === "fida" ? toLatinDigits(raw).replace(/\D/g, "").slice(0, 12) : kind === "passport" ? toLatinDigits(raw).slice(0, 40) : localPhone ? normalizeDeskPhoneInput(raw) : normalizePhone(raw);
+  const error = invalid ? (kind === "national_id" ? "کد ملی باید 10 رقم و معتبر باشد." : kind === "fida" ? "کد فیدا باید 12 رقم باشد." : kind === "passport" ? "شماره گذرنامه باید 3 تا 40 حرف انگلیسی یا رقم باشد." : localPhone ? "شماره تلفن باید 11 رقم و با 09 شروع شود." : "شماره تلفن باید 11 رقم و با صفر شروع شود.") : undefined;
+  const maxLen = state.target;
 
   return (
     <label className="block space-y-1 text-sm" htmlFor={fieldId}>
@@ -84,7 +89,7 @@ export function DigitCounterInput({
           ref={inputRef}
           id={fieldId}
           type="text"
-          inputMode="numeric"
+          inputMode={kind === "passport" ? "text" : "numeric"}
           autoComplete="off"
           className={`ds-input ds-digit-counter-input ${className}`.trim()}
           value={value}
@@ -109,7 +114,7 @@ export function DigitCounterInput({
           }}
         />
         {value.length > 0 ? <span className="ds-digit-counter-badge" aria-hidden="true" data-testid={`digit-counter-badge-${kind}`}>
-          {state.valid ? <Icon name="check" size="sm" /> : invalid ? <Icon name="close" size="sm" /> : state.remaining}
+          {kind === "passport" && !invalid ? `${value.length}/${state.target}` : invalid ? <Icon name="close" size="sm" /> : state.valid ? <Icon name="check" size="sm" /> : state.remaining}
         </span> : null}
       </span>
       {validateOnBlur && error ? <span id={`${fieldId}-error`} className="ds-field-error block" role="alert" data-testid={testId === "patient-search-query" ? "patient-search-incomplete" : undefined}>{error}</span> : null}
