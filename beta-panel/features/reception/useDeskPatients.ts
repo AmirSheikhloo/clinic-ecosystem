@@ -9,7 +9,7 @@ import type { IdentityType } from "@/features/patients/PatientRegisterForm";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
 import { parseUuidQueryParam } from "@/lib/deep-links";
 import { normalizeInputDigits } from "@/lib/format/digits";
-import { normalizePhoneInput } from "@/lib/phone";
+import { normalizeDeskPhoneInput, isValidDeskPhone } from "@/lib/phone";
 import type { DeskFeedback } from "./useDeskFeedback";
 import type { Patient } from "./types";
 
@@ -23,7 +23,7 @@ export function isDeskSearchReady(mode: PatientSearchMode, query: string): boole
   const term = normalizeInputDigits(query.trim());
   if (mode === "other") return false;
   if (mode === "national") return /^\d{10}$/.test(term) && isValidNationalIdChecksum(term);
-  if (mode === "phone") return /^(?:0[1-9]\d{9}|9\d{9}|\+98[1-9]\d{9})$/.test(term);
+  if (mode === "phone") return isValidDeskPhone(term);
   return term.length >= PATIENT_SEARCH_MIN;
 }
 
@@ -47,7 +47,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const { setError, setMessage } = feedback;
   const [query, setQuery] = useState("");
   const [selectedLookup, setSelectedLookup] = useState<{mode: PatientSearchMode; value: string} | null>(null);
-  const [searchMode, setSearchModeState] = useState<PatientSearchMode>("national");
+  const [searchMode, setSearchModeState] = useState<PatientSearchMode>("phone");
   const [retry, setRetry] = useState(0);
   const [lookupNeedsScope, setLookupNeedsScope] = useState(false);
   const selectionChanged = useRef(onSelectionChange);
@@ -202,7 +202,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setSelectedPatient(null);
     setSelectedLookup(null);
     setQuery("");
-    setSearchModeState("national");
+    setSearchModeState("phone");
     setLookupNeedsScope(false);
     setSearchState(null);
     setFirstName("");
@@ -234,7 +234,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }
 
   function changeSearchQuery(value: string) {
-    const normalized = searchMode === "national" ? normalizeNationalIdInput(value) : searchMode === "phone" ? normalizePhoneInput(value).slice(0,13) : normalizeInputDigits(value).slice(0,120);
+    const normalized = searchMode === "national" ? normalizeNationalIdInput(value) : searchMode === "phone" ? normalizeDeskPhoneInput(value) : normalizeInputDigits(value).slice(0,120);
     if (normalized === query) return;
     setQuery(normalized);
     setSearchState(null);
@@ -264,7 +264,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           insurer_id: initialCoverage && initialCoverage !== "UNINSURED" ? initialCoverage : null,
           identity_type: identityType,
           national_id: identityType === "EXCEPTION" ? null : nationalId.trim() || null,
-          phone: normalizePhoneInput(phone) || null,
+          phone: normalizeDeskPhoneInput(phone) || null,
           identity_exception_reason: identityType === "EXCEPTION" ? identityExceptionReason.trim() || null : null,
         }),
       });
@@ -326,7 +326,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     nationalId,
     setNationalId,
     phone,
-    setPhone: (value: string) => setPhone(normalizePhoneInput(value)),
+    setPhone: (value: string) => setPhone(normalizeDeskPhoneInput(value)),
     identityType,
     setIdentityType,
     identityExceptionReason,

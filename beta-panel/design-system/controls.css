@@ -1807,3 +1807,38 @@
 .reception-workspace .desk-cart-card .desk-cart-line-date{color:var(--ds-primary);font-variant-numeric:tabular-nums}
 .reception-workspace .desk-advanced-trigger:focus-visible{outline:2px solid var(--ds-primary);outline-offset:3px}
 }
+
+/* Reception stage 1: common control baseline, equal tracks, stable validation space. */
+@layer components {
+  .reception-workspace .desk-identification-fields { width: min(100%, 36rem); max-width: none; margin-inline: auto; gap: 12px; }
+  .reception-workspace .desk-search-row {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:8px;}
+  .reception-workspace .desk-search-row[data-numeric] .desk-search-input-wrap {min-height:calc(var(--ds-control-height) + 1.25rem);}
+  .reception-workspace .desk-identification-fields [data-testid="desk-search-mode"] {width:100%;}
+  .reception-workspace .desk-segmented {display:grid; grid-template-columns:repeat(var(--ds-segment-count), minmax(0,1fr)); width:100%; min-height:var(--ds-control-height); align-items:stretch;}
+  .reception-workspace .desk-segmented[data-unselected]::before {visibility:hidden;}
+  .reception-workspace .desk-segmented[aria-invalid=true] {border-color:var(--ds-danger);}
+  .reception-workspace .desk-registration-form .ds-select .ds-field-label {margin-bottom:4px;}
+  .reception-workspace .desk-segmented > button {min-width:0; padding-inline:4px;}
+  .reception-workspace .desk-segmented > button[aria-checked=true] {background:transparent; box-shadow:none; font-weight:600;}
+  .reception-workspace .desk-segmented::before {pointer-events:none; transition:inset-inline-start .22s var(--ds-ease);}
+  .reception-workspace [data-testid="desk-gender"].desk-segmented::before {width:var(--ds-segment-size); right:calc(2px + var(--ds-segment-selected) * var(--ds-segment-size)); transform:none; inset-block:2px; z-index:auto;}
+  .reception-workspace [data-testid="desk-gender"].desk-segmented:has([data-testid="desk-gender-female"][aria-checked=true])::before {transform:none;}
+  .reception-workspace .desk-registration-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 12px; align-items:start;}
+  .reception-workspace .desk-registration-identity {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start;}
+  .reception-workspace .desk-registration-form .desk-text-wrap {position:relative;display:block;}
+  .reception-workspace .desk-registration-form .desk-text-wrap:has(.desk-text-invalid) input {padding-inline-end:36px;}
+  .reception-workspace .desk-registration-form .desk-text-invalid {position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);color:var(--ds-danger);pointer-events:none;}
+  .reception-workspace .desk-registration-form .ds-field-label {display:block; min-height:20px; line-height:20px; margin-bottom:0; font-size:var(--ds-font-size-sm);}
+  .desk-required {color:var(--ds-danger);font-weight:700;}
+  .reception-workspace .desk-registration-form .ds-input, .reception-workspace .desk-registration-form .ds-select-trigger, .reception-workspace .desk-add-birth {min-height:var(--ds-control-height);}
+  .reception-workspace .desk-add-birth {width:100%; border:1px dashed var(--ds-border-strong); color:var(--ds-primary); justify-content:center;}
+  .reception-workspace .ds-digit-counter-wrap:not(:has(.ds-digit-counter-badge)) .desk-national-input {padding-right:12px!important;}
+  .reception-workspace input[aria-invalid=true] {border-color:var(--ds-danger);}
+  .reception-workspace input:not(:placeholder-shown)::placeholder {color:transparent;}
+  .desk-birth-calendar {width:300px;}
+  .desk-birth-jump {display:grid!important;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;}
+  .desk-birth-calendar .ds-cal-day {max-height:34px; aspect-ratio:auto;min-height:32px;}
+  @media(max-width:1000px) {.reception-workspace .desk-registration-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
+  @media(max-width:560px) {.reception-workspace .desk-registration-grid,.reception-workspace .desk-registration-identity {grid-template-columns:minmax(0,1fr);}}
+  @media(prefers-reduced-motion:reduce) {.reception-workspace .desk-segmented::before {transition:none!important;}}
+}

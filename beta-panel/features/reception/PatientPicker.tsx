@@ -7,12 +7,12 @@ import { Icon } from "@/components/ui/Icon";
 import { useApiQuery } from "@/lib/use-api-query";
 import { SearchField } from "@/components/forms/SearchField";
 import { formatJalaliInput } from "@/lib/calendar/jalali-input";
-import { DigitCounterInput, digitCounterState } from "@/components/forms/DigitCounterInput";
+import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
 const SEARCH_MODES = [
-  { value: "national", label: "کد ملی", testId: "desk-search-national" },
   { value: "phone", label: "تلفن", testId: "desk-search-phone" },
+  { value: "national", label: "کد ملی", testId: "desk-search-national" },
   { value: "name", label: "نام", testId: "desk-search-name" },
   { value: "other", label: "سایر", testId: "desk-search-other" },
 ] as const;
@@ -106,10 +106,7 @@ export function PatientPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const active = patients.length ? Math.min(activeIndex, patients.length - 1) : -1;
   const term = query.trim();
-  const idInvalid = searchMode === "national" && digitCounterState("national_id", query).invalid;
-  const phoneTarget = term.startsWith("+98") ? 13 : term.startsWith("9") ? 10 : 11;
-  const phoneRemaining = Math.max(0, phoneTarget - term.length);
-  const phoneInvalid = searchMode === "phone" && term.length >= phoneTarget && !searchReady;
+
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" && patients.length) {
@@ -129,42 +126,16 @@ export function PatientPicker({
   return (
     <div className="space-y-3">
       <div className="desk-identification-fields">
-        <div className="space-y-1">
-          <SegmentedControl label="روش جستجو" value={searchMode} options={SEARCH_MODES} disabled={disabled}
-            onChange={value => { setActiveIndex(0); onSearchModeChange(value); }}
-            testId="desk-search-mode" />
-        </div>
-        {searchMode !== "other" ? <div className="flex items-end gap-2 desk-search-row">
-          <div className="min-w-0 flex-1 desk-search-input-wrap">
-            {searchMode === "national" ? <DigitCounterInput kind="national_id" className="desk-national-input" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label="کد ملی" placeholder="کد ملی 10 رقمی" value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
-              aria-label={searchMode === "phone" ? "شماره تلفن" : "نام بیمار"}
-              inputMode={searchMode === "phone" ? "tel" : "text"}
-              dir={searchMode === "name" ? "rtl" : "ltr"}
-              inputRef={inputRef}
-              disabled={disabled}
-              data-testid="patient-search-query"
-              role="combobox"
-              aria-expanded={patients.length > 0}
-              aria-controls={listId}
-              aria-autocomplete={searchMode === "name" ? "list" : "none"}
-              aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-              placeholder={searchMode === "phone" ? "شماره کامل تلفن" : "نام یا نام خانوادگی"}
-              maxLength={searchMode === "phone" ? 13 : 120}
-              value={query}
-              busy={searching}
-              onValueChange={(value) => {
-                setActiveIndex(0);
-                onQueryChange(value);
-              }}
-              onKeyDown={onKeyDown}
-            />}
-          {searchMode === "phone" ? <span data-testid="desk-phone-counter" className={`desk-phone-counter ${searchReady ? "is-valid" : phoneInvalid ? "is-invalid" : ""}`} aria-label={searchReady ? "شماره معتبر" : phoneInvalid ? "شماره نامعتبر" : `${phoneRemaining} رقم باقی مانده`}>{searchReady ? <Icon name="check" size="sm" /> : phoneInvalid ? <Icon name="close" size="sm" /> : phoneRemaining}</span> : null}
+        {searchMode !== "other" ? <div className="desk-search-row" data-numeric={searchMode !== "name" || undefined}>
+          <div className="min-w-0 desk-search-input-wrap">
+            {searchMode !== "name" ? <DigitCounterInput key={searchMode} kind={searchMode === "national" ? "national_id" : "phone"} localPhone={searchMode === "phone"} validateOnBlur className="desk-national-input" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label={searchMode === "phone" ? "شماره تلفن" : "کد ملی"} placeholder={searchMode === "phone" ? "شماره تلفن 11 رقمی" : "کد ملی 10 رقمی"} value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
+              aria-label="نام بیمار" dir="rtl" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" role="combobox" aria-expanded={patients.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined} placeholder="نام یا نام خانوادگی" maxLength={120} value={query} busy={searching}
+              onValueChange={value => { setActiveIndex(0); onQueryChange(value); }} onKeyDown={onKeyDown} />}
           </div>
-          <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>
-            جستجو
-          </Button>
+          <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>جستجو</Button>
         </div> : null}
-
+        <SegmentedControl animated label="روش جستجو" value={searchMode} options={SEARCH_MODES} disabled={disabled}
+          onChange={value => { setActiveIndex(0); onSearchModeChange(value); }} testId="desk-search-mode" />
       </div>
 
       <div aria-live="polite" className="sr-only">
@@ -174,9 +145,7 @@ export function PatientPicker({
       {searching ? (
         <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-loading">در حال جستجو…</p>
       ) : null}
-      {idInvalid || phoneInvalid ? <p className="ds-field-error" role="alert" data-testid="patient-search-incomplete">{idInvalid ? "کد ملی نامعتبر است." : "شماره تلفن نامعتبر است."}</p> : term.length > 0 && !searchReady ? (
-        <p className="ds-field-error" data-testid="patient-search-incomplete">{searchMode === "name" ? `حداقل ${PATIENT_SEARCH_MIN} حرف` : searchMode === "national" ? "کد ملی معتبر 10 رقمی وارد کنید." : "شماره تلفن کامل وارد کنید."}</p>
-      ) : null}
+      {searchMode === "name" && term.length > 0 && !searchReady ? <p className="ds-hint" data-testid="patient-search-incomplete">حداقل {PATIENT_SEARCH_MIN} حرف</p> : null}
       {searched && !patients.length ? (
         <p className="rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-muted)] px-3 py-2 text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-empty">
           بیماری با این مشخصات پیدا نشد.

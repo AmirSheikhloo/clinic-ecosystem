@@ -42,6 +42,7 @@ type Props = {
   /** Stretch panel to match the anchor width. */
   matchWidth?: boolean;
   animateExit?: boolean;
+  maxPanelHeight?: number;
 };
 
 /**
@@ -62,6 +63,7 @@ export function Popover({
   side = "bottom",
   matchWidth = false,
   animateExit = false,
+  maxPanelHeight = 320,
 }: Props) {
   const placement = side === "top" ? (`top-${align}` as const) : (`bottom-${align}` as const);
 
@@ -87,7 +89,7 @@ export function Popover({
       size({
         padding: 8,
         apply({ availableHeight, availableWidth, elements, rects }) {
-          const maxH = Math.max(120, Math.min(320, Math.floor(availableHeight)));
+          const maxH = Math.max(120, Math.min(maxPanelHeight, Math.floor(availableHeight)));
           const maxW = Math.max(160, Math.floor(availableWidth));
           Object.assign(elements.floating.style, {
             maxHeight: `${maxH}px`,

@@ -18,3 +18,12 @@ export function normalizePhoneInput(value: string): string {
   }
   return out.slice(0, 20);
 }
+
+/** Desk entry is 11 local digits. Pasted +98 equivalents are normalized before truncation. */
+export function normalizeDeskPhoneInput(value: string): string {
+  const normalized = normalizePhoneInput(value);
+  return (normalized.startsWith("+98") ? "0" + normalized.slice(3) : normalized.replace(/\D/g, "")).slice(0, 11);
+}
+export function isValidDeskPhone(value: string): boolean {
+  return /^0[1-9]\d{9}$/.test(value);
+}

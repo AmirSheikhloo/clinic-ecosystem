@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/feedback/Toast";
 import { Alert } from "@/components/feedback/Alert";
 import { Icon } from "@/components/ui/Icon";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
 import { useSession } from "@/components/session/SessionProvider";
@@ -95,9 +97,15 @@ export function DeskView() {
   const activeDepartments = departments.data?.items.filter(dept => dept.is_active) ?? [];
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [stage, setStage] = useState<DeskStage>(1);
+  const toast = useToast();
+  useEffect(()=>{
+    if(stage === 1 && desk.error) toast.notify("danger",desk.error,{dedupeKey:"desk-identification-error",pageOrigin:true});
+    else toast.resolve("desk-identification-error");
+  },[stage,desk.error,toast]);
   const [bookingFormRevision,setBookingFormRevision]=useState(0);
   const [bookingTimeEdited,setBookingTimeEdited]=useState(false);
   const [showRegistration, setShowRegistration] = useState(false);
+  const [resetConfirm, setResetConfirm] = useState(false);
   const canRegister = can(P.patientsRegister);
   const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
     status === "ready" && showRegistration && canRegister ? "/api/v1/ops/insurance/registration-options" : null,
@@ -154,7 +162,7 @@ export function DeskView() {
     if (!desk.ready || stage !== 1 || patientId) return;
     if (showRegistration) document.querySelector<HTMLInputElement>('[data-testid="patient-first-name"]')?.focus();
     else searchInput.current?.focus();
-  }, [desk.ready, stage, showRegistration, patientId]);
+  }, [desk.ready, stage, showRegistration, patientId, desk.searchMode]);
 
   const [seenBooking, setSeenBooking] = useState<typeof desk.lastBooking>(null);
   if (seenBooking !== desk.lastBooking) {
@@ -261,13 +269,19 @@ export function DeskView() {
 
   function resetDesk() {
     if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
-    if ((desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length) && !window.confirm("اطلاعات واردشده و سبد فعلی پاک شوند؟ نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.")) return;
+    setResetConfirm(false);
     startNext();
     setReviewRequested(false);
     setCartSlots([]);
     setShowMulti(false);
     setBookingBinds({});
     router.replace("/desk");
+  }
+
+  function requestReset() {
+    const hasRegistrationData = showRegistration && !!(desk.firstName || desk.lastName || desk.birthDate || desk.gender || desk.initialCoverage || (desk.nationalId && !(desk.searchMode === "national" && desk.nationalId === desk.query)) || (desk.phone && !(desk.searchMode === "phone" && desk.phone === desk.query)) || desk.identityExceptionReason);
+    if (hasRegistrationData || desk.selectedPatient || cartSlots.length || desk.draftLines.length) setResetConfirm(true);
+    else resetDesk();
   }
 
   function openRegistration() {
@@ -347,8 +361,9 @@ export function DeskView() {
           setStage(s);
         }}
       />
-      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy || multiBusy} onClick={resetDesk} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
+      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy || multiBusy} onClick={requestReset} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
 
+      <ConfirmDialog open={resetConfirm} title="پاک کردن اطلاعات پذیرش" tone="danger" confirmLabel="پاک کردن" onCancel={()=>setResetConfirm(false)} onConfirm={resetDesk} testId="desk-reset-confirm">اطلاعات واردشده و سبد فعلی پاک می‌شوند. نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.</ConfirmDialog>
       {desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
         <BookingConfirmation
           message={desk.message}
@@ -362,7 +377,7 @@ export function DeskView() {
           {desk.message}
         </Alert>
       ) : null}
-      {desk.error ? (
+      {desk.error && stage !== 1 ? (
         <Alert tone="danger" testId="desk-error">
           {desk.error}
         </Alert>
@@ -438,6 +453,7 @@ export function DeskView() {
               {showRegistration && canRegister && !desk.selectedPatient ? <>
               {insurers.error ? <Alert>{insurers.error.message}</Alert> : null}
               <PatientQuickRegister
+                key={desk.searchMode + ":" + (registrationKey ?? "manual")}
                 searchMode={desk.searchMode}
                 identityPrefilled={desk.searchMode === "national" && desk.patientSearched && desk.searchReady}
                 phonePrefilled={desk.searchMode === "phone" && desk.patientSearched && desk.searchReady}

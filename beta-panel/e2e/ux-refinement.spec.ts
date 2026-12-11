@@ -29,6 +29,7 @@ test("Jalali date control: typed input, Persian digits, calendar popover and Esc
   // Open the independent registration view before exercising its calendar.
   await page.getByTestId("desk-open-registration").click();
   const today = tehranTodayYmd();
+  await page.getByTestId("desk-add-birth").click();
   const dateInput = page.getByTestId("patient-birth-date");
   await page.getByTestId("patient-birth-date-open").click();
   const popover = page.getByTestId("patient-birth-date-popover");
@@ -94,6 +95,7 @@ test("desk shows required resources clearly and registers a patient with a Jalal
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
   await page.getByTestId("desk-search-other").click();
+  await page.getByTestId("desk-add-birth").click();
   await page.getByTestId("patient-birth-date").fill("1370/05/15");
   await deskRegisterPatient(page, "UxBirth", `Jal${RUN}`);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible({ timeout: 15_000 });

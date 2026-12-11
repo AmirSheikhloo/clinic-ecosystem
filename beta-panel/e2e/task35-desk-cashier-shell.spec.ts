@@ -20,12 +20,11 @@ test("Task 35: initial identification has no visible cashier or registration for
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
   await expect(page.getByTestId("desk-stage-3")).toBeDisabled();
-  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("desk-open-registration").click();
   await expect(page.getByTestId("patient-first-name")).toBeVisible();
   await expect(page.getByTestId("patient-search-query")).toBeVisible();
   await expect(page.getByTestId("cashier-panel")).toBeHidden();
-  page.once("dialog",dialog=>dialog.accept());
   await page.getByTestId("desk-reset").click();
   await expect(page.getByTestId("desk-reset")).toHaveCount(0);
   await expect(page.getByTestId("patient-search-query")).toBeFocused();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { toLatinDigits } from "@/lib/format/digits";
 import { Icon } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icon-paths";
 import { Popover } from "@/components/ui/Popover";
@@ -43,9 +44,9 @@ export function SelectMenu({
   const keyboardOpening = useRef(false);
   const selected = options.find((o) => o.value === value);
   const filtered = useMemo(() => {
-    const q = query.trim();
+    const q = toLatinDigits(query.trim());
     if (!searchable || !q) return options;
-    return options.filter((o) => o.label.includes(q) || o.value.includes(q));
+    return options.filter((o) => toLatinDigits(o.label).includes(q) || toLatinDigits(o.value).includes(q));
   }, [options, query, searchable]);
 
   const bindOptions = useCallback((node: HTMLUListElement | null) => {

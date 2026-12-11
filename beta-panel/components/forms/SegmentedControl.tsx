@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type CSSProperties, type KeyboardEvent } from "react";
 
 export type SegmentedOption<T extends string> = { value: T; label: string; testId?: string };
 
@@ -11,10 +11,14 @@ type Props<T extends string> = {
   onChange: (value: T) => void;
   testId?: string;
   disabled?: boolean;
+  animated?: boolean;
+  required?: boolean;
+  invalid?: boolean;
 };
 
 /** Single-choice radio group with roving tabindex and arrow-key navigation (RTL-aware). */
-export function SegmentedControl<T extends string>({ label, value, options, onChange, testId, disabled = false }: Props<T>) {
+export function SegmentedControl<T extends string>({ label, value, options, onChange, testId, disabled = false, animated = false, required, invalid }: Props<T>) {
+  const selectedIndex = options.findIndex(option => option.value === value);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   function onKeyDown(event: KeyboardEvent, index: number) {
@@ -29,7 +33,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
   }
 
   return (
-    <div role="radiogroup" aria-label={label} className="ds-segmented" data-testid={testId}>
+    <div role="radiogroup" aria-label={label} aria-required={required} aria-invalid={invalid} className={`ds-segmented${animated ? " ds-segmented-motion desk-segmented" : ""}`} data-unselected={selectedIndex < 0 || undefined} style={animated ? {"--ds-segment-count": options.length, "--ds-segment-selected": selectedIndex} as CSSProperties : undefined} data-testid={testId}>
       {options.map((option, index) => {
         const selected = option.value === value;
         return (

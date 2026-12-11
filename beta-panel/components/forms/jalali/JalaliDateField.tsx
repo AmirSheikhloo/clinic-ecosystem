@@ -25,6 +25,8 @@ export type JalaliDateFieldProps = {
   allowClear?: boolean;
   className?: string;
   compact?: boolean;
+  enhancedCalendar?: boolean;
+  onValidityChange?: (valid: boolean) => void;
 };
 
 function autoSlash(text: string): string {
@@ -50,6 +52,8 @@ export function JalaliDateField({
   allowClear = false,
   className = "",
   compact = false,
+  enhancedCalendar = false,
+  onValidityChange,
 }: JalaliDateFieldProps) {
   const inputId = useId();
   const noteId = `${inputId}-note`;
@@ -74,6 +78,7 @@ export function JalaliDateField({
   function commit(next: string) {
     resetDeskSegments(inputRef.current);setPartialSegment(false);
     onChange(next);
+    onValidityChange?.(true);
     setDraft(null);
     setOpen(false);
     inputRef.current?.focus();
@@ -86,6 +91,7 @@ export function JalaliDateField({
     setDraft(text);
     const parsed = parseJalaliInput(text);
     onChange(parsed && allowed(parsed) ? parsed : "");
+    onValidityChange?.(!text.trim() || !!(parsed && allowed(parsed)));
   }
 
   return (
@@ -120,7 +126,7 @@ export function JalaliDateField({
             if (draft !== null && parsedDraft !== null && !draftOutOfRange) setDraft(null);
           }}
           onKeyDown={(event) => {
-            if (compact && editDeskSegment(event,"date",(next,complete)=>{setPartialSegment(!complete);setDraft(next);const parsed=complete?parseJalaliInput(next):null;onChange(parsed && allowed(parsed) ? parsed : "");})) return;
+            if (compact && editDeskSegment(event,"date",(next,complete)=>{setPartialSegment(!complete);setDraft(next);const parsed=complete?parseJalaliInput(next):null;onChange(parsed && allowed(parsed) ? parsed : "");onValidityChange?.(!next.trim() || !!(parsed && allowed(parsed)));})) return;
             if (event.key === "ArrowDown" && !disabled) {
               event.preventDefault();
               setOpen(true);
@@ -145,10 +151,12 @@ export function JalaliDateField({
           label="انتخاب تاریخ شمسی"
           role="dialog"
           testId={`${testId}-popover`}
-          className={compact ? "desk-calendar-popover" : undefined}
+          className={enhancedCalendar ? "desk-calendar-popover desk-birth-calendar" : compact ? "desk-calendar-popover" : undefined}
+          maxPanelHeight={enhancedCalendar ? 440 : undefined}
         >
           <JalaliCalendarPicker
             compact={compact}
+            enhanced={enhancedCalendar}
             value={value}
             min={min}
             max={max}

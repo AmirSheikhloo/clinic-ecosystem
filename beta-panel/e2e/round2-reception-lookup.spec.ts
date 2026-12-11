@@ -23,7 +23,7 @@ test("reception can select a patient using an exact phone without an ordinary de
   await page.setViewportSize({width:820,height:1100});
   await page.goto("/desk");
   await expect(page.getByTestId("desk-lookup-department")).toHaveCount(0);
-  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("desk-search-phone").click();
   const seen: string[] = [];
   page.on("request", request => {
@@ -60,7 +60,8 @@ test("reception national-ID search waits for a complete valid value and distingu
   await page.goto("/desk");
   const field = page.getByTestId("patient-search-query");
   await expect(field).toBeFocused();
-  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("desk-search-national").click();
   await expect(page.getByTestId("cashier-panel")).toBeHidden();
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
 
@@ -95,7 +96,6 @@ test("reception national-ID search waits for a complete valid value and distingu
   await expect(field).toHaveValue(synthetic);
   await expect(field).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("reception-registration-clean.png") });
-  page.once("dialog",dialog=>dialog.accept());
   await page.getByTestId("desk-reset").click();
   await expect(field).toHaveValue("");
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
@@ -103,8 +103,9 @@ test("reception national-ID search waits for a complete valid value and distingu
   await page.unroute("**/api/patients/lookup/identifier");
   await page.route("**/api/patients/lookup/identifier", route =>
     route.fulfill({ status: 503, json: { detail: "synthetic lookup outage" } }));
+  await page.getByTestId("desk-search-national").click();
   await field.fill(synthetic);
-  await expect(page.getByTestId("desk-error")).toBeVisible();
+  await expect(page.getByTestId("toast-item").filter({hasText:/جستجو|خطا|ناموفق|outage/}).first()).toBeVisible();
   await expect(page.getByTestId("patient-search-empty")).toHaveCount(0);
   await expect(page.getByTestId("desk-open-registration")).toBeDisabled();
 });
@@ -117,6 +118,7 @@ test("unique active national lookup selects automatically", async ({page}) => {
   expect(digit).toBeDefined();
   await page.route("**/api/patients/lookup/identifier", route => route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",birth_date:"1995-03-21",is_active:true,gender:"FEMALE"}}));
   await page.goto("/desk");
+  await page.getByTestId("desk-search-national").click();
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
@@ -137,6 +139,7 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   await page.route("**/api/patients/lookup/identifier",route=>route.fulfill({status:200,json:{found:true,patient_profile_id:"d673a917-12a3-4bc9-a3aa-111111111111",person_id:null,first_name:"بیمار",last_name:"آزمایشی",is_active:true,gender:"MALE"}}));
   await page.goto("/desk");
   await expect(page.getByTestId("desk-reset")).toHaveCount(0);
+  await page.getByTestId("desk-search-national").click();
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
   await expect(page.getByTestId("desk-identified-search")).toHaveCount(0);

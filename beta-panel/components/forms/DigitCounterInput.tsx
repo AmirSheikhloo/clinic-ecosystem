@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, type InputHTMLAttributes, type Ref } from "react";
+import { useId, useState, type InputHTMLAttributes, type Ref } from "react";
+import { normalizeDeskPhoneInput, isValidDeskPhone } from "@/lib/phone";
 import { Icon } from "@/components/ui/Icon";
 import { toLatinDigits } from "@/lib/format/digits";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
@@ -11,6 +12,9 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onC
   kind: DigitCounterKind;
   inputRef?: Ref<HTMLInputElement>;
   label?: string;
+  /** Reception supports local 11-digit mobile and landline numbers. */
+  localPhone?: boolean;
+  validateOnBlur?: boolean;
   value: string;
   onValueChange: (value: string) => void;
   "data-testid"?: string;
@@ -48,6 +52,8 @@ export function DigitCounterInput({
   kind,
   inputRef,
   label,
+  localPhone = false,
+  validateOnBlur = false,
   value,
   onValueChange,
   id,
@@ -57,13 +63,21 @@ export function DigitCounterInput({
 }: Props) {
   const autoId = useId();
   const fieldId = id || props.name || autoId;
-  const state = digitCounterState(kind, value);
+  const [blurredValue, setBlurredValue] = useState<string | null>(null);
+  const state = localPhone && kind === "phone" ? {
+    remaining: Math.max(0, 11 - value.length), target: 11,
+    valid: isValidDeskPhone(value),
+    invalid: value.length > 0 && (!/^0(?:[1-9]\d*)?$/.test(value) || (value.length === 11 && !/^0[1-9]\d{9}$/.test(value))),
+  } : digitCounterState(kind, value);
+  const invalid = validateOnBlur ? (value.length === state.target && !state.valid) || (blurredValue === value && (value.length > 0 || props.required) && !state.valid) : state.invalid;
+  const normalize = (raw: string) => kind === "national_id" ? normalizeNationalIdInput(raw) : localPhone ? normalizeDeskPhoneInput(raw) : normalizePhone(raw);
+  const error = invalid ? (kind === "national_id" ? "کد ملی باید 10 رقم و معتبر باشد." : "شماره تلفن باید 11 رقم و با صفر شروع شود.") : undefined;
   const maxLen = kind === "national_id" ? 10 : 11;
 
   return (
     <label className="block space-y-1 text-sm" htmlFor={fieldId}>
-      {label ? <span className="ds-field-label">{label.endsWith(":") ? label : `${label}:`}</span> : null}
-      <span className={`ds-digit-counter-wrap${state.valid ? " is-valid" : ""}${state.invalid ? " is-invalid" : ""}`}>
+      {label ? <span className="ds-field-label">{validateOnBlur ? label.replace(/:$/, "") : label.endsWith(":") ? label : `${label}:`}{validateOnBlur && props.required ? <span className="desk-required" aria-hidden="true"> *</span> : null}</span> : null}
+      <span className={`ds-digit-counter-wrap${state.valid ? " is-valid" : ""}${invalid ? " is-invalid" : ""}`}>
         <input
           {...props}
           placeholder={props.placeholder ?? (kind === "national_id" ? "کد ملی را وارد کنید" : "شماره تلفن را وارد کنید")}
@@ -76,16 +90,29 @@ export function DigitCounterInput({
           value={value}
           maxLength={maxLen}
           data-testid={testId || `digit-counter-${kind}`}
-          aria-invalid={state.invalid || undefined}
+          aria-invalid={invalid || undefined}
+          aria-describedby={validateOnBlur && error ? `${fieldId}-error` : props["aria-describedby"]}
+          onBlur={e => { setBlurredValue(e.currentTarget.value); props.onBlur?.(e); }}
+          onPaste={event=>{
+            props.onPaste?.(event);
+            if (event.defaultPrevented || !validateOnBlur) return;
+            event.preventDefault();
+            const input = event.currentTarget;
+            const raw = value.slice(0,input.selectionStart ?? value.length) + event.clipboardData.getData("text") + value.slice(input.selectionEnd ?? value.length);
+            setBlurredValue(null);
+            onValueChange(normalize(raw));
+          }}
           onChange={(e) => {
-            const next = kind === "national_id" ? normalizeNationalIdInput(e.target.value) : normalizePhone(e.target.value);
+            const next = normalize(e.target.value);
+            setBlurredValue(null);
             onValueChange(next);
           }}
         />
-        <span className="ds-digit-counter-badge" aria-hidden="true" data-testid={`digit-counter-badge-${kind}`}>
-          {state.valid ? <Icon name="check" size="sm" /> : state.invalid ? <Icon name="close" size="sm" /> : state.remaining}
-        </span>
+        {value.length > 0 ? <span className="ds-digit-counter-badge" aria-hidden="true" data-testid={`digit-counter-badge-${kind}`}>
+          {state.valid ? <Icon name="check" size="sm" /> : invalid ? <Icon name="close" size="sm" /> : state.remaining}
+        </span> : null}
       </span>
+      {validateOnBlur && error ? <span id={`${fieldId}-error`} className="ds-field-error block" role="alert" data-testid={testId === "patient-search-query" ? "patient-search-incomplete" : undefined}>{error}</span> : null}
     </label>
   );
 }
