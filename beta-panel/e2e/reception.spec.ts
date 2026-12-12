@@ -69,6 +69,8 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
   const nextPatient = page.getByTestId("desk-next-patient");
   if (await nextPatient.first().isVisible().catch(() => false)) {
     await nextPatient.first().click();
+    const confirm=page.getByTestId("desk-action-confirm");
+    if(await confirm.isVisible())await confirm.getByRole("button",{name:"بیمار بعدی",exact:true}).click();
   }
   await page.getByTestId("desk-search-other").click();
   await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
@@ -95,7 +97,9 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
 
 async function bookConsultation(page: Page, startLocal: string) {
   await page.getByTestId("service-select").selectOption({ label: serviceName() });
-  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
+  const advanced = page.getByTestId("desk-advanced-toggle");
+  await expect(advanced).toBeVisible();
+  if(await advanced.getAttribute("aria-expanded")!=="true")await advanced.click();
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName() });
   await expect(resource).toBeVisible();
@@ -179,16 +183,13 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   await expect(rows).toHaveCount(1, { timeout: 30_000 });
   await expect(rows.first()).toContainText(synthFirst);
 
-  // Overlap confirmation (receptionist has ALLOW_MANUAL_OVERBOOKING)
+  // A second manual appointment at the same time is independent.
   await navLink(page, "میز پذیرش").click();
   await expect(page.getByTestId("desk-page")).toBeVisible();
   await registerAndSelectPatient(page, "Overlap", `Case${Date.now().toString().slice(-5)}`);
   await bookConsultation(page, startLocal);
-  await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 45_000 });
-  await page.getByTestId("overlap-confirm").click();
-  await expect(page.getByTestId("desk-status")).toContainText("تأیید تداخل", {
-    timeout: 45_000,
-  });
+  await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", {timeout:45_000});
+  await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
 
   // 12–13) Logout invalidates session; protected requests rejected
   await page.getByTestId("logout-button").click();

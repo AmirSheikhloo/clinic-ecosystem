@@ -92,6 +92,8 @@ export async function deskRegisterPatient(page: Page, first: string, last: strin
   const nextPatient = page.getByTestId("desk-next-patient");
   if (await nextPatient.first().isVisible().catch(() => false)) {
     await nextPatient.first().click();
+    const confirm=page.getByTestId("desk-action-confirm");
+    if(await confirm.isVisible())await confirm.getByRole("button",{name:"بیمار بعدی",exact:true}).click();
   }
   const stage1 = page.getByTestId("desk-stage-1");
   if(await page.getByTestId("summary-patient").isVisible()){await page.getByTestId("desk-stage-1").click();await page.getByTestId("selected-patient-clear").click();const confirm=page.getByTestId("desk-action-confirm");if(await confirm.isVisible())await confirm.getByRole("button",{name:"تغییر بیمار",exact:true}).click();}
@@ -172,15 +174,17 @@ export async function deskBook(page: Page, startLocal: string) {
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
   await pickComboboxOption(page, "service-select", service);
-  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
+  const advanced = page.getByTestId("desk-advanced-toggle");
+  await expect(advanced).toBeVisible();
+  if(await advanced.getAttribute("aria-expanded")!=="true")await advanced.click();
+  await expect(advanced).toHaveAttribute("aria-expanded","true");
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   // Ensure no sticky service listbox covers the resource checkboxes.
   await expect(page.getByRole("listbox")).toHaveCount(0);
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName });
   await expect(resource).toBeVisible();
   const checkbox = resource.locator('input[type="checkbox"]');
-  // Force bypasses residual popover hit-testing; still assert checked state afterward.
-  await checkbox.check({ force: true });
+  await checkbox.check();
   await expect(checkbox).toBeChecked();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
   if(await page.getByTestId("desk-waitlist-conversion").isVisible()){

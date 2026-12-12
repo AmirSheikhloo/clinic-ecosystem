@@ -77,7 +77,7 @@ test("manager: patient registry — register, search, profile edit, deactivate",
   await assertNoNonLatinDigits(page);
 });
 
-test("manager: calendar views, details, reschedule with overlap acknowledgement, cancel", async ({ page }) => {
+test("manager: calendar views, details, unrestricted manual reschedule, cancel", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   const pFirst = "CalPat";
   const pLast = `A${RUN}`;
@@ -89,12 +89,11 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   await deskBook(page, slotA);
   await acknowledgeIfAsked(page);
 
-  // Second patient booked on the same resource and slot needs explicit acknowledgement.
+  // Second patient booked on the same resource and slot needs no acknowledgement.
   await deskRegisterPatient(page, "CalPat", `B${RUN}`);
   await deskBook(page, slotA);
-  await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 45_000 });
-  await page.getByTestId("overlap-confirm").click();
-  await expect(page.getByTestId("desk-status")).toContainText("تأیید تداخل", { timeout: 45_000 });
+  await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", { timeout: 45_000 });
+  await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
 
   await page.goto("/appointments?view=list");
   await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
@@ -130,7 +129,7 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   await page.getByTestId("view-list").click();
   await findAppointmentRow(page, pLast);
 
-  // Details dialog, then reschedule B onto A's slot to force an overlap acknowledgement.
+  // Details dialog, then reschedule B onto A's slot without acknowledgement.
   const rowB = await findAppointmentRow(page, `B${RUN}`);
   await rowB.getByTestId("appointment-open").click();
   const dialog = page.getByTestId("appointment-dialog");
@@ -142,29 +141,12 @@ test("manager: calendar views, details, reschedule with overlap acknowledgement,
   await expectToast(page, "نوبت جابه‌جا شد");
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
-  // Reschedule back onto A: server demands acknowledgement; dialog lists the conflict.
+  // Reschedule back onto A: manual capacity remains unrestricted.
   await (await findAppointmentRow(page, `B${RUN}`)).getByTestId("appointment-open").click();
   await page.getByTestId("appointment-reschedule").click();
   await fillJalaliDateTime(page, "reschedule-start", slotA);
   await page.getByTestId("reschedule-submit").click();
-  await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("overlap-dialog")).toContainText(`A${RUN}`);
-  const nested = page.getByTestId("overlap-dialog");
-  const viewport = page.viewportSize()!;
-  const bounds = await nested.locator("..").boundingBox();
-  expect(bounds?.x).toBe(0);
-  expect(bounds?.y).toBe(0);
-  expect(bounds?.width).toBe(viewport.width);
-  expect(bounds?.height).toBe(viewport.height);
-  await page.screenshot({path:test.info().outputPath("after-nested-drawer.png")});
-  await page.keyboard.press("Escape");
-  await expect(nested).toBeHidden();
-  await expect(dialog).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-scroll-locked", "true");
-  await expect(dialog.getByTestId("reschedule-submit")).toBeFocused();
-  await dialog.getByTestId("reschedule-submit").click();
-  await expect(nested).toBeVisible();
-  await page.getByTestId("overlap-confirm").click();
+  await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
   await expectToast(page, "نوبت جابه‌جا شد");
 
   // Cancel B — reason code is required; free-text alone no longer submits.

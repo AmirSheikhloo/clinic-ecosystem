@@ -2,7 +2,7 @@
 
 Exposed operations for MANUAL pool appointments:
 * cancel (CONFIRMED|CHECKED_IN -> CANCELLED),
-* reschedule of CONFIRMED appointments with overlap acknowledgement (clause 779)
+* reschedule of CONFIRMED manual appointments without a capacity gate
   and lock order (clause 783),
 * complete (CONFIRMED or legacy CHECKED_IN -> COMPLETED),
 * mark_no_show (CONFIRMED -> NO_SHOW) only after scheduled_start_at_utc,
@@ -227,18 +227,7 @@ class AppointmentLifecycleService:
         blocker = self._correction_blocker(current, target_status, facts, datetime.now(timezone.utc))
         restores_capacity = target_status == "CONFIRMED" and current["status"] in {"COMPLETED","NO_SHOW","CANCELLED"}
         has_resource_conflicts = False
-        if blocker is None and target_status == "CONFIRMED":
-            allocations = await self._admin.get_allocations(tenant_id=actor.tenant_id, appointment_id=appointment_id)
-            resources = sorted({row["resource_id"] for row in allocations})
-            # This operation is restricted to the manual capacity pool.
-            if blocker is None and restores_capacity and resources:
-                overlaps = await self._repo.find_overlap_facts(
-                    tenant_id=actor.tenant_id,resource_ids=resources,start_at_utc=current["scheduled_start_at_utc"],
-                    end_at_utc=current["scheduled_end_at_utc"],
-                )
-                has_resource_conflicts = any(fact.appointment_id!=appointment_id for fact in overlaps)
-                if has_resource_conflicts and not allow_manual_overbooking:
-                    blocker = "capacity_conflict"
+        # Manual allocations are non-exclusive; restoring them never consumes online capacity.
         return {
             "aggregate_version": current["aggregate_version"],
             "target_status": target_status,
@@ -294,21 +283,8 @@ class AppointmentLifecycleService:
         # Capacity reclaim for statuses that released allocations.
         needs_reclaim = target_status == "CONFIRMED" and from_status in {"COMPLETED", "NO_SHOW", "CANCELLED"}
         snapshot: list[dict[str, Any]] | None = None
-        candidates: list[UUID] = []
-        if needs_reclaim and resource_ids:
-            candidates = [
-                c
-                for c in await self._repo.discover_overlapping_appointment_ids(
-                    tenant_id=actor.tenant_id,
-                    resource_ids=resource_ids,
-                    start_at_utc=current["scheduled_start_at_utc"],
-                    end_at_utc=current["scheduled_end_at_utc"],
-                )
-                if c != appointment_id
-            ]
-
         appt = await self._lock_and_load(
-            actor, appointment_id, expected_version, candidates or None
+            actor, appointment_id, expected_version
         )
         self._require_manual_pool(appt)
         if appt["status"] != from_status:
@@ -327,43 +303,6 @@ class AppointmentLifecycleService:
                 "correction_linked_facts_require_review": "Linked operational facts require an approved reconciliation",
             }[blocker], code=blocker)
         # Manual status correction is not constrained by online working hours.
-
-        if needs_reclaim and resource_ids:
-            facts = [
-                f
-                for f in await self._repo.find_overlap_facts(
-                    tenant_id=actor.tenant_id,
-                    resource_ids=resource_ids,
-                    start_at_utc=appt["scheduled_start_at_utc"],
-                    end_at_utc=appt["scheduled_end_at_utc"],
-                )
-                if f.appointment_id != appointment_id
-            ]
-            if facts:
-                if ALLOW_MANUAL_OVERBOOKING not in granted:
-                    raise Conflict(
-                        "Cannot reclaim capacity: overlapping appointments occupy resources",
-                        code="capacity_conflict",
-                        extra={"conflicts": await self._display_conflicts(actor, facts)},
-                    )
-                current_ids = {f.appointment_id for f in facts}
-                ack_ids = set(acknowledged_conflict_ids or [])
-                if not acknowledge_overlap or ack_ids != current_ids:
-                    raise Conflict(
-                        "Overlap acknowledgement is required to reclaim capacity",
-                        code="manual_overlap_acknowledgement_required",
-                        extra={"conflicts": await self._display_conflicts(actor, facts)},
-                    )
-                snapshot = [
-                    {
-                        "appointment_id": str(f.appointment_id),
-                        "booking_channel": f.booking_channel,
-                        "capacity_pool": f.capacity_pool,
-                        "scheduled_start_at_utc": f.scheduled_start_at_utc.isoformat(),
-                        "scheduled_end_at_utc": f.scheduled_end_at_utc.isoformat(),
-                    }
-                    for f in {f.appointment_id: f for f in facts}.values()
-                ]
 
         # A staff correction to COMPLETED explicitly attests actual service.
         # Missing facts carry the recording time, not an invented past time.
@@ -479,15 +418,7 @@ class AppointmentLifecycleService:
         )
         resource_ids = sorted({a["resource_id"] for a in allocations})
         await self._repo.lock_resources(actor.tenant_id, resource_ids)
-        candidates = [
-            c
-            for c in await self._repo.discover_overlapping_appointment_ids(
-                tenant_id=actor.tenant_id, resource_ids=resource_ids,
-                start_at_utc=start_at_utc, end_at_utc=end_at_utc,
-            )
-            if c != appointment_id
-        ]
-        appt = await self._lock_and_load(actor, appointment_id, expected_version, candidates)
+        appt = await self._lock_and_load(actor, appointment_id, expected_version)
         self._require_mutable(appt)
         if (appt["scheduled_start_at_utc"], appt["scheduled_end_at_utc"]) == (
             start_at_utc, end_at_utc,
@@ -495,35 +426,7 @@ class AppointmentLifecycleService:
             raise ValidationFailed("New time equals the current time", code="no_change")
         # _require_mutable already restricts this operation to MANUAL.
 
-        facts = [
-            f
-            for f in await self._repo.find_overlap_facts(
-                tenant_id=actor.tenant_id, resource_ids=resource_ids,
-                start_at_utc=start_at_utc, end_at_utc=end_at_utc,
-            )
-            if f.appointment_id != appointment_id
-        ]
         snapshot: list[dict[str, Any]] | None = None
-        if facts:
-            if ALLOW_MANUAL_OVERBOOKING not in granted:
-                raise Forbidden("Manual overlap is not authorized", code="permission_denied")
-            current_ids = {f.appointment_id for f in facts}
-            if not acknowledge_overlap or set(acknowledged_conflict_ids) != current_ids:
-                raise Conflict(
-                    "Overlap acknowledgement is required",
-                    code="manual_overlap_acknowledgement_required",
-                    extra={"conflicts": await self._display_conflicts(actor, facts)},
-                )
-            snapshot = [
-                {
-                    "appointment_id": str(f.appointment_id),
-                    "booking_channel": f.booking_channel,
-                    "capacity_pool": f.capacity_pool,
-                    "scheduled_start_at_utc": f.scheduled_start_at_utc.isoformat(),
-                    "scheduled_end_at_utc": f.scheduled_end_at_utc.isoformat(),
-                }
-                for f in {f.appointment_id: f for f in facts}.values()
-            ]
 
         now = datetime.now(timezone.utc)
         version = await self._admin.transition_appointment(

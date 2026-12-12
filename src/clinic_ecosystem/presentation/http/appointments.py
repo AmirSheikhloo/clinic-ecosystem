@@ -315,8 +315,6 @@ async def schedule_appointment_group(
                 principal, uow, permission, department_id=line.department_id, service_id=line.service_id,
                 practitioner_ids=practitioners,
             )
-        if line.acknowledge_overlap and line.acknowledged_conflict_ids:
-            await require_conflict_visibility(principal, uow, set(line.acknowledged_conflict_ids) - peer_ids)
 
     payload = {
         "beneficiary_patient_id": str(body.beneficiary_patient_id),
@@ -535,8 +533,6 @@ async def schedule_appointment(
     for permission in permissions:
         await require_schedule_scope(principal, uow, permission, department_id=department_id,
                                      service_id=body.service_id, practitioner_ids=practitioners)
-    if body.acknowledge_overlap and body.acknowledged_conflict_ids:
-        await require_conflict_visibility(principal, uow, body.acknowledged_conflict_ids)
 
     async def finish_booking(result):
         # Department eligibility and waitlist conversion share the booking transaction.

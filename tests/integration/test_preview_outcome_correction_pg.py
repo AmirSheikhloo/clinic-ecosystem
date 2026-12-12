@@ -194,7 +194,7 @@ def test_posted_service_charge_requires_review_before_changing_outcome(preview_o
     assert len(ops.admin_query("SELECT id FROM service_records WHERE appointment_id=$1", UUID(appt))) == 1
 
 
-def test_two_receptionist_sessions_serialize_and_correction_reports_occupied_capacity(preview_ops):
+def test_two_receptionist_sessions_can_share_time_and_restore_manual_allocation(preview_ops):
     ops = preview_ops
     owner,first = ops.owner(),ops.receptionist()
     account = "synthetic-second-reception@test.local"
@@ -225,13 +225,14 @@ def test_two_receptionist_sessions_serialize_and_correction_reports_occupied_cap
     inputs = [(first,str(uuid4())),(second,str(uuid4()))]
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [job.result() for job in [pool.submit(book,*entry) for entry in inputs]]
-    assert sorted(result.status_code for result in results)==[200,409]
+    assert sorted(result.status_code for result in results)==[200,200]
+    assert len({response.json()["appointment_id"] for response in results}) == 2
     idx = next(i for i,response in enumerate(results) if response.status_code==200)
     assert book(*inputs[idx]).json()["appointment_id"] == results[idx].json()["appointment_id"]
     occupied = ops.client.get(f"/api/v1/appointments/{previous}/correction-impact",headers=owner,
                               params={"target_status":"CONFIRMED"})
     assert occupied.status_code==200,occupied.text
-    assert occupied.json()["restores_capacity"] and occupied.json()["has_resource_conflicts"]
+    assert occupied.json()["restores_capacity"] and not occupied.json()["has_resource_conflicts"]
     assert occupied.json()["blocker"] is None
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5, NAMESPACE_URL
@@ -14,12 +14,8 @@ from clinic_ecosystem.application.scheduling.commands import (
     ScheduleGroupLine,
 )
 from clinic_ecosystem.application.scheduling.exceptions import (
-    ConflictDisplayItem,
-    GroupManualOverlapAcknowledgementRequired,
     IdempotencyConflict,
     IdempotencyInProgress,
-    ManualOverlapAcknowledgementRequired,
-    UnauthorizedScheduling,
 )
 from clinic_ecosystem.application.scheduling.ports import (
     AppointmentRepository,
@@ -32,7 +28,6 @@ from clinic_ecosystem.application.scheduling.ports import (
     validate_resource_set,
 )
 from clinic_ecosystem.application.shared.errors import ValidationFailed
-from clinic_ecosystem.domain.scheduling.conflicts import OverlapConflictFact
 from clinic_ecosystem.domain.scheduling.exceptions import CapacityConflictException
 from clinic_ecosystem.domain.scheduling.model import (
     Appointment,
@@ -218,40 +213,10 @@ class ScheduleAppointmentHandler:
         all_resource_ids = sorted({rid for line in command.lines for rid in line.resource_ids})
         await self._appointments.lock_resources(command.tenant_id, list(all_resource_ids))
 
-        # Pre-validate overlaps for every line before any insert (all-or-nothing ack).
-        # Also detect MANUAL overlaps *between draft lines* in this group (no DB row yet).
-        audit_by_line: dict[str, list[dict[str, Any]] | None] = {}
-        conflicts_by_line: dict[str, list[ConflictDisplayItem]] = {}
-        self._merge_intra_group_overlaps(command, conflicts_by_line)
-        peer_ids = {self.peer_conflict_id(line.client_line_id) for line in command.lines}
-        if conflicts_by_line and not await self._permissions.principal_has(
-            tenant_id=command.tenant_id, principal_id=command.principal_id,
-            permission_code=ALLOW_MANUAL_OVERBOOKING,
-        ):
-            raise UnauthorizedScheduling(ALLOW_MANUAL_OVERBOOKING)
-        peers_by_id = {self.peer_conflict_id(line.client_line_id): line.client_line_id for line in command.lines}
-        acknowledged_peers = {}
-        for line in command.lines:
-            peer_conflicts = conflicts_by_line.pop(line.client_line_id, [])
-            expected_peers = {item.appointment_id for item in peer_conflicts}
-            supplied = set(line.acknowledged_conflict_ids)
-            if expected_peers and (not line.acknowledge_overlap or supplied & peer_ids != expected_peers):
-                conflicts_by_line[line.client_line_id] = peer_conflicts
-            elif expected_peers:
-                acknowledged_peers[line.client_line_id] = peer_conflicts
-            line_cmd = replace(self._line_to_command(command, line),
-                               acknowledged_conflict_ids=tuple(sorted(supplied - peer_ids)))
-            try:
-                audit_by_line[line.client_line_id] = await self._manual_overlap_gate(
-                    line_cmd, resource_ids=sorted(line.resource_ids)
-                )
-            except ManualOverlapAcknowledgementRequired as exc:
-                existing = conflicts_by_line.setdefault(line.client_line_id, [])
-                existing.extend(exc.conflicts)
-
-        conflicts_by_line = {k: v for k, v in conflicts_by_line.items() if v}
-        if conflicts_by_line:
-            raise GroupManualOverlapAcknowledgementRequired(conflicts_by_line)
+        # Staff appointments are queue entries. They never reserve exclusive
+        # online capacity and do not require a separate overbooking permission.
+        if command.capacity_pool != CapacityPool.MANUAL:
+            raise ValidationFailed("Group scheduling is manual only", code="invalid_booking_mode")
 
         results: list[ScheduleGroupLineResult] = []
         for line in command.lines:
@@ -260,7 +225,7 @@ class ScheduleAppointmentHandler:
                 uow,
                 line_cmd,
                 resource_ids=sorted(line.resource_ids),
-                audit_conflict_snapshot=audit_by_line[line.client_line_id],
+                audit_conflict_snapshot=None,
                 skip_resource_lock=True,
             )
             results.append(
@@ -270,50 +235,12 @@ class ScheduleAppointmentHandler:
                     status=persisted.status or AppointmentStatus.CONFIRMED.value,
                 )
             )
-        appointment_by_line = {line.client_line_id: line.appointment_id for line in results}
-        for line_id, conflicts in acknowledged_peers.items():
-            peer_appointments = [str(appointment_by_line[peers_by_id[item.appointment_id]]) for item in conflicts]
-            await self._audit.append(
-                tenant_id=command.tenant_id, actor_type=command.actor_type, actor_id=command.principal_id,
-                operation=ALLOW_MANUAL_OVERBOOKING, target_type="appointment", target_id=appointment_by_line[line_id],
-                details={"context": "group_peer_overlap", "conflict_appointment_ids": peer_appointments},
-            )
         return ScheduleAppointmentGroupResult(lines=results, replayed=False)
 
     @staticmethod
     def peer_conflict_id(peer_client_line_id: str) -> UUID:
         """Stable synthetic conflict id for an unpersisted peer draft line."""
         return uuid5(NAMESPACE_URL, f"clinic-ecosystem:group-peer:{peer_client_line_id}")
-
-    def _merge_intra_group_overlaps(
-        self,
-        command: ScheduleAppointmentGroupCommand,
-        conflicts_by_line: dict[str, list[ConflictDisplayItem]],
-    ) -> None:
-        """Pairwise MANUAL overlaps among queued lines that share a resource."""
-        if command.capacity_pool != CapacityPool.MANUAL:
-            return
-        lines = list(command.lines)
-        for i, left in enumerate(lines):
-            left_resources = set(left.resource_ids)
-            for right in lines[i + 1 :]:
-                if not left_resources.intersection(right.resource_ids):
-                    continue
-                if left.end_at_utc <= right.start_at_utc or right.end_at_utc <= left.start_at_utc:
-                    continue
-                # Overlap: each side must ack the peer as a conflict snapshot.
-                for owner, peer in ((left, right), (right, left)):
-                    peer_id = self.peer_conflict_id(peer.client_line_id)
-                    item = ConflictDisplayItem(
-                        appointment_id=peer_id,
-                        display_safe_patient_name=f"ردیف صف پذیرش ({peer.client_line_id})",
-                        booking_channel=command.booking_channel.value,
-                        scheduled_start_at_utc=peer.start_at_utc,
-                        scheduled_end_at_utc=peer.end_at_utc,
-                    )
-                    bucket = conflicts_by_line.setdefault(owner.client_line_id, [])
-                    if all(c.appointment_id != peer_id for c in bucket):
-                        bucket.append(item)
 
     def _line_to_command(
         self, group: ScheduleAppointmentGroupCommand, line: ScheduleGroupLine
@@ -359,10 +286,8 @@ class ScheduleAppointmentHandler:
                 end_at_utc=command.end_at_utc,
                 now_utc=now,
             )
-        else:
-            audit_conflict_snapshot = await self._manual_overlap_gate(
-                command, resource_ids=list(resource_ids)
-            )
+        # MANUAL may share a resource/time with any number of appointments.
+        # ONLINE remains protected by the PostgreSQL ONLINE-only exclusion.
 
         return await self._persist_appointment(
             uow,
@@ -473,92 +398,6 @@ class ScheduleAppointmentHandler:
             return AppointmentStatus.PENDING_PAYMENT_HOLD
         return AppointmentStatus.CONFIRMED
 
-    async def _manual_overlap_gate(
-        self, command: ScheduleAppointmentCommand, *, resource_ids: list[UUID]
-    ) -> list[dict[str, Any]] | None:
-        """Resource→Appointment→Allocation locks, authz, ack, pre-insert snapshot."""
-        candidate_ids = await self._appointments.discover_overlapping_appointment_ids(
-            tenant_id=command.tenant_id,
-            resource_ids=resource_ids,
-            start_at_utc=command.start_at_utc,
-            end_at_utc=command.end_at_utc,
-        )
-        # Clause 783 steps 2–3 under the same UoW.
-        await self._appointments.lock_appointments(command.tenant_id, candidate_ids)
-        await self._appointments.lock_allocations_for_appointments(
-            command.tenant_id, candidate_ids
-        )
-        facts = await self._appointments.find_overlap_facts(
-            tenant_id=command.tenant_id,
-            resource_ids=resource_ids,
-            start_at_utc=command.start_at_utc,
-            end_at_utc=command.end_at_utc,
-        )
-        if not facts:
-            return None
-
-        # Authz before any display-safe name disclosure.
-        allowed = await self._permissions.principal_has(
-            tenant_id=command.tenant_id,
-            principal_id=command.principal_id,
-            permission_code=ALLOW_MANUAL_OVERBOOKING,
-        )
-        if not allowed:
-            raise UnauthorizedScheduling(ALLOW_MANUAL_OVERBOOKING)
-
-        display = await self._to_display_conflicts(command.tenant_id, facts)
-        current_ids = _unique_appointment_ids(facts)
-        if not command.acknowledge_overlap:
-            raise ManualOverlapAcknowledgementRequired(display)
-        if set(command.acknowledged_conflict_ids) != current_ids:
-            raise ManualOverlapAcknowledgementRequired(display)
-
-        # Immutable pre-insert audit snapshot: IDs/channels/times only (no names).
-        return _audit_snapshot(facts)
-
-    async def _to_display_conflicts(
-        self, tenant_id: UUID, facts: list[OverlapConflictFact]
-    ) -> list[ConflictDisplayItem]:
-        patient_ids = sorted({f.beneficiary_patient_id for f in facts})
-        names = await self._patient_display.display_safe_names(
-            tenant_id=tenant_id, patient_ids=patient_ids
-        )
-        by_appointment: dict[UUID, OverlapConflictFact] = {}
-        for fact in facts:
-            by_appointment.setdefault(fact.appointment_id, fact)
-        return [
-            ConflictDisplayItem(
-                appointment_id=appt_id,
-                display_safe_patient_name=names.get(
-                    fact.beneficiary_patient_id, ""
-                ),
-                booking_channel=fact.booking_channel,
-                scheduled_start_at_utc=fact.scheduled_start_at_utc,
-                scheduled_end_at_utc=fact.scheduled_end_at_utc,
-            )
-            for appt_id, fact in sorted(by_appointment.items(), key=lambda x: str(x[0]))
-        ]
-
-
-def _unique_appointment_ids(facts: list[OverlapConflictFact]) -> set[UUID]:
-    return {f.appointment_id for f in facts}
-
-
-def _audit_snapshot(facts: list[OverlapConflictFact]) -> list[dict[str, Any]]:
-    by_appointment: dict[UUID, OverlapConflictFact] = {}
-    for fact in facts:
-        by_appointment.setdefault(fact.appointment_id, fact)
-    return [
-        {
-            "appointment_id": str(fact.appointment_id),
-            "beneficiary_patient_id": str(fact.beneficiary_patient_id),
-            "booking_channel": fact.booking_channel,
-            "capacity_pool": fact.capacity_pool,
-            "scheduled_start_at_utc": fact.scheduled_start_at_utc.isoformat(),
-            "scheduled_end_at_utc": fact.scheduled_end_at_utc.isoformat(),
-        }
-        for _, fact in sorted(by_appointment.items(), key=lambda x: str(x[0]))
-    ]
 
 
 def _is_exclude_violation(exc: BaseException) -> bool:

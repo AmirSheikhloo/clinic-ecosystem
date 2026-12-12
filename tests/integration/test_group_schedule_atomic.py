@@ -13,9 +13,6 @@ from clinic_ecosystem.application.scheduling.commands import (
     ScheduleAppointmentGroupCommand,
     ScheduleGroupLine,
 )
-from clinic_ecosystem.application.scheduling.exceptions import (
-    GroupManualOverlapAcknowledgementRequired,
-)
 from clinic_ecosystem.domain.scheduling.model import BookingChannel, CapacityPool
 from clinic_ecosystem.infrastructure.persistence.compose import build_handler_for_session
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
@@ -111,7 +108,7 @@ async def test_group_atomic_success_of_three_lines(plane_topology) -> None:
 
 
 @pytest.mark.asyncio
-async def test_group_overlap_rolls_back_and_returns_per_line_conflicts(
+async def test_group_overlap_commits_all_lines_without_ack(
     plane_topology,
 ) -> None:
     if not DOCKER_AVAILABLE:
@@ -146,21 +143,12 @@ async def test_group_overlap_rolls_back_and_returns_per_line_conflicts(
             )
         )
 
-    with pytest.raises(GroupManualOverlapAcknowledgementRequired) as excinfo:
-        async with session_factory() as session:
-            await build_handler_for_session(session).handle_group(
-                _group_cmd(
-                    ids,
-                    key="group-overlap-1",
-                    fingerprint="fp-group-overlap-1",
-                    lines=_lines(ids, start),
-                )
-            )
-    assert "line-0" in excinfo.value.conflicts_by_line
-    assert (
-        excinfo.value.conflicts_by_line["line-0"][0].appointment_id
-        == existing.appointment_id
-    )
+    async with session_factory() as session:
+        result = await build_handler_for_session(session).handle_group(
+            _group_cmd(ids,key="group-overlap-1",fingerprint="fp-group-overlap-1",lines=_lines(ids,start))
+        )
+    assert len(result.lines) == 3
+    assert existing.appointment_id not in {line.appointment_id for line in result.lines}
 
     conn = await asyncpg.connect(_app_dsn(plane_topology))
     try:
@@ -171,8 +159,7 @@ async def test_group_overlap_rolls_back_and_returns_per_line_conflicts(
             "SELECT count(*) FROM appointments WHERE tenant_id = $1",
             ids.tenant_id,
         )
-        # Only the seed appointment — group rolled back entirely.
-        assert count == 1
+        assert count == 4
     finally:
         await conn.close()
     await engine.dispose()

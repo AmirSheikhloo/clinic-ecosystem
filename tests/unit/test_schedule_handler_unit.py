@@ -15,10 +15,7 @@ from clinic_ecosystem.application.scheduling.commands import (
     ScheduleGroupLine,
 )
 from clinic_ecosystem.application.scheduling.exceptions import (
-    GroupManualOverlapAcknowledgementRequired,
     IdempotencyInProgress,
-    ManualOverlapAcknowledgementRequired,
-    UnauthorizedScheduling,
 )
 from clinic_ecosystem.application.scheduling.handler import ScheduleAppointmentHandler
 from clinic_ecosystem.domain.scheduling.conflicts import OverlapConflictFact
@@ -214,7 +211,7 @@ async def test_idempotency_in_progress_raises_425_semantics() -> None:
 
 
 @pytest.mark.asyncio
-async def test_manual_overlap_authorized_requires_ack_with_display_name() -> None:
+async def test_manual_overlap_with_online_needs_no_ack_or_identity_lookup() -> None:
     uow = FakeUow()
     patient_id = new_uuid7()
     appt_id = new_uuid7()
@@ -238,15 +235,14 @@ async def test_manual_overlap_authorized_requires_ack_with_display_name() -> Non
         perms=FakePermissions(True),
         display=display,
     )
-    with pytest.raises(ManualOverlapAcknowledgementRequired) as excinfo:
-        await handler.handle(_command())
-    assert display.called
-    assert excinfo.value.conflicts[0].display_safe_patient_name == "Ada Clinic"
-    assert uow.rolled_back
+    result = await handler.handle(_command())
+    assert result.status == "CONFIRMED"
+    assert not display.called
+    assert uow.committed
 
 
 @pytest.mark.asyncio
-async def test_manual_overlap_unauthorized_no_display_lookup() -> None:
+async def test_manual_overlap_without_extra_permission_no_display_lookup() -> None:
     uow = FakeUow()
     patient_id = new_uuid7()
     start = datetime.now(timezone.utc)
@@ -269,14 +265,14 @@ async def test_manual_overlap_unauthorized_no_display_lookup() -> None:
         perms=FakePermissions(False),
         display=display,
     )
-    with pytest.raises(UnauthorizedScheduling):
-        await handler.handle(_command())
-    assert display.called is False
-    assert uow.rolled_back
+    result = await handler.handle(_command())
+    assert result.status == "CONFIRMED"
+    assert not display.called
+    assert uow.committed
 
 
 @pytest.mark.asyncio
-async def test_manual_ack_uses_preinsert_audit_snapshot_and_lock_order() -> None:
+async def test_manual_legacy_ack_is_ignored_without_conflict_scan() -> None:
     uow = FakeUow()
     patient_id = new_uuid7()
     appt_id = new_uuid7()
@@ -313,15 +309,8 @@ async def test_manual_ack_uses_preinsert_audit_snapshot_and_lock_order() -> None
         _command(acknowledge_overlap=True, acknowledged_conflict_ids=(appt_id,))
     )
     assert result.replayed is False
-    assert appts.lock_calls == ["resources", "appointments", "allocations"]
-    assert len(audit.entries) == 1
-    snap = audit.entries[0]["details"]["conflict_snapshot"]
-    assert len(snap) == 1
-    assert snap[0]["appointment_id"] == str(appt_id)
-    assert "display_safe_patient_name" not in snap[0]
-    assert str(result.appointment_id) not in {
-        item["appointment_id"] for item in snap
-    }
+    assert appts.lock_calls == ["resources"]
+    assert audit.entries == []
     assert uow.committed
 
 
@@ -448,7 +437,7 @@ async def test_group_midway_failure_rolls_back_all() -> None:
 
 
 @pytest.mark.asyncio
-async def test_group_overlap_returns_per_line_conflicts() -> None:
+async def test_group_overlap_with_existing_appointment_succeeds() -> None:
     uow = FakeUow()
     patient_id = new_uuid7()
     conflict_id = new_uuid7()
@@ -499,20 +488,15 @@ async def test_group_overlap_returns_per_line_conflicts() -> None:
             acknowledge_overlap=False,
         ),
     ]
-    with pytest.raises(GroupManualOverlapAcknowledgementRequired) as excinfo:
-        await handler.handle_group(_group_command(resource_ids=[], lines=lines))
-    assert set(excinfo.value.conflicts_by_line) == {"conflict-line"}
-    assert (
-        excinfo.value.conflicts_by_line["conflict-line"][0].display_safe_patient_name
-        == "Ada Clinic"
-    )
-    assert uow.rolled_back
-    assert appts.added_list == []
+    result = await handler.handle_group(_group_command(resource_ids=[], lines=lines))
+    assert len(result.lines) == 2
+    assert len(appts.added_list) == 2
+    assert uow.committed
 
 
 @pytest.mark.asyncio
-async def test_group_intra_line_overlap_requires_ack() -> None:
-    """Two draft lines on the same resource/time must surface per-line conflicts."""
+async def test_group_intra_line_overlap_needs_no_ack() -> None:
+    """Two manual draft lines may share a resource and time."""
     uow = FakeUow()
     resource_id = new_uuid7()
     start = datetime.now(timezone.utc)
@@ -534,11 +518,10 @@ async def test_group_intra_line_overlap_requires_ack() -> None:
             end_at_utc=start + timedelta(minutes=30),
         ),
     ]
-    with pytest.raises(GroupManualOverlapAcknowledgementRequired) as excinfo:
-        await handler.handle_group(_group_command(resource_ids=[], lines=lines))
-    assert set(excinfo.value.conflicts_by_line) == {"line-a", "line-b"}
-    assert appts.added_list == []
-    assert uow.rolled_back
+    result = await handler.handle_group(_group_command(resource_ids=[], lines=lines))
+    assert len(result.lines) == 2
+    assert len(appts.added_list) == 2
+    assert uow.committed
 
 
 @pytest.mark.asyncio

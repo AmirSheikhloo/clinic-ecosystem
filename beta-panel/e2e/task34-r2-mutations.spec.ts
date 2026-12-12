@@ -117,7 +117,10 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
   await page.getByTestId("desk-stage-2").click();
   await pickComboboxOption(page, "service-select", service);
-  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
+  const advanced=page.getByTestId("desk-advanced-toggle");
+  await expect(advanced).toBeVisible();
+  if(await advanced.getAttribute("aria-expanded")!=="true")await advanced.click();
+  await expect(advanced).toHaveAttribute("aria-expanded","true");
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName });
   await resource.locator('input[type="checkbox"]').check();

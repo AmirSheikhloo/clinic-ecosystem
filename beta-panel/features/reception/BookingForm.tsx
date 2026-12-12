@@ -127,7 +127,7 @@ export function BookingForm(props: Props) {
           <Icon name="catalog" size="sm"/><span className="flex-1 text-start">جزئیات خدمت</span><span className="desk-advanced-caption">{advanced ? "بستن" : "نمایش"}</span><Icon name={advanced ? "minus" : "plus"} size="sm"/>
         </button>
         {requiresAdvanced && !advanced ? <p className="ds-field-error" role="alert">{selectionCheck.message ?? "منابع الزامی این خدمت را انتخاب کنید."}</p> : null}
-        <Collapsible open={advanced} id="desk-booking-details" label="جزئیات خدمت"><div className="space-y-3 pt-2" data-testid="desk-advanced-panel">
+        <Collapsible open={advanced} id="desk-booking-details" label="جزئیات خدمت"><div className="space-y-3 pt-2" data-testid={advanced ? "desk-advanced-panel" : undefined}>
           {advancedOptions}
           {serviceId && requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER") ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
             <legend className="ds-field-label">اتاق، تجهیزات و امکانات خدمت</legend>
