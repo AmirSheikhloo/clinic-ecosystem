@@ -161,3 +161,37 @@ async def reception_eligibility(
     scopes = await load_scopes(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL)
     return {"items": [{"service_id": str(row["service_id"]), "provider_resource_id": str(row["provider_resource_id"])}
                       for row in filter_rows_by_scope(scopes, rows)]}
+
+
+@router.get("/reception-departments")
+async def reception_departments(
+    service_id: UUID,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    practitioner_id: UUID | None = None,
+) -> dict:
+    """Return only configured, active departments for the selected service and scope."""
+    for permission in (CATALOG_RESOURCES_READ, CATALOG_SERVICES_READ, APPOINTMENTS_SCHEDULE_MANUAL):
+        await require_permission(permission, principal=principal, uow=uow)
+    if not await uow.session.scalar(text("SELECT to_regclass('public.department_service_links') IS NOT NULL")):
+        return {"items": []}
+    params = {"tenant": principal.claims.tenant_id, "service": service_id, "provider": practitioner_id}
+    provider_filter = """ AND EXISTS (
+        SELECT 1 FROM department_practitioner_links p
+        JOIN staff_practitioner_resources m ON m.tenant_id=p.tenant_id AND m.id=p.practitioner_mapping_id
+        WHERE p.tenant_id=d.tenant_id AND p.department_id=d.id AND p.is_active
+          AND m.is_active AND m.bookable_resource_id=:provider
+    )""" if practitioner_id is not None else ""
+    rows = (await uow.session.execute(text("""
+        SELECT d.id AS department_id,d.department_name,l.service_id
+        FROM department_service_links l
+        JOIN departments d ON d.id=l.department_id AND d.tenant_id=l.tenant_id
+        JOIN services s ON s.id=l.service_id AND s.tenant_id=l.tenant_id
+        WHERE l.tenant_id=:tenant AND l.service_id=:service AND l.is_active AND d.is_active AND s.is_active
+    """ + provider_filter + " ORDER BY d.department_name,d.id"), params)).mappings().all()
+    scoped = filter_rows_by_scope(
+        await load_scopes(principal,uow,APPOINTMENTS_SCHEDULE_MANUAL),
+        [dict(row, provider_resource_id=practitioner_id) for row in rows],
+    )
+    return {"items": [{"id":str(row["department_id"]), "department_name":row["department_name"]}
+                      for row in scoped]}

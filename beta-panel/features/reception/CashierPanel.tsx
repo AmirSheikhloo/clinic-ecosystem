@@ -18,12 +18,18 @@ import { useSession } from "@/components/session/SessionProvider";
 import { PrintActions } from "@/features/print/PrintActions";
 import { tehranTodayJalaliLabel } from "@/lib/tehran";
 import { groupDeskCartLines } from "./group-desk-cart-lines";
+import { CartRowActions } from "./CartRowActions";
+import type { DeskDiscount } from "./ReviewDiscounts";
 import type { DraftServiceLine, Patient } from "./types";
 import type { BookedSummary } from "./useDeskBookingState";
 
 type Props = {
   departmentNames?: Map<string, string>;
   summaryOnly?: boolean;
+  reviewOnly?: boolean;
+  discount: DeskDiscount;
+  onDiscountChange: (value: DeskDiscount)=>void;
+  onConfirmReview?: ()=>void;
   resourceNames?: Map<string,string>;
   onClearCart?: () => void;
   onReview?: () => void;
@@ -34,6 +40,7 @@ type Props = {
   lines: DraftServiceLine[];
   draft?: DraftServiceLine | null;
   onRemove?: (key: string) => void;
+  onEdit?: (line: DraftServiceLine) => void;
   lastBooking?: BookedSummary | null;
   onCleared?: () => void;
 };
@@ -53,15 +60,13 @@ type CheckoutResult = {
 };
 
 /** Live reception cashier: durable intent key + server-tariff checkout. */
-export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onCleared, summaryOnly = false, resourceNames, departmentNames, onClearCart, onReview, reviewDisabled, onAddPatient, onBusyChange }: Props) {
+export function CashierPanel({ patient, lines, draft, onRemove, onEdit, lastBooking, onCleared, summaryOnly = false, reviewOnly = false, discount, onDiscountChange, onConfirmReview, resourceNames, departmentNames, onClearCart, onReview, reviewDisabled, onAddPatient, onBusyChange }: Props) {
   const { can } = useSession();
   const intentStore = useRef(new CheckoutIntentStore());
   // Preview and submit use the same queued lines — live draft is display-only until added.
   const checkoutLines = lines;
   const previewTotal = checkoutLines.reduce((sum, line) => sum + line.priceIrr, 0);
-  const [discountMode, setDiscountMode] = useState<"none" | "fixed" | "percent">("none");
-  const [discountFixed, setDiscountFixed] = useState(0);
-  const [discountBps, setDiscountBps] = useState(0);
+  const {mode:discountMode, fixed:discountFixed,bps:discountBps}=discount;
   const [payMethod, setPayMethod] = useState<"CASH" | "POS" | "MANUAL_CARD_TRANSFER" | "NONE">("CASH");
   const [payAmount, setPayAmount] = useState<number | "">("");
   const [acceptCredit, setAcceptCredit] = useState(false);
@@ -86,9 +91,6 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
     setResultDiscountIrr(0);
     setResultPayMethod("NONE");
     setError(null);
-    setDiscountMode("none");
-    setDiscountFixed(0);
-    setDiscountBps(0);
     setPayAmount("");
     setAcceptCredit(false);
     setPayMethod("CASH");
@@ -113,7 +115,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
           discountFixed,
         )
       : checkoutLines.map(() => 0);
-  const bpsCut = canDiscount && discountBps > 0 ? Math.floor((previewTotal * discountBps) / 10_000) : 0;
+  const bpsCut = canDiscount && discountBps > 0 ? checkoutLines.reduce((sum,line)=>sum+Math.floor(line.priceIrr*discountBps/10_000),0) : 0;
   // Preview matches submission: either fixed OR percent (not both) — server rejects combine.
   const usingFixed = discountFixed > 0;
   const usingBps = !usingFixed && discountBps > 0;
@@ -124,12 +126,13 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
   const overpayment = canPay && payMethod !== "NONE" && payAmount !== "" && payAmount > payablePreview;
   const creditAccepted = overpayment && acceptCredit;
-  const checkoutComplete = !summaryOnly && !!result && checkoutLines.length === 0 && !draft;
+  const checkoutComplete = !summaryOnly && !reviewOnly && !!result && checkoutLines.length === 0 && !draft;
 
   async function checkout(mode: "post_only" | "pay") {
-    if (summaryOnly || !patient || checkoutLines.length === 0 || busy || unsavedDraft || missingGroupBooking) return;
+    if (summaryOnly || reviewOnly || !patient || checkoutLines.length === 0 || busy || unsavedDraft || missingGroupBooking) return;
     if (mode === "pay" && !canPay) return;
     if (mode === "post_only" && !canPost) return;
+    if (checkoutLines.some(line=>!line.appointmentId)) {setError("ابتدا نوبت‌ها را تأیید کنید.");return;}
     if (discountFixed > 0 && discountBps > 0) {
       setError("نمی‌توان تخفیف ثابت و درصدی را هم‌زمان اعمال کرد");
       return;
@@ -166,7 +169,7 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       patientId: patient.patient_profile_id,
       lineServiceIds: checkoutLines.map((l) => l.serviceId),
       lineAppointmentIds: submittedLines.map((l) => l.appointment_id),
-      discountFixed: usingFixed ? discountFixed : 0,
+      discountFixed: usingFixed ? Math.min(discountFixed,previewTotal) : 0,
       discountBps: usingBps ? discountBps : 0,
       payMethod: mode === "pay" ? payMethod : "NONE",
       paymentAmountIrr: paymentAmount,
@@ -206,14 +209,14 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
 
   return (
     <section className={`ds-card space-y-3 ${summaryOnly ? "desk-cart-card" : "p-5"}`} aria-label="صندوق پذیرش" data-testid="cashier-panel">
-      <div className="desk-cart-heading"><h2 className="ds-section-title"><span className="desk-cart-title-icon"><Icon name="wallet" size="lg"/></span>{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "پیش‌فاکتور موقت" : "صورتحساب و پرداخت"}</h2>{summaryOnly ? <div className="desk-cart-tools">{onClearCart && checkoutLines.length ? <button type="button" className="desk-cart-clear" onClick={onClearCart} data-testid="desk-clear-cart"><Icon name="trash" size="sm"/> پاک کردن سبد</button> : null}<span className="desk-cart-count">{checkoutLines.length} آیتم</span></div> : null}</div>
+      <div className="desk-cart-heading"><h2 className="ds-section-title"><span className="desk-cart-title-icon"><Icon name="wallet" size="lg"/></span>{checkoutComplete ? "صورتحساب ثبت شد" : summaryOnly ? "پیش‌فاکتور موقت" : reviewOnly ? "بازبینی صورتحساب بیمار" : "ثبت و پرداخت"}</h2>{summaryOnly ? <div className="desk-cart-tools">{onClearCart && checkoutLines.length ? <button type="button" className="desk-cart-clear" onClick={onClearCart} data-testid="desk-clear-cart"><Icon name="trash" size="sm"/> پاک کردن سبد</button> : null}<span className="desk-cart-count">{checkoutLines.length} آیتم</span></div> : null}</div>
       <p className={summaryOnly ? "sr-only" : "text-sm"} data-testid="invoice-patient">
         بیمار:{" "}
         <span className="font-medium">
           {patient ? `${patient.first_name} ${patient.last_name}` : "—"}
         </span>
       </p>
-      {!checkoutComplete ? <div className={!summaryOnly && canPost ? "grid gap-5 lg:grid-cols-2 lg:items-start" : "space-y-3"}>
+      {!checkoutComplete ? <div className={!summaryOnly && !reviewOnly && canPost ? "grid gap-5 lg:grid-cols-2 lg:items-start" : "space-y-3"}>
       <div className="min-w-0 space-y-3">
       {acrossDepartments ? <p className="ds-hint" data-testid="cashier-shared-department-hint">
         {missingGroupBooking ? "برای تسویهٔ مشترک، ابتدا گروه پذیرش را ثبت کنید."
@@ -237,18 +240,11 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
                 </div>
                 <div className="shrink-0 text-end">
                   <p className="tabular-nums font-medium">{formatToman(total)} تومان</p>
-                  {onRemove ? (
-                    <button
-                      type="button"
-                      className="desk-cart-remove"
-                      aria-label={count>1 ? "حذف یک مورد از سبد" : "حذف از سبد"}
-                      disabled={busy}
-                      onClick={() => { if (!line.appointmentId || window.confirm("این ردیف از سبد حذف می‌شود، اما نوبت ثبت‌شده باقی می‌ماند. ادامه می‌دهید؟")) onRemove(line.key); }}
-                      data-testid="invoice-remove-line"
-                    >
-                      <Icon name="trash" size="sm" />
-                    </button>
-                  ) : null}
+                  {summaryOnly && (onRemove || onEdit) ? <CartRowActions label={line.serviceName} disabled={busy}
+                    onEdit={!line.appointmentId && onEdit ? ()=>onEdit(line) : undefined}
+                    onRemove={onRemove ? ()=>onRemove(line.key) : undefined}
+                    removeMessage={line.appointmentId ? "ردیف از سبد حذف می‌شود، اما نوبت ثبت‌شده باقی می‌ماند." : count>1 ? "یک مورد از این خدمت از سبد حذف می‌شود." : undefined}
+                    testId="invoice-line-actions"/> : null}
                 </div>
               </div>
             </li>
@@ -278,10 +274,10 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       </div>
 
       {summaryOnly ? <div className="space-y-2">
-        <Button variant="primary" icon="arrowLeft" className="w-full" disabled={reviewDisabled || busy} onClick={onReview} data-testid="desk-goto-review">بازبینی و صدور صورتحساب</Button>
+        <Button variant="primary" icon="arrowLeft" className="w-full" disabled={reviewDisabled || busy} onClick={onReview} data-testid="desk-goto-review">بازبینی صورتحساب</Button>
         {onAddPatient ? <Button variant="ghost" icon="patients" className="w-full" disabled={busy} onClick={onAddPatient} data-testid="desk-add-multi-patient">سبد چندبیمار</Button> : null}
       </div> : null}
-      {!summaryOnly && canDiscount ? (
+      {reviewOnly && canDiscount ? (
         <div className="space-y-2">
           <span className="ds-field-label">تخفیف</span>
           <SegmentedControl label="نوع تخفیف" value={discountMode} testId="cashier-discount-mode" options={[
@@ -290,21 +286,19 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
             {value:"percent",label:"درصدی",testId:"cashier-discount-percent-mode"},
           ]} onChange={mode => {
             if (mode === discountMode) return;
-            setDiscountMode(mode);
-            setDiscountFixed(0);
-            setDiscountBps(0);
+            onDiscountChange({mode,fixed:0,bps:0});
             setAcceptCredit(false);
           }} />
           {discountMode === "fixed" ? (
             <label className="block text-sm">
               مبلغ تخفیف (تومان)
-              <MoneyInput className="mt-1" valueIrr={discountFixed || ""} maxIrr={previewTotal} onValueIrrChange={value => {setDiscountFixed(value || 0); setAcceptCredit(false);}} data-testid="cashier-discount" />
+              <MoneyInput className="mt-1" valueIrr={discountFixed || ""} maxIrr={previewTotal} onValueIrrChange={value => {onDiscountChange({mode:"fixed",fixed:value || 0,bps:0}); setAcceptCredit(false);}} data-testid="cashier-discount" />
             </label>
           ) : discountMode === "percent" ? (
             <label className="block text-sm">
               درصد تخفیف
               <input type="number" min={0} max={100} step={0.01} className="ds-input mt-1"
-                value={discountBps / 100} onChange={e => {setDiscountBps(Math.round(Math.max(0, Math.min(100, Number(e.target.value) || 0)) * 100)); setAcceptCredit(false);}}
+                value={discountBps / 100} onChange={e => {onDiscountChange({mode:"percent",fixed:0,bps:Math.round(Math.max(0, Math.min(100, Number(e.target.value) || 0)) * 100)}); setAcceptCredit(false);}}
                 data-testid="cashier-discount-bps" />
             </label>
           ) : null}
@@ -319,7 +313,8 @@ export function CashierPanel({ patient, lines, draft, onRemove, lastBooking, onC
       </div> : null}
       </div>
 
-      {!summaryOnly && canPost ? (
+      {reviewOnly ? <Button className="w-full" icon="arrowLeft" disabled={!lines.length || reviewDisabled || busy} onClick={onConfirmReview} data-testid="desk-review-confirm">تأیید نوبت‌ها و ادامه به پرداخت</Button> : null}
+      {!summaryOnly && !reviewOnly && canPost ? (
         <div className="min-w-0 space-y-3 border-t border-[var(--ds-border)] pt-3 lg:border-t-0 lg:border-s lg:ps-5 lg:pt-0">
           <h3 className="ds-section-title">دریافت وجه</h3>
           <p className="ds-hint">ثبت دستی / آزمایشی؛ بدون اتصال بانکی</p>

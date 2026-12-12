@@ -167,6 +167,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
           setError("این بیمار غیرفعال است و نوبت‌دهی برای او ممکن نیست");
           return;
         }
+        setSelectedLookup(null);
         setSelectedPatient(data);
         onSelectionChange();
       } catch {
@@ -181,8 +182,8 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedPatientId, status, setError]);
 
-  function selectPatient(patient: Patient) {
-    setSelectedLookup(query.trim() ? {mode:searchMode,value:query.trim()} : null);
+  function selectPatient(patient: Patient, fromSearch = true) {
+    setSelectedLookup(fromSearch && query.trim() ? {mode:searchMode,value:query.trim()} : null);
     setQuery("");
     setSearchState(null);
     setSelectedPatient(patient);

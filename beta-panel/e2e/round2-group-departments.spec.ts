@@ -28,10 +28,10 @@ test("reception submits queued rows for two departments in one booking", async (
   await page.goto("/desk");
   await deskRegisterPatient(page, "پذیرش گروهی", "بیمار آزمایشی");
   for (const [index, department] of departments.entries()) {
+    await pickComboboxOption(page, "service-select", serviceName);
     if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
     await page.getByTestId("desk-department").getByRole("button").click();
     await page.getByTestId("desk-department-panel").getByRole("option", { name: department, exact: true }).click();
-    await pickComboboxOption(page, "service-select", serviceName);
     const check = page.getByTestId("resource-option").filter({ hasText: resourceName }).locator("input");
     await expect(check).toBeVisible();
     await check.check({ force: true });
@@ -45,6 +45,7 @@ test("reception submits queued rows for two departments in one booking", async (
   await expect(page.getByTestId("group-submit")).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("reception-two-departments.png")});
   await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-review-confirm").click();
   const overlap = page.getByTestId("overlap-dialog");
   const status = page.getByTestId("desk-status");
   await expect(overlap.or(status)).toBeVisible();

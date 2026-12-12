@@ -21,15 +21,18 @@ import { CashierPanel } from "./CashierPanel";
 import { PatientQuickRegister } from "./PatientQuickRegister";
 import { MultiPatientCartPanel } from "./MultiPatientCartPanel";
 import {
-  removeLineFromPatient,
   removePatientSlot,
   upsertPatientSlot,
   type CartPatientSlot,
 } from "./multi-patient-cart";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { tehranYmdOf } from "@/lib/client";
 import { useReceptionDesk } from "./useReceptionDesk";
+import type { DraftServiceLine } from "./types";
+import { ReviewDiscounts, EMPTY_DISCOUNT, type DeskDiscount } from "./ReviewDiscounts";
 
-type DeskStage = 1 | 2 | 3;
+type DeskStage = 1 | 2 | 3 | 4;
 
 function StageRail({
   stage,
@@ -53,17 +56,18 @@ function StageRail({
     {
       id: 3,
       title: "بازبینی صورتحساب",
-      enabled: patientDone && (linesCount > 0 || stage === 3),
+      enabled: patientDone && (linesCount > 0 || stage >= 3),
       disabledTitle: !patientDone
         ? "ابتدا بیمار را شناسایی یا ثبت کنید"
         : "حداقل یک خدمت در صف صورتحساب لازم است",
     },
+    { id: 4, title: "ثبت و پرداخت", enabled: patientDone && stage >= 3 && linesCount > 0, disabledTitle:"ابتدا صورتحساب را بازبینی کنید" },
   ];
   return (
     <nav className="desk-progress" aria-label="مراحل پذیرش" data-testid="desk-stage-rail">
       {steps.map((step) => {
         const active = stage === step.id;
-        const done = step.id === 1 ? patientDone : step.id === 2 ? linesCount > 0 && stage === 3 : false;
+        const done = step.id === 1 ? patientDone : step.id === 2 ? stage >= 3 : step.id === 3 ? stage === 4 : false;
         return (
           <button
             key={step.id}
@@ -88,7 +92,7 @@ export function DeskView() {
   const desk = useReceptionDesk();
   const router = useRouter();
   const [cashierBusy, setCashierBusy] = useState(false);
-  const [multiBusy, setMultiBusy] = useState(false);
+  const [discounts, setDiscounts] = useState<Record<string, DeskDiscount>>({});
   const { can, status } = useSession();
   const departments = useApiQuery<{items: {id:string;department_name:string;is_active:boolean}[]}>(
     status === "ready" && (can(P.departmentsView) || can(P.departmentsManage)) ? "/api/v1/ops/departments" : null,
@@ -99,13 +103,15 @@ export function DeskView() {
   const [stage, setStage] = useState<DeskStage>(1);
   const toast = useToast();
   useEffect(()=>{
-    if(stage === 1 && desk.error) toast.notify("danger",desk.error,{dedupeKey:"desk-identification-error",pageOrigin:true});
+    if(desk.error) toast.notify("danger",desk.error,{dedupeKey:"desk-identification-error",pageOrigin:true});
     else toast.resolve("desk-identification-error");
   },[stage,desk.error,toast]);
   const [bookingFormRevision,setBookingFormRevision]=useState(0);
   const [bookingTimeEdited,setBookingTimeEdited]=useState(false);
   const [showRegistration, setShowRegistration] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [pendingAction,setPendingAction] = useState<{title:string;message:string;confirmLabel:string;run:()=>void} | null>(null);
+  const [editingLineKey,setEditingLineKey] = useState<string | null>(null);
   const canRegister = can(P.patientsRegister);
   const insurers = useApiQuery<{items:{id:string;insurer_name:string}[]}>(
     status === "ready" && showRegistration && canRegister ? "/api/v1/ops/insurance/registration-options" : null,
@@ -114,7 +120,11 @@ export function DeskView() {
   const [registrationKey, setRegistrationKey] = useState<string | null>(null);
   const [insuranceCode, setInsuranceCode] = useState("NONE");
   const [preferredPractitionerId, setPreferredPractitionerId] = useState("");
-  const [bookingBinds, setBookingBinds] = useState<Record<string, { appointmentId: string; lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }> }>>({});
+  const bookingPractitioner = preferredPractitionerId || desk.resources.find(r=>r.resource_type==="PRACTITIONER" && desk.selectedResourceIds.includes(r.id))?.id || "";
+  const bookingDepartments = useApiQuery<{items:{id:string;department_name:string}[]}>(stage===2 && desk.serviceId && !desk.waitlistEntryId
+    ? `/api/v1/catalog/reception-departments?service_id=${encodeURIComponent(desk.serviceId)}${bookingPractitioner ? "&practitioner_id="+encodeURIComponent(bookingPractitioner) : ""}` : null, "بارگذاری بخش‌های مجاز خدمت ناموفق بود");
+  const serviceDepartments = bookingDepartments.data?.items ?? [];
+  const departmentBlocked = !!desk.serviceId && !!desk.departmentId && !desk.waitlistEntryId && (bookingDepartments.loading || bookingDepartments.refreshing || !!bookingDepartments.error || !serviceDepartments.some(dept=>dept.id===desk.departmentId));
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
   const [showMulti, setShowMulti] = useState(false);
   const [reviewRequested,setReviewRequested] = useState(false);
@@ -124,6 +134,7 @@ export function DeskView() {
 
   // Patient-scoped state must be synchronized before the new patient's checkout can render.
   if (seenPatientId !== patientId) {
+    setEditingLineKey(null);
     setShowRegistration(false);
     setRegistrationKey(null);
     if (!patientId) {
@@ -133,7 +144,7 @@ export function DeskView() {
     } else if (seenPatientId) {
       if (preserveInsuranceFor !== patientId) setInsuranceCode("NONE");
       setPreferredPractitionerId("");
-      setStage(2);
+      setStage(s=>s===3 || s===4 ? 3 : 2);
     } else {
       setStage((s) => (s === 1 ? 2 : s));
     }
@@ -164,28 +175,12 @@ export function DeskView() {
     else searchInput.current?.focus();
   }, [desk.ready, stage, showRegistration, patientId, desk.searchMode]);
 
-  const [seenBooking, setSeenBooking] = useState<typeof desk.lastBooking>(null);
-  if (seenBooking !== desk.lastBooking) {
-    const booking = desk.lastBooking;
-    setSeenBooking(booking);
-    // A delayed booking response may not be assigned to the newly selected patient.
-    if (booking && booking.patientId === patientId) {
-      setBookingBinds((prev) => ({
-        ...prev,
-        [booking.patientId]: {
-          appointmentId: booking.appointmentId,
-          lines: booking.lines,
-        },
-      }));
-    }
-  }
-
   // Review is a state transition driven by the current booking result, not an
   // external-system effect. Do not advance while an overlap awaits confirmation.
   if (reviewRequested && !desk.submitting && !desk.pendingConflicts) {
     if (desk.draftLines.length && desk.draftLines.every(line => !!line.appointmentId)) {
       setReviewRequested(false);
-      setStage(3);
+      setStage(4);
     } else if (desk.error) {
       setReviewRequested(false);
     }
@@ -211,24 +206,20 @@ export function DeskView() {
     );
   }
 
-  function clearPatientBinds(patientId: string | undefined) {
-    if (!patientId) return;
-    setBookingBinds((prev) => {
-      if (!(patientId in prev)) return prev;
-      const next = { ...prev };
-      delete next[patientId];
-      return next;
-    });
+  function clearPatientContext() {
+    if (desk.submitting || desk.registering || cashierBusy) return;
+    if (desk.draftLines.length || desk.serviceId) {
+      setPendingAction({title:"تغییر بیمار",message:"اطلاعات موقت بیمار فعلی پاک می‌شود؛ نوبت‌های ثبت‌شده باقی می‌مانند.",confirmLabel:"تغییر بیمار",run:clearPatientNow});
+      return;
+    }
+    clearPatientNow();
   }
 
-  function clearPatientContext() {
-    const patientId = desk.selectedPatient?.patient_profile_id;
-    if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
-    if (desk.draftLines.length && !window.confirm("با تغییر بیمار، سبد فعلی پاک می‌شود. نوبت‌های ثبت‌شده باقی می‌مانند. ادامه می‌دهید؟")) return;
+  function clearPatientNow() {
+    setEditingLineKey(null);
     setReviewRequested(false);
     desk.startNext();
     desk.setDepartmentId("");
-    clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setShowRegistration(false);
@@ -239,8 +230,7 @@ export function DeskView() {
   function onCashierCleared() {
     const patientId = desk.selectedPatient?.patient_profile_id;
     desk.afterCheckoutCleared();
-    // Drop multi-cart appointment binds for this patient so a new booking cannot reuse them.
-    clearPatientBinds(patientId);
+    if(patientId)setDiscounts(previous=>{const next={...previous};delete next[patientId];return next;});
   }
 
   // Stage-3 / cashier checkout needs queued lines; a live draft alone is not chargeable.
@@ -248,10 +238,9 @@ export function DeskView() {
 
 
   function startNext() {
-    const patientId = desk.selectedPatient?.patient_profile_id;
+    setEditingLineKey(null);
     desk.startNext();
     desk.setDepartmentId("");
-    clearPatientBinds(patientId);
     setInsuranceCode("NONE");
     setPreferredPractitionerId("");
     setShowRegistration(false);
@@ -263,18 +252,23 @@ export function DeskView() {
   }
 
   function requestReview() {
-    if(desk.submitting || desk.pendingConflicts || !desk.draftLines.length || desk.liveDraftLine)return;
-    if(desk.draftLines.some(line=>!line.appointmentId)){setReviewRequested(true);void desk.submitGroup();}else setStage(3);
+    if(desk.submitting || desk.pendingConflicts || !desk.draftLines.length || desk.liveDraftLine || editingLineKey)return;
+    setStage(3);
+  }
+
+  function requestPayment() {
+    if(desk.submitting || desk.pendingConflicts || !desk.draftLines.length || desk.liveDraftLine || editingLineKey)return;
+    if(desk.draftLines.some(line=>!line.appointmentId)){setReviewRequested(true);void desk.submitGroup();}else setStage(4);
   }
 
   function resetDesk() {
-    if (desk.submitting || desk.registering || cashierBusy || multiBusy) return;
+    if (desk.submitting || desk.registering || cashierBusy) return;
     setResetConfirm(false);
     startNext();
     setReviewRequested(false);
     setCartSlots([]);
+    setDiscounts({});
     setShowMulti(false);
-    setBookingBinds({});
     router.replace("/desk");
   }
 
@@ -308,26 +302,44 @@ export function DeskView() {
   }
 
   function selectCartPatient(slot: CartPatientSlot) {
-    if(desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy)return;
-    if(desk.serviceId && desk.liveDraftLine && !window.confirm("خدمت اضافه‌نشده کنار گذاشته شود؟"))return;
+    if(desk.submitting || desk.pendingConflicts || cashierBusy)return;
+    if (slot.patient.patient_profile_id===patientId) return;
+    if(desk.serviceId && (desk.liveDraftLine || editingLineKey || !desk.draftLines.some(line=>line.appointmentId))){
+      setPendingAction({title:"خدمت ذخیره نشده",message:"تغییرات ذخیره‌نشده فرم فعلی کنار گذاشته می‌شود. ردیف‌های سبد حفظ می‌شوند.",confirmLabel:"تغییر بیمار",run:()=>switchCartPatient(slot)});
+      return;
+    }
+    switchCartPatient(slot);
+  }
+
+  function switchCartPatient(slot: CartPatientSlot) {
+    setEditingLineKey(null);
     setCartSlots(previous=>removePatientSlot(snapshotCurrent(previous),slot.patient.patient_profile_id));
     setPreserveInsuranceFor(slot.patient.patient_profile_id);
-    desk.selectPatient(slot.patient);
+    desk.selectPatient(slot.patient, false);
     desk.clearBookingForm();
     desk.restoreDraftLines(slot.patient.patient_profile_id,slot.lines);
     setPreferredPractitionerId("");
     setInsuranceCode(slot.insuranceCode);
-    setStage(2);
+    setStage(stage>=3 ? 3 : 2);
   }
 
   function goBack() {
-    if (stage === 3) setStage(2);
+    if (stage === 4) setStage(3);
+    else if (stage === 3) setStage(2);
     else if (stage === 2) setStage(1);
   }
 
   function addCurrentPatientToMultiCart() {
-    if(!desk.selectedPatient || desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy)return;
-    if(desk.liveDraftLine && !window.confirm("خدمت اضافه‌نشده کنار گذاشته شود؟"))return;
+    if(!desk.selectedPatient || desk.submitting || desk.pendingConflicts || cashierBusy)return;
+    if(desk.serviceId && (desk.liveDraftLine || editingLineKey || !desk.draftLines.some(line=>line.appointmentId))){
+      setPendingAction({title:"خدمت ذخیره نشده",message:"تغییرات ذخیره‌نشده فرم فعلی کنار گذاشته می‌شود؛ سبد بیمار حفظ خواهد شد.",confirmLabel:"افزودن بیمار دیگر",run:addPatientNow});
+      return;
+    }
+    addPatientNow();
+  }
+
+  function addPatientNow() {
+    setEditingLineKey(null);
     setCartSlots(previous=>snapshotCurrent(previous));
     setShowMulti(true);
     desk.startNext();
@@ -339,6 +351,31 @@ export function DeskView() {
     setStage(1);
   }
 
+  function editCartLine(line: DraftServiceLine) {
+    if (line.appointmentId || desk.submitting || desk.pendingConflicts || cashierBusy) return;
+    const load = () => {
+      if (!desk.loadDraftLine(line)) return;
+      setEditingLineKey(line.key);
+      setPreferredPractitionerId(desk.resources.find(r=>r.resource_type==="PRACTITIONER" && line.resourceIds.includes(r.id))?.id ?? "");
+      setStage(2);
+      setBookingFormRevision(v=>v+1);
+      window.requestAnimationFrame(()=>document.querySelector('[data-testid="desk-stage-booking"]')?.scrollIntoView({block:"nearest",behavior:"auto"}));
+    };
+    if (desk.serviceId && (desk.liveDraftLine || editingLineKey)) setPendingAction({title:"ویرایش خدمت",message:"تغییرات ذخیره‌نشده فرم فعلی کنار گذاشته می‌شود.",confirmLabel:"ویرایش خدمت",run:load});
+    else load();
+  }
+
+  function clearBookingEditor() {
+    setEditingLineKey(null);
+    setBookingFormRevision(v=>v+1);
+    setBookingTimeEdited(false);
+    desk.clearBookingForm();
+    setPreferredPractitionerId("");
+    if(!desk.waitlistEntryId)desk.setDepartmentId("");
+  }
+
+  const visibleCartSlots = desk.selectedPatient ? [...cartSlots.filter(slot=>slot.patient.patient_profile_id!==patientId),
+    {key:"active-"+patientId,patient:desk.selectedPatient,insuranceCode,lines:desk.draftLines}] : cartSlots;
   const dirty = !!(desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length);
   return (
     <main className="space-y-5 reception-workspace" data-testid="desk-page">
@@ -349,7 +386,7 @@ export function DeskView() {
         patientDone={!!desk.selectedPatient}
         linesCount={desk.draftLines.length}
         onJump={(s) => {
-          if (desk.registering || desk.submitting || cashierBusy || multiBusy) return;
+          if (desk.registering || desk.submitting || cashierBusy) return;
           if (s === 1) {
             setShowRegistration(false);
             setStage(1);
@@ -358,23 +395,26 @@ export function DeskView() {
           if (!desk.selectedPatient) return;
           if (s === 3 && (!hasQueuedCheckoutLines || desk.liveDraftLine || desk.pendingConflicts)) return;
           if(s===3){requestReview();return;}
+          if(s===4){requestPayment();return;}
           setStage(s);
         }}
       />
-      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy || multiBusy} onClick={requestReset} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
+      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy} onClick={requestReset} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
 
       <ConfirmDialog open={resetConfirm} title="پاک کردن اطلاعات پذیرش" tone="danger" confirmLabel="پاک کردن" onCancel={()=>setResetConfirm(false)} onConfirm={resetDesk} testId="desk-reset-confirm">اطلاعات واردشده و سبد فعلی پاک می‌شوند. نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.</ConfirmDialog>
-      {desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
+      <ConfirmDialog open={!!pendingAction} title={pendingAction?.title ?? ""} tone="danger" confirmLabel={pendingAction?.confirmLabel ?? "تأیید"} onCancel={()=>setPendingAction(null)} onConfirm={()=>{const action=pendingAction;setPendingAction(null);action?.run();}} testId="desk-action-confirm">{pendingAction?.message}</ConfirmDialog>
+      {stage===2 && desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
         <BookingConfirmation
           message={desk.message}
           booking={desk.lastBooking}
           showPatientProfile={!!desk.selectedPatient?.person_id && can(P.patientsViewProfile)}
           onNext={startNext}
-          onContinueToCashier={requestReview}
+          onContinueToCashier={stage===2 ? requestReview : undefined}
         />
       ) : desk.message ? (
         <Alert tone="ok" testId="desk-status">
-          {desk.message}
+          {stage===4 && desk.lastBooking ? (desk.lastBooking.lines && desk.lastBooking.lines.length>1 ? "گروه پذیرش ثبت شد" : desk.lastBooking.overlapAcknowledged ? "نوبت با تأیید تداخل ثبت شد" : "نوبت ثبت شد") : desk.message}
+          {stage===4 && desk.lastBooking && <div className="flex flex-wrap gap-2 text-sm"><span dir="ltr">{desk.lastBooking.appointmentId}</span><Link className="ds-btn ds-btn-ghost" data-testid="desk-open-list" href={`/appointments?view=list&date=${tehranYmdOf(desk.lastBooking.startIso)}&open=${encodeURIComponent(desk.lastBooking.appointmentId)}`}>فهرست نوبت‌ها</Link><Link className="ds-btn ds-btn-ghost" data-testid="desk-open-calendar" href={`/appointments?date=${tehranYmdOf(desk.lastBooking.startIso)}`}>تقویم</Link></div>}
         </Alert>
       ) : null}
       {desk.error && stage !== 1 ? (
@@ -385,7 +425,7 @@ export function DeskView() {
 
       {desk.selectedPatient || cartSlots.length > 0 ? <div className="desk-navigation">
         {stage > 1 ? (
-          <Button variant="ghost" icon="arrowRight" size="sm" disabled={desk.submitting || cashierBusy || multiBusy} onClick={goBack} data-testid="desk-back">
+          <Button variant="ghost" icon="arrowRight" size="sm" disabled={desk.submitting || cashierBusy} onClick={goBack} data-testid="desk-back">
             بازگشت
           </Button>
         ) : null}
@@ -402,14 +442,14 @@ export function DeskView() {
         {stage === 1 && !showRegistration && cartSlots.length > 0 ? (
           <Button variant="ghost" size="sm" onClick={() => selectCartPatient(cartSlots[0])} data-testid="desk-resume-multi-cart">سبد چندبیمار ({cartSlots.length})</Button>
         ) : null}
-        {desk.selectedPatient && stage === 3 ? <Button variant="ghost" size="sm" disabled={cashierBusy || multiBusy} onClick={startNext} data-testid="desk-next-patient">
+        {desk.selectedPatient && stage === 4 ? <Button variant="ghost" size="sm" disabled={cashierBusy} onClick={()=>{if(cartSlots.length)selectCartPatient(cartSlots[0]);else if(desk.draftLines.length)setPendingAction({title:"پایان پذیرش",message:"صورتحساب این بیمار هنوز ثبت نشده است؛ نوبت‌های ثبت‌شده باقی می‌مانند.",confirmLabel:"بیمار بعدی",run:startNext});else startNext();}} data-testid="desk-next-patient">
           بیمار بعدی
         </Button> : null}
       </div> : null}
 
       {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
-      <div className={`desk-layout ${stage === 2 ? "desk-layout-booking" : ""}`}>
-        <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
+      <div className={`desk-layout ${stage === 2 || (stage===3 && visibleCartSlots.length>1) ? "desk-layout-booking" : ""}`}>
+        <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : stage===4 || (stage===3 && visibleCartSlots.length<=1) ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card desk-identification-card" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
               <div className="desk-identification-header flex flex-wrap items-center justify-between gap-3">
@@ -485,7 +525,7 @@ export function DeskView() {
             </section>
           ) : null}
 
-          {stage === 2 && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} lookup={desk.selectedLookup} onClear={clearPatientContext} clearTestId="desk-edit-patient" allowProfile={can(P.patientsViewProfile)} /> : null}
+          {stage === 2 && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} lookup={desk.selectedLookup} onClear={clearPatientContext} clearTestId="desk-edit-patient" showChange={false} allowProfile={can(P.patientsViewProfile)} /> : null}
           {stage === 2 && desk.selectedPatient ? (
             <section className="ds-card desk-booking-card" aria-label="کاتالوگ و نوبت" data-testid="desk-stage-booking">
               {desk.waitlistEntryId ? <div className="space-y-2" data-testid="desk-waitlist-conversion">
@@ -496,8 +536,8 @@ export function DeskView() {
               </div> : null}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="ds-section-title">افزودن خدمت و نوبت</h2>
-                {(desk.serviceId || preferredPractitionerId || desk.departmentId || bookingTimeEdited) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={()=>{setBookingFormRevision(v=>v+1);setBookingTimeEdited(false);desk.clearBookingForm();setPreferredPractitionerId("");if(!desk.waitlistEntryId)desk.setDepartmentId("");}} data-testid="desk-clear-booking">پاک کردن</Button> : null}
+                <h2 className="ds-section-title">{editingLineKey ? "ویرایش خدمت و نوبت" : "افزودن خدمت و نوبت"}</h2>
+                {(desk.serviceId || preferredPractitionerId || desk.departmentId || bookingTimeEdited) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={clearBookingEditor} data-testid="desk-clear-booking">پاک کردن</Button> : null}
               </div>
               <BookingForm
                 key={bookingFormRevision}
@@ -521,21 +561,29 @@ export function DeskView() {
                 submitting={desk.submitting}
                 onSubmit={desk.submitAppointment}
                 onAddToInvoice={() => {
-                  desk.addDraftLine();
-                  setPreferredPractitionerId("");
+                  if(desk.addDraftLine(editingLineKey ?? undefined)){
+                    setEditingLineKey(null);
+                    setPreferredPractitionerId("");
+                    setBookingFormRevision(v=>v+1);
+                  }
                 }}
+                editing={!!editingLineKey}
+                onCancelEdit={clearBookingEditor}
+                waitlistConversion={!!desk.waitlistEntryId}
                 canAddToInvoice={desk.canAddDraftLine}
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}
-                hasAdvancedDepartments={activeDepartments.length > 0 && !desk.waitlistEntryId}
+                hasAdvancedDepartments={(serviceDepartments.length > 0 || !!desk.departmentId) && !desk.waitlistEntryId}
+                departmentBlocked={departmentBlocked}
                 departmentId={desk.departmentId}
-                advancedOptions={<>              {!desk.waitlistEntryId && activeDepartments.length > 0 ? <SelectMenu
-                label="بخش نوبت" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
+                advancedOptions={<>{!desk.waitlistEntryId && (serviceDepartments.length > 0 || !!desk.departmentId) ? <div className="desk-department-choice">
+                <SelectMenu label="بخش ارائه خدمت (اختیاری)" testId="desk-department" value={desk.departmentId} onChange={desk.setDepartmentId}
                 disabled={desk.submitting || !!desk.pendingConflicts}
-                options={[{value:"",label:"بدون بخش"},...activeDepartments.map(dept=>({value:dept.id,label:dept.department_name}))]}
-              /> : null}
-              {departments.error ? <Alert>{departments.error.message}</Alert> : null}
+                options={[{value:"",label:"بدون بخش"},...serviceDepartments.map(dept=>({value:dept.id,label:dept.department_name}))]} />
+                <p className="ds-hint">بخش، واحد سازمانی خدمت است؛ اتاق و دستگاه، منابع مورد استفاده هستند.</p>
+              </div> : null}
+              {bookingDepartments.error ? <Alert action={<Button variant="ghost" size="sm" onClick={bookingDepartments.reload}>تلاش مجدد</Button>}>{bookingDepartments.error.message}</Alert> : null}
 </>}
                 onAddPatient={FEATURE_FLAGS.multiPatientCart && !desk.submitting && !desk.pendingConflicts ? addCurrentPatientToMultiCart : undefined}
                 preferredPractitionerId={preferredPractitionerId}
@@ -544,35 +592,14 @@ export function DeskView() {
             </section>
           ) : null}
 
-          {stage > 1 && (showMulti || cartSlots.length > 0) ? (
-            <MultiPatientCartPanel
-              bookingsByPatientId={bookingBinds}
-              navigationOnly
-              onBusyChange={setMultiBusy}
-              slots={cartSlots}
-              activePatientId={desk.selectedPatient?.patient_profile_id ?? null}
-              onSelectPatient={(id) => {
-                const slot = cartSlots.find((s) => s.patient.patient_profile_id === id);
-                if (slot) selectCartPatient(slot);
-              }}
-              onRemoveLine={(patientId, lineKey) =>
-                setCartSlots((prev) => removeLineFromPatient(prev, patientId, lineKey))
-              }
-              onRemovePatient={(id) => {
-                setCartSlots((prev) => removePatientSlot(prev, id));
-                setBookingBinds((prev) => {
-                  const next = { ...prev };
-                  delete next[id];
-                  return next;
-                });
-              }}
-              onClear={() => {
-                setCartSlots([]);
-                setShowMulti(false);
-                setBookingBinds({});
-              }}
-            />
+          {stage >= 2 && stage <= 3 && (showMulti || cartSlots.length > 0) ? (
+            <MultiPatientCartPanel slots={visibleCartSlots} activePatientId={patientId}
+              disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy}
+              onSelectPatient={id=>{const slot=cartSlots.find(s=>s.patient.patient_profile_id===id);if(slot)selectCartPatient(slot);}}
+              onRemovePatient={stage===2 ? id=>{if(id===patientId)startNext();setCartSlots(prev=>removePatientSlot(prev,id));setDiscounts(prev=>{const next={...prev};delete next[id];return next;});} : undefined}/>
           ) : null}
+          {stage===3 && visibleCartSlots.length>1 && <ReviewDiscounts slots={visibleCartSlots} discounts={discounts} onChange={setDiscounts} disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy}/>}
+
         </div>
 
         <aside
@@ -582,17 +609,22 @@ export function DeskView() {
         >
           <div data-testid="desk-stage-review">
             <CashierPanel
-              summaryOnly={stage !== 3}
+              summaryOnly={stage <= 2}
+              reviewOnly={stage===3}
+              discount={discounts[patientId ?? ""] ?? EMPTY_DISCOUNT}
+              onDiscountChange={value=>{if(patientId)setDiscounts(prev=>({...prev,[patientId]:value}));}}
+              onConfirmReview={requestPayment}
               onBusyChange={setCashierBusy}
               resourceNames={new Map(desk.resources.filter(r=>r.resource_type==="PRACTITIONER").map(r=>[r.id,r.resource_name]))}
               onReview={requestReview}
-              reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || desk.submitting || !!desk.pendingConflicts}
+              reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || !!editingLineKey || desk.submitting || !!desk.pendingConflicts}
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}
-              draft={stage === 3 ? desk.liveDraftLine : null}
-              onClearCart={desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy ? undefined : ()=>{if(window.confirm("سبد فعلی پاک شود؟ نوبت‌های ثبت‌شده باقی می‌مانند."))desk.clearDraftLines();}}
-              onRemove={desk.submitting || desk.pendingConflicts || cashierBusy || multiBusy ? undefined : desk.removeDraftLine}
+              draft={stage >= 3 ? desk.liveDraftLine : null}
+              onClearCart={desk.submitting || desk.pendingConflicts || cashierBusy ? undefined : ()=>setPendingAction({title:"پاک کردن سبد",message:"تمام ردیف‌های سبد فعلی پاک می‌شوند؛ نوبت‌های ثبت‌شده باقی می‌مانند.",confirmLabel:"پاک کردن سبد",run:()=>{desk.clearDraftLines();if(editingLineKey)clearBookingEditor();}})}
+              onEdit={stage===2 && !desk.submitting && !desk.pendingConflicts && !cashierBusy ? editCartLine : undefined}
+              onRemove={desk.submitting || desk.pendingConflicts || cashierBusy ? undefined : key=>{desk.removeDraftLine(key);if(editingLineKey===key)clearBookingEditor();}}
               lastBooking={desk.lastBooking?.patientId === patientId ? desk.lastBooking : null}
               onCleared={onCashierCleared}
             />

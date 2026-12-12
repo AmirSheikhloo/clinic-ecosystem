@@ -36,10 +36,9 @@ test("owner sets a Jalali closure and sees an existing booking marked for review
     await expect(affected.locator(`a[href$="open=${appointment.body?.appointment_id}"]`)).toBeVisible();
     await page.getByTestId("working-hours").scrollIntoViewIfNeeded();
     await page.screenshot({path:test.info().outputPath("working-hours-affected-tablet.png")});
-    const blocked = await bff(page,"POST","/api/v1/appointments",{headers:{"Idempotency-Key":`closed-hours-${Date.now()}`},
+    const manual = await bff(page,"POST","/api/v1/appointments",{headers:{"Idempotency-Key":`closed-hours-${Date.now()}`},
       body:{...body,start_at_utc:`${ymd}T22:00:00+03:30`,end_at_utc:`${ymd}T22:15:00+03:30`}});
-    expect(blocked.status).toBe(409);
-    expect(blocked.body?.error).toBe("working_hours_closed");
+    expect(manual.status, JSON.stringify(manual.body)).toBe(200);
     const original = await bff(page,"GET", `/api/v1/appointments/${appointment.body?.appointment_id}`);
     expect(original.body?.status).toBe("CONFIRMED");
   } finally {

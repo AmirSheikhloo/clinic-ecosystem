@@ -101,8 +101,10 @@ async function bookConsultation(page: Page, startLocal: string) {
   await expect(resource).toBeVisible();
   await resource.locator('input[type="checkbox"]').check();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
-  await expect(page.getByTestId("appointment-submit")).toBeEnabled({ timeout: 15_000 });
-  await page.getByTestId("appointment-submit").click();
+  await expect(page.getByTestId("add-service-line")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("add-service-line").click();
+  await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-review-confirm").click();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -162,7 +164,8 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   const appointmentId = idMatch![0];
 
   // Duplicate submission of same intent must replay, not create a second row
-  await page.getByTestId("appointment-submit").click();
+  await page.getByTestId("desk-stage-3").click();
+  await page.getByTestId("desk-review-confirm").click();
   await expect(status).toContainText(appointmentId, { timeout: 45_000 });
   const statusAfterDup = await status.innerText();
   expect(statusAfterDup).toMatch(/بازیابی تکرار|نوبت ثبت شد|تأیید تداخل/);

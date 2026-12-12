@@ -41,10 +41,14 @@ export function useDeskDraftLines(patientId: string | null = null) {
     };
   }
 
-  function addDraftLine(args: BuildArgs): boolean {
+  function addDraftLine(args: BuildArgs, replaceKey?: string): boolean {
     const line = buildLine(args, "line");
-    if (!line) return false;
-    setDraftLines((prev) => [...prev, { ...line, key: crypto.randomUUID() }]);
+    if (!line || (replaceKey && !draftLines.some(row=>row.key===replaceKey && !row.appointmentId))) return false;
+    if (replaceKey) setDraftLines(prev=>prev.map(row=>row.key===replaceKey && !row.appointmentId ? {...line,key:replaceKey} : row));
+    else {
+      const key = crypto.randomUUID();
+      setDraftLines(prev=>[...prev,{...line,key}]);
+    }
     return true;
   }
 

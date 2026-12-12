@@ -74,7 +74,8 @@ test("reception: keyboard patient search, selection, booking, then next-patient 
       .filter({ hasText: `UxPat ${last}` })
       .first(),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("appointment-submit")).toBeDisabled();
+  await expect(page.getByTestId("appointment-submit")).toHaveCount(0);
+  await expect(page.getByTestId("add-service-line")).toBeDisabled();
   await expect(page.getByTestId("booking-missing")).toContainText("انتخاب خدمت");
 
   // Dense demo slots often overlap — acknowledge if the conflict dialog appears.
@@ -84,6 +85,8 @@ test("reception: keyboard patient search, selection, booking, then next-patient 
   await expect(page.getByTestId("desk-open-calendar")).toBeVisible();
 
   await page.getByTestId("desk-next-patient").first().click();
+  const confirm = page.getByTestId("desk-action-confirm");
+  if(await confirm.isVisible())await confirm.getByRole("button",{name:"بیمار بعدی",exact:true}).click();
   await expect(page.getByTestId("desk-stage-patient")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("patient-search-query")).toBeFocused();
   await expect(page.getByTestId("desk-status")).toHaveCount(0);

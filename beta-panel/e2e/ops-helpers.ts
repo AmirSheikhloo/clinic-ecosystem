@@ -94,7 +94,7 @@ export async function deskRegisterPatient(page: Page, first: string, last: strin
     await nextPatient.first().click();
   }
   const stage1 = page.getByTestId("desk-stage-1");
-  if(await page.getByTestId("desk-edit-patient").isVisible()){page.once("dialog",dialog=>dialog.accept());await page.getByTestId("desk-edit-patient").click();}
+  if(await page.getByTestId("summary-patient").isVisible()){await page.getByTestId("desk-stage-1").click();await page.getByTestId("selected-patient-clear").click();const confirm=page.getByTestId("desk-action-confirm");if(await confirm.isVisible())await confirm.getByRole("button",{name:"تغییر بیمار",exact:true}).click();}
   if (!(await page.getByTestId("patient-first-name").isVisible())) {
     if (await stage1.isVisible().catch(() => false)) await stage1.click();
     await page.getByTestId("desk-search-other").click();
@@ -183,8 +183,11 @@ export async function deskBook(page: Page, startLocal: string) {
   await checkbox.check({ force: true });
   await expect(checkbox).toBeChecked();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
-  await expect(page.getByTestId("appointment-submit")).toBeEnabled({ timeout: 15_000 });
-  await page.getByTestId("appointment-submit").click();
+  if(await page.getByTestId("desk-waitlist-conversion").isVisible()){
+    await expect(page.getByTestId("appointment-submit")).toBeEnabled({timeout:15_000});await page.getByTestId("appointment-submit").click();
+  }else{
+    await expect(page.getByTestId("add-service-line")).toBeEnabled({timeout:15_000});await page.getByTestId("add-service-line").click();await page.getByTestId("desk-goto-review").click();await page.getByTestId("desk-review-confirm").click();
+  }
 }
 
 export async function expectToast(page: Page, text: string) {

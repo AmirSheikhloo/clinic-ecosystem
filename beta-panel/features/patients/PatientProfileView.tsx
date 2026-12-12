@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
@@ -34,6 +35,7 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
 
 function PatientProfileContent({ patientId }: { patientId: string }) {
   const { can, status, me } = useSession();
+  const fromDesk = useSearchParams().get("from") === "desk";
   const returnHref = workspaceReturnHref(me?.account_id);
   const toast = useToast();
   const [override, setOverride] = useState<PatientRow | null>(null);
@@ -107,7 +109,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
               }
               actions={
                 <>
-                  {returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
+                  {fromDesk ? <Link href="/desk" scroll={false} className="ds-btn ds-btn-navigation" data-testid="patient-return-desk">بازگشت به میز پذیرش</Link> : returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
                     onClick={() => startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link>
                     : <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>}
                   {can(P.appointmentsList) && (
@@ -160,7 +162,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
             </ConfirmDialog>
             {statusError && <Alert testId="patient-status-error">{statusError}</Alert>}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <PatientEditForm
+              <div id="patient-edit" className="scroll-mt-24"><PatientEditForm
                 key={patient.aggregate_version}
                 patient={patient}
                 canUpdate={can(P.patientsUpdate)}
@@ -169,7 +171,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                   toast.success(message);
                 }}
                 onStale={reload}
-              />
+              /></div>
               {can(P.patientsViewHistory) ? (
                 <PatientHistory key={patientId} patientId={patientId} />
               ) : (

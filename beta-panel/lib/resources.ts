@@ -78,7 +78,7 @@ export function validateResourceSelection(
       return {
         ok: false,
         code: "insufficient",
-        message: `انتخاب ${resourceTypeLabel(req.required_resource_type)} برای این خدمت کامل نیست`,
+        message: `برای این خدمت ${req.quantity_required} ${resourceTypeLabel(req.required_resource_type)} لازم است؛ ${matched.length} مورد انتخاب شده.`,
       };
     }
   }

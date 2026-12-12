@@ -41,7 +41,6 @@ from clinic_ecosystem.infrastructure.persistence.outbox import SqlOutboxStore
 from clinic_ecosystem.infrastructure.persistence.patient_display import SqlPatientDisplayDirectory
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.infrastructure.persistence.working_hours import require_open_hours
 
 MANUAL_POOL = "MANUAL"
 MUTABLE_STATUS = "CONFIRMED"
@@ -231,13 +230,7 @@ class AppointmentLifecycleService:
         if blocker is None and target_status == "CONFIRMED":
             allocations = await self._admin.get_allocations(tenant_id=actor.tenant_id, appointment_id=appointment_id)
             resources = sorted({row["resource_id"] for row in allocations})
-            try:
-                await require_open_hours(self._uow.session, actor.tenant_id, None,resources,current["scheduled_start_at_utc"],
-                    current["scheduled_end_at_utc"], appointment_id=appointment_id)
-            except Conflict as exc:
-                if exc.code != "working_hours_closed":
-                    raise
-                blocker = exc.code
+            # This operation is restricted to the manual capacity pool.
             if blocker is None and restores_capacity and resources:
                 overlaps = await self._repo.find_overlap_facts(
                     tenant_id=actor.tenant_id,resource_ids=resources,start_at_utc=current["scheduled_start_at_utc"],
@@ -333,9 +326,7 @@ class AppointmentLifecycleService:
                 "no_show_before_start": "No-show cannot be recorded before scheduled start",
                 "correction_linked_facts_require_review": "Linked operational facts require an approved reconciliation",
             }[blocker], code=blocker)
-        if target_status == "CONFIRMED":
-            await require_open_hours(self._uow.session, actor.tenant_id, None, resource_ids,
-                appt["scheduled_start_at_utc"], appt["scheduled_end_at_utc"], appointment_id=appointment_id)
+        # Manual status correction is not constrained by online working hours.
 
         if needs_reclaim and resource_ids:
             facts = [
@@ -502,8 +493,7 @@ class AppointmentLifecycleService:
             start_at_utc, end_at_utc,
         ):
             raise ValidationFailed("New time equals the current time", code="no_change")
-        await require_open_hours(self._uow.session, actor.tenant_id, None, resource_ids,
-                                 start_at_utc, end_at_utc, appointment_id=appointment_id)
+        # _require_mutable already restricts this operation to MANUAL.
 
         facts = [
             f

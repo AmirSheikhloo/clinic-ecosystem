@@ -8,7 +8,7 @@ import { useDeskFeedback } from "./useDeskFeedback";
 import { useDeskPatients } from "./useDeskPatients";
 import { useDeskSubmit } from "./useDeskSubmit";
 import { tehranNowLocalInput } from "@/lib/tehran";
-import type { Patient } from "./types";
+import type { DraftServiceLine, Patient } from "./types";
 import { unsubmittedDeskDraft } from "./checkout-line-binding";
 
 /** Composes the focused desk hooks into the single model consumed by DeskView. */
@@ -47,9 +47,9 @@ export function useReceptionDesk() {
   }, [patients.selectedPatient?.patient_profile_id]);
 
   /** Switching patients must drop draft/queued lines so the next patient is never charged. */
-  function selectPatient(patient: Patient) {
+  function selectPatient(patient: Patient, fromSearch = true) {
     const prevId = patients.selectedPatient?.patient_profile_id;
-    patients.selectPatient(patient);
+    patients.selectPatient(patient, fromSearch);
     if (prevId && prevId !== patient.patient_profile_id) {
       drafts.clearDraftLines();
       feedback.setMessage(null);
@@ -102,15 +102,29 @@ export function useReceptionDesk() {
 
   const pendingDraft = unsubmittedDeskDraft(drafts.liveDraftLine(lineArgs), drafts.draftLines);
 
-  function addDraftLine() {
-    if (!pendingDraft || !drafts.addDraftLine(lineArgs)) {
-      feedback.setError("برای افزودن خدمت، بیمار/خدمت/منابع/زمان را کامل کنید");
-      return;
+  function addDraftLine(replaceKey?: string) {
+    if (!pendingDraft || !drafts.addDraftLine(lineArgs, replaceKey)) {
+      feedback.setError("برای ذخیره خدمت، خدمت، منابع و زمان را کامل کنید.");
+      return false;
     }
     feedback.setError(null);
-    feedback.setMessage("خدمت به پیش‌فاکتور اضافه شد — می‌توانید خدمت دیگری انتخاب کنید");
+    feedback.setMessage(replaceKey ? "تغییرات خدمت ذخیره شد" : "خدمت به پیش‌فاکتور اضافه شد");
     catalog.changeService("");
     booking.resetForServiceChange();
+    if (!submit.waitlistEntryId) setDepartmentId("");
+    return true;
+  }
+
+  function loadDraftLine(line: DraftServiceLine) {
+    if (line.appointmentId || !drafts.draftLines.some(row=>row.key===line.key && !row.appointmentId)) return false;
+    catalog.changeService(line.serviceId);
+    catalog.setDurationMinutes(line.durationMinutes);
+    booking.setLocalStart(line.localStart);
+    booking.restoreResources(line.resourceIds);
+    setDepartmentId(line.departmentId ?? "");
+    feedback.setError(null);
+    feedback.setMessage(null);
+    return true;
   }
 
   function clearBookingForm() {
@@ -190,6 +204,7 @@ export function useReceptionDesk() {
     draftLines: drafts.draftLines,
     liveDraftLine: pendingDraft,
     addDraftLine,
+    loadDraftLine,
     canAddDraftLine:
       !submit.waitlistEntryId &&
       !!pendingDraft &&

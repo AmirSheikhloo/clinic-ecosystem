@@ -5,16 +5,18 @@ import { useId, useState, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useApiQuery } from "@/lib/use-api-query";
+import { useSession } from "@/components/session/SessionProvider";
+import { P } from "@/lib/permissions";
 import { SearchField } from "@/components/forms/SearchField";
 import { formatJalaliInput } from "@/lib/calendar/jalali-input";
 import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
 const SEARCH_MODES = [
-  { value: "phone", label: "تلفن", icon: "phone", testId: "desk-search-phone" },
+  { value: "phone", label: "تلفن", icon: "smartphone", testId: "desk-search-phone" },
   { value: "national", label: "کد ملی", icon: "catalog", testId: "desk-search-national" },
   { value: "name", label: "نام", icon: "user", testId: "desk-search-name" },
-  { value: "other", label: "سایر", icon: "more", testId: "desk-search-other" },
+  { value: "other", label: "سایر…", testId: "desk-search-other" },
 ] as const;
 import type { Patient } from "./types";
 
@@ -48,13 +50,15 @@ export function birthDateLabel(birthDate: string | null): string {
 function PatientAvatar({ gender }: { gender?: string | null }) {
   const kind = gender?.toUpperCase() === "MALE" ? "male" : gender?.toUpperCase() === "FEMALE" ? "female" : "unknown";
   return <span className="desk-patient-avatar" aria-hidden="true" data-testid="desk-patient-avatar" data-gender={kind}>
-    {kind === "unknown" ? <Icon name="user" size="lg" /> : <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      {kind === "male" ? <><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M8 9c2 0 4-1 5-3l3 2"/><path d="M8 10a4 4 0 0 0 8 0M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/></> : <><path d="M6.5 13V8a5.5 5.5 0 0 1 11 0v5l2 2h-4M8.5 15H4.5l2-2M8 9c3 0 5-1 6-3l2 3v1a4 4 0 0 1-8 0zM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/></>}
-    </svg>}
+    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      {kind === "female" ? <><path d="M5.5 13V8a6.5 6.5 0 0 1 13 0v5l1.5 2h-4M8 15H4l1.5-2"/><path d="M8 8.5c2.4 0 4.7-1 6-2.5l2 2.5V10a4 4 0 0 1-8 0Z"/></> : <><circle cx="12" cy="8" r="4.3"/>{kind === "male" ? <path d="M8 7c2.2.2 4.5-1 5.7-2.5L16 7"/> : null}</>}
+      <path d="M4.5 21v-1.6a5.4 5.4 0 0 1 5.4-5.4h4.2a5.4 5.4 0 0 1 5.4 5.4V21"/>
+    </svg>
   </span>;
 }
 
-export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
+export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, showChange = true, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; showChange?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
+  const { can } = useSession();
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
   const profile = useApiQuery<Patient>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
   const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
@@ -65,20 +69,19 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
       <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
       <div className="desk-patient-identity">
-        <p className="desk-patient-name" data-testid="summary-patient">{patient.first_name} {patient.last_name}</p>
+        <p className="desk-patient-name" data-testid="summary-patient">{details.first_name} {details.last_name}</p>
         <div className="desk-patient-facts">
-          {lookup?.mode === "national" ? <span className="desk-patient-fact"><Icon name="user" size="sm"/><b dir="ltr">{lookup.value}</b></span> : null}
-          {details.dossier_number ? <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number}</b></span> : null}
-          {phoneDisplay ? <span className="desk-patient-fact"><Icon name="phone" size="sm" /><b dir="ltr">{phoneDisplay}</b></span> : null}
-          {details.birth_date ? <span className="desk-patient-fact" data-testid="summary-patient-birth-date">تولد: <b dir="ltr">{birthDateLabel(details.birth_date)}</b></span> : null}
-          {coverageLabel ? <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel}</span> : null}
-          {details.masked_identifier && lookup?.mode !== "national" ? <span className="desk-patient-fact"><Icon name="user" size="sm"/><b dir="ltr">{details.masked_identifier}</b></span> : null}
+          <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number || "—"}</b></span>
+          <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel ?? "بیمه نامشخص"}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <span>شناسه محافظت‌شده</span> : <span>شناسه ثبت نشده</span>}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <span>تلفن محافظت‌شده</span> : <span>تلفن ثبت نشده</span>}</span>
         </div>
       </div>
       </div>
       <div className="desk-patient-actions">
-        {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
-        <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button>
+        {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}?from=desk`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
+        {allowProfile && patient.person_id && can(P.patientsUpdate) ? <Link href={`/patients/${patient.patient_profile_id}?from=desk#patient-edit`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-edit"><Icon name="edit" size="sm"/> ویرایش</Link> : null}
+        {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}
       </div>
     </div>
   );

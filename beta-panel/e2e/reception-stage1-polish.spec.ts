@@ -29,11 +29,13 @@ test("stage 1 phone defaults, inline validation, responsive alignment and immedi
   expect(Math.abs(modeBox!.y-fieldBox!.y)).toBeLessThan(3);
   const registerBox = await page.getByTestId("desk-open-registration").boundingBox();
   const headingBox = await page.getByTestId("desk-identification-heading").boundingBox();
-  expect(Math.abs(modeBox!.x - registerBox!.x)).toBeLessThan(2);
-  expect(Math.abs(fieldBox!.x + fieldBox!.width - headingBox!.x - headingBox!.width)).toBeLessThan(2);
+  const outerBox = (await page.getByTestId("desk-search-bar").boundingBox())!;
+  expect(Math.abs(outerBox.x - registerBox!.x)).toBeLessThan(2);
+  expect(Math.abs(outerBox.x + outerBox.width - headingBox!.x - headingBox!.width)).toBeLessThan(2);
+  await expect(page.getByTestId("desk-search-other")).toHaveText("سایر…");
   const searchBar = (await page.getByTestId("desk-search-bar").boundingBox())!;
   expect(Math.abs((modeBox!.y-searchBar.y)-(searchBar.y+searchBar.height-modeBox!.y-modeBox!.height))).toBeLessThan(2);
-  const iconGeometry = await modes.getByRole("radio").evaluateAll(nodes => nodes.map(node => {
+  const iconGeometry = await modes.getByRole("radio").evaluateAll(nodes => nodes.filter(node => node.querySelector(".ds-segment-icon")).map(node => {
     const button = node.getBoundingClientRect();
     const icon = node.querySelector(".ds-segment-icon")!.getBoundingClientRect();
     const label = node.querySelector(".ds-segment-label")!.getBoundingClientRect();

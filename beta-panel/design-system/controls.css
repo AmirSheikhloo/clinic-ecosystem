@@ -1868,7 +1868,7 @@
 /* Stage-one visual acceptance: align the toolbar and header on the same RTL edges. */
 @layer components {
   .reception-workspace .desk-identification-header {
-    padding-inline: 9px;
+    padding-inline: 0;
   }
   .reception-workspace .desk-search-toolbar-area {
     padding-block-end: 24px;
@@ -1938,4 +1938,52 @@
     .reception-workspace .desk-identification-fields [data-testid="desk-search-mode"] > button { gap: 3px; padding-inline: 2px; font-size: .72rem; }
     .reception-workspace [data-testid="desk-search-mode"] .ds-segment-icon { flex-basis: 14px; width: 14px; height: 14px; }
   }
+}
+
+@layer components {
+  .reception-workspace [data-testid="desk-search-mode"] .ds-segment-label { line-height: 1.4; }
+  .reception-workspace [data-testid="desk-search-mode"] .ds-segment-icon { align-self:center; }
+  .reception-workspace .desk-patient-facts { direction:rtl; }
+}
+
+/* Reception: disclosure, item actions, and compact patient switching. */
+@layer components {
+  .reception-workspace .desk-advanced-disclosure {
+    display:flex; align-items:center; gap:8px; width:100%;
+    padding:10px 12px; margin:0; border:1px solid var(--ds-border);
+    border-radius:var(--ds-radius-md); color:var(--ds-primary);
+    background:var(--ds-surface); cursor:pointer;
+    transition:background var(--ds-motion-dropdown) var(--ds-ease),border-color var(--ds-motion-dropdown) var(--ds-ease);
+  }
+  .reception-workspace .desk-advanced-disclosure:hover,
+  .reception-workspace .desk-advanced-disclosure[aria-expanded=true] {background:var(--ds-primary-soft);border-color:var(--ds-primary);}
+  .desk-advanced-caption {font-size:var(--ds-font-size-sm);font-weight:500;}
+  .reception-workspace .desk-department-choice {max-width:28rem;display:grid;gap:4px;}
+  .reception-workspace .desk-booking-date-summary {
+    display:flex;align-items:center;justify-content:flex-start;gap:8px;
+    color:var(--ds-heading);background:var(--ds-surface-muted);border-radius:var(--ds-radius-md);
+    padding:10px 12px;line-height:1.6;font-size:var(--ds-font-size-sm);text-align:start;
+  }
+  .desk-booking-date-summary svg {color:var(--ds-primary);}
+  .reception-workspace .desk-cart-clear,.reception-workspace .desk-row-action-trigger {cursor:pointer;}
+  .desk-row-action-trigger {min-width:32px;min-height:32px;justify-content:center;border:1px solid var(--ds-border);background:var(--ds-surface);}
+  .desk-row-action-trigger:hover {background:var(--ds-primary-soft);color:var(--ds-primary);}
+  .desk-row-action-menu {display:grid;gap:4px;padding:4px;min-width:132px;}
+  .desk-row-action-menu .ds-btn {justify-content:flex-start;gap:8px;cursor:pointer;}
+  .desk-row-action-menu .ds-btn-danger {color:var(--ds-danger);background:color-mix(in srgb,var(--ds-danger) 7%,var(--ds-surface));}
+  .desk-multi-patient-list {display:grid;gap:0;list-style:none;padding:0;margin:0;}
+  .desk-multi-patient-row {display:flex;align-items:center;gap:8px;border-block-start:1px solid var(--ds-border);padding:10px 0;}
+  .desk-multi-patient-row[data-active=true] {background:var(--ds-primary-soft);border-radius:var(--ds-radius-md);padding-inline:8px;}
+  .desk-multi-patient-select {display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:10px;flex:1;min-width:0;text-align:start;padding:6px;border-radius:var(--ds-radius-md);cursor:pointer;}
+  .desk-multi-patient-select:hover {background:var(--ds-surface-muted);}
+  .desk-multi-patient-select:focus-visible {outline:2px solid var(--ds-primary);outline-offset:2px;}
+  .desk-multi-patient-select .desk-multi-avatar {width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--ds-surface);color:var(--ds-primary);}
+  .desk-multi-patient-select .desk-multi-name {display:block;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .desk-multi-patient-select .desk-multi-subtitle {display:block;font-size:.75rem;color:var(--ds-text-muted);}
+  .desk-multi-patient-select .desk-multi-total {font-size:var(--ds-font-size-sm);font-weight:600;white-space:nowrap;}
+  .desk-multi-patient-select .desk-multi-current {color:var(--ds-primary);font-size:.72rem;}
+  .reception-workspace .desk-patient-summary .desk-patient-avatar svg {width:36px;height:36px;}
+  .reception-workspace .desk-patient-summary .desk-patient-actions {min-width:94px;}
+  .reception-workspace .desk-patient-summary .desk-patient-facts {gap:6px;}
+  @media(max-width:480px){.desk-multi-patient-select{grid-template-columns:28px minmax(0,1fr)}.desk-multi-total{grid-column:2;}}
 }

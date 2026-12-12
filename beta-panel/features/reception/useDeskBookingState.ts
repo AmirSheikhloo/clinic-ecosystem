@@ -76,6 +76,7 @@ export function useDeskBookingState() {
 
   return {
     selectedResourceIds,
+    restoreResources: (ids: string[]) => { clearPendingIntent(); setSelectedResourceIds([...ids]); },
     toggleResource,
     localStart,
     setLocalStart,

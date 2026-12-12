@@ -42,7 +42,6 @@ from clinic_ecosystem.infrastructure.persistence.appointment_queries import (
 from clinic_ecosystem.infrastructure.persistence.compose import build_handler_for_session
 from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
-from clinic_ecosystem.infrastructure.persistence.working_hours import require_open_hours
 from clinic_ecosystem.presentation.http.dependencies import (
     AuthenticatedPrincipal,
     get_authenticated_principal,
@@ -372,8 +371,8 @@ async def schedule_appointment_group(
                 await require_schedule_scope(principal, booking_uow, permission, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
             await require_staff_service_eligibility(booking_uow,tenant_id=tenant,service_id=line.service_id,practitioner_ids=practitioners)
-            await require_open_hours(session, tenant, line.department_id, list(line.resource_ids),
-                                     line.start_at_utc, line.end_at_utc, allow_outside_practitioner_hours=True)
+            # MANUAL_STAFF / MANUAL is validated above. Online availability is
+            # never a hard restriction for a receptionist's manual booking.
             if line.department_id is not None:
                 await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=line.department_id,
                     service_id=line.service_id, practitioner_ids=practitioners)
@@ -547,7 +546,7 @@ async def schedule_appointment(
             await require_schedule_scope(principal, booking_uow, permission, department_id=department_id,
                                          service_id=body.service_id, practitioner_ids=practitioners)
         await require_staff_service_eligibility(booking_uow,tenant_id=tenant,service_id=body.service_id,practitioner_ids=practitioners)
-        await require_open_hours(session, tenant, department_id, list(body.resource_ids), start, end, allow_outside_practitioner_hours=True)
+        # Manual reception is independent of online working-hour configuration.
         if department_id is not None:
             await require_department_eligibility(booking_uow, tenant_id=tenant, department_id=department_id,
                                                  service_id=body.service_id, practitioner_ids=practitioners)

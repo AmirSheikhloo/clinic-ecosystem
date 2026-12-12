@@ -47,10 +47,8 @@ test("reception can select a patient using an exact phone without an ordinary de
   await page.screenshot({path:test.info().outputPath("reception-exact-lookup-tablet.png")});
   await page.getByTestId("patient-result").filter({hasText:marker}).click();
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
-  await page.getByTestId("desk-advanced-toggle").click();
-  await page.getByTestId("desk-department").getByRole("button").click();
-  await page.getByTestId("desk-department-panel").getByRole("option",{name:department,exact:true}).click();
-  await expect(page.getByTestId("desk-department").getByRole("button")).toContainText(department);
+  await expect(page.getByTestId("desk-advanced-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("desk-department")).toHaveCount(0);
 });
 
 
@@ -123,11 +121,9 @@ test("unique active national lookup selects automatically", async ({page}) => {
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
   await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
-  await expect(page.getByTestId("summary-patient-birth-date")).toBeVisible();
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
   await page.getByTestId("desk-back").click();
   await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
-  await expect(page.getByTestId("summary-patient-birth-date")).toBeVisible();
 });
 
 

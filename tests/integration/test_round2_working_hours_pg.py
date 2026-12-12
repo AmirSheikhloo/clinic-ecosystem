@@ -16,7 +16,7 @@ def ops(plane_topology):
     yield from make_ops_stack(plane_topology, disposable_ops=True)
 
 
-def test_weekly_working_hours_and_exceptions_govern_committed_bookings(ops):
+def test_weekly_working_hours_report_closures_without_blocking_manual_bookings(ops):
     client, owner = ops.client, ops.owner()
     seed = ops.seed.base
     day = datetime.now(ZoneInfo("Asia/Tehran")).date() + timedelta(days=2)
@@ -61,20 +61,20 @@ def test_weekly_working_hours_and_exceptions_govern_committed_bookings(ops):
     reschedule = client.post(f"/api/v1/appointments/{existing_id}/reschedule", headers={**owner,
         "If-Match":str(unchanged.json()["aggregate_version"]),"Idempotency-Key":str(uuid4())},
         json={k:v for k,v in line(11,key="reschedule").items() if k.endswith("_at_utc")})
-    assert reschedule.status_code == 409 and reschedule.json()["error"] == "working_hours_closed", reschedule.text
-    assert book(11).json()["error"] == "working_hours_closed"
+    assert reschedule.status_code == 200, reschedule.text
+    assert book(11.5).status_code == 200
     department_schedule = {"department_id": department, "weekly": None,
                            "exceptions": {day.isoformat(): [{"start":"10:00","end":"16:00"}]}, "expected_version":0}
     assert client.put(HOURS, headers=owner, json=department_schedule).status_code == 200
-    assert book(9).json()["error"] == "working_hours_closed"
+    assert book(9).status_code == 200
     assert book(14).status_code == 200
 
     count = lambda: ops.admin_query("SELECT count(*) FROM appointments WHERE tenant_id=$1", seed.tenant_a_id)[0]["count"]
     before = count()
-    rejected = client.post("/api/v1/appointments/group", headers={**owner,"Idempotency-Key":str(uuid4())},
+    group = client.post("/api/v1/appointments/group", headers={**owner,"Idempotency-Key":str(uuid4())},
         json={"beneficiary_patient_id": str(seed.patient_a_id), "lines":[line(10,key="allowed"),line(17,key="closed")]})
-    assert rejected.status_code == 409 and rejected.json()["error"] == "working_hours_closed", rejected.text
-    assert count() == before
+    assert group.status_code == 200, group.text
+    assert count() == before + 2
     original_scope = client.get(HOURS, headers=owner).json()["schedules"]
     assert any(row["department_id"] == department and row["exceptions"] == department_schedule["exceptions"] for row in original_scope)
     practitioner_schedule = {"practitioner_resource_id": str(seed.resource_a2_id), "weekly": None,
@@ -84,5 +84,5 @@ def test_weekly_working_hours_and_exceptions_govern_committed_bookings(ops):
         "service_id": str(seed.service_no_req_id), "resource_ids": [str(seed.resource_a2_id)]}
     practitioner = client.post("/api/v1/appointments", headers={**owner,"Idempotency-Key":str(uuid4())},
         json={"beneficiary_patient_id":str(seed.patient_a_id), **practitioner_line})
-    # Manual booking may extend a practitioner shift, while clinic/department closures remain enforced.
+    # Manual booking is independent of all online working-hour scopes.
     assert practitioner.status_code == 200, practitioner.text

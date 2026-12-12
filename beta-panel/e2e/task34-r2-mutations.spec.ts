@@ -115,7 +115,9 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   // Queue a billable line then mutate via cashier checkout (synthetic CASH only).
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
+  await page.getByTestId("desk-stage-2").click();
   await pickComboboxOption(page, "service-select", service);
+  if (!(await page.getByTestId("desk-advanced-panel").isVisible())) await page.getByTestId("desk-advanced-toggle").click();
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName });
   await resource.locator('input[type="checkbox"]').check();
@@ -128,6 +130,7 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
 
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
   await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-review-confirm").click();
   // The second booking may overlap the dense synthetic calendar.
   const reviewOverlap = page.getByTestId("overlap-dialog");
   const reviewCheckout = page.getByTestId("cashier-checkout");
