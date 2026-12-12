@@ -125,6 +125,7 @@ export function PatientPicker({
   if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} lookup={selectedLookup} onClear={onClear} allowProfile={allowProfile} />;
   return (
     <div className="space-y-3">
+      <div className="desk-search-toolbar-area">
       <div className="desk-identification-fields" data-testid="desk-search-bar">
         {searchMode !== "other" ? <div className="desk-search-row">
           <div className="min-w-0 desk-search-input-wrap">
@@ -136,6 +137,7 @@ export function PatientPicker({
         </div> : <div className="desk-search-row desk-search-other-note">ثبت بیمار با شناسه دیگر</div>}
         <SegmentedControl animated label="روش جستجو" value={searchMode} options={SEARCH_MODES} disabled={disabled}
           onChange={value => { setActiveIndex(0); onSearchModeChange(value); }} testId="desk-search-mode" />
+      </div>
       </div>
 
       <div aria-live="polite" className="sr-only">

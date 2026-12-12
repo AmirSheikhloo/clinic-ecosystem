@@ -27,6 +27,29 @@ test("stage 1 phone defaults, inline validation, responsive alignment and immedi
   const fieldBox=await field.boundingBox();
   expect(modeBox!.x + modeBox!.width).toBeLessThanOrEqual(fieldBox!.x + 1);
   expect(Math.abs(modeBox!.y-fieldBox!.y)).toBeLessThan(3);
+  const registerBox = await page.getByTestId("desk-open-registration").boundingBox();
+  const headingBox = await page.getByTestId("desk-identification-heading").boundingBox();
+  expect(Math.abs(modeBox!.x - registerBox!.x)).toBeLessThan(2);
+  expect(Math.abs(fieldBox!.x + fieldBox!.width - headingBox!.x - headingBox!.width)).toBeLessThan(2);
+  const searchBar = (await page.getByTestId("desk-search-bar").boundingBox())!;
+  expect(Math.abs((modeBox!.y-searchBar.y)-(searchBar.y+searchBar.height-modeBox!.y-modeBox!.height))).toBeLessThan(2);
+  const iconGeometry = await modes.getByRole("radio").evaluateAll(nodes => nodes.map(node => {
+    const button = node.getBoundingClientRect();
+    const icon = node.querySelector(".ds-segment-icon")!.getBoundingClientRect();
+    const label = node.querySelector(".ds-segment-label")!.getBoundingClientRect();
+    return {
+      rtl: icon.left >= label.right,
+      gap: icon.left - label.right,
+      centerX: Math.abs((label.left+icon.right)/2-(button.left+button.right)/2),
+      centerY: Math.abs((icon.top+icon.bottom)/2-(button.top+button.bottom)/2)
+    };
+  }));
+  for (const geometry of iconGeometry) {
+    expect(geometry.rtl).toBe(true);
+    expect(Math.abs(geometry.gap-6)).toBeLessThan(1);
+    expect(geometry.centerX).toBeLessThan(1);
+    expect(geometry.centerY).toBeLessThan(1);
+  }
   const card=page.getByTestId("desk-stage-patient");
   const before=(await card.boundingBox())!.height;
   await page.getByTestId("desk-search-name").click();

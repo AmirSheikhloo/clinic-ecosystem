@@ -54,7 +54,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
-            {option.icon ? <Icon name={option.icon} size="sm" /> : null}{option.label}
+            {option.icon ? <><Icon name={option.icon} size="sm" className="ds-segment-icon" /><span className="ds-segment-label">{option.label}</span></> : option.label}
           </button>
         );
       })}

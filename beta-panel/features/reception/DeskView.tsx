@@ -412,8 +412,8 @@ export function DeskView() {
         <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : stage === 3 && !showMulti && cartSlots.length === 0 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card desk-identification-card" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="ds-section-title">شناسایی بیمار</h2>
+              <div className="desk-identification-header flex flex-wrap items-center justify-between gap-3">
+                <h2 className="ds-section-title" data-testid="desk-identification-heading">شناسایی بیمار</h2>
                 {!desk.selectedPatient && canRegister && !showRegistration ? (
                   <Button variant="primary" icon="plus" onClick={openRegistration}
                     disabled={desk.patientSearching || (desk.searchReady && !desk.patientSearched)}

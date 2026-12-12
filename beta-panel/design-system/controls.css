@@ -1864,3 +1864,78 @@
   @media(prefers-reduced-motion:reduce){.desk-registration-reveal,.desk-registration-reveal-inner,.ds-segmented-motion::before{animation:none!important;transition:none!important;}}
   html[data-motion="reduced"] .desk-registration-reveal,html[data-motion="reduced"] .desk-registration-reveal-inner,html[data-motion="reduced"] .ds-segmented-motion::before{animation:none!important;transition:none!important;}
 }
+
+/* Stage-one visual acceptance: align the toolbar and header on the same RTL edges. */
+@layer components {
+  .reception-workspace .desk-identification-header {
+    padding-inline: 9px;
+  }
+  .reception-workspace .desk-search-toolbar-area {
+    padding-block-end: 24px;
+  }
+  .reception-workspace .desk-identification-fields {
+    direction: rtl;
+    width: 100%;
+    max-width: none;
+    padding: 8px;
+    gap: 12px;
+    align-items: start;
+  }
+  .reception-workspace .desk-search-row {
+    min-height: var(--ds-control-height);
+    align-items: start;
+  }
+  .reception-workspace .desk-search-input-wrap {
+    min-height: var(--ds-control-height);
+  }
+  .reception-workspace .desk-search-input-wrap .ds-field-error {
+    position: absolute;
+    inset-block-start: calc(100% + 10px);
+    inset-inline: 0;
+    margin: 0;
+    line-height: 1.35;
+  }
+  .reception-workspace .desk-identification-fields [data-testid="desk-search-mode"] {
+    direction: rtl;
+    box-sizing: border-box;
+    height: var(--ds-control-height);
+    min-height: var(--ds-control-height);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .reception-workspace .desk-identification-fields [data-testid="desk-search-mode"] > button {
+    direction: rtl;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 0;
+    padding: 0 4px;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .reception-workspace [data-testid="desk-search-mode"] .ds-segment-icon {
+    order: 0;
+    display: block;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+  }
+  .reception-workspace [data-testid="desk-search-mode"] .ds-segment-label {
+    order: 1;
+    display: block;
+    min-width: 0;
+  }
+  @media (max-width: 760px) {
+    .reception-workspace .desk-search-toolbar-area { padding-block-end: 0; }
+    .reception-workspace .desk-search-input-wrap .ds-field-error {
+      position: static;
+      margin-block-start: 4px;
+    }
+  }
+  @media (max-width: 400px) {
+    .reception-workspace .desk-identification-fields [data-testid="desk-search-mode"] > button { gap: 3px; padding-inline: 2px; font-size: .72rem; }
+    .reception-workspace [data-testid="desk-search-mode"] .ds-segment-icon { flex-basis: 14px; width: 14px; height: 14px; }
+  }
+}
