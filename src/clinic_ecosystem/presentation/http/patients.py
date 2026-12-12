@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from clinic_ecosystem.domain.identity.national_id import (
     is_valid_national_id_checksum,
     normalize_national_id,
 )
-from clinic_ecosystem.infrastructure.auth.settings import PATIENTS_REGISTER, PATIENTS_SEARCH
+from clinic_ecosystem.infrastructure.auth.settings import APPOINTMENTS_SCHEDULE_MANUAL, PATIENTS_REGISTER, PATIENTS_SEARCH
 from clinic_ecosystem.infrastructure.crypto.pii_box import (
     CryptoUnavailable,
     load_pii_keys,
@@ -34,6 +36,9 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_uow,
     require_permission,
 )
+from clinic_ecosystem.presentation.http.scope_access import deny, load_scopes, require_object_scope
+from clinic_ecosystem.presentation.http.patient_insurance import require_coverage_schema
+from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
 
 router = APIRouter(prefix="/api/v1/patients", tags=["patients"])
 
@@ -49,6 +54,9 @@ class RegisterPatientRequest(BaseModel):
     first_name: str = Field(min_length=1, max_length=120)
     last_name: str = Field(min_length=1, max_length=120)
     birth_date: date | None = None
+    gender: Literal["MALE", "FEMALE"] | None = None
+    coverage_status: Literal["RECORDED", "UNINSURED"] | None = None
+    insurer_id: UUID | None = None
     national_id: str | None = Field(default=None, max_length=40)
     phone: str | None = Field(default=None, max_length=32)
     identity_type: IdentityType | None = None
@@ -63,6 +71,7 @@ class PatientResponse(BaseModel):
     first_name: str
     last_name: str
     birth_date: date | None
+    gender: str | None = None
     is_active: bool
     masked_identifier: str | None = None
     masked_phone: str | None = None
@@ -81,6 +90,9 @@ class IdentifierLookupResponse(BaseModel):
     id_type: str | None = None
     masked_display: str | None = None
     verification_status: str | None = None
+    is_active: bool | None = None
+    birth_date: date | None = None
+    gender: str | None = None
 
 
 def _crypto_unavailable() -> HTTPException:
@@ -129,6 +141,18 @@ async def register_patient(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
 ) -> PatientResponse:
     await require_permission(PATIENTS_REGISTER, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_REGISTER))
+    # Initial coverage belongs only to creation of a new patient, authorized by
+    # the registration scope above. Editing an existing profile keeps its separate permissions.
+    if (body.coverage_status == "RECORDED") != (body.insurer_id is not None):
+        raise HTTPException(status_code=400, detail={"error": "coverage_insurer_invalid", "message": "An insured profile requires an active insurer"})
+    if body.coverage_status is not None:
+        await require_coverage_schema(uow)
+        if body.insurer_id and not await uow.session.scalar(text("""
+            SELECT id FROM clinic_insurers WHERE tenant_id=:tenant AND id=:insurer AND is_active
+        """), {"tenant": principal.claims.tenant_id, "insurer": body.insurer_id}):
+            raise HTTPException(status_code=400, detail={"error": "coverage_insurer_invalid", "message": "Insurer is unavailable"})
+
     first, last = body.first_name.strip(), body.last_name.strip()
     if not first or not last:
         raise HTTPException(
@@ -197,6 +221,7 @@ async def register_patient(
             first_name=first,
             last_name=last,
             birth_date=body.birth_date,
+            gender=body.gender,
         )
 
         if official_value and keys and authority:
@@ -233,6 +258,21 @@ async def register_patient(
             )
             masked_phone = mask_phone(phone_e164)
 
+        if body.coverage_status is not None:
+            await uow.session.execute(text("""
+                INSERT INTO patient_insurance_coverages (
+                  id, tenant_id, patient_profile_id, coverage_status, insurer_id,
+                  created_at_utc, updated_at_utc, version
+                ) VALUES (:id,:tenant,:patient,:coverage,:insurer,now(),now(),1)
+            """), {"id": new_uuid7(), "tenant": principal.claims.tenant_id, "patient": record.patient_profile_id,
+                   "coverage": body.coverage_status, "insurer": body.insurer_id})
+            await SqlAuditStore(uow.session).append(
+                tenant_id=principal.claims.tenant_id, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+                operation="patient.insurance_saved", target_type="patient_profile", target_id=record.patient_profile_id,
+                details={"version": 1, "coverage_status": body.coverage_status,
+                         "insurer_id": str(body.insurer_id) if body.insurer_id else None},
+            )
+
         await SqlAuditStore(uow.session).append(
             tenant_id=principal.claims.tenant_id,
             actor_type="USER_ACCOUNT",
@@ -262,6 +302,7 @@ async def register_patient(
         first_name=record.first_name,
         last_name=record.last_name,
         birth_date=record.birth_date,
+        gender=record.gender,
         is_active=record.is_active,
         masked_identifier=masked_identifier,
         masked_phone=masked_phone,
@@ -275,11 +316,36 @@ class IdentifierLookupRequest(BaseModel):
     value: str = Field(min_length=1, max_length=40)
     id_type: OfficialLookupType = "IR_NATIONAL_ID"
     issuing_country_or_authority: str | None = Field(default=None, max_length=64)
+    department_id: UUID | None = None
 
 
 class PhoneLookupRequest(BaseModel):
     phone: str = Field(min_length=3, max_length=32)
     limit: int = Field(default=20, ge=1, le=50)
+    department_id: UUID | None = None
+
+
+class PhoneLookupItem(PatientResponse):
+    person_id: str | None = None
+
+
+class PhoneLookupResponse(BaseModel):
+    items: list[PhoneLookupItem]
+
+
+async def _limited_reception_lookup(principal: AuthenticatedPrincipal, uow: SqlAlchemyUnitOfWork,
+                                    department_id: UUID | None) -> bool:
+    scopes = await load_scopes(principal, uow, PATIENTS_SEARCH)
+    if any(scope.scope_mode == "ALL" for scope in scopes):
+        return False
+    require_object_scope(scopes, department_id=department_id)
+    require_object_scope(await load_scopes(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL), department_id=department_id)
+    params = {"tenant": principal.claims.tenant_id, "department": department_id}
+    if department_id is None or not await uow.session.scalar(text("""
+        SELECT id FROM departments WHERE tenant_id=:tenant AND id=:department AND is_active
+    """), params):
+        deny()
+    return True
 
 
 @router.post("/lookup/identifier", response_model=IdentifierLookupResponse)
@@ -290,6 +356,7 @@ async def lookup_by_identifier(
 ) -> IdentifierLookupResponse:
     """Exact official-identifier lookup. Body-only — never put raw IDs in URLs."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    limited = await _limited_reception_lookup(principal, uow, body.department_id)
     kind = body.id_type.strip().upper()
     if kind not in _DEFAULT_AUTHORITY:
         raise HTTPException(
@@ -311,6 +378,14 @@ async def lookup_by_identifier(
     )
     if hit is None:
         return IdentifierLookupResponse(found=False)
+    patient = await SqlPatientRepository(uow.session).get_by_profile_id(
+        tenant_id=principal.claims.tenant_id, patient_profile_id=hit.patient_profile_id,
+    ) if hit.patient_profile_id else None
+    if limited:
+        if patient is None or not patient.is_active:
+            return IdentifierLookupResponse(found=False)
+        return IdentifierLookupResponse(found=True, patient_profile_id=str(hit.patient_profile_id),
+                                        first_name=hit.first_name, last_name=hit.last_name, is_active=True)
     return IdentifierLookupResponse(
         found=True,
         patient_profile_id=str(hit.patient_profile_id) if hit.patient_profile_id else None,
@@ -320,17 +395,21 @@ async def lookup_by_identifier(
         id_type=hit.id_type,
         masked_display=hit.masked_display,
         verification_status=hit.verification_status,
+        is_active=patient.is_active if patient else None,
+        birth_date=patient.birth_date if patient else None,
+        gender=patient.gender if patient else None,
     )
 
 
-@router.post("/lookup/phone", response_model=PatientListResponse)
+@router.post("/lookup/phone", response_model=PhoneLookupResponse)
 async def lookup_by_phone(
     body: PhoneLookupRequest,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
-) -> PatientListResponse:
+) -> PhoneLookupResponse:
     """Shared-phone search. Body-only — never put raw phones in query strings."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    limited = await _limited_reception_lookup(principal, uow, body.department_id)
     try:
         keys = load_pii_keys()
     except CryptoUnavailable:
@@ -346,21 +425,23 @@ async def lookup_by_phone(
         tenant_id=principal.claims.tenant_id,
         phone=body.phone,
         keys=keys,
-        limit=body.limit,
+        limit=min(10, body.limit) if limited else body.limit,
+        only_active=limited,
     )
-    return PatientListResponse(
+    return PhoneLookupResponse(
         items=[
-            PatientResponse(
+            PhoneLookupItem(
                 patient_profile_id=str(h.patient_profile_id),
-                person_id=str(h.person_id),
+                person_id=None if limited else str(h.person_id),
                 first_name=h.first_name,
                 last_name=h.last_name,
                 birth_date=None,
                 is_active=True if h.is_active is None else h.is_active,
-                masked_phone=h.masked_phone,
+                masked_phone=None if limited else h.masked_phone,
+                gender=None if limited else h.gender,
             )
             for h in hits
-            if h.patient_profile_id is not None
+            if h.patient_profile_id is not None and (not limited or h.is_active is True)
         ]
     )
 
@@ -375,6 +456,7 @@ async def search_patients(
 ) -> PatientListResponse:
     """Name/dossier text search only. Official IDs and phones use POST lookup routes."""
     await require_permission(PATIENTS_SEARCH, principal=principal, uow=uow)
+    require_object_scope(await load_scopes(principal,uow,PATIENTS_SEARCH))
     name_q = (q or "").strip()
     if not name_q:
         raise HTTPException(
@@ -395,6 +477,7 @@ async def search_patients(
                 first_name=item.first_name,
                 last_name=item.last_name,
                 birth_date=item.birth_date,
+                gender=item.gender,
                 is_active=item.is_active,
             )
             for item in rows

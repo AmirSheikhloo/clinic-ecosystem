@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useToast, type ToastEmitter } from "@/components/feedback/Toast";
 import { Alert } from "@/components/feedback/Alert";
 import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeField";
 import { TextField } from "@/components/forms/TextField";
@@ -20,7 +21,7 @@ import { addMinutesIso, durationMinutes } from "./calendar-model";
 import { failureMessage } from "./action-errors";
 import type { AppointmentDetails } from "./types";
 
-type Props = { appointment: AppointmentDetails; onDone: (message: string) => void; onStale: () => void; onCancel: () => void };
+type Props = { appointment: AppointmentDetails; onDone: (message: string, feedback: ToastEmitter) => void; onStale: () => void; onCancel: () => void };
 
 export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Props) {
   const [startLocal, setStartLocal] = useState(utcIsoToTehranLocal(appointment.scheduled_start_at_utc));
@@ -34,6 +35,17 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
   const unchanged = startLocal === utcIsoToTehranLocal(appointment.scheduled_start_at_utc)
     && minutes === durationMinutes(appointment.scheduled_start_at_utc, appointment.scheduled_end_at_utc);
   const canSubmit = !busy && !!startLocal && minutes >= 1 && !unchanged;
+  const submitDisabledTitle = busy
+    ? undefined
+    : !startLocal
+      ? "زمان شروع جدید را انتخاب کنید"
+      : minutes < 1
+        ? "مدت نوبت باید حداقل 1 دقیقه باشد"
+        : unchanged
+          ? "زمان یا مدت را نسبت به نوبت فعلی تغییر دهید"
+          : undefined;
+
+  const toast = useToast();
 
   async function submit(acknowledge: boolean) {
     if (busy || !startLocal || minutes < 1) return;
@@ -46,6 +58,7 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
       acknowledge_overlap: acknowledge,
       acknowledged_conflict_ids: acknowledge && conflicts ? sortedConflictIds(conflicts) : [],
     };
+    const feedback = toast.capture();
     const result = await apiJson(`/api/v1/appointments/${appointment.appointment_id}/reschedule`, {
       method: "POST",
       version: appointment.aggregate_version,
@@ -55,6 +68,7 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
     });
     setBusy(false);
     if (!result.ok) {
+      feedback.failureAfterClose(result.status === 0 || result.status >= 500);
       const needed = extractOverlapConflicts(result.body);
       if (needed && !acknowledge) {
         setConflicts(needed);
@@ -66,7 +80,7 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
     }
     idem.reset();
     setConflicts(null);
-    onDone(result.replayed ? "درخواست جابه‌جایی قبلاً ثبت شده بود" : "نوبت جابه‌جا شد");
+    onDone(result.replayed ? "درخواست جابه‌جایی قبلاً ثبت شده بود" : "نوبت جابه‌جا شد", feedback);
   }
 
   return (
@@ -84,7 +98,13 @@ export function ReschedulePanel({ appointment, onDone, onStale, onCancel }: Prop
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button loading={busy} disabled={!canSubmit} onClick={() => void submit(false)} data-testid="reschedule-submit">
+        <Button
+          loading={busy}
+          disabled={!canSubmit}
+          title={submitDisabledTitle}
+          onClick={() => void submit(false)}
+          data-testid="reschedule-submit"
+        >
           {busy ? "در حال جابه‌جایی…" : "ثبت زمان جدید"}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>انصراف</Button>

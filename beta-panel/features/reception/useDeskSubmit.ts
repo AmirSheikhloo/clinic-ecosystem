@@ -1,11 +1,12 @@
 "use client";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   formatApiError,
   formatTehran,
   sortedConflictIds,
+  tehranLocalToUtcIso,
   type BookingIntent,
   type OverlapConflict,
 } from "@/lib/client";
@@ -26,8 +27,11 @@ type Inputs = {
   state: DeskBookingState;
   catalog: DeskCatalog;
   selectedPatient: Patient | null;
+  departmentId: string;
   draftLines?: DraftServiceLine[];
   clearDraftLines?: () => void;
+  replaceDraftLines?: (lines: DraftServiceLine[]) => void;
+  ensureDraftLine?: (line: DraftServiceLine) => void;
 };
 
 const replayNote = (replayed?: boolean) => (replayed ? " (بازیابی تکرار)" : "");
@@ -38,10 +42,44 @@ export function useDeskSubmit({
   state,
   catalog,
   selectedPatient,
+  departmentId,
   draftLines = [],
   clearDraftLines,
+  replaceDraftLines,
+  ensureDraftLine,
 }: Inputs) {
+  function remapGroupLinesToCashier(
+    lines: Array<{ client_line_id: string; appointment_id: string }>,
+  ) {
+    const remapped: DraftServiceLine[] = lines.map((line) => {
+      const draft = draftLines.find((d) => d.key === line.client_line_id);
+      return {
+        key: `booked-${line.appointment_id}`,
+        serviceId: draft?.serviceId ?? "",
+        serviceName: draft?.serviceName ?? "",
+        departmentId: draft?.departmentId,
+        resourceIds: draft?.resourceIds ?? [],
+        resourceNames: draft?.resourceNames ?? [],
+        localStart: draft?.localStart ?? "",
+        durationMinutes: draft?.durationMinutes ?? 0,
+        priceIrr: draft?.priceIrr ?? 0,
+        appointmentId: line.appointment_id,
+      };
+    });
+    if (replaceDraftLines) replaceDraftLines([...draftLines.filter(line => line.appointmentId), ...remapped]);
+    else clearDraftLines?.();
+    return remapped.map((line) => ({
+      clientLineId: line.key,
+      serviceId: line.serviceId,
+      appointmentId: line.appointmentId ?? "",
+    }));
+  }
   const router = useRouter();
+  const entryParam = useSearchParams().get("waitlist");
+  const waitlistEntryId = entryParam && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(entryParam) ? entryParam : undefined;
+  const [acceptedWindowFor, setAcceptedWindowFor] = useState<string>();
+  const acknowledgePreferredWindow = !!waitlistEntryId && acceptedWindowFor === waitlistEntryId;
+  const setAcknowledgePreferredWindow = (checked: boolean) => setAcceptedWindowFor(checked ? waitlistEntryId : undefined);
   const { setError, setMessage } = feedback;
   const {
     selectedResourceIds,
@@ -52,13 +90,18 @@ export function useDeskSubmit({
     setPendingConflictLineId,
     pendingLineConflicts,
     setPendingLineConflicts,
-    immediateCheckIn,
     setLastBooking,
     keyStore,
   } = state;
   const { serviceId, requirements, requirementsReady, resources, durationMinutes, services } = catalog;
   const [submitting, setSubmitting] = useState(false);
   const confirmingRef = useRef(false);
+  const patientId = selectedPatient?.patient_profile_id ?? null;
+  const committedPatient = useRef<{ id: string | null } | null>(null);
+  useLayoutEffect(() => {
+    committedPatient.current = { id: patientId };
+    return () => { committedPatient.current = null; };
+  }, [patientId]);
 
   const resourcesById = useMemo(() => new Map(resources.map((item) => [item.id, item])), [resources]);
   const eligibleResources = useMemo(
@@ -74,7 +117,11 @@ export function useDeskSubmit({
   function recordBooking(
     appointmentId: string,
     startIso: string,
-    flags: { overlapAcknowledged: boolean; replayed?: boolean },
+    flags: {
+      overlapAcknowledged: boolean;
+      replayed?: boolean;
+      lines?: Array<{ clientLineId: string; serviceId: string; appointmentId: string }>;
+    },
   ) {
     if (!selectedPatient) return;
     setLastBooking({
@@ -85,7 +132,30 @@ export function useDeskSubmit({
       serviceName: services.find((item) => item.id === serviceId)?.service_name ?? "",
       overlapAcknowledged: flags.overlapAcknowledged,
       replayed: !!flags.replayed,
+      lines: flags.lines,
     });
+  }
+
+  /** After a single-service book, keep a cashier line bound to that appointment. */
+  function queueSingleBookForCashier(appointmentId: string, startLocal: string) {
+    if (!serviceId || !ensureDraftLine) return null;
+    const service = services.find((item) => item.id === serviceId);
+    if (!service) return null;
+    const clientLineId = `booked-${appointmentId}`;
+    const line: DraftServiceLine = {
+      key: clientLineId,
+      serviceId,
+      serviceName: service.service_name,
+      departmentId: departmentId || undefined,
+      resourceIds: [...selectedResourceIds],
+      resourceNames: selectedResourceIds.map((id) => resourcesById.get(id)?.resource_name ?? id),
+      localStart: startLocal,
+      durationMinutes,
+      priceIrr: service.default_price_irr ?? 0,
+      appointmentId,
+    };
+    ensureDraftLine(line);
+    return { clientLineId, serviceId, appointmentId };
   }
 
   function baseIntent(overrides: Partial<BookingIntent> = {}): BookingIntent | null {
@@ -93,12 +163,14 @@ export function useDeskSubmit({
     return {
       patientId: selectedPatient.patient_profile_id,
       serviceId,
+      departmentId: waitlistEntryId ? undefined : departmentId || undefined,
       resourceIds: selectedResourceIds,
       startLocal: localStart,
       durationMinutes,
       acknowledgeOverlap: false,
       acknowledgedConflictIds: [],
-      immediateCheckIn,
+        waitlistEntryId,
+      acknowledgePreferredWindow,
       ...overrides,
     };
   }
@@ -106,15 +178,16 @@ export function useDeskSubmit({
   function buildGroupIntent(
     ackByLine: Record<string, OverlapConflict[]> | null = null,
   ): GroupBookingIntent | null {
-    if (!selectedPatient || draftLines.length === 0) return null;
+    const queued = draftLines.filter(line => !line.appointmentId);
+    if (!selectedPatient || queued.length === 0) return null;
     return {
       patientId: selectedPatient.patient_profile_id,
-      immediateCheckIn,
-      lines: draftLines.map((line) => {
+        lines: queued.map((line) => {
         const lineConflicts = ackByLine?.[line.key];
         return {
           clientLineId: line.key,
           serviceId: line.serviceId,
+          departmentId: line.departmentId,
           resourceIds: line.resourceIds,
           startLocal: line.localStart,
           durationMinutes: line.durationMinutes,
@@ -164,7 +237,9 @@ export function useDeskSubmit({
     event.preventDefault();
     if (submitting || !canSubmit) return;
     setError(null);
-    setMessage(null);
+    // Keep prior booking confirmation visible during idempotent replay so the
+    // status banner does not blink away before the replay response lands.
+    if (!state.lastBooking) setMessage(null);
     const intent = baseIntent();
     if (!intent) {
       setError("بیمار، خدمت و زمان الزامی است");
@@ -179,11 +254,13 @@ export function useDeskSubmit({
       return;
     }
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     try {
       const { response, data, startIso, conflicts } = await postManualAppointment(
         intent,
         keyStore.current.keyFor(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -202,15 +279,18 @@ export function useDeskSubmit({
       setPendingConflicts(null);
       setPendingConflictLineId(null);
       setPendingLineConflicts(null);
-      const statusNote = data.status === "CHECKED_IN" ? " — حضور ثبت شد" : "";
       setMessage(
-        `نوبت ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)}${statusNote} — ${formatTehran(startIso)}`,
+        `نوبت ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)} — ${formatTehran(startIso)}`,
       );
-      recordBooking(String(data.appointment_id), startIso, {
+      const appointmentId = String(data.appointment_id);
+      const queued = queueSingleBookForCashier(appointmentId, intent.startLocal);
+      recordBooking(appointmentId, startIso, {
         overlapAcknowledged: false,
         replayed: data.replayed,
+        lines: queued ? [queued] : undefined,
       });
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. می‌توانید دوباره «ثبت نوبت» را بزنید؛ نوبت تکراری ایجاد نمی‌شود.",
       );
@@ -223,6 +303,7 @@ export function useDeskSubmit({
     if (!pendingConflicts || submitting || confirmingRef.current) return;
     confirmingRef.current = true;
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     setError(null);
     try {
       // Group path: ack belongs to a specific draft line, never the current form selection.
@@ -236,6 +317,7 @@ export function useDeskSubmit({
           intent,
           keyStore.current.keyForGroup(intent),
         );
+        if (!requestContext || requestContext !== committedPatient.current) return;
         if (response.status === 401) {
           router.replace("/login?expired=1");
           return;
@@ -260,18 +342,24 @@ export function useDeskSubmit({
         setPendingConflicts(null);
         setPendingConflictLineId(null);
         setPendingLineConflicts(null);
-        clearDraftLines?.();
         const ids = (data.lines ?? []).map((line) => line.appointment_id);
+        const bookedLinks = remapGroupLinesToCashier(data.lines ?? []);
         setMessage(
           `گروه پذیرش با تأیید تداخل ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}`,
         );
-        if (data.lines?.[0]) {
-          const first = draftLines[0];
-          recordBooking(data.lines[0].appointment_id, "", {
-            overlapAcknowledged: true,
-            replayed: data.replayed,
-          });
-          void first;
+        const firstLine = data.lines?.[0];
+        if (firstLine) {
+          const draftStart =
+            draftLines.find((d) => d.key === firstLine.client_line_id)?.localStart || localStart;
+          recordBooking(
+            firstLine.appointment_id,
+            draftStart ? tehranLocalToUtcIso(draftStart) : "",
+            {
+              overlapAcknowledged: true,
+              replayed: data.replayed,
+              lines: bookedLinks,
+            },
+          );
         }
         return;
       }
@@ -288,6 +376,7 @@ export function useDeskSubmit({
         intent,
         keyStore.current.keyFor(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -311,11 +400,15 @@ export function useDeskSubmit({
       setMessage(
         `نوبت با تأیید تداخل ثبت شد — کد پیگیری: ${data.appointment_id}${replayNote(data.replayed)} — ${formatTehran(startIso)}`,
       );
-      recordBooking(String(data.appointment_id), startIso, {
+      const appointmentId = String(data.appointment_id);
+      const queued = queueSingleBookForCashier(appointmentId, intent.startLocal);
+      recordBooking(appointmentId, startIso, {
         overlapAcknowledged: true,
         replayed: data.replayed,
+        lines: queued ? [queued] : undefined,
       });
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. می‌توانید دوباره تأیید کنید؛ نوبت تکراری ایجاد نمی‌شود.",
       );
@@ -337,10 +430,12 @@ export function useDeskSubmit({
    * On 409, conflicts are shown for the specific client_line_id; drafts are preserved.
    */
   async function submitGroup() {
+    if (waitlistEntryId) { setError("برای تبدیل درخواست، یک نوبت از فرم ثبت نوبت ذخیره کنید."); return; }
     if (submitting || !selectedPatient || draftLines.length === 0) return;
     setError(null);
     setMessage(null);
     setSubmitting(true);
+    const requestContext = committedPatient.current;
     try {
       const intent = buildGroupIntent(pendingLineConflicts);
       if (!intent) {
@@ -351,6 +446,7 @@ export function useDeskSubmit({
         intent,
         keyStore.current.keyForGroup(intent),
       );
+      if (!requestContext || requestContext !== committedPatient.current) return;
       if (response.status === 401) {
         router.replace("/login?expired=1");
         return;
@@ -366,21 +462,27 @@ export function useDeskSubmit({
       setPendingConflicts(null);
       setPendingConflictLineId(null);
       setPendingLineConflicts(null);
-      clearDraftLines?.();
       const ids = (data.lines ?? []).map((line) => line.appointment_id);
-      const checkedIn = (data.lines ?? []).some((line) => line.status === "CHECKED_IN");
+      const bookedLinks = remapGroupLinesToCashier(data.lines ?? []);
       setMessage(
-        `گروه پذیرش ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}${
-          checkedIn ? " — حضور ثبت شد" : ""
-        }`,
+        `گروه پذیرش ثبت شد — ${ids.length} نوبت: ${ids.join("، ")}${replayNote(data.replayed)}`,
       );
-      if (data.lines?.[0]) {
-        recordBooking(data.lines[0].appointment_id, "", {
-          overlapAcknowledged: false,
-          replayed: data.replayed,
-        });
+      const firstLine = data.lines?.[0];
+      if (firstLine) {
+        const draftStart =
+          draftLines.find((d) => d.key === firstLine.client_line_id)?.localStart || localStart;
+        recordBooking(
+          firstLine.appointment_id,
+          draftStart ? tehranLocalToUtcIso(draftStart) : "",
+          {
+            overlapAcknowledged: false,
+            replayed: data.replayed,
+            lines: bookedLinks,
+          },
+        );
       }
     } catch {
+      if (!requestContext || requestContext !== committedPatient.current) return;
       // Preserve drafts on network error — atomic group either fully committed or not.
       setError(
         "ارتباط با سرور برقرار نشد و نتیجه نامشخص است. پیش‌فاکتور حفظ شد؛ می‌توانید دوباره ثبت کنید — نوبت تکراری ایجاد نمی‌شود.",
@@ -391,6 +493,9 @@ export function useDeskSubmit({
   }
 
   return {
+    waitlistEntryId,
+    acknowledgePreferredWindow,
+    setAcknowledgePreferredWindow,
     eligibleResources,
     selectionCheck,
     neededCount,

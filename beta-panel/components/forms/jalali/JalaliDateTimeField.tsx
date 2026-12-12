@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { tehranLocalToUtcIso } from "@/lib/tehran";
 import { joinLocalDateTime, splitLocalDateTime } from "@/lib/calendar/jalali-input";
 import { JalaliDateField } from "./JalaliDateField";
 import { TimeField } from "./TimeField";
@@ -16,13 +17,15 @@ type Props = {
   disabled?: boolean;
   required?: boolean;
   testId: string;
+  compact?: boolean;
+  hidePreview?: boolean;
 };
 
 /**
  * Appointment-style date and time. The emitted value keeps the former `datetime-local` shape so
  * existing Tehran-to-UTC conversion is unchanged; it is empty while either half is missing/invalid.
  */
-export function JalaliDateTimeField({ label, value, onChange, min, max, hint, disabled, required, testId }: Props) {
+export function JalaliDateTimeField({ label, value, onChange, min, max, hint, disabled, required, testId, compact = false, hidePreview = false }: Props) {
   const groupId = useId();
   const [partial, setPartial] = useState({ date: "", time: "" });
   const current = splitLocalDateTime(value);
@@ -36,12 +39,14 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
   }
 
   return (
-    <div role="group" aria-labelledby={groupId} className="space-y-1">
-      <span id={groupId} className="ds-field-label">
+    <div role="group" aria-labelledby={groupId} className={compact ? "desk-date-time" : "space-y-1"}>
+      <span id={groupId} className={compact ? "sr-only" : "ds-field-label"}>
         {label}
       </span>
-      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+      <div className={compact ? "desk-date-time-inputs" : "grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2"}>
         <JalaliDateField
+          label={compact ? "تاریخ" : undefined}
+          compact={compact}
           ariaLabel={`تاریخ ${label}`}
           value={date}
           min={min}
@@ -52,6 +57,8 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
           onChange={(next) => update(next, time)}
         />
         <TimeField
+          label={compact ? "ساعت" : undefined}
+          compact={compact}
           ariaLabel={`ساعت ${label}`}
           value={time}
           disabled={disabled}
@@ -60,7 +67,7 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
           onChange={(next) => update(date, next)}
         />
       </div>
-      {hint ? <p className="ds-hint">{hint}</p> : null}
+      {compact && date && !hidePreview ? <p className="desk-date-preview" data-testid={`${testId}-date-label`}>{new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00")))}{time ? ` — ساعت ${time}` : ""}</p> : hint ? <p className="ds-hint">{hint}</p> : null}
     </div>
   );
 }

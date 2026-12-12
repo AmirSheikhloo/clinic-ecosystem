@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
@@ -13,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -22,13 +24,16 @@ import { AccountRolesDialog } from "./AccountRolesDialog";
 import { EffectivePermissionsDialog } from "./EffectivePermissionsDialog";
 import { ACCOUNT_PAGE_SIZE, accountDisplayName, governanceLabel, type AccountRow, type RoleRow } from "./types";
 
-type Modal = { kind: "roles" | "effective" | "status"; account: AccountRow } | null;
+type Modal = { kind: "roles" | "effective" | "status" | "sessions"; account: AccountRow } | null;
 
 export function AccountsTab() {
-  const { can, me } = useSession();
+  const { can, me, reload: reloadSession } = useSession();
   const toast = useToast();
-  const [draft, setDraft] = useState("");
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const router = useRouter();
+  const params = useSearchParams();
+  const urlQ = params.get("q") ?? "";
+  const [draft, setDraft] = useState(urlQ);
+  const [submitted, setSubmitted] = useState<string | null>(urlQ || null);
   const [busy, setBusy] = useState(false);
   const debounced = useDebouncedValue(draft.trim(), 350);
   const q = submitted ?? debounced;
@@ -36,6 +41,26 @@ export function AccountsTab() {
   const [refresh, setRefresh] = useState(0);
   const [modal, setModal] = useState<Modal>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [seenUrlQ, setSeenUrlQ] = useState(urlQ);
+  if (seenUrlQ !== urlQ) {
+    setSeenUrlQ(urlQ);
+    setDraft(urlQ);
+    setSubmitted(urlQ || null);
+    setOffset(0);
+  }
+
+  const paramsKey = params.toString();
+  useEffect(() => {
+    const next = new URLSearchParams(paramsKey);
+    next.set("tab", "accounts");
+    if (q) next.set("q", q);
+    else next.delete("q");
+    const qs = next.toString();
+    const href = qs ? `/access?${qs}` : "/access";
+    if (typeof window !== "undefined" && window.location.search.replace(/^\?/, "") !== qs) {
+      router.replace(href, { scroll: false });
+    }
+  }, [q, paramsKey, router]);
   const query = useApiQuery<Page<AccountRow>>(
     `/api/v1/access/accounts${buildQuery({ q, limit: ACCOUNT_PAGE_SIZE, offset })}`,
     "بارگذاری حساب‌ها ناموفق بود",
@@ -64,7 +89,25 @@ export function AccountsTab() {
     }
     setModal(null);
     toast.success(account.is_active ? "حساب معلق شد؛ نشست‌های جاری بلافاصله نامعتبر می‌شوند" : "حساب دوباره فعال شد");
+    reloadSession();
     setRefresh((v) => v + 1);
+  }
+
+  async function revokeSessions(account: AccountRow) {
+    if (busy) return;
+    setBusy(true);
+    setStatusError(null);
+    const result = await apiJson<{ revoked_sessions: number }>(
+      `/api/v1/access/accounts/${account.account_id}/revoke-sessions`,
+      { method: "POST", fallbackMessage: "پایان دادن به نشست‌ها ناموفق بود" },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setStatusError(result.message);
+      return;
+    }
+    setModal(null);
+    toast.success(result.data.revoked_sessions ? "نشست‌های فعال کاربر پایان یافتند" : "کاربر نشست فعالی نداشت");
   }
 
   function search(event: FormEvent) {
@@ -97,6 +140,10 @@ export function AccountsTab() {
         <span className="inline-flex flex-wrap justify-end gap-1">
           {can(P.rolesView) ? <Button variant="subtle" size="sm" onClick={() => setModal({ kind: "effective", account: r })} data-testid="account-effective">دسترسی مؤثر</Button> : null}
           {can(P.userRolesAssign) ? <Button variant="subtle" size="sm" onClick={() => setModal({ kind: "roles", account: r })} data-testid="account-roles">نقش‌ها</Button> : null}
+          {can(P.accountsSetActive) && me?.absolute_expires_at_utc && r.is_active && r.account_id !== me.account_id ? (
+            <Button variant="warning" size="sm" onClick={() => { setStatusError(null); setModal({ kind: "sessions", account: r }); }}
+              data-testid="account-revoke-sessions">پایان نشست‌ها</Button>
+          ) : null}
           {can(P.accountsSetActive) && r.account_id !== me?.account_id ? (
             <Button variant={r.is_active ? "danger" : "ghost"} size="sm" onClick={() => { setStatusError(null); setModal({ kind: "status", account: r }); }} data-testid="account-status">
               {r.is_active ? "تعلیق" : "فعال‌سازی"}
@@ -115,7 +162,7 @@ export function AccountsTab() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={(value) => { setSubmitted(null); setOffset(0); setDraft(value); }}
+            onValueChange={(value) => { setSubmitted(null); setOffset(0); setDraft(normalizeInputDigits(value)); }}
             maxLength={120}
             busy={query.loading || query.refreshing}
             placeholder="نام یا شناسهٔ ورود"
@@ -135,8 +182,30 @@ export function AccountsTab() {
       </QueryBoundary>
       {modal?.kind === "effective" && <EffectivePermissionsDialog account={modal.account} onClose={() => setModal(null)} />}
       {modal?.kind === "roles" && (
-        <AccountRolesDialog account={modal.account} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); toast.success(m); setRefresh((v) => v + 1); }} />
+        <AccountRolesDialog
+          account={modal.account}
+          onClose={() => setModal(null)}
+          onSaved={(m) => {
+            const self = modal.account.account_id === me?.account_id;
+            setModal(null);
+            toast.success(
+              self
+                ? `${m}. نشست شما تازه شد؛ اگر منو یا دکمه‌ها عجیب بودند صفحه را یک‌بار بازخوانی کنید.`
+                : `${m}. نشست‌های بازِ آن کاربر ممکن است تا بازخوانی بعدی مجوزهای قبلی را نشان دهند.`,
+            );
+            setRefresh((v) => v + 1);
+            reloadSession();
+          }}
+        />
       )}
+      {modal?.kind === "sessions" ? <ConfirmDialog
+        open tone="danger" title="پایان دادن به نشست‌ها" confirmLabel="پایان نشست‌ها" busy={busy}
+        testId="account-revoke-sessions-dialog" onCancel={() => setModal(null)}
+        onConfirm={() => void revokeSessions(modal.account)}
+      >
+        <p>نشست‌های جاری «{accountDisplayName(modal.account)}» پایان می‌یابند. کاربر می‌تواند دوباره وارد شود.</p>
+        {statusError ? <Alert>{statusError}</Alert> : null}
+      </ConfirmDialog> : null}
       {modal?.kind === "status" ? (
         <ConfirmDialog
           open

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -86,6 +87,9 @@ def plan_crypto_rows(
                 normalized_value=patient.national_id,
                 nonce=nonce,
             )
+            # Disposable preview: receptionist ops need actionable synthetic values.
+            if os.environ.get("CLINIC_OPS_SCHEMA_MODE", "").strip().lower() == "disposable":
+                sealed = replace(sealed, masked_display=patient.national_id)
             identifiers.append(
                 IdentifierInsert(id=record_id, person_id=patient.person_id, sealed=sealed)
             )
@@ -100,6 +104,11 @@ def plan_crypto_rows(
                 e164=patient.phone_e164,
                 nonce=nonce,
             )
+            if os.environ.get("CLINIC_OPS_SCHEMA_MODE", "").strip().lower() == "disposable":
+                local = patient.phone_e164
+                if local.startswith("+98") and len(local) >= 12:
+                    local = "0" + local[3:]
+                sealed = replace(sealed, masked_display=local)
             phones.append(
                 PhoneInsert(
                     id=record_id,

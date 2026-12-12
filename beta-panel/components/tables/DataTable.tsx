@@ -15,10 +15,17 @@ type DataTableProps<T> = {
   rowKey: (row: T) => string;
   rowTestId?: string;
   empty?: ReactNode;
-  /** Rows are being refreshed or belong to a previous filter: dim them and mark the region busy. */
+  keepEmptyTable?: boolean;
+  stale?: boolean;
+  /** User-initiated blocking busy (dim). Prefer false for background refresh. */
   busy?: boolean;
+  /** Quiet background revalidation — keep rows opaque; optional subtle marker only. */
+  refreshing?: boolean;
+  /** Match the schedule's header and cell geometry while waiting for initial rows. */
+  scheduleLoading?: { skeletonRows: number; showProgress: boolean };
   /** Minimum table width before the card scrolls horizontally. */
   minWidth?: string;
+  className?: string;
 };
 
 export function DataTable<T>({
@@ -27,16 +34,29 @@ export function DataTable<T>({
   rowKey,
   rowTestId,
   empty,
+  keepEmptyTable = false,
+  stale = false,
   busy = false,
+  refreshing = false,
+  scheduleLoading,
   minWidth = "40rem",
+  className = "",
 }: DataTableProps<T>) {
-  if (!rows.length) {
+  if (!rows.length && !keepEmptyTable) {
     return <>{empty}</>;
   }
   const fixed = columns.some((column) => column.width);
+  const skeletonRows = scheduleLoading?.skeletonRows ?? 0;
 
   return (
-    <div className="ds-card ds-table-wrap p-0" aria-busy={busy || undefined} data-busy={busy || undefined}>
+    <div
+      className={`ds-card ds-table-wrap p-0 ${className}`.trim()}
+      aria-busy={busy || refreshing || undefined}
+      data-busy={busy || undefined}
+      data-refreshing={refreshing || undefined}
+      data-stale={stale || undefined}
+    >
+      {scheduleLoading?.showProgress ? <div className="ds-schedule-progress" data-testid="schedule-refresh-progress" aria-hidden="true" /> : null}
       <table className={`ds-table ${fixed ? "ds-table-fixed" : ""}`.trim()} style={{ minWidth }}>
         <colgroup>
           {columns.map((column) => (
@@ -46,13 +66,26 @@ export function DataTable<T>({
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.key}>{column.header}</th>
+              <th key={column.key} className={column.className}>
+                {column.header}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody inert={stale && rows.length > 0}>
+          {Array.from({ length: skeletonRows }, (_, index) => (
+            <tr className="ds-schedule-skeleton-row" data-testid="schedule-skeleton-row" key={index} aria-hidden="true">
+              {columns.map(column => <td key={column.key} className={column.className}>
+                <span className="ds-skeleton" />
+                {column.key !== "time" ? <span className="ds-skeleton" /> : null}
+              </td>)}
+            </tr>
+          ))}
+          {rows.length === 0 && skeletonRows === 0 && keepEmptyTable ? (
+            <tr><td colSpan={columns.length} className="ds-table-empty-row">{empty}</td></tr>
+          ) : null}
           {rows.map((row) => (
-            <tr key={rowKey(row)} data-testid={rowTestId}>
+            <tr key={rowKey(row)} data-testid={rowTestId} data-row-key={rowKey(row)}>
               {columns.map((column) => (
                 <td key={column.key} className={column.className}>
                   {column.cell(row)}
@@ -62,6 +95,7 @@ export function DataTable<T>({
           ))}
         </tbody>
       </table>
+      {scheduleLoading ? null : stale && rows.length > 0 ? <span className="ds-table-refresh-label" role="status">در حال به‌روزرسانی نوبت‌ها…</span> : null}
     </div>
   );
 }

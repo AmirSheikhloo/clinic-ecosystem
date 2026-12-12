@@ -27,7 +27,11 @@ export type AccountRow = {
 
 export type GovernanceRow = { person_id: string; first_name: string; last_name: string; roles: string[] };
 
-export type EffectivePermission = { permission_code: string; via_roles: string[] };
+export type EffectivePermission = {
+  permission_code: string;
+  via_roles: string[];
+  scopes?: { scope_mode:"ALL"|"FILTER"; department_id:string|null;service_id:string|null;provider_resource_id:string|null }[];
+};
 
 export const CATEGORY_LABEL: Record<string, string> = {
   patients: "بیماران",
@@ -35,6 +39,12 @@ export const CATEGORY_LABEL: Record<string, string> = {
   access: "کاربران و دسترسی",
   appointments: "نوبت‌ها",
   catalog: "خدمات و منابع",
+  finance: "مالی",
+  waitlist: "لیست انتظار",
+  inventory: "انبار",
+  ops: "عملیات",
+  courses: "دوره‌های درمان",
+  governance: "حاکمیت و ممیزی",
 };
 
 export const GOVERNANCE_LABEL: Record<string, string> = {

@@ -1,11 +1,6 @@
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
-import { Suspense } from "react";
-import { DeskView } from "@/features/reception/DeskView";
 
+/** Desk is owned by the persistent authenticated shell, not the remounting route template. */
 export default function DeskPage() {
-  return (
-    <Suspense fallback={<PageSkeleton />}>
-      <DeskView />
-    </Suspense>
-  );
+  return <PageSkeleton />;
 }

@@ -116,7 +116,8 @@ async def main() -> int:
             appt_id = new_uuid7()
             start = now + timedelta(minutes=(i % 10_080) - 5_040)
             end = start + timedelta(minutes=30)
-            status = "CHECKED_IN" if i % 5 == 0 else "CONFIRMED"
+            # Avoid CHECKED_IN/COMPLETED here: DB checks require arrival/service facts.
+            status = "CANCELLED" if i % 5 == 0 else "CONFIRMED"
             appt_batch.append(
                 (
                     appt_id,

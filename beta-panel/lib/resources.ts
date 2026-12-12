@@ -4,10 +4,18 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   PRACTITIONER: "ارائه‌دهنده",
   ROOM: "اتاق",
   DEVICE: "دستگاه",
+  /** Schema-allowed legacy/online stream; not creatable via catalog admin. */
+  DEFAULT_ONLINE_SLOT_STREAM: "جریان نوبت آنلاین",
 };
 
+/** Resource types shown in labels / requirement pickers. */
+export const ALL_RESOURCE_TYPES = ["PRACTITIONER", "ROOM", "DEVICE"] as const;
+
+/** Creatable admin resource types — practitioners are owned by the staff catalog. */
+export const MANAGEABLE_RESOURCE_TYPES = ["ROOM", "DEVICE"] as const;
+
 export function resourceTypeLabel(type: string): string {
-  return RESOURCE_TYPE_LABEL[type] ?? type;
+  return RESOURCE_TYPE_LABEL[type] ?? "نامشخص";
 }
 
 export type Resource = {
@@ -70,7 +78,7 @@ export function validateResourceSelection(
       return {
         ok: false,
         code: "insufficient",
-        message: `الزام گروه «${req.requirement_group}» برآورده نشده است`,
+        message: `برای این خدمت ${req.quantity_required} ${resourceTypeLabel(req.required_resource_type)} لازم است؛ ${matched.length} مورد انتخاب شده.`,
       };
     }
   }

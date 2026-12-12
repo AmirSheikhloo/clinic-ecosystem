@@ -14,13 +14,13 @@ from clinic_ecosystem.domain.scheduling.transitions import (
 
 
 def test_allowed_transition_matrix() -> None:
-    assert ALLOWED_TRANSITIONS[("CONFIRMED", "CHECKED_IN")] == "check_in"
+    assert ("CONFIRMED", "CHECKED_IN") not in ALLOWED_TRANSITIONS
     assert ALLOWED_TRANSITIONS[("CONFIRMED", "NO_SHOW")] == "no_show"
     assert ALLOWED_TRANSITIONS[("CONFIRMED", "CANCELLED")] == "cancel"
     assert ALLOWED_TRANSITIONS[("CHECKED_IN", "COMPLETED")] == "complete"
     assert ALLOWED_TRANSITIONS[("CHECKED_IN", "CANCELLED")] == "cancel"
     assert ("CHECKED_IN", "NO_SHOW") not in ALLOWED_TRANSITIONS
-    assert ("CONFIRMED", "COMPLETED") not in ALLOWED_TRANSITIONS
+    assert ALLOWED_TRANSITIONS[("CONFIRMED", "COMPLETED")] == "complete"
     assert ("COMPLETED", "CANCELLED") not in ALLOWED_TRANSITIONS
 
 
@@ -28,8 +28,8 @@ def test_validate_happy_paths() -> None:
     start = datetime(2030, 1, 1, 10, 0, tzinfo=timezone.utc)
     now = start + timedelta(minutes=5)
     assert validate_transition(
-        from_status="CONFIRMED", to_status="CHECKED_IN", now=now, scheduled_start_at_utc=start
-    ) == "check_in"
+        from_status="CONFIRMED", to_status="COMPLETED", now=now, scheduled_start_at_utc=start
+    ) == "complete"
     assert validate_transition(
         from_status="CHECKED_IN", to_status="COMPLETED", now=now, scheduled_start_at_utc=start
     ) == "complete"
@@ -47,7 +47,7 @@ def test_reject_illegal_and_premature_no_show() -> None:
     with pytest.raises(InvalidStatusTransition) as illegal:
         validate_transition(
             from_status="CONFIRMED",
-            to_status="COMPLETED",
+            to_status="CHECKED_IN",
             now=start,
             scheduled_start_at_utc=start,
         )

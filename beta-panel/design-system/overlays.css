@@ -13,19 +13,22 @@
     animation: ds-fade var(--ds-motion-dialog) var(--ds-ease) both;
   }
 
+  /* In RTL: flex-end = inline-end = LEFT (finance/detail drawers).
+     flex-start = inline-start = RIGHT (mobile nav beside the sidebar). */
   .ds-overlay-drawer {
     align-items: stretch;
-    justify-content: flex-start;
+    justify-content: flex-end;
     padding: 0;
   }
 
   .ds-overlay-drawer-start {
-    justify-content: flex-end;
+    justify-content: flex-start;
   }
 
   .ds-dialog {
     display: flex;
     max-height: 90vh;
+    max-height: 90dvh;
     width: min(100%, 40rem);
     flex-direction: column;
     overflow: hidden;
@@ -46,6 +49,7 @@
   }
 
   .ds-dialog-head {
+    flex: none;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -54,9 +58,43 @@
     padding: 1rem 1.25rem;
   }
 
+  .ds-dialog-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; flex-shrink: 0; }
+  .ds-drawer .ds-dialog-header-actions .ds-btn { min-height: var(--ds-control-height-sm); }
+  .ds-drawer .ds-dialog-head { padding: .875rem 1rem; align-items: center; }
+  .ds-drawer .ds-dialog-body {
+    flex: 1 1 auto;
+    padding: 1rem 1rem calc(1.5rem + var(--toast-body-reserve, 0px));
+    scrollbar-gutter: stable;
+  }
   .ds-dialog-body {
-    overflow-y: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    min-width: 0;
     padding: 1.25rem;
+    padding-block-end: calc(1.25rem + var(--toast-body-reserve, 0px));
+    scroll-padding-block-end: var(--toast-body-reserve, 0px);
+  }
+
+  @supports not (scrollbar-gutter: stable) {
+    .ds-drawer .ds-dialog-body { overflow-y: scroll; }
+  }
+
+  .ds-dialog-footer {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .5rem;
+    border-top: 1px solid var(--ds-border);
+    padding: .75rem 1.25rem;
+  }
+
+  .ds-drawer .ds-btn {
+    white-space: normal;
+    min-width: 0;
+    height: auto;
+    min-height: var(--ds-control-height);
   }
 
   .ds-drawer {
@@ -89,6 +127,42 @@
     box-shadow: var(--ds-shadow);
     animation: ds-pop var(--ds-motion-dropdown) var(--ds-ease) both;
   }
+
+  /* Floating UI positions with transform — never animate transform here or placement breaks. */
+  .ds-floating-overlay {
+    animation: ds-float-fade var(--ds-motion-dropdown) var(--ds-ease) both;
+  }
+  .ds-floating-overlay[data-closing="true"] {
+    pointer-events: none;
+    animation: ds-float-out 160ms var(--ds-ease-in) both;
+  }
+  @keyframes ds-float-out { to { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-floating-overlay[data-closing="true"] { visibility: hidden; animation: none; }
+  }
+  html[data-motion="reduced"] .ds-floating-overlay[data-closing="true"] { visibility: hidden; animation: none; }
+
+  .ds-correction-layout { display: grid; gap: 1rem; }
+  .ds-correction-actions {
+    display: grid;
+    gap: .5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+  .ds-correction-actions > .ds-btn {
+    min-height: var(--ds-control-height);
+    justify-content: center;
+    text-align: center;
+  }
+  .ds-correction-disclosure {
+    border-radius: .75rem;
+    background: var(--ds-surface-muted);
+    padding: .625rem;
+  }
+  .ds-correction-disclosure-trigger { justify-content: flex-start; gap: .625rem; inline-size: 100%; }
+  .ds-correction-disclosure-trigger > svg:last-child { margin-inline-start: auto; }
+  .ds-correction-effects, .ds-correction-effect-list { display: grid; gap: .75rem; }
+  .ds-correction-effects { padding: .75rem; }
+  .ds-correction-effect-list { list-style: disc; padding-inline-start: 1.1rem; }
 
   .ds-menu-item {
     display: flex;
@@ -141,56 +215,152 @@
   }
 
   /* ---- Toasts ---- */
-  .ds-toast-region {
+  .ds-toast-host {
+    --toast-safe-left: env(safe-area-inset-left, 0px);
+    --toast-safe-top: env(safe-area-inset-top, 0px);
+    --toast-safe-right: env(safe-area-inset-right, 0px);
+    --toast-safe-bottom: env(safe-area-inset-bottom, 0px);
     position: fixed;
-    inset-block-end: 1rem;
-    inset-inline-start: 1rem;
+    width: min(26rem, calc(100vw - 32px));
     z-index: var(--ds-z-toast);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .ds-toast-host[data-toast-placed] { visibility: visible; }
+  .ds-dialog:has(.ds-toast-host[data-toast-placed]) { position: relative; overflow: visible; }
+  .ds-dialog-toast-slot { position: absolute; inset: 0; pointer-events: none; }
+  .ds-toast-host-dialog { position: absolute; }
+  .ds-toast-region {
     display: flex;
-    max-width: min(26rem, calc(100vw - 2rem));
     flex-direction: column;
-    gap: 0.5rem;
+    gap: .5rem;
+    overflow: visible;
+  }
+  .ds-toast-region > .ds-toast { pointer-events: auto; }
+  .ds-toast-queued {
+    align-self: flex-end;
+    flex: none;
+    padding: .25rem .6rem;
+    border-radius: .45rem;
+    background: var(--ds-surface);
+    color: var(--ds-text);
+    border: 1px solid var(--ds-border);
+    font-size: .75rem;
+    pointer-events: auto;
+  }
+  .ds-toast-queued:focus-visible,
+  .ds-toast-region[data-expanded="true"]:focus-visible {
+    outline: 2px solid var(--ds-primary);
+    outline-offset: -2px;
+  }
+  .ds-toast-region[data-expanded="true"],
+  .ds-toast-region[data-toast-clipped] {
+    max-height: var(--toast-available-height, min(48dvh, 20rem));
+    overflow: auto;
+    pointer-events: auto;
+    overscroll-behavior: contain;
+  }
+  .ds-toast-region[data-expanded="true"] > .ds-toast,
+  .ds-toast-region[data-toast-clipped] > .ds-toast {
+    flex: none;
+  }
+  .ds-toast-undo {
+    --toast-bg: #eaf3ff;
+    --toast-fg: #174d8a;
+    align-items: center;
+    gap: clamp(.35rem, 2vw, .65rem);
+    color: #143354;
+    pointer-events: auto;
+  }
+  .ds-toast-undo .ds-toast-icon { margin: 0; }
+  .ds-toast-undo .ds-toast-close { color: #174d8a; }
+  .ds-toast-undo-action {
+    flex: none;
+    gap: .375rem;
+    color: white;
+    background: #185ca5;
+    border-color: #185ca5;
+  }
+  .ds-toast-undo-action:hover { color: white; background: #144d89; }
+  .ds-toast-undo-action:focus-visible { outline: 2px solid #174d8a; outline-offset: 2px; }
+  .ds-toast-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-text-muted);
+  }
+  .ds-toast-close:hover, .ds-toast-close:focus-visible {
+    color: var(--ds-text);
+    background: var(--ds-surface-muted);
   }
 
   .ds-toast {
+    position: relative;
+    overflow: hidden;
+    --toast-fg: var(--ds-info);
+    --toast-bg: var(--ds-info-soft);
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.65rem;
-    border: 1px solid var(--ds-border-strong);
-    border-inline-start-width: 4px;
+    border: 1px solid color-mix(in srgb, var(--toast-fg) 25%, var(--ds-border));
     border-radius: var(--ds-radius-md);
-    background: var(--ds-surface);
+    background: var(--toast-bg);
     box-shadow: var(--ds-shadow);
     padding: 0.7rem 0.9rem;
     font-size: var(--ds-font-size-sm);
-    animation: ds-toast-in var(--ds-motion-toast) var(--ds-ease) both;
+    animation: ds-fade var(--ds-motion-toast) var(--ds-ease) both;
   }
 
   .ds-toast-leaving {
-    animation: ds-toast-out var(--ds-motion-toast) var(--ds-ease-in) both;
+    animation: ds-toast-fade-out var(--ds-motion-toast) var(--ds-ease-in) both;
   }
+  @keyframes ds-toast-fade-out { from { opacity: 1; } to { opacity: 0; } }
 
   .ds-toast-ok {
-    border-inline-start-color: var(--ds-success);
+    --toast-fg: var(--ds-success);
+    --toast-bg: var(--ds-success-soft);
   }
 
   .ds-toast-danger {
-    border-inline-start-color: var(--ds-danger);
+    --toast-fg: var(--ds-danger);
+    --toast-bg: var(--ds-danger-soft);
   }
 
-  .ds-toast-info {
-    border-inline-start-color: var(--ds-info);
+  .ds-toast-warning {
+    --toast-fg: var(--ds-warning);
+    --toast-bg: var(--ds-warning-soft);
+  }
+
+  .ds-toast-icon { flex: none; color: var(--toast-fg); }
+  .ds-toast-progress {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--toast-fg);
+    transform: scaleX(0);
+    transform-origin: right;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-toast, .ds-toast-leaving { animation: none; }
+    .ds-toast-leaving { visibility: hidden; }
   }
 
   /* ---- Expandable sections ---- */
   .ds-collapsible {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows var(--ds-motion-expand) var(--ds-ease);
+    opacity: 0;
+    transition: grid-template-rows var(--ds-motion-expand) var(--ds-ease),
+      opacity var(--ds-motion-expand) var(--ds-ease);
   }
 
   .ds-collapsible[data-open="true"] {
     grid-template-rows: 1fr;
+    opacity: 1;
   }
 
   .ds-collapsible > div {
