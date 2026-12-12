@@ -61,7 +61,13 @@ def _account(*, tenant_id, account_id):
 
 
 @pytest.fixture
-def app_principal():
+def app_principal(monkeypatch):
+    from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope
+
+    async def global_patient_scope(principal, uow, permission):
+        return [PermissionScope(permission, "ALL", None, None, None)]
+
+    monkeypatch.setattr(patients_mod, "load_scopes", global_patient_scope)
     tenant_id = uuid4()
     settings = _settings(tenant_id)
     account_id = uuid4()
@@ -354,7 +360,9 @@ def test_resources_list_success(app_principal) -> None:
         resources_mod.SqlServicesCatalogRepository = original_services
 
 
-def test_appointment_list_success(app_principal) -> None:
+def test_appointment_list_success(app_principal, monkeypatch) -> None:
+    from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope
+
     app, principal, token = app_principal
     appt_id = uuid4()
     start = datetime(2026, 11, 20, 8, 0, tzinfo=timezone.utc)
@@ -363,11 +371,19 @@ def test_appointment_list_success(app_principal) -> None:
     async def allow(*args, **kwargs):
         return None
 
+    scope = PermissionScope(appointments_mod.APPOINTMENTS_LIST, "ALL", None, None, None)
+
+    async def load_scopes(*args, **kwargs):
+        return [scope]
+
+    monkeypatch.setattr(appointments_mod, "load_scopes", load_scopes)
+
     class FakeRepo:
         def __init__(self, session):
             pass
 
         async def list_in_range(self, **kwargs):
+            assert kwargs["scopes"] == [scope]
             return [
                 AppointmentListItem(
                     appointment_id=appt_id,

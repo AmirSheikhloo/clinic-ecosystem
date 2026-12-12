@@ -194,7 +194,7 @@ def test_reschedule_moves_allocations_and_audits(ops) -> None:
     assert len(audit) == 1
 
 
-def test_reschedule_overlap_requires_acknowledgement_and_permission(ops) -> None:
+def test_reschedule_overlap_allowed_without_extra_permission(ops) -> None:
     rec = ops.receptionist()
     first = _create(ops, rec)
     first_detail = ops.client.get(f"/api/v1/appointments/{first}", headers=rec).json()
@@ -204,22 +204,13 @@ def test_reschedule_overlap_requires_acknowledgement_and_permission(ops) -> None
     target_end = target_start + timedelta(minutes=30)
     version = second_detail["aggregate_version"]
 
-    needs_ack = _resched(ops, rec, second, version, target_start, target_end)
-    assert needs_ack.status_code == 409
-    body = needs_ack.json()
-    assert body["error"] == "manual_overlap_acknowledgement_required"
-    assert [c["appointment_id"] for c in body["conflicts"]] == [first]
-    wrong_ids = _resched(ops, rec, second, version, target_start, target_end,
-                         acknowledge_overlap=True, acknowledged_conflict_ids=[str(uuid.uuid4())])
-    assert wrong_ids.status_code == 409
-    acked = _resched(ops, rec, second, version, target_start, target_end,
-                     acknowledge_overlap=True, acknowledged_conflict_ids=[first])
-    assert acked.status_code == 200, acked.text
+    moved = _resched(ops, rec, second, version, target_start, target_end)
+    assert moved.status_code == 200, moved.text
     snap = ops.admin_query("SELECT details_json FROM audit_entries WHERE target_id = $1 "
                            "AND operation = 'ALLOW_MANUAL_OVERBOOKING'", uuid.UUID(second))
-    assert len(snap) == 1
+    assert not snap
 
-    # a principal without the overbooking permission never learns conflict names
+    # An authorized rescheduler does not require the obsolete extra permission.
     third = _create(ops, rec)
     third_detail = ops.client.get(f"/api/v1/appointments/{third}", headers=rec).json()
     seed = ops.seed
@@ -230,9 +221,9 @@ def test_reschedule_overlap_requires_acknowledgement_and_permission(ops) -> None
     assert ops.client.put(f"/api/v1/access/accounts/{seed.target_account_id}/roles", headers=owner,
                           json={"role_ids": [role]}).status_code == 200
     probe = ops.login(seed.target_login, "Beta02-Target-Test-Only!!")
-    denied = _resched(ops, probe, third, third_detail["aggregate_version"], target_start, target_end)
-    assert denied.status_code == 403 and denied.json()["error"] == "permission_denied"
-    assert "conflicts" not in denied.json()
+    moved_third = _resched(ops, probe, third, third_detail["aggregate_version"], target_start, target_end)
+    assert moved_third.status_code == 200, moved_third.text
+    assert "conflicts" not in moved_third.json()
 
 
 def test_non_confirmed_or_online_appointments_cannot_be_changed(ops) -> None:

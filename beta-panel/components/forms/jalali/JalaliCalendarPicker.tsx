@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { Icon } from "@/components/ui/Icon";
 import {
   JALALI_MONTHS,
@@ -24,6 +25,8 @@ type Props = {
   testId: string;
   onSelect: (ymd: string) => void;
   onClear?: () => void;
+  compact?: boolean;
+  enhanced?: boolean;
 };
 
 function inRange(ymd: string, min?: string, max?: string): boolean {
@@ -36,8 +39,9 @@ function dayLabel(ymd: string): string {
 }
 
 /** Keyboard-operable Jalali month grid (Saturday first). Values are Gregorian Tehran dates. */
-export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClear }: Props) {
+export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClear, compact = false, enhanced = false }: Props) {
   const today = tehranTodayYmd();
+  const [jumpOpen, setJumpOpen] = useState(enhanced);
   const [focusYmd, setFocusYmd] = useState(() => clampToJalaliRange(value || today));
   const needsFocus = useRef(true);
   const buttons = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -53,10 +57,12 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
 
   function move(next: string) {
     needsFocus.current = true;
-    setFocusYmd(clampToJalaliRange(next));
+    const bounded = enhanced && max && next > max ? max : enhanced && min && next < min ? min : next;
+    setFocusYmd(clampToJalaliRange(bounded));
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    if (enhanced && event.target instanceof HTMLElement && !event.target.closest(".ds-cal-day")) return;
     const steps: Record<string, number> = { ArrowRight: -1, ArrowLeft: 1, ArrowUp: -7, ArrowDown: 7 };
     if (event.key in steps) {
       event.preventDefault();
@@ -74,8 +80,8 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
   }
 
   return (
-    <div className="ds-cal" data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
-      <div className="mb-2 flex items-center gap-1">
+    <div className={compact ? "ds-cal desk-month-calendar" : "ds-cal"} data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
+      <div className={compact ? "desk-month-header" : "mb-2 flex items-center gap-1"}>
         <Button
           variant="subtle"
           size="sm"
@@ -84,7 +90,11 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
           onClick={() => setFocusYmd(shiftJalaliMonth(focusYmd, -1))}
           data-testid={`${testId}-prev`}
         />
-        <select
+        {compact ? <button className="desk-month-title" type="button" aria-expanded={jumpOpen} onClick={()=>setJumpOpen(v=>!v)}>{JALALI_MONTHS[jm - 1]} {jy}</button> : null}
+        {enhanced && jumpOpen ? <div className="desk-month-jump desk-birth-jump">
+          <SelectMenu label="ماه" value={String(jm)} options={JALALI_MONTHS.map((name,index)=>({value:String(index+1),label:name})).filter(option=>inRange(fromJalali(jy,Number(option.value),1),undefined,max))} onChange={month=>jumpTo(jy,Number(month))} testId={`${testId}-month`} />
+          <SelectMenu label="سال" searchable value={String(jy)} options={YEARS.filter(year=>!max || year<=jalaliParts(max).jy).map(year=>({value:String(year),label:String(year)}))} onChange={year=>{const next=Number(year);jumpTo(next,max && next===jalaliParts(max).jy ? Math.min(jm,jalaliParts(max).jm) : jm);}} testId={`${testId}-year`} />
+        </div> : !enhanced && (!compact || jumpOpen) ? <div className={compact ? "desk-month-jump" : "flex flex-1 gap-1"}><select
           className="ds-input !min-h-[var(--ds-control-height-sm)] flex-1 !py-0 text-sm"
           aria-label="ماه"
           value={jm}
@@ -109,12 +119,13 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
               {year}
             </option>
           ))}
-        </select>
+        </select></div> : null}
         <Button
           variant="subtle"
           size="sm"
           icon="chevronLeft"
           aria-label="ماه بعد"
+          disabled={enhanced && !!max && jalaliMonthStart(shiftJalaliMonth(focusYmd,1)) > max}
           onClick={() => setFocusYmd(shiftJalaliMonth(focusYmd, 1))}
           data-testid={`${testId}-next`}
         />
@@ -128,7 +139,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
       </div>
       <div className="ds-cal-grid" role="group" aria-label={`${JALALI_MONTHS[jm - 1]} ${jy}`}>
         {cells.map((cell) => {
-          const disabled = !inRange(cell.ymd, min, max);
+          const disabled = !inRange(cell.ymd, min, max) || (compact && !cell.inMonth);
           return (
             <button
               key={cell.ymd}
@@ -149,7 +160,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
               disabled={disabled}
               onClick={() => onSelect(cell.ymd)}
             >
-              {cell.jd}
+              {compact && !cell.inMonth ? "" : cell.jd}
             </button>
           );
         })}

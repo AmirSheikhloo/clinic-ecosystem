@@ -56,14 +56,28 @@ async function loginAsReceptionist(page: Page) {
   await page.getByTestId("login-identifier").fill(loginId());
   await page.getByTestId("login-password").fill(password());
   await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/desk/, { timeout: 45_000 });
-  await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
+  // Task 34 R2: login lands on dashboard; reception flows navigate to /desk explicitly.
+  await expect(page).toHaveURL(/\/(dashboard|desk)/, { timeout: 45_000 });
   await assertHttpOnlySession(page);
+  if (!/\/desk/.test(page.url())) {
+    await page.goto("/desk");
+  }
+  await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
 }
 
 async function registerAndSelectPatient(page: Page, first: string, last: string) {
+  const nextPatient = page.getByTestId("desk-next-patient");
+  if (await nextPatient.first().isVisible().catch(() => false)) {
+    await nextPatient.first().click();
+    const confirm=page.getByTestId("desk-action-confirm");
+    if(await confirm.isVisible())await confirm.getByRole("button",{name:"بیمار بعدی",exact:true}).click();
+  }
+  await page.getByTestId("desk-search-other").click();
+  await expect(page.getByTestId("patient-first-name")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("patient-first-name").fill(first);
   await page.getByTestId("patient-last-name").fill(last);
+  await page.getByTestId("patient-phone").fill("09123456789");
+  await page.getByTestId("desk-gender-male").click();
   await page.getByTestId("desk-identity-exception").click();
   await page.getByTestId("patient-identity-exception").fill(`e2e reception ${Date.now().toString().slice(-6)}`);
   await expect(page.getByTestId("patient-register-submit")).toBeEnabled({ timeout: 10_000 });
@@ -71,18 +85,30 @@ async function registerAndSelectPatient(page: Page, first: string, last: string)
   await expect(page.getByTestId("desk-status")).toContainText("بیمار ثبت شد", {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("selected-patient")).toContainText(`${first} ${last}`);
+  await expect(
+    page
+      .getByTestId("summary-patient")
+      .or(page.getByTestId("invoice-patient"))
+      .or(page.getByTestId("selected-patient"))
+      .filter({ hasText: `${first} ${last}` })
+      .first(),
+  ).toBeVisible({ timeout: 15_000 });
 }
 
 async function bookConsultation(page: Page, startLocal: string) {
   await page.getByTestId("service-select").selectOption({ label: serviceName() });
+  const advanced = page.getByTestId("desk-advanced-toggle");
+  await expect(advanced).toBeVisible();
+  if(await advanced.getAttribute("aria-expanded")!=="true")await advanced.click();
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName() });
   await expect(resource).toBeVisible();
   await resource.locator('input[type="checkbox"]').check();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
-  await expect(page.getByTestId("appointment-submit")).toBeEnabled({ timeout: 15_000 });
-  await page.getByTestId("appointment-submit").click();
+  await expect(page.getByTestId("add-service-line")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("add-service-line").click();
+  await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-review-confirm").click();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -142,7 +168,8 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   const appointmentId = idMatch![0];
 
   // Duplicate submission of same intent must replay, not create a second row
-  await page.getByTestId("appointment-submit").click();
+  await page.getByTestId("desk-stage-3").click();
+  await page.getByTestId("desk-review-confirm").click();
   await expect(status).toContainText(appointmentId, { timeout: 45_000 });
   const statusAfterDup = await status.innerText();
   expect(statusAfterDup).toMatch(/بازیابی تکرار|نوبت ثبت شد|تأیید تداخل/);
@@ -156,16 +183,13 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   await expect(rows).toHaveCount(1, { timeout: 30_000 });
   await expect(rows.first()).toContainText(synthFirst);
 
-  // Overlap confirmation (receptionist has ALLOW_MANUAL_OVERBOOKING)
+  // A second manual appointment at the same time is independent.
   await navLink(page, "میز پذیرش").click();
   await expect(page.getByTestId("desk-page")).toBeVisible();
   await registerAndSelectPatient(page, "Overlap", `Case${Date.now().toString().slice(-5)}`);
   await bookConsultation(page, startLocal);
-  await expect(page.getByTestId("overlap-dialog")).toBeVisible({ timeout: 45_000 });
-  await page.getByTestId("overlap-confirm").click();
-  await expect(page.getByTestId("desk-status")).toContainText("تأیید تداخل", {
-    timeout: 45_000,
-  });
+  await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", {timeout:45_000});
+  await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
 
   // 12–13) Logout invalidates session; protected requests rejected
   await page.getByTestId("logout-button").click();
@@ -186,10 +210,20 @@ test("unauthorized principal cannot use reception catalog", async ({ page }) => 
     throw new Error("Missing unauthorized fixture password for browser E2E");
   }
   await page.goto("/login");
+  await page.evaluate(async () => {
+    await fetch("/api/auth/csrf", { method: "GET", credentials: "same-origin" });
+  });
+  await expect
+    .poll(async () => (await page.context().cookies()).some((c) => c.name === CSRF && c.value.length > 0))
+    .toBe(true);
   await page.getByTestId("login-identifier").fill(unauthorizedLogin());
   await page.getByTestId("login-password").fill(unauthorizedPassword());
   await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/desk/, { timeout: 30_000 });
+  // Login may land on dashboard; open desk to assert fail-closed catalog boot.
+  await expect(page).toHaveURL(/\/(dashboard|desk)/, { timeout: 30_000 });
+  if (!/\/desk/.test(page.url())) {
+    await page.goto("/desk");
+  }
   // No catalog permission → boot fails closed (no bookable surface / no cross-tenant leak)
   await expect(page.getByTestId("desk-boot-error")).toBeVisible({ timeout: 45_000 });
   const bootText = await page.getByTestId("desk-boot-error").innerText();

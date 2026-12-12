@@ -21,6 +21,7 @@ from clinic_ecosystem.infrastructure.auth.settings import (
     PATIENTS_SEARCH,
 )
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+from tests.integration.permission_grant import grant_permission
 
 TEST_RECEPTIONIST_PASSWORD = "Beta01b-Receptionist-Test-Only!"
 TEST_UNAUTHORIZED_PASSWORD = "Beta01b-Unauthorized-Test-Only!"
@@ -141,12 +142,12 @@ async def seed_beta01b_reception(conn: asyncpg.Connection) -> Beta01bSeed:
             id, tenant_id, first_name, last_name, birth_date, gender,
             aggregate_version, created_at_utc, updated_at_utc
         ) VALUES
-            ($1, $2, 'Rita', 'Reception', NULL, NULL, 1, $3, $3),
-            ($4, $2, 'Uma', 'Unauthorized', NULL, NULL, 1, $3, $3),
-            ($5, $2, 'Sam', 'ScheduleOnly', NULL, NULL, 1, $3, $3),
-            ($6, $2, 'Pat', 'Alpha', NULL, NULL, 1, $3, $3),
-            ($7, $2, 'Ina', 'Inactive', NULL, NULL, 1, $3, $3),
-            ($8, $2, 'Ned', 'NoOverbook', NULL, NULL, 1, $3, $3)
+            ($1, $2, 'سارا', 'نائینی', NULL, NULL, 1, $3, $3),
+            ($4, $2, 'مینا', 'بی‌مجوز', NULL, NULL, 1, $3, $3),
+            ($5, $2, 'سامان', 'نوبت‌کار', NULL, NULL, 1, $3, $3),
+            ($6, $2, 'پویا', 'Alpha', NULL, NULL, 1, $3, $3),
+            ($7, $2, 'اینا', 'غیرفعال', NULL, NULL, 1, $3, $3),
+            ($8, $2, 'نادر', 'بدون‌اوربوک', NULL, NULL, 1, $3, $3)
         """,
         person_recv,
         tenant_a,
@@ -244,53 +245,39 @@ async def seed_beta01b_reception(conn: asyncpg.Connection) -> Beta01bSeed:
         role_no_over,
     )
     for code in BETA01B_PERMISSIONS:
-        await conn.execute(
-            """
-            INSERT INTO role_permission_assignments (
-                id, tenant_id, role_id, permission_code, granted_at_utc
-            ) VALUES ($1, $2, $3, $4, $5)
-            """,
-            new_uuid7(),
-            tenant_a,
-            role_recv,
-            code,
-            now,
+        await grant_permission(
+            conn,
+            tenant_id=tenant_a,
+            role_id=role_recv,
+            permission_code=code,
+            now=now,
+            created_by_user_id=recv_account,
         )
-        await conn.execute(
-            """
-            INSERT INTO role_permission_assignments (
-                id, tenant_id, role_id, permission_code, granted_at_utc
-            ) VALUES ($1, $2, $3, $4, $5)
-            """,
-            new_uuid7(),
-            tenant_a,
-            role_no_over,
-            code,
-            now,
+        await grant_permission(
+            conn,
+            tenant_id=tenant_a,
+            role_id=role_no_over,
+            permission_code=code,
+            now=now,
+            created_by_user_id=no_over_account,
         )
     # schedule-only principal: ALLOW_MANUAL_OVERBOOKING without ordinary schedule permission
-    await conn.execute(
-        """
-        INSERT INTO role_permission_assignments (
-            id, tenant_id, role_id, permission_code, granted_at_utc
-        ) VALUES ($1, $2, $3, 'ALLOW_MANUAL_OVERBOOKING', $4)
-        """,
-        new_uuid7(),
-        tenant_a,
-        role_sched,
-        now,
+    await grant_permission(
+        conn,
+        tenant_id=tenant_a,
+        role_id=role_sched,
+        permission_code="ALLOW_MANUAL_OVERBOOKING",
+        now=now,
+        created_by_user_id=sched_account,
     )
     # Receptionist also gets overlap privilege for overlap-ack tests.
-    await conn.execute(
-        """
-        INSERT INTO role_permission_assignments (
-            id, tenant_id, role_id, permission_code, granted_at_utc
-        ) VALUES ($1, $2, $3, 'ALLOW_MANUAL_OVERBOOKING', $4)
-        """,
-        new_uuid7(),
-        tenant_a,
-        role_recv,
-        now,
+    await grant_permission(
+        conn,
+        tenant_id=tenant_a,
+        role_id=role_recv,
+        permission_code="ALLOW_MANUAL_OVERBOOKING",
+        now=now,
+        created_by_user_id=recv_account,
     )
 
     await conn.execute(

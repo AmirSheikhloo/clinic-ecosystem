@@ -32,3 +32,8 @@ class AuthRealmUnavailable(AuthApplicationError):
 class PermissionDenied(AuthApplicationError):
     def __init__(self) -> None:
         super().__init__("permission_denied", "Permission denied")
+
+
+class SessionEnded(AuthApplicationError):
+    def __init__(self, code: str = "session_revoked") -> None:
+        super().__init__(code, "Staff session ended")

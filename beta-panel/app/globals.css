@@ -3,6 +3,8 @@
 @import "../design-system/tokens.css";
 @import "../design-system/base.css";
 @import "../design-system/controls.css";
+@import "../design-system/dashboard-operations.css";
+@import "../design-system/invoice-workspace.css";
 @import "../design-system/layout.css";
 @import "../design-system/overlays.css";
 @import "../design-system/motion.css";

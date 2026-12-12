@@ -3,19 +3,37 @@
 import Link from "next/link";
 import { useId, useState, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { useApiQuery } from "@/lib/use-api-query";
+import { useSession } from "@/components/session/SessionProvider";
+import { P } from "@/lib/permissions";
 import { SearchField } from "@/components/forms/SearchField";
-import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
-import { PATIENT_SEARCH_MIN } from "./useDeskPatients";
+import { formatJalaliInput } from "@/lib/calendar/jalali-input";
+import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
+import { SegmentedControl } from "@/components/forms/SegmentedControl";
+import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
+const SEARCH_MODES = [
+  { value: "phone", label: "تلفن", icon: "smartphone", testId: "desk-search-phone" },
+  { value: "national", label: "کد ملی", icon: "catalog", testId: "desk-search-national" },
+  { value: "name", label: "نام", icon: "user", testId: "desk-search-name" },
+  { value: "other", label: "سایر…", testId: "desk-search-other" },
+] as const;
 import type { Patient } from "./types";
 
 type Props = {
   query: string;
+  searchMode: PatientSearchMode;
+  onSearchModeChange: (mode: PatientSearchMode) => void;
+  searchReady: boolean;
   onQueryChange: (value: string) => void;
   onSearch: () => void;
   patients: Patient[];
   searching: boolean;
   searched: boolean;
   selectedPatient: Patient | null;
+  selectedLookup?: {mode: PatientSearchMode; value: string} | null;
+  allowProfile: boolean;
+  disabled?: boolean;
   onSelect: (patient: Patient) => void;
   onClear: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -26,36 +44,44 @@ export function patientInitials(patient: Pick<Patient, "first_name" | "last_name
 }
 
 export function birthDateLabel(birthDate: string | null): string {
-  return birthDate ? formatJalaliFromTehranYmd(birthDate) : "ثبت نشده";
+  return birthDate ? formatJalaliInput(birthDate) : "ثبت نشده";
 }
 
-function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () => void }) {
+function PatientAvatar({ gender }: { gender?: string | null }) {
+  const kind = gender?.toUpperCase() === "MALE" ? "male" : gender?.toUpperCase() === "FEMALE" ? "female" : "unknown";
+  return <span className="desk-patient-avatar" aria-hidden="true" data-testid="desk-patient-avatar" data-gender={kind}>
+    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      {kind === "female" ? <><path d="M5.5 13V8a6.5 6.5 0 0 1 13 0v5l1.5 2h-4M8 15H4l1.5-2"/><path d="M8 8.5c2.4 0 4.7-1 6-2.5l2 2.5V10a4 4 0 0 1-8 0Z"/></> : <><circle cx="12" cy="8" r="4.3"/>{kind === "male" ? <path d="M8 7c2.2.2 4.5-1 5.7-2.5L16 7"/> : null}</>}
+      <path d="M4.5 21v-1.6a5.4 5.4 0 0 1 5.4-5.4h4.2a5.4 5.4 0 0 1 5.4 5.4V21"/>
+    </svg>
+  </span>;
+}
+
+export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, showChange = true, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; showChange?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
+  const { can } = useSession();
+  const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
+  const profile = useApiQuery<Patient>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
+  const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
+  const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
+  const phoneDisplay = lookup?.mode === "phone" ? lookup.value : details.masked_phone;
+  const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   return (
-    <div
-      className="flex flex-wrap items-center gap-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] p-3"
-      data-testid="selected-patient"
-    >
-      <span className="ds-avatar" aria-hidden="true">
-        {patientInitials(patient)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-[var(--ds-text-muted)]">بیمار انتخاب‌شده</p>
-        <p className="truncate font-semibold text-[var(--ds-heading)]">
-          {patient.first_name} {patient.last_name}
-        </p>
-        <p className="text-xs text-[var(--ds-text-muted)] tabular-nums">تاریخ تولد: {birthDateLabel(patient.birth_date)}</p>
+    <div className="desk-patient-summary ds-card" data-testid="selected-patient">
+      <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
+      <div className="desk-patient-identity">
+        <p className="desk-patient-name" data-testid="summary-patient">{details.first_name} {details.last_name}</p>
+        <div className="desk-patient-facts">
+          <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number || "—"}</b></span>
+          <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel ?? "بیمه نامشخص"}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <span>شناسه محافظت‌شده</span> : <span>شناسه ثبت نشده</span>}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <span>تلفن محافظت‌شده</span> : <span>تلفن ثبت نشده</span>}</span>
+        </div>
       </div>
-      <div className="flex items-center gap-1">
-        <Link
-          href={`/patients/${patient.patient_profile_id}`}
-          className="ds-btn ds-btn-ghost ds-btn-sm"
-          data-testid="selected-patient-profile"
-        >
-          پرونده
-        </Link>
-        <Button variant="subtle" size="sm" icon="close" onClick={onClear} data-testid="selected-patient-clear">
-          تغییر بیمار
-        </Button>
+      </div>
+      <div className="desk-patient-actions">
+        {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}?from=desk`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
+        {allowProfile && patient.person_id && can(P.patientsUpdate) ? <Link href={`/patients/${patient.patient_profile_id}?from=desk#patient-edit`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-edit"><Icon name="edit" size="sm"/> ویرایش</Link> : null}
+        {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}
       </div>
     </div>
   );
@@ -63,12 +89,18 @@ function SelectedSummary({ patient, onClear }: { patient: Patient; onClear: () =
 
 export function PatientPicker({
   query,
+  searchMode,
+  onSearchModeChange,
+  searchReady,
   onQueryChange,
   onSearch,
   patients,
   searching,
   searched,
   selectedPatient,
+  selectedLookup,
+  allowProfile,
+  disabled = false,
   onSelect,
   onClear,
   inputRef,
@@ -77,6 +109,7 @@ export function PatientPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const active = patients.length ? Math.min(activeIndex, patients.length - 1) : -1;
   const term = query.trim();
+
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" && patients.length) {
@@ -87,43 +120,27 @@ export function PatientPicker({
       setActiveIndex((active - 1 + patients.length) % patients.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (active >= 0) onSelect(patients[active]);
+      if (!disabled && active >= 0 && patients[active].is_active !== false) onSelect(patients[active]);
       else onSearch();
     }
   }
 
+  if (selectedPatient) return <SelectedSummary key={selectedPatient.patient_profile_id} patient={selectedPatient} lookup={selectedLookup} onClear={onClear} allowProfile={allowProfile} />;
   return (
     <div className="space-y-3">
-      {selectedPatient ? <SelectedSummary patient={selectedPatient} onClear={onClear} /> : null}
-      <div className="space-y-1.5">
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <SearchField
-              label="جستجوی بیمار"
-              inputRef={inputRef}
-              data-testid="patient-search-query"
-              role="combobox"
-              aria-expanded={patients.length > 0}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-              placeholder="نام یا نام خانوادگی"
-              value={query}
-              busy={searching}
-              onValueChange={(value) => {
-                setActiveIndex(0);
-                onQueryChange(value);
-              }}
-              onKeyDown={onKeyDown}
-            />
+      <div className="desk-search-toolbar-area">
+      <div className="desk-identification-fields" data-testid="desk-search-bar">
+        {searchMode !== "other" ? <div className="desk-search-row">
+          <div className="min-w-0 desk-search-input-wrap">
+            {searchMode !== "name" ? <DigitCounterInput key={searchMode} kind={searchMode === "national" ? "national_id" : "phone"} localPhone={searchMode === "phone"} validateOnBlur className="desk-national-input" dir="ltr" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" aria-label={searchMode === "phone" ? "شماره تلفن" : "کد ملی"} placeholder={searchMode === "phone" ? "شماره تلفن 11 رقمی" : "کد ملی 10 رقمی"} value={query} onValueChange={onQueryChange} onKeyDown={onKeyDown} /> : <SearchField
+              aria-label="نام بیمار" dir="rtl" inputRef={inputRef} disabled={disabled} data-testid="patient-search-query" role="combobox" aria-expanded={patients.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined} placeholder="نام یا نام خانوادگی" maxLength={120} value={query} busy={searching}
+              onValueChange={value => { setActiveIndex(0); onQueryChange(value); }} onKeyDown={onKeyDown} />}
           </div>
-          <Button variant="ghost" data-testid="patient-search-submit" onClick={onSearch}>
-            جستجو
-          </Button>
-        </div>
-        <p className="ds-hint">
-          با تایپ، نتایج خودکار نمایش داده می‌شود؛ با کلیدهای جهت‌نما انتخاب و با Enter تأیید کنید.
-        </p>
+          <Button variant="primary" data-testid="patient-search-submit" disabled={disabled || !searchReady || searching} onClick={onSearch}>جستجو</Button>
+        </div> : <div className="desk-search-row desk-search-other-note">ثبت بیمار با شناسه دیگر</div>}
+        <SegmentedControl animated label="روش جستجو" value={searchMode} options={SEARCH_MODES} disabled={disabled}
+          onChange={value => { setActiveIndex(0); onSearchModeChange(value); }} testId="desk-search-mode" />
+      </div>
       </div>
 
       <div aria-live="polite" className="sr-only">
@@ -133,12 +150,10 @@ export function PatientPicker({
       {searching ? (
         <p className="text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-loading">در حال جستجو…</p>
       ) : null}
-      {term.length > 0 && term.length < PATIENT_SEARCH_MIN ? (
-        <p className="text-sm text-[var(--ds-text-muted)]">حداقل {PATIENT_SEARCH_MIN} حرف وارد کنید.</p>
-      ) : null}
+      {searchMode === "name" && term.length > 0 && !searchReady ? <p className="ds-hint" data-testid="patient-search-incomplete">حداقل {PATIENT_SEARCH_MIN} حرف</p> : null}
       {searched && !patients.length ? (
         <p className="rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-muted)] px-3 py-2 text-sm text-[var(--ds-text-muted)]" data-testid="patient-search-empty">
-          بیماری با این مشخصات پیدا نشد. می‌توانید در بخش پایین بیمار جدید ثبت کنید.
+          بیماری با این مشخصات پیدا نشد.
         </p>
       ) : null}
       {patients.length ? (
@@ -153,20 +168,19 @@ export function PatientPicker({
               data-active={index === active}
               className="flex cursor-pointer items-center gap-3 rounded-[var(--ds-radius-md)] border border-transparent px-3 py-2 data-[active=true]:border-[var(--ds-primary)] data-[active=true]:bg-[var(--ds-primary-soft)] hover:bg-[var(--ds-surface-muted)]"
               onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => onSelect(patient)}
+              aria-disabled={patient.is_active === false}
+              onClick={() => { if (!disabled && patient.is_active !== false) onSelect(patient); }}
             >
-              <span className="ds-avatar" aria-hidden="true">
-                {patientInitials(patient)}
-              </span>
+              <PatientAvatar gender={patient.gender} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">
                   {patient.first_name} {patient.last_name}
                 </span>
-                <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
+                {patient.person_id && patient.birth_date ? <span className="block text-xs text-[var(--ds-text-muted)] tabular-nums">
                   تاریخ تولد: {birthDateLabel(patient.birth_date)}
-                </span>
+                </span> : null}
               </span>
-              <span className="text-xs text-[var(--ds-primary)]">انتخاب</span>
+              <span className="text-xs text-[var(--ds-primary)]">{patient.is_active === false ? "غیرفعال" : "انتخاب"}</span>
             </li>
           ))}
         </ul>

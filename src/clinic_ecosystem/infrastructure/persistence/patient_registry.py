@@ -10,11 +10,13 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from clinic_ecosystem.infrastructure.persistence.permissions import PermissionScope, appointment_scope_predicate
+
 from clinic_ecosystem.infrastructure.persistence.sql_helpers import like_contains
 
 _PROFILE_SELECT = """
     SELECT pp.id AS patient_profile_id, pp.person_id, pp.dossier_number, pp.is_active,
-           pp.created_at_utc, p.first_name, p.last_name, p.birth_date,
+           pp.created_at_utc, p.first_name, p.last_name, p.birth_date, p.gender,
            p.aggregate_version
     FROM patient_profiles pp
     JOIN tenant_persons p ON p.tenant_id = pp.tenant_id AND p.id = pp.person_id
@@ -32,6 +34,7 @@ class PatientProfileRow:
     is_active: bool
     aggregate_version: int
     created_at_utc: datetime
+    gender: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +55,7 @@ def _row(row) -> PatientProfileRow:
         is_active=row.is_active,
         aggregate_version=int(row.aggregate_version),
         created_at_utc=row.created_at_utc,
+        gender=row.gender,
     )
 
 
@@ -67,6 +71,8 @@ class SqlPatientRegistry:
         is_active: bool | None,
         limit: int,
         offset: int,
+        coverage_status: str | None = None,
+        insurer_id: UUID | None = None,
     ) -> tuple[list[PatientProfileRow], int]:
         where = ["pp.tenant_id = :tenant_id"]
         params: dict[str, Any] = {"tenant_id": tenant_id, "limit": limit, "offset": offset}
@@ -80,6 +86,22 @@ class SqlPatientRegistry:
         if is_active is not None:
             where.append("pp.is_active = :is_active")
             params["is_active"] = is_active
+        if coverage_status or insurer_id:
+            profile_coverage = """
+                SELECT 1 FROM patient_insurance_coverages c
+                WHERE c.tenant_id=pp.tenant_id AND c.patient_profile_id=pp.id
+            """
+            if coverage_status == "UNKNOWN" and insurer_id is None:
+                where.append(f"NOT EXISTS ({profile_coverage} AND c.coverage_status <> 'UNKNOWN')")
+            else:
+                coverage = [profile_coverage]
+                if coverage_status:
+                    coverage.append("AND c.coverage_status=:coverage_status")
+                    params["coverage_status"] = coverage_status
+                if insurer_id:
+                    coverage.append("AND c.insurer_id=:insurer_id")
+                    params["insurer_id"] = insurer_id
+                where.append(f"EXISTS ({' '.join(coverage)})")
         clause = " AND ".join(where)
         total = await self._session.execute(
             text(
@@ -236,7 +258,8 @@ class SqlPatientRegistry:
         )
 
     async def appointment_history(
-        self, *, tenant_id: UUID, patient_profile_id: UUID, limit: int, offset: int
+        self, *, tenant_id: UUID, patient_profile_id: UUID, limit: int, offset: int,
+        scopes: list[PermissionScope] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         params = {
             "tenant_id": tenant_id,
@@ -244,22 +267,25 @@ class SqlPatientRegistry:
             "limit": limit,
             "offset": offset,
         }
+        scope_sql = appointment_scope_predicate(scopes, params)
         total = await self._session.execute(
             text(
-                "SELECT count(*) FROM appointments "
-                "WHERE tenant_id = :tenant_id AND beneficiary_patient_id = :patient_id"
+                "SELECT count(*) FROM appointments a "
+                "WHERE a.tenant_id = :tenant_id AND a.beneficiary_patient_id = :patient_id "
+                f"AND ({scope_sql})"
             ),
             params,
         )
         rows = await self._session.execute(
             text(
-                """
+                f"""
                 SELECT a.id AS appointment_id, a.status, a.booking_channel,
                        a.scheduled_start_at_utc, a.scheduled_end_at_utc,
                        s.id AS service_id, s.service_name
                 FROM appointments a
                 JOIN services s ON s.tenant_id = a.tenant_id AND s.id = a.service_id
                 WHERE a.tenant_id = :tenant_id AND a.beneficiary_patient_id = :patient_id
+                  AND ({scope_sql})
                 ORDER BY a.scheduled_start_at_utc DESC, a.id
                 LIMIT :limit OFFSET :offset
                 """

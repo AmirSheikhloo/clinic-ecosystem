@@ -10,6 +10,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { buildQuery } from "@/lib/api";
 import { formatTehran, tehranYmdOf } from "@/lib/client";
+import { appointmentsOpenHref } from "@/lib/deep-links";
 import { appointmentStatusLabel, appointmentStatusTone, bookingChannelLabel } from "@/lib/format/status";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -19,6 +20,11 @@ const SIZE = 10;
 
 export function PatientHistory({ patientId }: { patientId: string }) {
   const [offset, setOffset] = useState(0);
+  const [seenPatientId, setSeenPatientId] = useState(patientId);
+  if (seenPatientId !== patientId) {
+    setSeenPatientId(patientId);
+    setOffset(0);
+  }
   const query = useApiQuery<Page<PatientHistoryItem>>(
     `/api/v1/patients/${patientId}/appointments${buildQuery({ limit: SIZE, offset })}`,
     "بارگذاری سابقه نوبت‌ها ناموفق بود",
@@ -46,7 +52,7 @@ export function PatientHistory({ patientId }: { patientId: string }) {
                   cell: (r) => (
                     <Link
                       className="ds-btn ds-btn-subtle ds-btn-sm"
-                      href={`/appointments?date=${tehranYmdOf(r.scheduled_start_at_utc)}`}
+                      href={appointmentsOpenHref({ dateYmd: tehranYmdOf(r.scheduled_start_at_utc), appointmentId: r.appointment_id })}
                       data-testid="history-calendar-link"
                     >
                       تقویم

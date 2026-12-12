@@ -21,6 +21,7 @@ class PatientRecord:
     last_name: str
     birth_date: date | None
     is_active: bool
+    gender: str | None = None
 
 
 class SqlPatientRepository:
@@ -34,6 +35,7 @@ class SqlPatientRepository:
         first_name: str,
         last_name: str,
         birth_date: date | None = None,
+        gender: str | None = None,
         now: datetime | None = None,
     ) -> PatientRecord:
         current = now or datetime.now(timezone.utc)
@@ -46,7 +48,7 @@ class SqlPatientRepository:
                     id, tenant_id, first_name, last_name, birth_date, gender,
                     aggregate_version, created_at_utc, updated_at_utc
                 ) VALUES (
-                    :person_id, :tenant_id, :first_name, :last_name, :birth_date, NULL,
+                    :person_id, :tenant_id, :first_name, :last_name, :birth_date, :gender,
                     1, :now, :now
                 )
                 """
@@ -57,6 +59,7 @@ class SqlPatientRepository:
                 "first_name": first_name,
                 "last_name": last_name,
                 "birth_date": birth_date,
+                "gender": gender,
                 "now": current,
             },
         )
@@ -85,6 +88,7 @@ class SqlPatientRepository:
             last_name=last_name,
             birth_date=birth_date,
             is_active=True,
+            gender=gender,
         )
 
     async def get_by_profile_id(
@@ -94,7 +98,7 @@ class SqlPatientRepository:
             text(
                 """
                 SELECT p.id AS patient_profile_id, p.person_id, p.tenant_id,
-                       tp.first_name, tp.last_name, tp.birth_date, p.is_active
+                       tp.first_name, tp.last_name, tp.birth_date, tp.gender, p.is_active
                 FROM patient_profiles p
                 JOIN tenant_persons tp
                   ON tp.tenant_id = p.tenant_id AND tp.id = p.person_id
@@ -115,6 +119,7 @@ class SqlPatientRepository:
             last_name=row["last_name"],
             birth_date=row["birth_date"],
             is_active=bool(row["is_active"]),
+            gender=row["gender"],
         )
 
     async def search_by_name(
@@ -137,7 +142,7 @@ class SqlPatientRepository:
             text(
                 """
                 SELECT p.id AS patient_profile_id, p.person_id, p.tenant_id,
-                       tp.first_name, tp.last_name, tp.birth_date, p.is_active
+                       tp.first_name, tp.last_name, tp.birth_date, tp.gender, p.is_active
                 FROM patient_profiles p
                 JOIN tenant_persons tp
                   ON tp.tenant_id = p.tenant_id AND tp.id = p.person_id
@@ -170,6 +175,7 @@ class SqlPatientRepository:
                     last_name=row["last_name"],
                     birth_date=row["birth_date"],
                     is_active=bool(row["is_active"]),
+                    gender=row["gender"],
                 )
             )
         return items

@@ -7,6 +7,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import text
+from clinic_ecosystem.infrastructure.auth.settings import APPOINTMENTS_SCHEDULE_MANUAL, CATALOG_SERVICES_READ
+from clinic_ecosystem.presentation.http.scope_access import filter_rows_by_scope, load_scopes
+from clinic_ecosystem.presentation.http.schedule_validation import staff_service_configuration_exists
 
 from clinic_ecosystem.infrastructure.auth.settings import CATALOG_RESOURCES_READ
 from clinic_ecosystem.infrastructure.persistence.resources_catalog import (
@@ -123,3 +127,71 @@ async def list_service_requirements(
             for item in rows
         ]
     )
+
+
+@router.get("/reception-eligibility")
+async def reception_eligibility(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    department_id: UUID | None = None,
+) -> dict:
+    """Read-only compatibility pairs from the active scheduling catalog, within scheduling scope."""
+    for permission in (CATALOG_RESOURCES_READ, CATALOG_SERVICES_READ, APPOINTMENTS_SCHEDULE_MANUAL):
+        await require_permission(permission, principal=principal, uow=uow)
+    configured = await staff_service_configuration_exists(uow, principal.claims.tenant_id)
+    # The only interpolated SQL is a fixed internal predicate; all values remain bound.
+    assignments = """ AND EXISTS (SELECT 1 FROM staff_service_links l
+        JOIN staff_practitioner_resources m ON m.tenant_id=l.tenant_id AND m.id=l.practitioner_mapping_id
+        WHERE l.tenant_id=s.tenant_id AND l.service_id=s.id AND l.is_active AND m.is_active
+          AND m.bookable_resource_id=r.id) """ if configured else ""
+    result = await uow.session.execute(text("""
+        SELECT s.id AS service_id, r.id AS provider_resource_id
+        FROM services s JOIN bookable_resources r ON r.tenant_id=s.tenant_id
+        WHERE s.tenant_id=:tenant AND s.is_active AND r.is_active
+          AND r.resource_type='PRACTITIONER'
+          AND (NOT EXISTS (SELECT 1 FROM service_resource_requirements q
+                           WHERE q.tenant_id=s.tenant_id AND q.service_id=s.id)
+               OR EXISTS (SELECT 1 FROM service_resource_requirements q
+                          WHERE q.tenant_id=s.tenant_id AND q.service_id=s.id
+                            AND q.required_resource_type='PRACTITIONER'
+                            AND (q.specific_resource_id IS NULL OR q.specific_resource_id=r.id)))
+        """ + assignments + """ ORDER BY s.id,r.id
+    """), {"tenant": principal.claims.tenant_id})
+    rows = [dict(row, department_id=department_id) for row in result.mappings().all()]
+    scopes = await load_scopes(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL)
+    return {"items": [{"service_id": str(row["service_id"]), "provider_resource_id": str(row["provider_resource_id"])}
+                      for row in filter_rows_by_scope(scopes, rows)]}
+
+
+@router.get("/reception-departments")
+async def reception_departments(
+    service_id: UUID,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    practitioner_id: UUID | None = None,
+) -> dict:
+    """Return only configured, active departments for the selected service and scope."""
+    for permission in (CATALOG_RESOURCES_READ, CATALOG_SERVICES_READ, APPOINTMENTS_SCHEDULE_MANUAL):
+        await require_permission(permission, principal=principal, uow=uow)
+    if not await uow.session.scalar(text("SELECT to_regclass('public.department_service_links') IS NOT NULL")):
+        return {"items": []}
+    params = {"tenant": principal.claims.tenant_id, "service": service_id, "provider": practitioner_id}
+    provider_filter = """ AND EXISTS (
+        SELECT 1 FROM department_practitioner_links p
+        JOIN staff_practitioner_resources m ON m.tenant_id=p.tenant_id AND m.id=p.practitioner_mapping_id
+        WHERE p.tenant_id=d.tenant_id AND p.department_id=d.id AND p.is_active
+          AND m.is_active AND m.bookable_resource_id=:provider
+    )""" if practitioner_id is not None else ""
+    rows = (await uow.session.execute(text("""
+        SELECT d.id AS department_id,d.department_name,l.service_id
+        FROM department_service_links l
+        JOIN departments d ON d.id=l.department_id AND d.tenant_id=l.tenant_id
+        JOIN services s ON s.id=l.service_id AND s.tenant_id=l.tenant_id
+        WHERE l.tenant_id=:tenant AND l.service_id=:service AND l.is_active AND d.is_active AND s.is_active
+    """ + provider_filter + " ORDER BY d.department_name,d.id"), params)).mappings().all()
+    scoped = filter_rows_by_scope(
+        await load_scopes(principal,uow,APPOINTMENTS_SCHEDULE_MANUAL),
+        [dict(row, provider_resource_id=practitioner_id) for row in rows],
+    )
+    return {"items": [{"id":str(row["department_id"]), "department_name":row["department_name"]}
+                      for row in scoped]}

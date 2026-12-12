@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
 import { SelectField } from "@/components/forms/SelectField";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { DataTable, type DataTableColumn } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/session/SessionProvider";
 import { buildQuery } from "@/lib/api";
+import { parseUuidQueryParam } from "@/lib/deep-links";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { P } from "@/lib/permissions";
 import { clampOffset } from "@/lib/pagination";
@@ -21,19 +25,63 @@ import { useDebouncedValue } from "@/lib/use-debounced";
 import { PATIENT_PAGE_SIZE, type PatientRow, type PatientStatusFilter } from "./types";
 
 type Props = { refreshToken: number };
+type Insurer = { id: string; insurer_name: string };
+const coverageOptions = [
+  { value: "", label: "همه وضعیت‌های بیمه" },
+  { value: "RECORDED", label: "دارای بیمه" },
+  { value: "UNINSURED", label: "بدون بیمه" },
+  { value: "UNKNOWN", label: "نامشخص" },
+];
+
+function parseStatus(raw: string | null): PatientStatusFilter {
+  if (raw === "inactive" || raw === "all" || raw === "active") return raw;
+  return "active";
+}
 
 export function PatientDirectory({ refreshToken }: Props) {
   const { can } = useSession();
+  const router = useRouter();
+  const params = useSearchParams();
   const canProfile = can(P.patientsViewProfile);
   const canBook = can(P.appointmentsSchedule);
-  const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState<PatientStatusFilter>("active");
+  const urlQuery = params.get("q") ?? "";
+  const urlStatus = parseStatus(params.get("status"));
+  const [draft, setDraft] = useState(urlQuery);
+  const [status, setStatus] = useState<PatientStatusFilter>(urlStatus);
+  const [coverage, setCoverage] = useState("");
   const [offset, setOffset] = useState(0);
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<string | null>(urlQuery.trim() || null);
+  const [seenUrl, setSeenUrl] = useState(`${urlQuery}\0${urlStatus}`);
+  if (seenUrl !== `${urlQuery}\0${urlStatus}`) {
+    setSeenUrl(`${urlQuery}\0${urlStatus}`);
+    setDraft(normalizeInputDigits(urlQuery));
+    setStatus(urlStatus);
+    setSubmitted(urlQuery.trim() || null);
+    setOffset(0);
+  }
   const debounced = useDebouncedValue(draft.trim(), 350);
   const q = submitted ?? debounced;
 
-  const path = `/api/v1/patients/directory${buildQuery({ q, status, limit: PATIENT_PAGE_SIZE, offset })}`;
+  useEffect(() => {
+    const trimmed = (submitted ?? debounced).trim();
+    const currentQ = (params.get("q") ?? "").trim();
+    const currentStatus = parseStatus(params.get("status"));
+    if (trimmed === currentQ && status === currentStatus) return;
+    const next = new URLSearchParams(params.toString());
+    if (trimmed) next.set("q", trimmed);
+    else next.delete("q");
+    if (status !== "active") next.set("status", status);
+    else next.delete("status");
+    // Preserve register soft-nav if present.
+    const qs = next.toString();
+    router.replace(qs ? `/patients?${qs}` : "/patients");
+  }, [debounced, submitted, status, params, router]);
+
+  const insurers = useApiQuery<{ items: Insurer[] }>(canProfile ? "/api/v1/ops/insurance/insurers" : null, "بارگذاری بیمه‌گران ناموفق بود");
+  const insurerId = canProfile ? parseUuidQueryParam(coverage) : null;
+  const coverageStatus = canProfile && coverage && !insurerId ? coverage : undefined;
+  const path = `/api/v1/patients/directory${buildQuery({ q, status, coverage_status: coverageStatus,
+    insurer_id: insurerId ?? undefined, limit: PATIENT_PAGE_SIZE, offset })}`;
   const query = useApiQuery<Page<PatientRow>>(path, "جستجوی بیمار ناموفق بود", refreshToken, { keepPrevious: true });
 
   function submit(event: FormEvent) {
@@ -105,7 +153,7 @@ export function PatientDirectory({ refreshToken }: Props) {
             onValueChange={(value) => {
               setSubmitted(null);
               setOffset(0);
-              setDraft(value);
+              setDraft(normalizeInputDigits(value));
             }}
             placeholder="نام، نام خانوادگی یا شماره پرونده"
             aria-label="جستجو در بیماران"
@@ -127,6 +175,9 @@ export function PatientDirectory({ refreshToken }: Props) {
             <option value="all">همه</option>
           </SelectField>
         ) : null}
+        {canProfile ? <SelectMenu label="بیمه" value={coverage} testId="patients-insurance-filter" searchable
+          options={[...coverageOptions, ...(insurers.data?.items ?? []).map(row => ({ value: row.id, label: row.insurer_name }))]}
+          onChange={value => { setOffset(0); setCoverage(value); }} /> : null}
         <Button type="submit" variant="ghost" icon="search" data-testid="patients-search-submit">جستجو</Button>
       </form>
 
@@ -144,7 +195,7 @@ export function PatientDirectory({ refreshToken }: Props) {
                 <EmptyState
                   icon="patients"
                   title="بیماری یافت نشد"
-                  description={q ? "عبارت جستجو یا فیلتر وضعیت را تغییر دهید." : "هنوز بیماری ثبت نشده است؛ با دکمهٔ «بیمار جدید» ثبت کنید."}
+                  description={q || coverage || status !== "active" ? "عبارت جستجو یا فیلترها را تغییر دهید." : "هنوز بیماری ثبت نشده است؛ با دکمهٔ «بیمار جدید» ثبت کنید."}
                 />
               }
             />

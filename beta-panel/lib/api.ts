@@ -71,9 +71,9 @@ export async function apiJson<T>(path: string, options: ApiJsonOptions = {}): Pr
     const body = (response.status === 204
       ? {}
       : await response.json().catch(() => ({}))) as ApiErrorBody;
-    if (response.status === 401 && typeof window !== "undefined") {
+    if (response.status === 401 && body.error !== "access_refresh_required" && typeof window !== "undefined") {
       clearQueryCache();
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: body.error }));
     }
     if (mutating && path.startsWith("/api/v1/catalog")) invalidateQueryCache("/api/catalog");
     if (!response.ok) {
@@ -109,10 +109,18 @@ export async function apiJson<T>(path: string, options: ApiJsonOptions = {}): Pr
 }
 
 /** Builds a query string, skipping empty values. */
-export function buildQuery(params: Record<string, string | number | boolean | null | undefined>): string {
+export function buildQuery(
+  params: Record<string, string | number | boolean | readonly string[] | null | undefined>,
+): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== null && item !== "") search.append(key, String(item));
+      }
+      continue;
+    }
     search.set(key, String(value));
   }
   const text = search.toString();

@@ -64,7 +64,7 @@ def test_minimal_builders_meet_profile_floors():
     assert len(appts.appointments) >= MINIMAL.appointments
     assert appts.multi_service_group_count >= MINIMAL.multi_service_groups
     assert appts.manual_overlap_pairs >= MINIMAL.manual_overlap_pairs
-    assert appts.checked_in_waiting_today >= MINIMAL.checked_in_waiting_today
+    assert all(a.status != "CHECKED_IN" for a in appts.appointments)
     today = tehran_today(now)
     from zoneinfo import ZoneInfo
 
@@ -77,7 +77,7 @@ def test_minimal_builders_meet_profile_floors():
     assert today_n >= MINIMAL.appointments_today
     assert tomorrow_n >= MINIMAL.appointments_tomorrow
     statuses = {a.status for a in appts.appointments}
-    assert {"CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW"} & statuses
+    assert {"CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"} & statuses
     assert all(a.note is None or len(a.note) <= 2000 for a in appts.appointments)
     assert all(
         (a.capacity_pool == "MANUAL" and a.booking_channel == "MANUAL_STAFF")
@@ -115,7 +115,7 @@ def test_demo_builders_meet_d05_minimums():
     assert sum(1 for a in appts.appointments if a.start_utc.astimezone(tehran).date() == today) >= 200
     assert sum(1 for a in appts.appointments if a.start_utc.astimezone(tehran).date() == tomorrow) >= 100
     assert appts.manual_overlap_pairs >= 30
-    assert appts.checked_in_waiting_today >= 30
+    assert all(a.status != "CHECKED_IN" for a in appts.appointments)
     assert appts.multi_service_group_count >= 100
     assert sum(1 for a in appts.appointments if a.note and a.note.startswith("GROUP:")) >= 200
 

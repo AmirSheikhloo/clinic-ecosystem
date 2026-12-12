@@ -1,0 +1,90 @@
+@layer components {
+  .ds-operation-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: .5rem;
+  }
+  .ds-operation-card {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    min-width: 0;
+    padding: 1rem;
+  }
+  .ds-operation-heading {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+  }
+  .ds-operation-heading > .ds-menu-icon {
+    flex: none;
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+  .ds-operation-heading .ds-section-title { margin: 0; }
+  .ds-operation-value { flex: 1; min-width: 0; }
+  .ds-operation-number {
+    color: var(--ds-heading);
+    font-size: 1.25rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-operation-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; }
+  .ds-operation-actions > :first-child:not(button) {
+    color: var(--ds-primary);
+    background: var(--ds-primary-soft);
+  }
+  @supports (grid-template-rows: subgrid) {
+    @media (min-width: 43rem) {
+      .ds-operation-card {
+        display: grid;
+        grid-row: span 4;
+        grid-template-rows: subgrid;
+      }
+      .ds-operation-heading { grid-row: 1; }
+      .ds-operation-value { grid-row: 2; }
+      .ds-operation-actions { grid-row: 3; }
+      .ds-operation-card > .ds-collapsible { grid-row: 4; }
+    }
+  }
+  .ds-department-table {
+    width: 100%;
+    min-inline-size: 35rem;
+    border-collapse: collapse;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-department-table :is(th, td) {
+    padding: .6rem .5rem;
+    text-align: center;
+    border-block-end: 1px solid var(--ds-border);
+  }
+  .ds-department-table th:first-child { text-align: start; }
+  .ds-department-table thead { background: var(--ds-surface-muted); }
+  .ds-department-table tr:last-child > * { border-block-end: 0; }
+  .ds-department-progress {
+    display: inline-grid;
+    grid-template-columns: minmax(3.5rem, 7.25rem) 3.25rem;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-department-progress-track {
+    display: block;
+    inline-size: 100%;
+    block-size: .5625rem;
+    border-radius: 999px;
+    background: var(--ds-border);
+  }
+  .ds-department-progress-fill {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: #087f75;
+    transition: inline-size var(--ds-motion-expand) var(--ds-ease);
+  }
+  @media (prefers-reduced-motion: reduce) { .ds-department-progress-fill { transition: none; } }
+  html[data-motion="reduced"] .ds-department-progress-fill { transition: none; }
+  .ds-department-progress > span { text-align: right; }
+}

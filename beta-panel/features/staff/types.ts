@@ -29,5 +29,5 @@ export const STAFF_PAGE_SIZE = 25;
 export const MIN_PASSWORD_LENGTH = 12;
 
 export function staffKindLabel(kind: string): string {
-  return STAFF_KIND_LABEL[kind] ?? kind;
+  return STAFF_KIND_LABEL[kind] ?? "نامشخص";
 }

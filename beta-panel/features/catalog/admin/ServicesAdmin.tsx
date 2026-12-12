@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
@@ -9,9 +10,10 @@ import { useSession } from "@/components/session/SessionProvider";
 import { DataTable } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
-import { ActiveBadge, StatusBadge } from "@/components/ui/StatusBadge";
+import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { apiJson, buildQuery } from "@/lib/api";
 import { formatCount } from "@/lib/format/numbers";
+import { formatToman } from "@/lib/format/money";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -21,12 +23,35 @@ import { ADMIN_PAGE_SIZE, type ServiceAdminRow } from "./types";
 
 type Modal = { kind: "form"; service: ServiceAdminRow | null } | { kind: "requirements"; id: string } | null;
 
-export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) {
+function writeServiceFilters(router: ReturnType<typeof useRouter>, q: string, status: string) {
+  const next = new URLSearchParams();
+  next.set("tab", "services");
+  if (q) next.set("q", q);
+  if (status && status !== "all") next.set("status", status);
+  router.replace(`/catalog/manage?${next.toString()}`);
+}
+
+export function ServicesAdmin({
+  initialQuery = "",
+  initialStatus = "all",
+}: {
+  initialQuery?: string;
+  initialStatus?: string;
+}) {
   const { can } = useSession();
+  const router = useRouter();
   const toast = useToast();
+  const safeStatus = ["all", "active", "inactive"].includes(initialStatus) ? initialStatus : "all";
   const [draft, setDraft] = useState(initialQuery);
-  const [filters, setFilters] = useState({ q: initialQuery, status: "all" });
+  const [filters, setFilters] = useState({ q: initialQuery, status: safeStatus });
   const [offset, setOffset] = useState(0);
+  const [seenInitial, setSeenInitial] = useState(`${initialQuery}\0${safeStatus}`);
+  if (seenInitial !== `${initialQuery}\0${safeStatus}`) {
+    setSeenInitial(`${initialQuery}\0${safeStatus}`);
+    setDraft(initialQuery);
+    setFilters({ q: initialQuery, status: safeStatus });
+    setOffset(0);
+  }
   const [refresh, setRefresh] = useState(0);
   const [modal, setModal] = useState<Modal>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -57,8 +82,10 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
 
   function search(event: FormEvent) {
     event.preventDefault();
+    const q = draft.trim();
     setOffset(0);
-    setFilters((c) => ({ ...c, q: draft.trim() }));
+    setFilters((c) => ({ ...c, q }));
+    writeServiceFilters(router, q, filters.status);
   }
 
   const data = query.data;
@@ -75,7 +102,17 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
           <span className="ds-field-label">نام یا کد خدمت</span>
           <input className="ds-input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={120} data-testid="services-search" aria-label="جستجوی خدمات" />
         </label>
-        <SelectField label="وضعیت" value={filters.status} onChange={(e) => { setOffset(0); setFilters((c) => ({ ...c, status: e.target.value })); }} data-testid="services-status">
+        <SelectField
+          label="وضعیت"
+          value={filters.status}
+          data-testid="services-status"
+          onChange={(e) => {
+            const status = e.target.value;
+            setOffset(0);
+            setFilters((c) => ({ ...c, status }));
+            writeServiceFilters(router, filters.q, status);
+          }}
+        >
           <option value="all">همه</option>
           <option value="active">فعال</option>
           <option value="inactive">غیرفعال</option>
@@ -94,7 +131,7 @@ export function ServicesAdmin({ initialQuery = "" }: { initialQuery?: string }) 
               columns={[
                 { key: "name", header: "خدمت", cell: (r) => <span><span className="font-medium">{r.service_name}</span>{r.service_code && <span className="ms-2 text-xs text-[var(--ds-text-muted)]" dir="ltr">{r.service_code}</span>}</span> },
                 { key: "dur", header: "مدت (دقیقه)", cell: (r) => formatCount(r.default_duration_minutes), className: "tabular-nums" },
-                { key: "price", header: "تعرفه (ریال)", cell: (r) => formatCount(r.default_price_irr), className: "tabular-nums" },
+                { key: "price", header: "تعرفه (تومان)", cell: (r) => formatToman(r.default_price_irr), className: "tabular-nums" },
                 { key: "req", header: "الزامات منابع", cell: (r) => formatCount(r.requirement_count ?? 0), className: "tabular-nums" },
                 { key: "status", header: "وضعیت", cell: (r) => <ActiveBadge active={r.is_active} /> },
                 {

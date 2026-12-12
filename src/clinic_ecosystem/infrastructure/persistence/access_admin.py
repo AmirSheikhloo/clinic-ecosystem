@@ -211,6 +211,7 @@ class SqlAccessAdmin:
         )
 
     async def delete_role(self, *, tenant_id: UUID, role_id: UUID) -> None:
+        await self._delete_role_scopes(tenant_id=tenant_id, role_id=role_id)
         await self._session.execute(
             text("DELETE FROM role_permission_assignments WHERE tenant_id = :t AND role_id = :r"),
             {"t": tenant_id, "r": role_id},
@@ -234,6 +235,7 @@ class SqlAccessAdmin:
         self, *, tenant_id: UUID, role_id: UUID, add: set[str], remove: set[str], now: datetime
     ) -> None:
         for code in sorted(remove):
+            await self._delete_role_scopes(tenant_id=tenant_id, role_id=role_id, code=code)
             await self._session.execute(
                 text(
                     "DELETE FROM role_permission_assignments "
@@ -252,6 +254,26 @@ class SqlAccessAdmin:
                 ),
                 {"id": new_uuid7(), "t": tenant_id, "r": role_id, "c": code, "now": now},
             )
+
+    async def _delete_role_scopes(self, *, tenant_id: UUID, role_id: UUID, code: str | None = None) -> None:
+        if await self._session.scalar(text("SELECT to_regclass('public.role_permission_scopes') IS NOT NULL")):
+            await self._session.execute(text("""
+                DELETE FROM role_permission_scopes s USING role_permission_assignments a
+                WHERE s.tenant_id=a.tenant_id AND s.role_permission_assignment_id=a.id
+                  AND a.tenant_id=:tenant AND a.role_id=:role
+                  AND (CAST(:code AS text) IS NULL OR a.permission_code=:code)
+            """), {"tenant":tenant_id,"role":role_id,"code":code})
+
+    async def delegated_role_scopes(self, *, tenant_id: UUID, role_ids: list[UUID]) -> list[dict]:
+        if not role_ids or not await self._session.scalar(text("SELECT to_regclass('public.role_permission_scopes') IS NOT NULL")):
+            return []
+        rows = (await self._session.execute(text("""
+            SELECT a.permission_code,s.scope_mode,s.department_id,s.service_id,s.provider_resource_id
+            FROM role_permission_assignments a JOIN role_permission_scopes s
+              ON s.tenant_id=a.tenant_id AND s.role_permission_assignment_id=a.id
+            WHERE a.tenant_id=:tenant AND a.role_id=ANY(:roles)
+        """), {"tenant":tenant_id,"roles":role_ids})).mappings().all()
+        return [dict(row) for row in rows]
 
     async def account_role_ids(self, *, tenant_id: UUID, account_id: UUID) -> set[UUID]:
         result = await self._session.execute(
@@ -316,6 +338,37 @@ class SqlAccessAdmin:
         )
         row = result.first()
         return (row.first_name, row.last_name) if row else None
+
+    async def staff_job_title(self, *, tenant_id: UUID, person_id: UUID) -> str | None:
+        """Return staff_profiles.job_title when the disposable column exists."""
+        ready = await self._session.execute(
+            text(
+                """
+                SELECT EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = 'staff_profiles'
+                    AND column_name = 'job_title'
+                ) AS ok
+                """
+            )
+        )
+        if not bool(ready.mappings().one()["ok"]):
+            return None
+        result = await self._session.execute(
+            text(
+                """
+                SELECT job_title FROM staff_profiles
+                WHERE tenant_id = :t AND person_id = :p
+                """
+            ),
+            {"t": tenant_id, "p": person_id},
+        )
+        row = result.first()
+        if row is None:
+            return None
+        title = row.job_title
+        return str(title) if title else None
 
     async def person_exists(self, *, tenant_id: UUID, person_id: UUID) -> bool:
         result = await self._session.execute(

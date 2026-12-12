@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { Icon } from "@/components/ui/Icon";
 import type { NavItem } from "@/lib/permissions";
+import { Icon } from "@/components/ui/Icon";
+import { LogoutButton } from "./LogoutButton";
 import { NavList } from "./NavList";
+import { SidebarBrand } from "./SidebarBrand";
 
 type Props = {
   items: NavItem[];
@@ -12,17 +13,6 @@ type Props = {
   pending?: boolean;
   onToggle: () => void;
 };
-
-export function SidebarBrand({ collapsed = false }: { collapsed?: boolean }) {
-  return (
-    <Link href="/dashboard" className="ds-brand" aria-label="کلینیک اکوسیستم" title={collapsed ? "کلینیک اکوسیستم" : undefined}>
-      <span className="ds-brand-mark">
-        <Icon name="stethoscope" />
-      </span>
-      <span className="ds-brand-text truncate">کلینیک اکوسیستم</span>
-    </Link>
-  );
-}
 
 export function Sidebar({ items, pathname, collapsed, pending = false, onToggle }: Props) {
   return (
@@ -42,8 +32,19 @@ export function Sidebar({ items, pathname, collapsed, pending = false, onToggle 
           </button>
         </div>
         <NavList items={items} pathname={pathname} collapsed={collapsed} pending={pending} />
-        <div className="ds-sidebar-foot">
-          {collapsed ? <Icon name="info" size="sm" /> : <span>نسخهٔ توسعه — فقط داده مصنوعی</span>}
+        <div className="ds-sidebar-foot space-y-2">
+          {collapsed ? (
+            <Icon name="info" size="sm" />
+          ) : (
+            <span
+              className="block text-[11px] font-medium"
+              style={{ color: "color-mix(in srgb, var(--ds-sidebar-text) 88%, transparent)" }}
+              data-testid="synthetic-env-marker"
+            >
+              محیط مصنوعی — داده آزمایشی
+            </span>
+          )}
+          <LogoutButton collapsed={collapsed} />
         </div>
       </div>
     </aside>

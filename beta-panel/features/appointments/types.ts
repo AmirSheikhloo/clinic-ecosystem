@@ -6,6 +6,7 @@ export type AppointmentItem = {
   status: string;
   scheduled_start_at_utc: string;
   scheduled_end_at_utc: string;
+  has_operational_notes?: boolean;
 };
 
 export type CalendarItem = AppointmentItem & {
@@ -15,9 +16,41 @@ export type CalendarItem = AppointmentItem & {
   capacity_pool: string;
   resource_names: string[];
   aggregate_version: number;
+  /** Optional enriched projections when available from ops APIs. */
+  patient_phone_masked?: string | null;
+  national_id_masked?: string | null;
+  insurance_label?: string | null;
+  practitioner_name?: string | null;
+  practitioner_names?: string[] | null;
+  financial_status_code?: string | null;
+  finance_draft_eligible?: boolean;
+  financial_status_label?: string | null;
+  outstanding_irr?: number | null;
+  payment_method?: string | null;
+  payment_method_label?: string | null;
+  finance_review_required?: boolean;
+  finance_review_reason?: string | null;
+  pending_refund_irr?: number | null;
+  created_at_utc?: string | null;
+  online_reviewed?: boolean;
 };
 
-export type CalendarResponse = { items: CalendarItem[]; truncated: boolean; limit: number };
+export type CalendarAggregates = {
+  total: number;
+  by_status: Record<string, number>;
+  by_day: Array<{ date: string; count: number }>;
+  period: "day" | "week" | "month" | "custom" | string;
+  cancelled_count?: number;
+  completed_count?: number;
+  no_show_count?: number;
+};
+
+export type CalendarResponse = {
+  items: CalendarItem[];
+  truncated: boolean;
+  limit: number;
+  aggregates?: CalendarAggregates;
+};
 
 export type AppointmentDetails = CalendarItem & {
   created_at_utc: string;
@@ -28,11 +61,24 @@ export type AppointmentDetails = CalendarItem & {
     resource_type: string;
     allocation_status: string;
   }>;
+  service_requirements?: Array<{
+    requirement_group: string;
+    required_resource_type: string;
+    specific_resource_id: string | null;
+    quantity_required: number;
+  }>;
+  missing_required_resources?: Array<{
+    requirement_group: string;
+    required_resource_type: string;
+    quantity_required: number;
+  }>;
   can_cancel: boolean;
   can_reschedule: boolean;
-  can_check_in: boolean;
   can_complete: boolean;
   can_mark_no_show: boolean;
+  can_correct_to_confirmed?: boolean;
+  can_correct_outcome?: boolean;
+  can_view_clinical_encounter?: boolean;
 };
 
 export type ManagementResponse = {
@@ -51,7 +97,6 @@ export type WorkspaceMode = "list" | "day" | "week" | "month";
 
 export const CALENDAR_STATUSES = [
   "CONFIRMED",
-  "CHECKED_IN",
   "COMPLETED",
   "CANCELLED",
   "NO_SHOW",

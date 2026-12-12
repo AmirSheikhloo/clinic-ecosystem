@@ -53,6 +53,15 @@ test("resolveUpstreamPath allowlists roots and rejects traversal and auth", () =
     resolveUpstreamPath(["catalog", "admin", "services", "0191-aa"]),
     "/api/v1/catalog/admin/services/0191-aa",
   );
+  assert.equal(resolveUpstreamPath(["notifications"]), "/api/v1/notifications");
+  assert.equal(
+    resolveUpstreamPath(["notifications", "0191aabb", "read"]),
+    "/api/v1/notifications/0191aabb/read",
+  );
+  assert.equal(
+    resolveUpstreamPath(["courses", "health", "synthetic-reminders"]),
+    "/api/v1/courses/health/synthetic-reminders",
+  );
   for (const bad of [
     undefined,
     [],

@@ -391,82 +391,33 @@ async def test_beta01b_patients_resources_schedule_list(plane_topology) -> None:
             )
             assert denied_search.status_code == 403
 
-            # 11/12. Manual overlap without ack → 409 with names for authorized staff
-            overlap = client.post(
-                "/api/v1/appointments",
-                headers={**_auth(token), "Idempotency-Key": "overlap-no-ack"},
-                json={
-                    "beneficiary_patient_id": str(seed.patient_a_id),
-                    "service_id": str(seed.service_a_id),
-                    "resource_ids": [str(seed.resource_a_id)],
-                    "start_at_utc": slot1_start.isoformat(),
-                    "end_at_utc": slot1_end.isoformat(),
-                    "acknowledge_overlap": False,
-                },
-            )
-            assert overlap.status_code == 409, overlap.text
-            detail = overlap.json()["detail"]
-            assert detail["error"] == "manual_overlap_acknowledgement_required"
-            conflicts = detail["conflicts"]
-            assert len(conflicts) >= 1
-            assert "display_safe_patient_name" in conflicts[0]
-
-            # Ack with wrong conflict ids still required
-            bad_ack = client.post(
-                "/api/v1/appointments",
-                headers={**_auth(token), "Idempotency-Key": "overlap-bad-ack"},
-                json={
-                    "beneficiary_patient_id": str(seed.patient_a_id),
-                    "service_id": str(seed.service_a_id),
-                    "resource_ids": [str(seed.resource_a_id)],
-                    "start_at_utc": slot1_start.isoformat(),
-                    "end_at_utc": slot1_end.isoformat(),
+            # Staff manual queue does not reserve online capacity or require override.
+            no_over = _login(client, seed.no_overbook_login, seed.no_overbook_password)
+            manual_ids = {appt_id}
+            for index, (staff_token, legacy_ack) in enumerate(
+                [(token, {}), (no_over, {}), (token, {
                     "acknowledge_overlap": True,
                     "acknowledged_conflict_ids": [str(uuid4())],
-                },
-            )
-            assert bad_ack.status_code == 409
-
-            # Correct acknowledgement
-            conflict_ids = [c["appointment_id"] for c in conflicts]
-            ack = client.post(
-                "/api/v1/appointments",
-                headers={**_auth(token), "Idempotency-Key": "overlap-good-ack"},
-                json={
-                    "beneficiary_patient_id": str(seed.patient_a_id),
-                    "service_id": str(seed.service_a_id),
-                    "resource_ids": [str(seed.resource_a_id)],
-                    "start_at_utc": slot1_start.isoformat(),
-                    "end_at_utc": slot1_end.isoformat(),
-                    "acknowledge_overlap": True,
-                    "acknowledged_conflict_ids": conflict_ids,
-                },
-            )
-            assert ack.status_code == 200, ack.text
-
-            # Unauthorized overlap: schedule permission without ALLOW_MANUAL_OVERBOOKING
-            no_over = _login(
-                client, seed.no_overbook_login, seed.no_overbook_password
-            )
-            overlap_denied = client.post(
-                "/api/v1/appointments",
-                headers={**_auth(no_over), "Idempotency-Key": "overlap-denied-1"},
-                json={
-                    "beneficiary_patient_id": str(seed.patient_a_id),
-                    "service_id": str(seed.service_a_id),
-                    "resource_ids": [str(seed.resource_a_id)],
-                    "start_at_utc": slot1_start.isoformat(),
-                    "end_at_utc": slot1_end.isoformat(),
-                    "acknowledge_overlap": False,
-                },
-            )
-            assert overlap_denied.status_code == 403
-            denied_detail = overlap_denied.json()["detail"]
-            assert denied_detail["error"] == "permission_denied"
-            assert "display_safe_patient_name" not in overlap_denied.text
-            assert "conflicts" not in overlap_denied.text
-            assert "Nima" not in overlap_denied.text
-            assert "Pat Alpha" not in overlap_denied.text
+                })]
+            ):
+                overlap = client.post(
+                    "/api/v1/appointments",
+                    headers={**_auth(staff_token), "Idempotency-Key": f"manual-queue-{index}"},
+                    json={
+                        "beneficiary_patient_id": str(seed.patient_a_id),
+                        "service_id": str(seed.service_a_id),
+                        "resource_ids": [str(seed.resource_a_id)],
+                        "start_at_utc": slot1_start.isoformat(),
+                        "end_at_utc": slot1_end.isoformat(),
+                        **legacy_ack,
+                    },
+                )
+                assert overlap.status_code == 200, overlap.text
+                assert overlap.json()["status"] == "CONFIRMED"
+                assert overlap.json()["appointment_id"] not in manual_ids
+                manual_ids.add(overlap.json()["appointment_id"])
+                assert "conflicts" not in overlap.json()
+                assert "display_safe_patient_name" not in overlap.text
 
             # 15/16. Day-range listing + timezone: persist UTC, display local
             day_start_tehran = datetime.now(TEHRAN).replace(
@@ -682,7 +633,7 @@ async def test_beta01b_concurrent_scheduling_consistency(plane_topology) -> None
                 ids = {r.json()["appointment_id"] for r in results}
                 assert len(ids) == 3
 
-                # Conflicting overlapping requests: authorized path needs acknowledgement.
+                # Concurrent same-time manual queue entries all succeed.
                 conflict_start = base + timedelta(hours=5)
                 conflict_end = conflict_start + timedelta(minutes=30)
                 first = await client.post(
@@ -718,14 +669,13 @@ async def test_beta01b_concurrent_scheduling_consistency(plane_topology) -> None
                     )
 
                 overlaps = await asyncio.gather(*[_overlap(i) for i in range(2)])
-                assert all(r.status_code == 409 for r in overlaps), [
+                assert all(r.status_code == 200 for r in overlaps), [
                     r.text for r in overlaps
                 ]
-                for response in overlaps:
-                    assert (
-                        response.json()["detail"]["error"]
-                        == "manual_overlap_acknowledgement_required"
-                    )
+                assert len({first.json()["appointment_id"], *(
+                    r.json()["appointment_id"] for r in overlaps
+                )}) == 3
+                assert all(r.json()["status"] == "CONFIRMED" for r in overlaps)
 
                 # Duplicate idempotency: same key + fingerprint replays.
                 dup_start = base + timedelta(hours=8)

@@ -25,6 +25,8 @@ export type QueryOptions = {
    * list filters/paging of one resource; never for identity-scoped data such as a single patient.
    */
   keepPrevious?: boolean;
+  /** An authorized dependent query is resolving its input. Retained results are stale. */
+  waitingForInput?: boolean;
 };
 
 type Settled<T> = { path: string; key: string; result: ApiResult<T> };
@@ -71,7 +73,8 @@ export function useApiQuery<T>(
   const reload = useCallback(() => setToken((value) => value + 1), []);
 
   const fresh = settled !== null && settled.key === key;
-  const usable = settled !== null && key !== null && (settled.result.ok || fresh);
+  const pendingInput = options.keepPrevious && options.waitingForInput;
+  const usable = settled !== null && (key !== null || pendingInput) && (settled.result.ok || fresh);
   const sameContext = settled !== null && settled.path === path;
   const shown = usable && (sameContext || options.keepPrevious) ? settled : null;
   const result = shown?.result ?? null;
@@ -79,8 +82,8 @@ export function useApiQuery<T>(
   return {
     data: result && result.ok ? result.data : null,
     error: result && !result.ok ? result : null,
-    loading: key !== null && shown === null,
-    refreshing: key !== null && shown !== null && !fresh,
+    loading: Boolean((key !== null || pendingInput) && shown === null),
+    refreshing: Boolean((key !== null || pendingInput) && shown !== null && !fresh),
     stale: shown !== null && shown.path !== path,
     reload,
   };

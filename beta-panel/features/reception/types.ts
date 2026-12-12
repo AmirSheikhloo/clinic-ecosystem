@@ -1,12 +1,17 @@
+import type { ReceptionStockPlan } from "@/lib/booking";
 import type { Requirement } from "@/lib/resources";
 
 export type Patient = {
   is_active?: boolean;
   patient_profile_id: string;
-  person_id: string;
+  person_id: string | null;
   first_name: string;
   last_name: string;
   birth_date: string | null;
+  gender?: string | null;
+  masked_phone?: string | null;
+  masked_identifier?: string | null;
+  dossier_number?: string | null;
 };
 
 export type Service = {
@@ -22,11 +27,15 @@ export type DraftServiceLine = {
   key: string;
   serviceId: string;
   serviceName: string;
+  departmentId?: string;
   resourceIds: string[];
   resourceNames: string[];
   localStart: string;
   durationMinutes: number;
   priceIrr: number;
+  stockPlan?: ReceptionStockPlan;
+  /** Set when the line was queued from a successful booking — survives form invalidation. */
+  appointmentId?: string | null;
 };
 
 export type RequirementsState =
