@@ -62,6 +62,7 @@ export async function postGroupAppointments(
     const end = new Date(new Date(startIso).getTime() + line.durationMinutes * 60_000);
     return {
       client_line_id: line.clientLineId,
+      stock_plan: line.stockPlan,
       service_id: line.serviceId,
       department_id: line.departmentId,
       resource_ids: line.resourceIds,

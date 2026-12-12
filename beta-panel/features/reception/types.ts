@@ -1,3 +1,4 @@
+import type { ReceptionStockPlan } from "@/lib/booking";
 import type { Requirement } from "@/lib/resources";
 
 export type Patient = {
@@ -32,6 +33,7 @@ export type DraftServiceLine = {
   localStart: string;
   durationMinutes: number;
   priceIrr: number;
+  stockPlan?: ReceptionStockPlan;
   /** Set when the line was queued from a successful booking — survives form invalidation. */
   appointmentId?: string | null;
 };

@@ -13,6 +13,7 @@ type BuildArgs = {
   localStart: string;
   durationMinutes: number;
   selectionOk: boolean;
+  stockPlan?: DraftServiceLine["stockPlan"];
 };
 
 /** Queued multi-service lines for one reception group (independent appointment IDs on submit). */
@@ -38,6 +39,7 @@ export function useDeskDraftLines(patientId: string | null = null) {
       localStart: args.localStart,
       durationMinutes: args.durationMinutes,
       priceIrr: service.default_price_irr ?? 0,
+      stockPlan: args.stockPlan,
     };
   }
 

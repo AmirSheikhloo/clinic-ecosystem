@@ -227,3 +227,51 @@ def test_previously_received_expired_lot_can_be_discarded_but_not_released(ops):
     movements = client.get(INVENTORY+f"/items/{item}/movements",headers=owner).json()["items"]
     assert sum(int(row["quantity_delta"]) for row in movements) == 0
     assert client.get(INVENTORY + "/lots", headers=owner, params=query).json()["total"] == 0
+
+
+def test_reception_stock_override_is_frozen_until_service_completion(ops, monkeypatch):
+    monkeypatch.setenv("CLINIC_OPS_SCHEMA_MODE", "disposable")
+    client, owner, receptionist = ops.client, ops.owner(), ops.receptionist()
+    seed = ops.seed.base
+    def post(path, body):
+        return client.post(INVENTORY + path, headers={**owner,"Idempotency-Key":str(uuid4())},json=body)
+    item = post("/items", {"item_code":"DESK-"+uuid4().hex[:8],"item_name":"Reception stock",
+        "unit_code":"EA","quantity_scale":0,"is_lot_tracked":True,"requires_expiry":False})
+    assert item.status_code == 200, item.text
+    item_id = item.json()["id"]
+    received = post("/receipts",{"item_id":item_id,"lot_code":"desk-stock","quantity":20,"reason_code":"INTAKE"})
+    assert received.status_code == 200, received.text
+    path = f"/services/{seed.service_a_id}/bom"
+    old = client.get(INVENTORY+path,headers=owner)
+    assert old.status_code == 200, old.text
+    version = old.json()["items"][0]["bom_version"] if old.json()["items"] else None
+    recipe = post(path,{"items":[{"item_id":item_id,"quantity":3}],"expected_bom_version":version})
+    assert recipe.status_code == 200, recipe.text
+    version = recipe.json()["bom_version"]
+    query = {"service_id":str(seed.service_a_id),"resource_ids":[str(seed.resource_a_id)]}
+    catalog = client.get("/api/v1/appointments/reception-consumables",headers=receptionist,params=query)
+    assert catalog.status_code == 200, catalog.text
+    assert catalog.json()["bom_version"] == version
+    assert next(i for i in catalog.json()["items"] if i["item_id"]==item_id)["default_quantity_scaled"] == 3
+    assert client.get("/api/v1/appointments/reception-consumables",headers=ops.unauthorized(),params=query).status_code == 403
+    start = datetime.now(timezone.utc)-timedelta(hours=1)
+    payload = {"beneficiary_patient_id":str(seed.patient_a_id),"lines":[{
+        "client_line_id":"stock-line","service_id":str(seed.service_a_id),"resource_ids":[str(seed.resource_a_id)],
+        "start_at_utc":start.isoformat(),"end_at_utc":(start+timedelta(minutes=30)).isoformat(),
+        "stock_plan":{"expected_bom_version":version,"items":[{"item_id":item_id,"quantity_scaled":2}]},
+    }]}
+    headers={**receptionist,"Idempotency-Key":str(uuid4())}
+    result=client.post("/api/v1/appointments/group",headers=headers,json=payload)
+    assert result.status_code==200,result.text
+    appt=result.json()["lines"][0]["appointment_id"]
+    replay=client.post("/api/v1/appointments/group",headers=headers,json=payload)
+    assert replay.status_code==200 and replay.json()["replayed"]
+    payload["lines"][0]["stock_plan"]["items"][0]["quantity_scaled"]=4
+    assert client.post("/api/v1/appointments/group",headers=headers,json=payload).status_code==409
+    assert not ops.admin_query("SELECT id FROM stock_movements WHERE appointment_id=$1",UUID(appt))
+    changed=post(path,{"items":[{"item_id":item_id,"quantity":5}],"expected_bom_version":version})
+    assert changed.status_code==200,changed.text
+    done=_post(ops,receptionist,appt,"complete",_version(ops,receptionist,appt))
+    assert done.status_code==200,done.text
+    movements=ops.admin_query("SELECT quantity_delta FROM stock_movements WHERE appointment_id=$1",UUID(appt))
+    assert [r["quantity_delta"] for r in movements]==[-2]

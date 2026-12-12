@@ -30,6 +30,7 @@ import Link from "next/link";
 import { tehranYmdOf } from "@/lib/client";
 import { useReceptionDesk } from "./useReceptionDesk";
 import type { DraftServiceLine } from "./types";
+import { ConsumableEditor, stockPlanFromDraft, type StockCatalog, type StockDraft } from "./ConsumableEditor";
 import { ReviewDiscounts, EMPTY_DISCOUNT, type DeskDiscount } from "./ReviewDiscounts";
 
 type DeskStage = 1 | 2 | 3 | 4;
@@ -107,6 +108,7 @@ export function DeskView() {
     else toast.resolve("desk-identification-error");
   },[stage,desk.error,toast]);
   const [bookingFormRevision,setBookingFormRevision]=useState(0);
+  const [stockOverride, setStockOverride] = useState<{key:string; draft:StockDraft} | null>(null);
   const [bookingTimeEdited,setBookingTimeEdited]=useState(false);
   const [showRegistration, setShowRegistration] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
@@ -130,6 +132,18 @@ export function DeskView() {
   const [reviewRequested,setReviewRequested] = useState(false);
   const patientId = desk.selectedPatient?.patient_profile_id ?? null;
   const [seenPatientId, setSeenPatientId] = useState(patientId);
+  const stockKey = JSON.stringify([patientId,desk.serviceId,bookingFormRevision]);
+  const stockQuery = new URLSearchParams({service_id:desk.serviceId});
+  for (const id of desk.selectedResourceIds) stockQuery.append("resource_ids",id);
+  if (desk.departmentId) stockQuery.set("department_id",desk.departmentId);
+  const stockActive = stage===2 && !!desk.serviceId && !desk.waitlistEntryId && desk.requirementsReady
+    && desk.selectionCheck.ok && desk.selectedResourceIds.length>0 && !departmentBlocked;
+  const stock = useApiQuery<StockCatalog>(stockActive ? "/api/v1/appointments/reception-consumables?"+stockQuery.toString() : null,
+    "بارگذاری اقلام مصرفی ناموفق بود");
+  const stockDraft = stockOverride?.key===stockKey ? stockOverride.draft : undefined;
+  const stockPlan = stock.data?.enabled ? stockPlanFromDraft(stock.data,stockDraft) : undefined;
+  const stockReady = !!desk.waitlistEntryId || (stockActive && !!stock.data && !stock.error && !stock.refreshing
+    && (!stock.data.enabled || stockPlan!==null));
   const [preserveInsuranceFor, setPreserveInsuranceFor] = useState<string | null>(null);
 
   // Patient-scoped state must be synchronized before the new patient's checkout can render.
@@ -356,6 +370,7 @@ export function DeskView() {
     const load = () => {
       if (!desk.loadDraftLine(line)) return;
       setEditingLineKey(line.key);
+      setStockOverride(line.stockPlan ? {key:JSON.stringify([patientId,line.serviceId,bookingFormRevision+1]),draft:{version:line.stockPlan.expected_bom_version,quantities:Object.fromEntries(line.stockPlan.items.map(i=>[i.item_id,i.quantity_scaled]))}} : null);
       setPreferredPractitionerId(desk.resources.find(r=>r.resource_type==="PRACTITIONER" && line.resourceIds.includes(r.id))?.id ?? "");
       setStage(2);
       setBookingFormRevision(v=>v+1);
@@ -544,7 +559,7 @@ export function DeskView() {
                 selectedPatient={desk.selectedPatient}
                 services={desk.services}
                 serviceId={desk.serviceId}
-                onServiceChange={desk.changeService}
+                onServiceChange={value=>{setStockOverride(null);desk.changeService(value);}}
                 requirementsState={desk.requirementsState}
                 requirementsReady={desk.requirementsReady}
                 eligibleResources={desk.eligibleResources}
@@ -561,7 +576,7 @@ export function DeskView() {
                 submitting={desk.submitting}
                 onSubmit={desk.submitAppointment}
                 onAddToInvoice={() => {
-                  if(desk.addDraftLine(editingLineKey ?? undefined)){
+                  if(stockReady && desk.addDraftLine(editingLineKey ?? undefined,stockPlan ?? undefined)){
                     setEditingLineKey(null);
                     setPreferredPractitionerId("");
                     setBookingFormRevision(v=>v+1);
@@ -570,7 +585,8 @@ export function DeskView() {
                 editing={!!editingLineKey}
                 onCancelEdit={clearBookingEditor}
                 waitlistConversion={!!desk.waitlistEntryId}
-                canAddToInvoice={desk.canAddDraftLine}
+                canAddToInvoice={desk.canAddDraftLine && stockReady}
+                consumables={stockActive ? stock.error ? <Alert action={<Button variant="ghost" size="sm" onClick={stock.reload}>تلاش مجدد</Button>}>{stock.error.message}</Alert> : stock.data?.enabled ? <ConsumableEditor key={stockKey} catalog={stock.data} draft={stockDraft} onChange={draft=>setStockOverride({key:stockKey,draft})} disabled={desk.submitting || stock.refreshing}/> : stock.loading ? <p className="ds-hint">در حال دریافت اقلام مصرفی...</p> : null : null}
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}

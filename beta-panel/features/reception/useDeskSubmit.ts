@@ -63,6 +63,7 @@ export function useDeskSubmit({
         localStart: draft?.localStart ?? "",
         durationMinutes: draft?.durationMinutes ?? 0,
         priceIrr: draft?.priceIrr ?? 0,
+        stockPlan: draft?.stockPlan,
         appointmentId: line.appointment_id,
       };
     });
@@ -186,6 +187,7 @@ export function useDeskSubmit({
         const lineConflicts = ackByLine?.[line.key];
         return {
           clientLineId: line.key,
+          stockPlan: line.stockPlan,
           serviceId: line.serviceId,
           departmentId: line.departmentId,
           resourceIds: line.resourceIds,

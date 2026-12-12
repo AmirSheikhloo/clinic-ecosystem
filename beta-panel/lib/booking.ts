@@ -17,7 +17,10 @@ export type BookingIntent = {
   acknowledgePreferredWindow?: boolean;
 };
 
+export type ReceptionStockPlan = { expected_bom_version: string | null; items: {item_id: string; quantity_scaled: number}[] };
+
 export type GroupLineIntent = {
+  stockPlan?: ReceptionStockPlan;
   clientLineId: string;
   serviceId: string;
   departmentId?: string;
@@ -63,6 +66,7 @@ export function groupBookingFingerprint(intent: GroupBookingIntent): string {
         String(line.durationMinutes),
         line.acknowledgeOverlap ? "1" : "0",
         [...line.acknowledgedConflictIds].sort().join(","),
+        line.stockPlan ? JSON.stringify({...line.stockPlan,items:[...line.stockPlan.items].sort((a,b)=>a.item_id.localeCompare(b.item_id))}) : "",
       ].join("~"),
     )
     .sort()

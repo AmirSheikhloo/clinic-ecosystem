@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from hashlib import sha256
 from datetime import datetime, timezone
@@ -90,7 +91,18 @@ class ScheduleAppointmentResponse(BaseModel):
     status: str | None = None
 
 
+class ReceptionStockItem(BaseModel):
+    item_id: UUID
+    quantity_scaled: int = Field(strict=True, gt=0, le=1_000_000_000)
+
+
+class ReceptionStockPlan(BaseModel):
+    expected_bom_version: str | None = Field(default=None, max_length=64)
+    items: list[ReceptionStockItem] = Field(max_length=40)
+
+
 class GroupScheduleLineRequest(BaseModel):
+    stock_plan: ReceptionStockPlan | None = None
     client_line_id: str = Field(min_length=1, max_length=128)
     service_id: UUID
     department_id: UUID | None = None
@@ -243,6 +255,93 @@ async def require_conflict_visibility(principal, uow, appointment_ids) -> None:
             raise Conflict("An overlapping appointment is outside your access", code="overlap_outside_scope")
 
 
+async def _stock_plan_ready(session: AsyncSession) -> bool:
+    return bool(await session.scalar(text("""
+        SELECT EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='appointments'
+            AND column_name='reception_stock_plan')
+          AND to_regclass('public.service_item_suggestions') IS NOT NULL
+          AND to_regclass('public.inventory_items') IS NOT NULL
+    """)))
+
+
+async def _stock_plan_catalog(session: AsyncSession, tenant: UUID, service: UUID):
+    params = {"tenant": tenant, "service": service}
+    rows = (await session.execute(text("""
+        SELECT i.id AS item_id, i.item_name, i.unit_code, i.quantity_scale,
+               s.default_quantity_scaled, s.bom_version
+        FROM inventory_items i
+        LEFT JOIN service_item_suggestions s ON s.tenant_id=i.tenant_id
+          AND s.inventory_item_id=i.id AND s.service_id=:service AND s.is_active
+        WHERE i.tenant_id=:tenant AND i.is_active
+        ORDER BY i.item_name, i.id
+    """), params)).mappings().all()
+    versions = {row["bom_version"] for row in rows if row["bom_version"] is not None}
+    if len(versions) > 1:
+        raise Conflict("Multiple active stock recipes", code="inventory_bom_ambiguous")
+    return rows, next(iter(versions), None)
+
+
+@router.get("/reception-consumables")
+async def reception_consumables(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    service_id: UUID,
+    resource_ids: Annotated[list[UUID], Query(min_length=1, max_length=20)],
+    department_id: UUID | None = None,
+):
+    await require_permission(APPOINTMENTS_SCHEDULE_MANUAL, principal=principal, uow=uow)
+    tenant = principal.claims.tenant_id
+    practitioners = await validate_schedule_catalog(uow=uow, tenant_id=tenant,
+        service_id=service_id, resource_ids=resource_ids)
+    await require_schedule_scope(principal, uow, APPOINTMENTS_SCHEDULE_MANUAL,
+        department_id=department_id, service_id=service_id, practitioner_ids=practitioners)
+    await require_staff_service_eligibility(uow, tenant_id=tenant, service_id=service_id,
+        practitioner_ids=practitioners)
+    if department_id is not None:
+        await require_department_eligibility(uow, tenant_id=tenant, department_id=department_id,
+            service_id=service_id, practitioner_ids=practitioners)
+    if not await _stock_plan_ready(uow.session):
+        return {"enabled": False, "bom_version": None, "items": []}
+    rows, version = await _stock_plan_catalog(uow.session, tenant, service_id)
+    return {"enabled": True, "bom_version": version, "items": [
+        {"item_id": str(row["item_id"]), "item_name": row["item_name"],
+         "unit_code": row["unit_code"], "quantity_scale": row["quantity_scale"],
+         "default_quantity_scaled": row["default_quantity_scaled"] or 0}
+        for row in rows
+    ]}
+
+
+async def _save_reception_stock_plan(session: AsyncSession, tenant: UUID,
+        appointment: UUID, service: UUID, plan: ReceptionStockPlan, actor: UUID) -> None:
+    if not await _stock_plan_ready(session):
+        raise Conflict("Reception stock plan unavailable", code="ops_schema_unavailable")
+    # Same lock as manager recipe replacement: stale choices never silently overwrite.
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+                          {"key": f"inventory.bom:{tenant}:{service}"})
+    rows, version = await _stock_plan_catalog(session, tenant, service)
+    if version != plan.expected_bom_version:
+        raise Conflict("Service stock recipe changed; reload before saving", code="inventory_bom_stale")
+    requested = {item.item_id: item.quantity_scaled for item in plan.items}
+    if len(requested) != len(plan.items):
+        raise Conflict("Duplicate stock item", code="inventory_item_duplicate")
+    by_id = {row["item_id"]: row for row in rows}
+    if not set(requested).issubset(by_id):
+        raise Conflict("Stock item unavailable", code="inventory_item_not_found")
+    snapshot_version = str(new_uuid7())
+    snapshot = {"bom_version": snapshot_version, "source_bom_version": version, "items": [
+        {"item_id": str(item_id), "quantity": requested[item_id],
+         "quantity_scale": by_id[item_id]["quantity_scale"]} for item_id in sorted(requested)
+    ]}
+    await session.execute(text("""
+        UPDATE appointments SET reception_stock_plan=CAST(:plan AS jsonb)
+        WHERE tenant_id=:tenant AND id=:appointment
+    """), {"plan": json.dumps(snapshot), "tenant": tenant, "appointment": appointment})
+    await SqlAuditStore(session).append(tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=actor,
+        operation="inventory.reception_stock_plan_saved", target_type="appointment",
+        target_id=appointment, details=snapshot)
+
+
 @router.post("/group", response_model=GroupScheduleResponse)
 async def schedule_appointment_group(
     body: GroupScheduleRequest,
@@ -348,6 +447,15 @@ async def schedule_appointment_group(
         correlation_id=new_uuid7(),
     )
 
+    plans = {line.client_line_id: line.stock_plan.model_dump(mode="json")
+             for line in body.lines if line.stock_plan is not None}
+    if plans:
+        for plan in plans.values():
+            plan["items"].sort(key=lambda row: row["item_id"])
+        command = replace(command, request_fingerprint=sha256(
+            (command.request_fingerprint + json.dumps(plans, sort_keys=True)).encode()
+        ).hexdigest())
+
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     session = factory()
 
@@ -377,6 +485,9 @@ async def schedule_appointment_group(
                 await session.execute(text("""
                     UPDATE appointments SET department_id=:dept WHERE tenant_id=:tenant AND id=:appointment
                 """), {"dept": line.department_id, "tenant": tenant, "appointment": appointments[line.client_line_id]})
+            if line.stock_plan is not None:
+                await _save_reception_stock_plan(session, tenant, appointments[line.client_line_id],
+                    line.service_id, line.stock_plan, principal.account.id)
             if group_table_ready:
                 await session.execute(text("""
                     INSERT INTO reception_group_appointments (id,tenant_id,group_id,patient_id,

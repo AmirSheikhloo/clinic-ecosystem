@@ -102,8 +102,8 @@ export function useReceptionDesk() {
 
   const pendingDraft = unsubmittedDeskDraft(drafts.liveDraftLine(lineArgs), drafts.draftLines);
 
-  function addDraftLine(replaceKey?: string) {
-    if (!pendingDraft || !drafts.addDraftLine(lineArgs, replaceKey)) {
+  function addDraftLine(replaceKey?: string, stockPlan?: DraftServiceLine["stockPlan"]) {
+    if (!pendingDraft || !drafts.addDraftLine({...lineArgs, stockPlan}, replaceKey)) {
       feedback.setError("برای ذخیره خدمت، خدمت، منابع و زمان را کامل کنید.");
       return false;
     }

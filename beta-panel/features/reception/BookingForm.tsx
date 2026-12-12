@@ -52,6 +52,7 @@ type Props = {
   canSubmitGroup?: boolean;
   billableItems?: BillableItem[];
   advancedOptions?: ReactNode;
+  consumables?: ReactNode;
   hasAdvancedDepartments?: boolean;
   departmentBlocked?: boolean;
   waitlistConversion?: boolean;
@@ -149,6 +150,7 @@ export function BookingForm(props: Props) {
       {props.departmentBlocked ? <p className="ds-field-error" role="alert">بخش انتخاب‌شده برای این خدمت یا درمانگر مجاز نیست؛ بخش دیگری انتخاب کنید.</p> : null}
       {matrix.error ? <p className="ds-field-error" role="alert">{matrix.error.message}</p> : null}
       {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
+      {props.consumables}
       <div className="desk-booking-footer">
         {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={onAddToInvoice} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن به سبد"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}

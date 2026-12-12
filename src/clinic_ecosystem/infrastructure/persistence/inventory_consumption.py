@@ -15,12 +15,21 @@ async def consume_service_stock(
     service_record_id: UUID, operator_user_id: UUID, now: datetime,
 ) -> None:
     params = {"tenant": tenant_id, "service": service_id}
-    suggestions = (await session.execute(text("""
+    snapshot = await session.scalar(text("""
+        SELECT to_jsonb(a)->\'reception_stock_plan\' FROM appointments a
+        WHERE tenant_id=:tenant AND id=:appointment
+    """), {"tenant": tenant_id, "appointment": appointment_id})
+    if snapshot is not None:
+        suggestions = [{"item_id": UUID(row["item_id"]), "quantity": row["quantity"],
+                        "bom_version": snapshot["bom_version"], "quantity_scale": row["quantity_scale"]}
+                       for row in snapshot["items"]]
+    else:
+        suggestions = (await session.execute(text("""
         SELECT inventory_item_id AS item_id, default_quantity_scaled AS quantity, bom_version
         FROM service_item_suggestions
         WHERE tenant_id=:tenant AND service_id=:service AND is_active AND inventory_item_id IS NOT NULL
         ORDER BY inventory_item_id
-    """), params)).mappings().all()
+        """), params)).mappings().all()
     if not suggestions:
         return
     if len({row["bom_version"] for row in suggestions}) != 1:
@@ -33,6 +42,8 @@ async def consume_service_stock(
             SELECT quantity_scale, is_active FROM inventory_items
             WHERE tenant_id=:tenant AND id=:item FOR UPDATE
         """), item_params)).mappings().one()
+        if snapshot is not None and item["quantity_scale"] != suggestion["quantity_scale"]:
+            raise Conflict("Stock unit changed", code="inventory_item_scale_changed")
         if not item["is_active"]:
             raise Conflict("Service recipe contains an inactive stock item", code="inventory_item_inactive")
 
