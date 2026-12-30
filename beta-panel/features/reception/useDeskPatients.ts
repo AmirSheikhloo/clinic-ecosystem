@@ -316,6 +316,13 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     searching,
     searched: searchState?.q === searchKey && !searchState.failed && searchable,
     selectedPatient,
+    updateSelectedPatient(saved: Patient) {
+      // A profile edit is not a new selection. Keep drafts and ignore late responses for another patient.
+      setSelectedPatient(current => current?.patient_profile_id === saved.patient_profile_id
+        ? { ...current, first_name: saved.first_name, last_name: saved.last_name,
+            birth_date: saved.birth_date, dossier_number: saved.dossier_number }
+        : current);
+    },
     selectPatient,
     clearSelection,
     firstName,

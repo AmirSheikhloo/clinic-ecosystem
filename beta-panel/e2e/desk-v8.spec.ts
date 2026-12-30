@@ -45,7 +45,13 @@ test("desk validates time and previews stock and split payment without submittin
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(1);
   }
+  await ui("selected-patient-edit").click();
+  await ui("patient-last-name").fill("آزمایشی جدید");
+  await ui("patient-save").click();
+  await expect(ui("summary-patient")).toHaveText("بیمار آزمایشی جدید");
+  await expect(ui("invoice-line")).toHaveCount(1);
   await ui("desk-goto-review").click();
+  await expect(ui("invoice-patient")).toHaveText("بیمار آزمایشی جدید");
   await ui("cashier-pay-split").click();
   await ui("pay-CASH").fill("100");
   await ui("pay-POS").fill("200");

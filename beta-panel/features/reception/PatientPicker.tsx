@@ -61,7 +61,7 @@ function PatientAvatar({ gender }: { gender?: string | null }) {
   </span>;
 }
 
-export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, showChange = true, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; showChange?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
+export function SelectedSummary({ patient, onClear, onPatientSaved, clearTestId = "selected-patient-clear", allowProfile = false, showChange = true, lookup }: { patient: Patient; onClear: () => void; onPatientSaved?: (row: Patient) => void; clearTestId?: string; allowProfile?: boolean; showChange?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
   const { can } = useSession();
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
   const [editing,setEditing]=useState(false);
@@ -91,7 +91,7 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
           <Button icon="edit" variant="ghost" onClick={()=>setEditing(true)} data-testid="selected-patient-edit">ویرایش</Button>
           <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
             <PatientInsurance patientId={patient.patient_profile_id} onChanged={coverage.reload}/>
-            <PatientEditForm key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={()=>{profile.reload();setEditing(false);}} onStale={profile.reload}/>
+            <PatientEditForm key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();setEditing(false);}} onStale={profile.reload}/>
           </Dialog></>}
         {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}
       </div>

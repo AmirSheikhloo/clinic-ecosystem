@@ -160,6 +160,7 @@ export function useReceptionDesk() {
     setInitialCoverage: patients.setInitialCoverage,
     patients: patients.patients,
     selectedPatient: patients.selectedPatient,
+    updateSelectedPatient: patients.updateSelectedPatient,
     selectPatient,
     services: catalog.services,
     serviceId: catalog.serviceId,
