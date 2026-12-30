@@ -54,6 +54,7 @@ export function useDeskSubmit({
     const remapped: DraftServiceLine[] = lines.map((line) => {
       const draft = draftLines.find((d) => d.key === line.client_line_id);
       return {
+        ...draft,
         key: `booked-${line.appointment_id}`,
         serviceId: draft?.serviceId ?? "",
         serviceName: draft?.serviceName ?? "",
@@ -67,7 +68,7 @@ export function useDeskSubmit({
         appointmentId: line.appointment_id,
       };
     });
-    if (replaceDraftLines) replaceDraftLines([...draftLines.filter(line => line.appointmentId), ...remapped]);
+    if (replaceDraftLines) replaceDraftLines(draftLines.map(draft => remapped[lines.findIndex(line => line.client_line_id === draft.key)] ?? draft));
     else clearDraftLines?.();
     return remapped.map((line) => ({
       clientLineId: line.key,
@@ -179,7 +180,7 @@ export function useDeskSubmit({
   function buildGroupIntent(
     ackByLine: Record<string, OverlapConflict[]> | null = null,
   ): GroupBookingIntent | null {
-    const queued = draftLines.filter(line => !line.appointmentId);
+    const queued = draftLines.filter(line => !line.appointmentId && !line.product);
     if (!selectedPatient || queued.length === 0) return null;
     return {
       patientId: selectedPatient.patient_profile_id,
@@ -187,6 +188,7 @@ export function useDeskSubmit({
         const lineConflicts = ackByLine?.[line.key];
         return {
           clientLineId: line.key,
+          course:line.course,note:line.note,confirmVisit:line.confirmVisit,
           stockPlan: line.stockPlan,
           serviceId: line.serviceId,
           departmentId: line.departmentId,

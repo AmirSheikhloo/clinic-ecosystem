@@ -24,6 +24,7 @@ from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
 from clinic_ecosystem.infrastructure.persistence.finance_credit import (
     apply_existing_credit, invoice_credit_sources, require_credit_source_scope,
 )
+from clinic_ecosystem.infrastructure.persistence.desk_sales import sale_catalog, sale_lines, sell_products
 from clinic_ecosystem.infrastructure.persistence.finance_ops import SqlFinanceOps
 from clinic_ecosystem.infrastructure.persistence.line_settlement import SqlLineSettlement
 from clinic_ecosystem.infrastructure.persistence.patients import SqlPatientRepository
@@ -2000,9 +2001,29 @@ class DeskCheckoutLineIn(BaseModel):
     charge_without_service_reason: str | None = Field(default=None, max_length=200)
 
 
+class SaleItemIn(BaseModel):
+    item_id: UUID
+    quantity: int = Field(strict=True, ge=1, le=1000000)
+    unit_price_irr: int = Field(strict=True, ge=0)
+    discount_amount: int = Field(default=0, strict=True, ge=0)
+
+
+class TenderIn(BaseModel):
+    method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"]
+    amount_irr: int = Field(strict=True, gt=0, le=9007199254740991)
+
+
+class DeskCreditIn(BaseModel):
+    receipt_id: UUID
+    amount_irr: int = Field(strict=True, gt=0, le=9007199254740991)
+
+
 class DeskCheckoutIn(BaseModel):
+    products: list[SaleItemIn] = Field(default_factory=list, max_length=40)
+    payments: list[TenderIn] = Field(default_factory=list, max_length=3)
+    credit: DeskCreditIn | None = None
     patient_id: UUID
-    lines: list[DeskCheckoutLineIn] = Field(min_length=1, max_length=40)
+    lines: list[DeskCheckoutLineIn] = Field(max_length=40)
     post: bool = True
     payment_method: Literal["CASH", "POS", "MANUAL_CARD_TRANSFER"] | None = None
     payment_amount_irr: int | None = Field(default=None, ge=0)
@@ -2641,7 +2662,83 @@ async def reconstruct_appointment_invoice(
     return {**result, "replayed": replayed}
 
 
+
+async def _sale_scope(principal, uow):
+    scopes = await load_scopes(principal, uow, perm.INVENTORY_ADJUST)
+    require(await load_granted(principal, uow), perm.INVENTORY_ADJUST)
+    if not SqlPermissionService(uow.session).is_unrestricted(scopes):
+        raise Forbidden("Sale requires unrestricted inventory access", code="permission_denied")
+
+
+@router.get("/desk-products")
+async def desk_products(principal: Principal, uow: Uow) -> dict:
+    await _sale_scope(principal, uow)
+    require(await load_granted(principal, uow), perm.FINANCE_INVOICE_DRAFT)
+    return {"items": await sale_catalog(uow.session, principal.claims.tenant_id)}
+
+
+async def _credit_scope(principal, uow, patient):
+    granted = await load_granted(principal, uow)
+    for permission in (perm.FINANCE_INVOICE_VIEW, perm.FINANCE_RECEIPT_RECORD):
+        require(granted, permission)
+        require_object_scope(await load_scopes(principal, uow, permission))
+    tenant = principal.claims.tenant_id
+    row = await SqlPatientRepository(uow.session).get_by_profile_id(tenant_id=tenant, patient_profile_id=patient)
+    if row is None or not row.is_active:
+        raise NotFound("Patient not found", code="patient_not_found")
+    return tenant
+
+
+@router.get("/desk-credit/{patient_id}")
+async def desk_credit(patient_id: UUID, principal: Principal, uow: Uow) -> dict:
+    tenant = await _credit_scope(principal, uow, patient_id)
+    return await invoice_credit_sources(uow.session, tenant=tenant, patient=patient_id, departments=None, offset=0)
+
+
+def _take_allocations(balances, amount):
+    allocations = []
+    for line_id in balances:
+        used = min(amount, balances[line_id])
+        if used:
+            allocations.append({"invoice_line_id": line_id, "amount_irr": used})
+            balances[line_id] -= used
+            amount -= used
+        if not amount:
+            break
+    if amount:
+        raise ValidationFailed("Payment exceeds outstanding", code="payment_exceeds_outstanding")
+    return allocations
+
+
+async def _desk_extra_permissions(principal, uow, body):
+    if body.products:
+        await _sale_scope(principal, uow)
+        patient = await SqlPatientRepository(uow.session).get_by_profile_id(
+            tenant_id=principal.claims.tenant_id, patient_profile_id=body.patient_id)
+        if patient is None or not patient.is_active:
+            raise NotFound("Active patient required", code="patient_not_found")
+        for permission, needed in (
+            (perm.FINANCE_INVOICE_DRAFT, True), (perm.FINANCE_INVOICE_POST, True),
+            (perm.FINANCE_DISCOUNT, any(p.discount_amount for p in body.products)),
+            (perm.FINANCE_RECEIPT_RECORD, body.payments or body.payment_method or body.credit),
+        ):
+            if needed:
+                require_object_scope(await load_scopes(principal, uow, permission))
+    if body.credit:
+        tenant = await _credit_scope(principal, uow, body.patient_id)
+        await require_credit_source_scope(uow.session, tenant=tenant, patient=body.patient_id,
+                                          receipt=body.credit.receipt_id, departments=None)
+
+
 async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: str) -> dict:
+    if not 1 <= len(body.lines) + len(body.products) <= 40:
+        raise ValidationFailed("Invalid line count", code="invalid_line_count")
+    if (body.payments and (body.payment_method or body.payment_amount_irr or body.accept_unapplied_credit)
+            or body.credit and (body.accept_unapplied_credit or body.payment_method)
+            or len({p.method for p in body.payments}) != len(body.payments)
+            or not body.post and (body.payments or body.credit or body.products or body.payment_method)):
+        raise ValidationFailed("Invalid checkout combination", code="invalid_payment")
+    await _desk_extra_permissions(principal, uow, body)
     granted = await load_granted(principal, uow)
     require(granted, perm.FINANCE_INVOICE_DRAFT)
     if body.post:
@@ -2652,7 +2749,7 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
             raise ValidationFailed(
                 "payment_amount_irr required", code="missing_payment_amount"
             )
-    has_fixed = any(int(ln.discount_amount or 0) > 0 for ln in body.lines)
+    has_fixed = any(ln.discount_amount for ln in [*body.lines, *body.products])
     has_bps = any(ln.discount_percent_bps for ln in body.lines)
     if has_fixed or has_bps:
         require(granted, perm.FINANCE_DISCOUNT)
@@ -2668,10 +2765,12 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     now = datetime.now(timezone.utc)
     tenant = principal.claims.tenant_id
     dept, contexts, shared = await _require_checkout_permissions(
-        principal, uow, body, finance, posted=body.post, payment=body.payment_method is not None,
+        principal, uow, body, finance, posted=body.post, payment=bool(body.payment_method or body.payments or body.credit),
         discounts=has_fixed or has_bps, allow_shared=True,
     )
     group = None
+    if shared and body.products:
+        raise Conflict("Products require a single department", code="invoice_department_mismatch")
     if shared:
         group = await finance.require_shared_checkout_group(
             tenant_id=tenant, patient_id=body.patient_id, appointment_ids=list(contexts),
@@ -2738,6 +2837,8 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
         raise Conflict("A reception group line is already invoiced", code="group_checkout_already_invoiced")
     if not shared and await finance.has_active_appointment_invoice(tenant_id=tenant, appointment_ids=list(contexts)):
         raise Conflict("Appointment already has an active invoice", code="appointment_already_invoiced")
+    if body.products:
+        draft_lines.extend(await sale_lines(uow.session, tenant, body.products))
     invoice_id = await finance.create_draft_invoice(
         tenant_id=principal.claims.tenant_id,
         patient_id=body.patient_id,
@@ -2748,6 +2849,8 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     )
     invoice_number = None
     receipt_id = None
+    receipt_ids = []
+    credit_applied = 0
     received_irr = 0
     applied_irr = 0
     unapplied_credit_irr = 0
@@ -2759,63 +2862,37 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
             now=now,
             expected_version=1,
         )
-        if body.payment_method and body.payment_amount_irr:
-            lines = await finance.list_lines(
-                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
-            )
-            active = [ln for ln in lines if ln["line_status"] == "ACTIVE"]
-            if not active:
-                raise Conflict("Posted invoice has no lines", code="empty_invoice")
-            bal = await finance.invoice_balance(
-                tenant_id=principal.claims.tenant_id, invoice_id=invoice_id
-            )
-            outstanding = int(bal["outstanding"])
-            received_irr = int(body.payment_amount_irr)
-            if received_irr > outstanding and not body.accept_unapplied_credit:
-                raise ValidationFailed(
-                    "Payment exceeds outstanding; set accept_unapplied_credit",
-                    code="payment_exceeds_outstanding",
-                    extra={
-                        "outstanding_irr": outstanding,
-                        "payment_amount_irr": received_irr,
-                    },
-                )
-            applied_irr = min(received_irr, outstanding)
-            unapplied_credit_irr = received_irr - applied_irr
-            if applied_irr <= 0 and received_irr > 0:
+        lines = await finance.list_lines(tenant_id=tenant, invoice_id=invoice_id)
+        if body.products:
+            await sell_products(uow.session, tenant=tenant, invoice=invoice_id, actor=principal.account.id,
+                                products=body.products, lines=lines[len(body.lines):], now=now)
+        balances = {ln["id"]: int(ln["patient_payable_amount"]) for ln in lines if ln["line_status"] == "ACTIVE"}
+        if body.credit:
+            credit_applied = body.credit.amount_irr
+            for part in _take_allocations(balances, credit_applied):
+                await apply_existing_credit(uow.session, tenant=tenant, invoice=invoice_id,
+                    line=part["invoice_line_id"], patient=body.patient_id, receipt=body.credit.receipt_id,
+                    departments=None, amount=part["amount_irr"], actor=principal.account.id, now=now)
+        tenders = [(payment.method, payment.amount_irr) for payment in body.payments]
+        if body.payment_method:
+            tenders.append((body.payment_method, body.payment_amount_irr))
+        for method, amount in tenders:
+            due = sum(balances.values())
+            if amount > due and not body.accept_unapplied_credit:
+                raise ValidationFailed("Payment exceeds outstanding", code="payment_exceeds_outstanding",
+                                       extra={"outstanding_irr": due, "payment_amount_irr": amount})
+            if not due:
                 raise ValidationFailed("Nothing outstanding to pay", code="nothing_due")
-            allocations = []
-            remaining = applied_irr
-            for ln in active:
-                if remaining <= 0:
-                    break
-                slice_amt = min(remaining, int(ln["patient_payable_amount"]))
-                if slice_amt <= 0:
-                    continue
-                allocations.append(
-                    {"invoice_line_id": ln["id"], "amount_irr": slice_amt}
-                )
-                remaining -= slice_amt
-            if applied_irr > 0 and not allocations:
-                raise ValidationFailed("Could not allocate payment", code="alloc_failed")
-            shift = await finance.current_shift(
-                tenant_id=principal.claims.tenant_id, department_id=dept,
-                required=group is not None and body.payment_method in {"CASH", "POS"},
-            )
-            # Receipt records the full amount received; allocations cover applied only.
-            # Unapplied remainder is patient credit (allocations < receipt amount).
+            applied = min(amount, due)
+            shift = await finance.current_shift(tenant_id=tenant, department_id=dept, required=True)
             receipt_id = await finance.record_cash_or_pos_receipt(
-                tenant_id=principal.claims.tenant_id,
-                patient_id=body.patient_id,
-                amount_irr=received_irr,
-                payment_method=body.payment_method,
-                department_id=dept,
-                shift_id=shift,
-                user_id=principal.account.id,
-                invoice_id=invoice_id,
-                allocations=allocations,
-                now=now,
-            )
+                tenant_id=tenant, patient_id=body.patient_id, amount_irr=amount, payment_method=method,
+                department_id=dept, shift_id=shift, user_id=principal.account.id, invoice_id=invoice_id,
+                allocations=_take_allocations(balances, applied), now=now)
+            received_irr += amount
+            applied_irr += applied
+            unapplied_credit_irr += amount - applied
+            receipt_ids.append(str(receipt_id))
 
     await SqlAuditStore(uow.session).append(
         tenant_id=principal.claims.tenant_id,
@@ -2827,7 +2904,12 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
         details={
             "posted": body.post,
             "payment_method": body.payment_method,
-            "line_count": len(body.lines),
+            "line_count": len(draft_lines),
+            "receipts": receipt_ids,
+            "discount_irr": sum(ln["discount_amount"] for ln in draft_lines),
+            "items": [{"id":str(p.item_id),"quantity":p.quantity} for p in body.products],
+            "credit_applied_irr": credit_applied,
+            "credit_source": str(body.credit.receipt_id) if body.credit else None,
             "reception_group_id": str(group) if group else None,
             "received_irr": received_irr,
             "applied_irr": applied_irr,
@@ -2842,6 +2924,8 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
         "invoice_number": invoice_number,
         "status": "POSTED" if body.post else "DRAFT",
         "receipt_id": str(receipt_id) if receipt_id else None,
+        "receipt_ids": receipt_ids,
+        "credit_applied_irr": credit_applied,
         "received_irr": received_irr,
         "applied_irr": applied_irr,
         "unapplied_credit_irr": unapplied_credit_irr,
@@ -2864,11 +2948,12 @@ async def desk_checkout(
         return await _create_checkout_invoice(principal, uow, body, key)
 
     async def authorize_replay(_result):
+        await _desk_extra_permissions(principal, uow, body)
         finance = SqlFinanceOps(uow.session)
         await _require_ops(finance)
         await _require_checkout_permissions(
-            principal, uow, body, finance, posted=body.post, payment=body.payment_method is not None,
-            discounts=any(line.discount_amount or line.discount_percent_bps for line in body.lines), allow_shared=True,
+            principal, uow, body, finance, posted=body.post, payment=bool(body.payment_method or body.payments or body.credit),
+            discounts=any(line.discount_amount or line.discount_percent_bps for line in body.lines) or any(p.discount_amount for p in body.products), allow_shared=True,
         )
 
     result, replayed = await run_idempotent(
@@ -2877,7 +2962,7 @@ async def desk_checkout(
         principal_id=principal.claims.principal_id,
         scope="finance.desk_checkout",
         key=key,
-        request_payload=body.model_dump(mode="json"),
+        request_payload=body.model_dump(mode="json", exclude={k for k in ("payments", "products", "credit") if not getattr(body, k)}),
         action=_action,
         authorize_replay=authorize_replay,
     )

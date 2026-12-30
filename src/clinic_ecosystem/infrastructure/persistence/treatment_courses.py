@@ -87,7 +87,9 @@ class SqlTreatmentCourseStore:
                   c.completed_session_count, c.status, c.billing_mode,
                   c.next_suggested_date_tehran, c.last_completion_date_tehran,
                   c.interval_kind, c.interval_value, c.reminder_lead_days,
-                  c.aggregate_version, c.template_version_id
+                  c.aggregate_version, c.template_version_id, c.display_number,c.valid_through,c.created_at_utc,c.desk_terms,
+                  (SELECT count(*) FROM treatment_course_sessions b WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.status='BOOKED') AS booked,
+                  (SELECT count(*) FROM treatment_course_sessions b WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.forfeited) AS deducted
                 FROM treatment_courses c
                 JOIN services s
                   ON s.tenant_id = c.tenant_id AND s.id = c.service_id
@@ -193,12 +195,25 @@ class SqlTreatmentCourseStore:
         value = await self._session.scalar(text("""
             SELECT n FROM generate_series(1,:planned) n WHERE NOT EXISTS (
                 SELECT 1 FROM treatment_course_sessions
-                WHERE tenant_id=:tenant AND course_id=:course AND session_no=n AND status='COMPLETED'
+                WHERE tenant_id=:tenant AND course_id=:course AND session_no=n AND (status IN ('PLANNED','BOOKED','COMPLETED') OR forfeited)
             ) ORDER BY n LIMIT 1
         """), {"planned":planned,"tenant":tenant_id,"course":course_id})
         if value is None:
             raise Conflict("course already complete",code="course_already_complete")
         return value
+
+    async def booked_session(self, tenant, appointment):
+        return (await self._session.execute(text("""
+            SELECT id,session_no,course_id FROM treatment_course_sessions
+            WHERE tenant_id=:t AND appointment_id=:a AND status='BOOKED' FOR UPDATE
+        """),dict(t=tenant,a=appointment))).mappings().one_or_none()
+
+    async def complete_booked(self, tenant, session_id, record, day, occurred, key, now):
+        await self._session.execute(text("""
+            UPDATE treatment_course_sessions SET status='COMPLETED',service_record_id=:record,
+                completion_tehran_date=:day,completion_at_utc=:occurred,idempotency_key=:key,
+                updated_at_utc=:now WHERE tenant_id=:t AND id=:id AND status='BOOKED'
+        """),dict(t=tenant,id=session_id,record=record,day=day,occurred=occurred,key=key,now=now))
 
     async def insert_completed_session(
         self,
@@ -317,6 +332,7 @@ class SqlTreatmentCourseStore:
         tenant_id: UUID,
         patient_id: UUID,
         service_id: UUID,
+        course_id: UUID,
         from_tehran: date,
         to_tehran: date,
     ) -> bool:
@@ -328,6 +344,9 @@ class SqlTreatmentCourseStore:
                   WHERE a.tenant_id = :t
                     AND a.beneficiary_patient_id = :p
                     AND a.service_id = :s
+                    AND NOT EXISTS (SELECT 1 FROM treatment_course_sessions other
+                      WHERE other.tenant_id=a.tenant_id AND other.appointment_id=a.id
+                        AND other.status='BOOKED' AND other.course_id<>:course)
                     AND a.status IN ('CONFIRMED', 'CHECKED_IN', 'PENDING_PAYMENT_HOLD')
                     AND (a.scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date
                         BETWEEN :from_d AND :to_d
@@ -338,6 +357,7 @@ class SqlTreatmentCourseStore:
                 "t": tenant_id,
                 "p": patient_id,
                 "s": service_id,
+                "course":course_id,
                 "from_d": from_tehran,
                 "to_d": to_tehran,
             },

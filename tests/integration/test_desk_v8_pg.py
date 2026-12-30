@@ -1,0 +1,143 @@
+"""Disposable PG15 desk contracts. Exercise the HTTP endpoints and the real ledger."""
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import pytest
+from tests.integration.beta02_support import make_ops_stack
+
+pytestmark = pytest.mark.integration
+FIN = "/api/v1/finance"
+
+
+@pytest.fixture(scope="module")
+def desk(isolated_plane_topology):
+    yield from make_ops_stack(isolated_plane_topology, disposable_ops=True)
+
+
+def post(desk, path, body, headers, key=None):
+    return desk.client.post(path, json=body, headers={**headers, "Idempotency-Key": key or str(uuid4())})
+
+
+def test_split_receipt_is_conserved_and_replay_safe(desk):
+    owner, seed = desk.owner(), desk.seed.base
+    assert post(desk, FIN+"/shifts", {"label": "Desk test", "opening_cash_irr": 0}, owner).status_code == 200
+    base = {"patient_id": str(seed.patient_a_id), "lines": [
+        {"service_id":str(seed.service_a_id), "charge_without_service_reason":"Synthetic charge", "discount_amount":100}
+    ]}
+    key = str(uuid4())
+    path = FIN+"/desk-checkout"
+    body = dict(base, payments=[{"method":"CASH","amount_irr":1000},{"method":"MANUAL_CARD_TRANSFER","amount_irr":2000}])
+    r = post(desk, path, body, owner, key)
+    assert r.status_code == 200, r.text
+    result = r.json()
+    assert len(result["receipt_ids"]) == 2 and result["received_irr"] == 3000
+    assert result["patient_payable_total"] == result["outstanding"] + 3000
+    retry = post(desk, path, body, owner, key).json()
+    assert retry["replayed"] and retry["receipt_ids"] == result["receipt_ids"]
+    before = desk.admin_query("SELECT count(*) FROM payment_receipts")
+    body["payments"][1]["amount_irr"] = result["patient_payable_total"]
+    assert post(desk, path, body, owner).status_code == 400
+    assert desk.admin_query("SELECT count(*) FROM payment_receipts") == before
+    items = desk.client.get(FIN+"/desk-products", headers=owner)
+    assert items.status_code == 200, items.text
+    assert desk.client.get(FIN+"/desk-products",headers=desk.unauthorized()).status_code == 403
+
+
+def test_course_group_capacity_and_status(desk):
+    from tests.integration.test_beta02_appointment_lifecycle import _version, _post
+    from zoneinfo import ZoneInfo
+    from concurrent.futures import ThreadPoolExecutor
+    h,seed=desk.owner(),desk.seed.base
+    sid,pid,rid=map(str,(seed.service_a_id,seed.patient_a_id,seed.resource_a_id))
+    url="/api/v1/desk-policy/"+sid
+    settings={"mode":"SHARED","capacity":1,"first_minute":480,"last_minute":1200,
+              "course_defaults":{"sessions":5,"allow_count":True,"reminders":True}}
+    r=desk.client.put(url,json=settings,headers={**h,"Idempotency-Key":str(uuid4())})
+    assert r.status_code==200,r.text
+    assert desk.client.put(url,json=settings,headers={**h,"Idempotency-Key":str(uuid4())}).status_code==409
+    zone=ZoneInfo("Asia/Tehran")
+    at=datetime.now(zone).replace(hour=8,minute=0,second=0,microsecond=0)
+    duration=desk.admin_query("SELECT default_duration_minutes FROM services WHERE id=$1",seed.service_a_id)[0][0]
+    def line(at,choice=None,confirm=False):
+        return dict(client_line_id=str(uuid4()),service_id=sid,resource_ids=[rid],start_at_utc=at.isoformat(),
+                    end_at_utc=(at+timedelta(minutes=duration)).isoformat(),course=choice,confirm_visit=confirm)
+    def book(lines,key=None):
+        return post(desk,"/api/v1/appointments/group",{"beneficiary_patient_id":pid,"lines":lines},h,key)
+    new={"sessions":7,"policy_version":1,"new_group":str(uuid4())}
+    rows=[line(at,new,True),line(at+timedelta(days=14),new)]
+    key=str(uuid4())
+    r=book(rows,key)
+    assert r.status_code==200,r.text
+    assert book(rows,key).json()["replayed"]
+    lookup=lambda: desk.client.get("/api/v1/courses/patients/"+pid,headers=h).json()["items"][0]
+    c=lookup()
+    assert c["planned_sessions"]==7 and c["completed_session_count"]==1 and c["booked"]==1
+    assert c["next_suggested_date_tehran"]==(at.date()+timedelta(days=14)).isoformat()
+    assert c["number"]=="0001"
+    b=r.json()["lines"][1]["appointment_id"]
+    retry=book([line(at+timedelta(days=7)),line(at+timedelta(days=14))])
+    assert retry.status_code==409,retry.text
+    assert _post(desk,h,b,"cancel",_version(desk,h,b)).status_code==200
+    assert lookup()["booked"]==0
+    def attempt(_):
+        return book([line(at+timedelta(days=7),{"course_id":c["id"]})]).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(attempt,range(2)))==[200,409]
+    assert lookup()["booked"]==1
+
+
+def test_counter_sale_atomic_stock_and_credit(desk):
+    from concurrent.futures import ThreadPoolExecutor
+    from asyncio import run
+    import asyncpg
+    h, seed = desk.owner(), desk.seed.base
+    t, b, i, lot = seed.tenant_a_id,uuid4(),uuid4(),uuid4()
+    async def prepare():
+        conn=await asyncpg.connect(desk.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)",str(t))
+                await conn.execute("""
+                 INSERT INTO billable_items(id,tenant_id,item_code,item_name,unit_code,quantity_scale,
+                  default_price_irr,is_active,aggregate_version,created_at_utc,updated_at_utc)
+                 VALUES ($1,$2,'SD1','Synthetic sale','EA',0,10000,true,1,now(),now())""",b,t)
+                await conn.execute("""
+                 INSERT INTO inventory_items(id,tenant_id,billable_item_id,item_code,item_name,unit_code,
+                  quantity_scale,is_lot_tracked,requires_expiry,is_active,aggregate_version,created_at_utc,updated_at_utc)
+                 VALUES ($1,$2,$3,'SD1','Test','EA',0,true,true,true,1,now(),now())""",i,t,b)
+                await conn.execute("""
+                 INSERT INTO inventory_lots(id,tenant_id,item_id,lot_code,is_lot_tracked,requires_expiry,
+                   expires_on,lot_status,received_at_utc,created_at_utc,updated_at_utc,aggregate_version)
+                 VALUES ($1,$2,$3,'LOT1',true,true,current_date+10,'AVAILABLE',now(),now(),now(),1)""",lot,t,i)
+                await conn.execute("""
+                 INSERT INTO stock_movements(id,tenant_id,item_id,lot_id,movement_kind,quantity_delta,quantity_scale,
+                   reason_code,operator_user_id,actor_type,actor_id,correlation_id,occurred_at_utc,created_at_utc)
+                 VALUES ($1,$2,$3,$4,'PURCHASE_RECEIPT',8,0,'RECV',$5,'STAFF_USER',$5,$6,now(),now())
+                """,uuid4(),t,i,lot,desk.seed.owner_account_id,uuid4())
+        finally:
+            await conn.close()
+    run(prepare())
+    if not desk.admin_query("SELECT id FROM cashier_shifts WHERE tenant_id=$1",t):
+        assert post(desk,FIN+"/shifts",{"label":"Sale","opening_cash_irr":0},h).status_code==200
+    line=dict(item_id=str(i),quantity=2,unit_price_irr=10000,discount_amount=1000)
+    sale=dict(patient_id=str(seed.patient_a_id),lines=[],products=[line])
+    path=FIN+"/desk-checkout"
+    def stock():
+        return int(next(x for x in desk.client.get(FIN+"/desk-products",headers=h).json()["items"] if x["id"]==str(i))["available"])
+    assert stock()==8
+    assert post(desk,path,dict(sale,products=[dict(line,quantity=9)]),h).status_code==409
+    assert stock()==8
+    prepaid=dict(sale,payment_amount_irr=38000,payment_method="CASH",accept_unapplied_credit=True)
+    key=str(uuid4())
+    bought=post(desk,path,prepaid,h,key)
+    assert bought.status_code==200,bought.text
+    assert bought.json()["unapplied_credit_irr"]==19000
+    assert post(desk,path,prepaid,h,key).json()["replayed"]
+    assert stock()==6
+    def use(_):
+        return post(desk,path,dict(sale,credit=dict(receipt_id=bought.json()["receipt_id"],amount_irr=19000)),h)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(use,range(2)))
+    assert sum(r.status_code==200 for r in results)==1,[(x.status_code,x.text[:200]) for x in results]
+    assert next(x for x in results if x.status_code==200).json()["outstanding"]==0
+    assert stock()==4

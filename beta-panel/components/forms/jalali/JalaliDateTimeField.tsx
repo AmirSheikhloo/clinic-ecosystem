@@ -19,13 +19,14 @@ type Props = {
   testId: string;
   compact?: boolean;
   hidePreview?: boolean;
+  renderTime?: (time:string, update:(next:string)=>void)=>React.ReactNode;
 };
 
 /**
  * Appointment-style date and time. The emitted value keeps the former `datetime-local` shape so
  * existing Tehran-to-UTC conversion is unchanged; it is empty while either half is missing/invalid.
  */
-export function JalaliDateTimeField({ label, value, onChange, min, max, hint, disabled, required, testId, compact = false, hidePreview = false }: Props) {
+export function JalaliDateTimeField({ label, value, onChange, min, max, hint, disabled, required, testId, compact = false, hidePreview = false,renderTime }: Props) {
   const groupId = useId();
   const [partial, setPartial] = useState({ date: "", time: "" });
   const current = splitLocalDateTime(value);
@@ -56,7 +57,7 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
           testId={testId}
           onChange={(next) => update(next, time)}
         />
-        <TimeField
+        {renderTime ? renderTime(time,next=>update(date,next)) : <TimeField
           label={compact ? "ساعت" : undefined}
           compact={compact}
           ariaLabel={`ساعت ${label}`}
@@ -65,7 +66,7 @@ export function JalaliDateTimeField({ label, value, onChange, min, max, hint, di
           required={required}
           testId={`${testId}-time`}
           onChange={(next) => update(date, next)}
-        />
+        />}
       </div>
       {compact && date && !hidePreview ? <p className="desk-date-preview" data-testid={`${testId}-date-label`}>{new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).format(new Date(tehranLocalToUtcIso(date+"T12:00")))}{time ? ` — ساعت ${time}` : ""}</p> : hint ? <p className="ds-hint">{hint}</p> : null}
     </div>

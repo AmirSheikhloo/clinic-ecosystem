@@ -186,6 +186,7 @@ export async function deskBook(page: Page, startLocal: string) {
   const checkbox = resource.locator('input[type="checkbox"]');
   await checkbox.check();
   await expect(checkbox).toBeChecked();
+  await page.getByTestId("desk-details-done").click();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
   if(await page.getByTestId("desk-waitlist-conversion").isVisible()){
     await expect(page.getByTestId("appointment-submit")).toBeEnabled({timeout:15_000});await page.getByTestId("appointment-submit").click();

@@ -35,6 +35,7 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
 
 function PatientProfileContent({ patientId }: { patientId: string }) {
   const { can, status, me } = useSession();
+  const historyOnly = useSearchParams().get("tab")==="appointments";
   const fromDesk = useSearchParams().get("from") === "desk";
   const returnHref = workspaceReturnHref(me?.account_id);
   const toast = useToast();
@@ -161,7 +162,8 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
               </p>
             </ConfirmDialog>
             {statusError && <Alert testId="patient-status-error">{statusError}</Alert>}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {historyOnly && can(P.patientsViewHistory) && <PatientHistory key={patientId} patientId={patientId} />}
+            <div className={historyOnly?"":"grid grid-cols-1 gap-6 lg:grid-cols-2"}>
               <div id="patient-edit" className="scroll-mt-24"><PatientEditForm
                 key={patient.aggregate_version}
                 patient={patient}
@@ -172,7 +174,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                 }}
                 onStale={reload}
               /></div>
-              {can(P.patientsViewHistory) ? (
+              {historyOnly ? null : can(P.patientsViewHistory) ? (
                 <PatientHistory key={patientId} patientId={patientId} />
               ) : (
                 <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />

@@ -226,6 +226,11 @@ async def list_patient_courses(
                 "service_name": r.get("service_name"),
                 "template_version_id": str(r["template_version_id"]) if r.get("template_version_id") else None,
                 "planned_sessions": r["planned_sessions"],
+                "number": str(r["display_number"]).zfill(4),
+                "valid_through": r["valid_through"],
+                "created_at_utc":r["created_at_utc"],
+                "booked":r["booked"], "deducted":r["deducted"],
+                "terms":{k:v for k,v in r["desk_terms"].items() if k!="providers"},
                 "completed_session_count": r["completed_session_count"],
                 "status": r["status"],
                 "billing_mode": r["billing_mode"],
@@ -315,7 +320,7 @@ async def course_sessions(course_id: UUID, principal: Principal, uow: Uow) -> di
     require_object_scope(await _course_scopes(principal, uow, granted), service_id=course["service_id"])
     params = {"tenant": tenant, "course": course_id, "patient": course["patient_id"], "service": course["service_id"]}
     sessions = (await uow.session.execute(text("""
-        SELECT id, session_no, completion_at_utc, appointment_id, status
+        SELECT id, session_no, completion_at_utc, appointment_id, status, forfeited
         FROM treatment_course_sessions WHERE tenant_id=:tenant AND course_id=:course
         ORDER BY session_no DESC, created_at_utc DESC, id DESC
         LIMIT 100
@@ -339,7 +344,7 @@ async def course_sessions(course_id: UUID, principal: Principal, uow: Uow) -> di
               )
             ORDER BY sr.occurred_at_utc DESC, sr.id DESC LIMIT 100
         """), params)).mappings().all()
-    return {"items": [dict(row) for row in sessions], "candidates": [dict(row) for row in candidates],
+    return {"items": [{k:v for k,v in row.items() if k!="forfeited" or v} for row in sessions], "candidates": [dict(row) for row in candidates],
             "can_record": can_record, "aggregate_version": course["aggregate_version"]}
 
 
@@ -396,6 +401,11 @@ async def course_lifecycle(
     expected = _parse_if_match(if_match)
     if expected is None or expected < 1:
         raise PreconditionRequired("Course version is required")
+    await SqlTreatmentCourseStore(uow.session).get_course_for_update(principal.claims.tenant_id,course_id)
+    if body.status in {"TERMINATED","COMPLETED"} and await uow.session.scalar(text("""
+        SELECT 1 FROM treatment_course_sessions WHERE tenant_id=:t AND course_id=:c AND status='BOOKED' LIMIT 1
+    """),dict(t=principal.claims.tenant_id,c=course_id)):
+        raise Conflict("Resolve remaining reservations first",code="course_reservations_pending")
     svc = TreatmentCourseService(uow.session)
     row = await svc.set_lifecycle(
         tenant_id=principal.claims.tenant_id,
@@ -403,6 +413,9 @@ async def course_lifecycle(
         status=body.status,
         expected_version=expected,
     )
+    await SqlAuditStore(uow.session).append(tenant_id=principal.claims.tenant_id,actor_type="USER_ACCOUNT",
+        actor_id=principal.account.id,operation="course.status_changed",target_type="treatment_course",
+        target_id=course_id,details={"before":course["status"],"after":body.status})
     await uow.commit()
     return row
 

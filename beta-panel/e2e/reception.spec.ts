@@ -104,6 +104,7 @@ async function bookConsultation(page: Page, startLocal: string) {
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName() });
   await expect(resource).toBeVisible();
   await resource.locator('input[type="checkbox"]').check();
+  await page.getByTestId("desk-details-done").click();
   await fillJalaliDateTime(page, "appointment-start", startLocal);
   await expect(page.getByTestId("add-service-line")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("add-service-line").click();

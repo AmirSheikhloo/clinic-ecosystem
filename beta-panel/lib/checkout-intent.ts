@@ -4,6 +4,7 @@
  */
 
 export type CheckoutIntentFingerprint = {
+  checkoutPayload?: string;
   patientId: string;
   lineServiceIds: string[];
   lineAppointmentIds: Array<string | null>;
@@ -22,6 +23,7 @@ export class CheckoutIntentStore {
 
   fingerprint(intent: CheckoutIntentFingerprint): string {
     return [
+      intent.checkoutPayload ?? '',
       intent.patientId,
       intent.lineServiceIds.join(","),
       intent.lineAppointmentIds.map((id) => id ?? "-").join(","),

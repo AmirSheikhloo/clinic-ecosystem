@@ -75,6 +75,8 @@ def install_problem_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(DBAPIError)
     async def _handle_review_required(request: Request, exc: DBAPIError) -> JSONResponse:
+        if getattr(exc.orig, "sqlstate", None) == "CE401":
+            return await _handle(request, Conflict("ظرفیت تکمیل است یا ساعت انتخابی معتبر نیست.", code="capacity_conflict"))
         if getattr(exc.orig, "sqlstate", None) != "CE301":
             raise exc
         return await _handle(request, Conflict(

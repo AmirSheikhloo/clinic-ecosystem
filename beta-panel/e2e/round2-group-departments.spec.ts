@@ -35,7 +35,8 @@ test("reception submits queued rows for two departments in one booking", async (
     const check = page.getByTestId("resource-option").filter({ hasText: resourceName }).locator("input");
     await expect(check).toBeVisible();
     await check.check({ force: true });
-    await fillJalaliDateTime(page, "appointment-start", tehranSlot(1, 20 + index));
+    await page.getByTestId("desk-details-done").click();
+  await fillJalaliDateTime(page, "appointment-start", tehranSlot(1, 20 + index));
     await page.getByTestId("add-service-line").click();
   }
   const queue = page.getByTestId("invoice-lines");

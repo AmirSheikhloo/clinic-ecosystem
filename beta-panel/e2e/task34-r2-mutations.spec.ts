@@ -124,6 +124,7 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   await expect(page.getByTestId("resource-fieldset")).toBeEnabled({ timeout: 30_000 });
   const resource = page.getByTestId("resource-option").filter({ hasText: resourceName });
   await resource.locator('input[type="checkbox"]').check();
+  await page.getByTestId("desk-details-done").click();
   await fillJalaliDateTime(page, "appointment-start", tehranSlot(5, 18));
   await expect(page.getByTestId("add-service-line")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("add-service-line").click();

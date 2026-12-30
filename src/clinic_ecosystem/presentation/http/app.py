@@ -21,6 +21,7 @@ from clinic_ecosystem.infrastructure.auth.settings import (
 )
 from clinic_ecosystem.presentation.http import access as access_routes
 from clinic_ecosystem.presentation.http import appointment_admin as appointment_admin_routes
+from clinic_ecosystem.presentation.http import desk_policy
 from clinic_ecosystem.presentation.http import appointment_notes as appointment_note_routes
 from clinic_ecosystem.presentation.http import appointments as appointment_routes
 from clinic_ecosystem.presentation.http import audit as audit_routes
@@ -149,6 +150,7 @@ def create_app(
     app.include_router(overview_routes.router)
     app.include_router(notifications_routes.router)
     app.include_router(appointment_routes.router)
+    app.include_router(desk_policy.router)
     app.include_router(appointment_admin_routes.router)
     app.include_router(exceptional_correction_routes.router)
     app.include_router(appointment_note_routes.router)

@@ -7,6 +7,7 @@ import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { SearchField } from "@/components/forms/SearchField";
 import { SelectField } from "@/components/forms/SelectField";
 import { useSession } from "@/components/session/SessionProvider";
+import { DeskSettings } from "./DeskSettings";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -78,6 +79,7 @@ export function CatalogView() {
             <Button variant="ghost" icon="refresh" loading={services.loading || resources.loading} onClick={() => setRefresh((v) => v + 1)}>
               به‌روزرسانی
             </Button>
+            {can(P.servicesManage) && can(P.coursesManage) && <DeskSettings services={services.data?.items??[]} />}
             {canManage ? (
               <Link
                 href={(() => {

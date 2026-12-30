@@ -63,6 +63,9 @@ export async function postGroupAppointments(
     return {
       client_line_id: line.clientLineId,
       stock_plan: line.stockPlan,
+      course:line.course,
+      patient_booking_note:line.note,
+      confirm_visit:line.confirmVisit??false,
       service_id: line.serviceId,
       department_id: line.departmentId,
       resource_ids: line.resourceIds,

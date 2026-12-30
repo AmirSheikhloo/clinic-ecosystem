@@ -141,33 +141,44 @@ class TreatmentCourseService:
         completed = int(course["completed_session_count"])
         if completed >= int(course["planned_sessions"]):
             raise Conflict("course already complete", code="course_already_complete")
-        session_no = await self._store.first_available_completion_slot(
+        if course.get("valid_through") and completion_tehran>course["valid_through"]:
+            raise Conflict("Course expired",code="course_expired")
+        booked = await self._store.booked_session(tenant_id,evidence["appointment_id"])
+        if booked and booked["course_id"] != course_id:
+            raise Conflict("Session linked elsewhere",code="course_appointment_mismatch")
+        session_no = booked["session_no"] if booked else await self._store.first_available_completion_slot(
             tenant_id=tenant_id,course_id=course_id,planned=int(course["planned_sessions"]),
         )
 
+        fixed = course["scheduling_mode"]=="FIXED" and course.get("fixed_anchor")
         plan = compute_rolling_reminder_plan(
-            completion_tehran=completion_tehran,
+            completion_tehran=course["fixed_anchor"] if fixed else completion_tehran,
             interval_kind=str(course["interval_kind"]),
-            interval_value=int(course["interval_value"]),
+            interval_value=int(course["interval_value"])*((completed+1) if fixed else 1),
             reminder_lead_days=int(course["reminder_lead_days"]),
             scheduling_mode=str(course["scheduling_mode"]),
         )
 
-        session_id = new_uuid7()
-        await self._store.insert_completed_session(
-            tenant_id=tenant_id,
-            session_id=session_id,
-            course_id=course_id,
-            patient_id=course["patient_id"],
-            service_id=course["service_id"],
-            session_no=session_no,
-            appointment_id=evidence["appointment_id"],
-            service_record_id=service_record_id,
-            completion_tehran_date=completion_tehran,
-            completion_at_utc=evidence_utc,
-            idempotency_key=idempotency_key,
-            now_utc=now,
-        )
+        if booked:
+            session_id = booked["id"]
+            await self._store.complete_booked(tenant_id,session_id,service_record_id,completion_tehran,
+                                              evidence_utc,idempotency_key,now)
+        else:
+            session_id = new_uuid7()
+            await self._store.insert_completed_session(
+                tenant_id=tenant_id,
+                session_id=session_id,
+                course_id=course_id,
+                patient_id=course["patient_id"],
+                service_id=course["service_id"],
+                session_no=session_no,
+                appointment_id=evidence["appointment_id"],
+                service_record_id=service_record_id,
+                completion_tehran_date=completion_tehran,
+                completion_at_utc=evidence_utc,
+                idempotency_key=idempotency_key,
+                now_utc=now,
+            )
 
         new_completed = completed + 1
         new_status = "COMPLETED" if new_completed >= int(course["planned_sessions"]) else "ACTIVE"
@@ -197,6 +208,7 @@ class TreatmentCourseService:
             tenant_id=tenant_id,
             patient_id=course["patient_id"],
             service_id=course["service_id"],
+            course_id=course_id,
             from_tehran=now.astimezone(tehran).date(),
             to_tehran=plan.suggested_tehran,
         )
@@ -226,7 +238,7 @@ class TreatmentCourseService:
             now_utc=now,
         )
 
-        if not suppressed and new_status == "ACTIVE":
+        if not suppressed and new_status == "ACTIVE" and course.get("desk_terms",{}).get("reminders", True):
             prefs = await self._store.get_notification_prefs(
                 tenant_id=tenant_id, patient_id=course["patient_id"]
             )

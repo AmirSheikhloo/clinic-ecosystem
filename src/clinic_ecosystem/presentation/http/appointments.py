@@ -101,7 +101,16 @@ class ReceptionStockPlan(BaseModel):
     items: list[ReceptionStockItem] = Field(max_length=40)
 
 
+class DeskCourseChoice(BaseModel):
+    course_id: UUID | None = None
+    sessions: int | None = Field(default=None,ge=1,le=100)
+    policy_version: int | None = Field(default=None,ge=1)
+    new_group: UUID | None = None
+
+
 class GroupScheduleLineRequest(BaseModel):
+    course: DeskCourseChoice | None = None
+    confirm_visit: bool = False
     stock_plan: ReceptionStockPlan | None = None
     client_line_id: str = Field(min_length=1, max_length=128)
     service_id: UUID
@@ -409,6 +418,13 @@ async def schedule_appointment_group(
             resource_ids=list(line.resource_ids),
         )
         practitioners_by_line[line.client_line_id] = practitioners
+        if line.course:
+            await require_permission(perm.COURSES_MANAGE, principal=principal, uow=uow)
+            require_object_scope(await load_scopes(principal,uow,perm.COURSES_MANAGE),service_id=line.service_id)
+        if line.confirm_visit:
+            await require_permission(perm.APPOINTMENTS_COMPLETE,principal=principal,uow=uow)
+            await require_schedule_scope(principal,uow,perm.APPOINTMENTS_COMPLETE,department_id=line.department_id,
+                                         service_id=line.service_id,practitioner_ids=practitioners)
         for permission in requirements:
             await require_schedule_scope(
                 principal, uow, permission, department_id=line.department_id, service_id=line.service_id,
@@ -449,6 +465,11 @@ async def schedule_appointment_group(
 
     plans = {line.client_line_id: line.stock_plan.model_dump(mode="json")
              for line in body.lines if line.stock_plan is not None}
+    extra = {line.client_line_id: [line.course.model_dump(mode="json") if line.course else None,line.confirm_visit]
+             for line in body.lines if line.course or line.confirm_visit}
+    if extra:
+        command = replace(command, request_fingerprint=sha256(
+            (command.request_fingerprint+json.dumps(extra,sort_keys=True)).encode()).hexdigest())
     if plans:
         for plan in plans.values():
             plan["items"].sort(key=lambda row: row["item_id"])
@@ -471,6 +492,7 @@ async def schedule_appointment_group(
                 VALUES (:id,:tenant,:patient,:actor,:correlation,now())
             """), {"id":group_id, "tenant":tenant, "patient":body.beneficiary_patient_id,
                    "actor":principal.account.id, "correlation":command.correlation_id})
+        new_groups = {}
         for line_no, line in enumerate(body.lines, start=1):
             practitioners = practitioners_by_line[line.client_line_id]
             for permission in requirements:
@@ -488,6 +510,21 @@ async def schedule_appointment_group(
             if line.stock_plan is not None:
                 await _save_reception_stock_plan(session, tenant, appointments[line.client_line_id],
                     line.service_id, line.stock_plan, principal.account.id)
+            if line.course:
+                from clinic_ecosystem.application.treatment_courses.desk import reserve
+                require_object_scope(await load_scopes(principal,booking_uow,perm.COURSES_MANAGE),service_id=line.service_id)
+                await reserve(session,tenant=tenant,patient=body.beneficiary_patient_id,actor=principal.account.id,
+                              appointment=appointments[line.client_line_id],line=line,providers=practitioners,new_groups=new_groups)
+            if line.confirm_visit:
+                from clinic_ecosystem.application.appointment_admin.service import AppointmentLifecycleService
+                from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+                from clinic_ecosystem.presentation.http.common import actor_of
+                await require_schedule_scope(principal,booking_uow,perm.APPOINTMENTS_COMPLETE,department_id=line.department_id,
+                                             service_id=line.service_id,practitioner_ids=practitioners)
+                tz = require_tehran_zoneinfo()
+                if line.start_at_utc.astimezone(tz).date()!=datetime.now(tz).date():
+                    raise Conflict("Only a visit today can be confirmed",code="appointment_date_mismatch")
+                await AppointmentLifecycleService(booking_uow).complete(actor_of(principal),appointments[line.client_line_id],1)
             if group_table_ready:
                 await session.execute(text("""
                     INSERT INTO reception_group_appointments (id,tenant_id,group_id,patient_id,
@@ -515,7 +552,7 @@ async def schedule_appointment_group(
             GroupScheduleLineResponse(
                 client_line_id=line.client_line_id,
                 appointment_id=str(line.appointment_id),
-                status=line.status,
+                status="COMPLETED" if any(x.confirm_visit and x.client_line_id==line.client_line_id for x in body.lines) else line.status,
             )
             for line in result.lines
         ],

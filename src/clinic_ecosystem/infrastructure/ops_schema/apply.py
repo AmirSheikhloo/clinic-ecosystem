@@ -259,6 +259,7 @@ async def _apply_independent_treatment_packages(conn: asyncpg.Connection) -> Non
 async def _apply_exceptional_corrections(conn: asyncpg.Connection) -> None:
     async with conn.transaction():
         await _exec_script(conn, (EXTRACTED / "proposed_exceptional_corrections.sql").read_text(encoding="utf-8"))
+        await _exec_script(conn, (EXTRACTED / "proposed_desk_policy.sql").read_text(encoding="utf-8"))
 
 
 async def apply_ops_schema(

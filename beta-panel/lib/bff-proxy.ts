@@ -20,6 +20,7 @@ export const PROXY_ROOTS = [
   "dashboard",
   "search",
   "finance",
+  "desk-policy",
   "waitlist",
   "ops",
   "notifications",

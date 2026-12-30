@@ -5,6 +5,7 @@ import { tehranNowLocalInput } from "@/lib/tehran";
 import type { DraftServiceLine, Service } from "./types";
 
 type BuildArgs = {
+  extras?:import('./types').VisitExtras;
   serviceId: string;
   departmentId?: string;
   services: Service[];
@@ -40,13 +41,14 @@ export function useDeskDraftLines(patientId: string | null = null) {
       durationMinutes: args.durationMinutes,
       priceIrr: service.default_price_irr ?? 0,
       stockPlan: args.stockPlan,
+      ...args.extras,
     };
   }
 
   function addDraftLine(args: BuildArgs, replaceKey?: string): boolean {
     const line = buildLine(args, "line");
     if (!line || (replaceKey && !draftLines.some(row=>row.key===replaceKey && !row.appointmentId))) return false;
-    if (replaceKey) setDraftLines(prev=>prev.map(row=>row.key===replaceKey && !row.appointmentId ? {...line,key:replaceKey} : row));
+    if (replaceKey) setDraftLines(prev=>prev.map(row=>row.key===replaceKey && !row.appointmentId ? {...line,key:replaceKey,discountIrr:Math.min(row.discountIrr??0,line.priceIrr)} : row));
     else {
       const key = crypto.randomUUID();
       setDraftLines(prev=>[...prev,{...line,key}]);

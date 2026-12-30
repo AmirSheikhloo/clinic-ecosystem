@@ -19,7 +19,11 @@ export type BookingIntent = {
 
 export type ReceptionStockPlan = { expected_bom_version: string | null; items: {item_id: string; quantity_scaled: number}[] };
 
+export type CourseChoice = {course_id?:string;sessions?:number;policy_version?:number;new_group?:string};
 export type GroupLineIntent = {
+  course?:CourseChoice;
+  note?:string;
+  confirmVisit?:boolean;
   stockPlan?: ReceptionStockPlan;
   clientLineId: string;
   serviceId: string;
@@ -66,6 +70,7 @@ export function groupBookingFingerprint(intent: GroupBookingIntent): string {
         String(line.durationMinutes),
         line.acknowledgeOverlap ? "1" : "0",
         [...line.acknowledgedConflictIds].sort().join(","),
+        JSON.stringify([line.course,line.note,line.confirmVisit]),
         line.stockPlan ? JSON.stringify({...line.stockPlan,items:[...line.stockPlan.items].sort((a,b)=>a.item_id.localeCompare(b.item_id))}) : "",
       ].join("~"),
     )

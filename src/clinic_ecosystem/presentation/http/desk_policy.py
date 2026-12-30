@@ -1,0 +1,132 @@
+"""Scoped service settings and read-only availability for the internal desk."""
+from datetime import date, datetime, time, timedelta
+from typing import Annotated, Literal
+from uuid import UUID
+import json
+
+from fastapi import APIRouter, Depends, Header, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from clinic_ecosystem.application.shared.errors import Conflict, NotFound, ValidationFailed
+from clinic_ecosystem.application.shared.idempotent import run_idempotent, validate_key
+from clinic_ecosystem.domain.access import permissions as perm
+from clinic_ecosystem.infrastructure.persistence.audit import SqlAuditStore
+from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
+from clinic_ecosystem.infrastructure.persistence.working_hours import get_schedules, disallowed_scopes
+from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+from clinic_ecosystem.presentation.http.common import load_granted, require
+from clinic_ecosystem.presentation.http.dependencies import AuthenticatedPrincipal, get_authenticated_principal, get_uow
+from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
+
+router = APIRouter(prefix="/api/v1/desk-policy", tags=["desk"])
+Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
+Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
+
+
+class CourseDefaults(BaseModel):
+    sessions: int | None = Field(default=None, ge=1, le=100)
+    allow_custom: bool = False
+    allow_count: bool = False
+    validity_days: int | None = Field(default=None, ge=1, le=3650)
+    same_provider: bool = False
+    interval_kind: Literal["FIXED_DAYS", "JALALI_CALENDAR_MONTH"] = "FIXED_DAYS"
+    interval_value: int = Field(default=14, ge=1, le=366)
+    scheduling_mode: Literal["ROLLING","FIXED"] = "ROLLING"
+    reminders: bool = False
+    lead: int = Field(default=2, ge=0, le=30)
+    deduct_cancel: bool = False
+    deduct_absence: bool = False
+    advance_some: bool = False
+    advance_all: bool = False
+
+
+class Policy(BaseModel):
+    mode: Literal["FREE","SHARED","SEPARATE"] = "FREE"
+    capacity: int = Field(default=1, ge=1, le=1000)
+    online_capacity: int = Field(default=1, ge=1, le=1000)
+    first_minute: int = Field(default=480, ge=0, lt=1440)
+    last_minute: int = Field(default=1080, ge=1, le=1440)
+    version: int = Field(default=0, ge=0)
+    course_defaults: CourseDefaults = Field(default_factory=CourseDefaults)
+
+
+async def _read(uow, tenant, service, *, lock=False):
+    params = {"t":tenant, "s":service}
+    duration = await uow.session.scalar(text("""
+        SELECT default_duration_minutes FROM services WHERE tenant_id=:t AND id=:s AND is_active
+    """ + (" FOR UPDATE" if lock else "")), params)
+    if not duration:
+        raise NotFound("Unknown service", code="service_not_found")
+    row = (await uow.session.execute(text("""
+        SELECT * FROM desk_service_policy WHERE tenant_id=:t AND service_id=:s
+    """ + (" FOR UPDATE" if lock else "")), params)).mappings().one_or_none()
+    return Policy.model_validate(dict(row)) if row else Policy(), duration
+
+
+@router.put("/{service}")
+async def save_policy(service: UUID, body: Policy, principal: Principal, uow: Uow,
+                      idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+    tenant = principal.claims.tenant_id
+    for code in (perm.CATALOG_SERVICES_MANAGE, perm.COURSES_MANAGE):
+        require(await load_granted(principal,uow), code)
+        require_object_scope(await load_scopes(principal,uow,code), service_id=service)
+    async def action():
+        old, duration = await _read(uow, tenant, service, lock=True)
+        if body.version != old.version:
+            raise Conflict("Policy changed",code="version_conflict")
+        if body.last_minute-body.first_minute < (duration if body.mode!="FREE" else 1):
+            raise ValidationFailed("Invalid working window",code="invalid_time_range")
+        data = body.model_dump()
+        data["version"] += 1
+        await uow.session.execute(text("""
+            INSERT INTO desk_service_policy(tenant_id,service_id,mode,capacity,online_capacity,first_minute,
+                last_minute,version,course_defaults) VALUES (:t,:s,:mode,:capacity,:online_capacity,:first_minute,
+                :last_minute,:version,CAST(:course_defaults AS jsonb))
+            ON CONFLICT(tenant_id,service_id) DO UPDATE SET mode=excluded.mode,capacity=excluded.capacity,
+              online_capacity=excluded.online_capacity,first_minute=excluded.first_minute,last_minute=excluded.last_minute,
+              version=excluded.version,course_defaults=excluded.course_defaults
+        """), dict(data, t=tenant,s=service,course_defaults=json.dumps(data["course_defaults"])))
+        await SqlAuditStore(uow.session).append(tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="desk.policy_updated",target_type="service",target_id=service,
+            details={"before":old.model_dump(),"after":data})
+        return data
+    result,_ = await run_idempotent(uow,tenant_id=tenant,principal_id=principal.claims.principal_id,
+        scope="desk.service_policy",key=validate_key(idempotency_key),request_payload={"service":str(service),**body.model_dump()},action=action)
+    return result
+
+
+@router.get("/{service}")
+async def availability(service: UUID, principal: Principal, uow: Uow, day: date | None = None,
+                       provider: UUID | None = None, department: UUID | None = None,
+                       clock: Annotated[str | None, Query(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")] = None):
+    tenant = principal.claims.tenant_id
+    grant = perm.APPOINTMENTS_SCHEDULE_MANUAL if day else perm.CATALOG_SERVICES_MANAGE
+    require(await load_granted(principal,uow), grant)
+    require_object_scope(await load_scopes(principal,uow,grant),service_id=service,
+                         department_id=department,provider_resource_id=provider)
+    policy,duration = await _read(uow,tenant,service)
+    result = {**policy.model_dump(), "slots":[], "warning":False}
+    if not day:
+        return result
+    tz = require_tehran_zoneinfo()
+    start = datetime.combine(day,time(),tz)
+    schedules = await get_schedules(uow.session,tenant)
+    if provider and clock:
+        at = datetime.combine(day,time.fromisoformat(clock),tz)
+        specific = [s for s in schedules if s["practitioner_resource_id"]==provider]
+        result["warning"] = not specific or bool(disallowed_scopes(specific,department,{provider},at,at+timedelta(minutes=duration)))
+    if policy.mode=="FREE":
+        return result
+    rows = (await uow.session.execute(text("""
+        SELECT scheduled_start_at_utc AS a, scheduled_end_at_utc AS b FROM appointments
+        WHERE tenant_id=:t AND service_id=:s AND (:shared OR capacity_pool='MANUAL')
+          AND status IN ('CONFIRMED','CHECKED_IN','PENDING_PAYMENT_HOLD')
+          AND scheduled_start_at_utc<:until AND scheduled_end_at_utc>:start
+    """), {"t":tenant,"s":service,"shared":policy.mode=="SHARED","start":start,"until":start+timedelta(days=1)})).all()
+    for minute in range(policy.first_minute, policy.last_minute-duration+1, duration):
+        a = start+timedelta(minutes=minute)
+        b = a+timedelta(minutes=duration)
+        used = sum(1 for row in rows if row.a<b and row.b>a)
+        result["slots"].append({"time":a.strftime("%H:%M"), "available":max(0,policy.capacity-used)})
+    return result

@@ -1,5 +1,8 @@
 "use client";
 
+import {Dialog} from "@/components/ui/Dialog";
+import {PatientEditForm} from "@/features/patients/PatientEditForm";
+import type {PatientRow} from "@/features/patients/types";
 import Link from "next/link";
 import { useId, useState, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
@@ -60,27 +63,33 @@ function PatientAvatar({ gender }: { gender?: string | null }) {
 export function SelectedSummary({ patient, onClear, clearTestId = "selected-patient-clear", allowProfile = false, showChange = true, lookup }: { patient: Patient; onClear: () => void; clearTestId?: string; allowProfile?: boolean; showChange?: boolean; lookup?: {mode:PatientSearchMode;value:string} | null }) {
   const { can } = useSession();
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
-  const profile = useApiQuery<Patient>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
+  const [editing,setEditing]=useState(false);
+  const profile = useApiQuery<PatientRow>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
   const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
   const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
   const phoneDisplay = lookup?.mode === "phone" ? lookup.value : details.masked_phone;
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   return (
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
-      <div className="desk-patient-person"><PatientAvatar gender={details.gender} />
+      <div className="desk-patient-person">
       <div className="desk-patient-identity">
         <p className="desk-patient-name" data-testid="summary-patient">{details.first_name} {details.last_name}</p>
         <div className="desk-patient-facts">
           <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number || "—"}</b></span>
           <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel ?? "بیمه نامشخص"}</span>
-          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <span>شناسه محافظت‌شده</span> : <span>شناسه ثبت نشده</span>}</span>
-          <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <span>تلفن محافظت‌شده</span> : <span>تلفن ثبت نشده</span>}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <b dir="ltr">{details.masked_identifier}</b> : <span>شناسه ثبت نشده</span>}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <b dir="ltr">{phoneDisplay}</b> : <span>تلفن ثبت نشده</span>}</span>
         </div>
       </div>
       </div>
       <div className="desk-patient-actions">
         {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}?from=desk`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
-        {allowProfile && patient.person_id && can(P.patientsUpdate) ? <Link href={`/patients/${patient.patient_profile_id}?from=desk#patient-edit`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-edit"><Icon name="edit" size="sm"/> ویرایش</Link> : null}
+        {allowProfile && patient.person_id && can(P.patientsViewHistory) && <Link href={`/patients/${patient.patient_profile_id}?from=desk&tab=appointments`} className="ds-btn ds-btn-ghost" data-testid="desk-history"><Icon name="calendar" size="sm"/> تاریخچه نوبت‌ها</Link>}
+        {profile.data && !profile.error && can(P.patientsUpdate) && <>
+          <Button icon="edit" variant="ghost" onClick={()=>setEditing(true)} data-testid="selected-patient-edit">ویرایش</Button>
+          <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
+            <PatientEditForm key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={()=>{profile.reload();setEditing(false);}} onStale={profile.reload}/>
+          </Dialog></>}
         {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}
       </div>
     </div>

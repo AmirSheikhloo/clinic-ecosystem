@@ -5,7 +5,13 @@ import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeFie
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { Collapsible } from "@/components/ui/Collapsible";
+import {Dialog} from "@/components/ui/Dialog";
+import {useSession} from "@/components/session/SessionProvider";
+import {P} from "@/lib/permissions";
+import {tehranTodayYmd} from "@/lib/tehran";
+import {VisitClock} from "./VisitClock";
+import {DeskCoursePicker,resolveCourse} from "./DeskCoursePicker";
+import type {VisitExtras,DeskCourse,Availability} from "./types";
 import { tehranLocalToUtcIso } from "@/lib/tehran";
 import { splitLocalDateTime } from "@/lib/calendar/jalali-input";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -44,7 +50,8 @@ type Props = {
   canSubmit: boolean;
   submitting: boolean;
   onSubmit: (event: FormEvent) => void;
-  onAddToInvoice?: () => void;
+  onAddToInvoice?: (extra:VisitExtras) => void;
+  initial?:VisitExtras;
   canAddToInvoice?: boolean;
   onSetWalkInNow?: () => void;
   queuedCount?: number;
@@ -103,15 +110,41 @@ export function BookingForm(props: Props) {
   }, [requirementsReady, requirementsState, locked, selectedResourceIds, eligibleResources, practitioners, preferredPractitionerId, onPreferredPractitionerChange, onToggleResource, allowedPairs, visiblePractitioners]);
 
   const hasRequiredResources = requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER");
-  const showAdvanced = !!serviceId && (!!props.hasAdvancedDepartments || hasRequiredResources || !!props.departmentBlocked);
+  const showAdvanced = !!serviceId;
   const requiresAdvanced = hasRequiredResources && !selectionCheck.ok;
-  const blocked = eligibilityBlocked || !!props.departmentBlocked;
+  const {can}=useSession();
+  const [note,setNote]=useState(props.initial?.note??"");
+  const [showNote,setShowNote]=useState(!!note);
+  const [selected,setSelected]=useState<VisitExtras["course"]|null>(props.initial?.course);
+  const [chosenTime,setChosenTime]=useState(props.editing?localStart:"");
+  const [confirm,setConfirm]=useState<boolean|undefined>(props.initial?.confirmVisit);
+  const [lastDay,setLastDay]=useState(tehranTodayYmd);
+  const [seenService,setSeenService]=useState(serviceId);
+  if(seenService!==serviceId){setSeenService(serviceId);setSelected(undefined);setChosenTime("");setNote("");setShowNote(false);setConfirm(undefined);}
+  const day=localStart.slice(0,10)||lastDay;
+  if(day!==lastDay)setLastDay(day);
+  const provider=chosenPractitioners[0]?.id;
+  const params=new URLSearchParams({day});
+  if(provider)params.set("provider",provider);
+  if(props.departmentId)params.set("department",props.departmentId);
+  if(localStart)params.set("clock",localStart.slice(11,16));
+  const availability=useApiQuery<Availability>(serviceId?`/api/v1/desk-policy/${serviceId}?${params}`:null,"بررسی برنامه خدمت ناموفق بود",0,{keepPrevious:true});
+  const policy=availability.data??undefined;
+  const capped=policy&&policy.mode!=="FREE";
+  const canUseCourses=can(P.coursesManage)&&!props.waitlistConversion;
+  const patientId=props.selectedPatient?.patient_profile_id;
+  const courses=useApiQuery<{items:DeskCourse[]}>(canUseCourses&&patientId&&serviceId?`/api/v1/courses/patients/${patientId}`:null,"دریافت دوره‌ها ناموفق بود");
+  const relevant=(courses.data?.items??[]).filter(c=>c.service_id===serviceId);
+  const choice=resolveCourse(canUseCourses?policy:undefined,relevant,selected,day);
+  const today=day===tehranTodayYmd() && can(P.appointmentsComplete) && !props.waitlistConversion;
+  const slotMissing=capped&&(!chosenTime||chosenTime!==localStart||!policy.slots.some(s=>s.time===localStart.slice(11,16)&&s.available>0));
+  const blocked = eligibilityBlocked || !!props.departmentBlocked || !!slotMissing || !!availability.error || availability.stale || !policy || courses.loading || !!courses.error || choice.invalid;
   const {date,time} = splitLocalDateTime(localStart);
   const dateParts = date ? new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).formatToParts(new Date(tehranLocalToUtcIso(date+"T12:00"))) : [];
   const part = (kind: string) => dateParts.find(p=>p.type===kind)?.value ?? "";
   const dateLabel = date ? `${part("weekday")}، ${part("day")} ${part("month")} ${part("year")}` : "";
   return (
-    <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (props.waitlistConversion && canSubmit && queuedCount===0 && !locked && !blocked) onSubmit(event); }}>
+    <form className="desk-booking-form" aria-label="ثبت نوبت" onSubmit={event => { event.preventDefault(); if (event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter && props.waitlistConversion && canSubmit && queuedCount===0 && !locked && !blocked) onSubmit(event); }}>
       <div className="desk-booking-fields" data-testid="desk-booking-fields">
         <SearchableCombobox label="خدمت" options={visibleServices.map(s=>({value:s.id,label:s.service_name}))}
           value={serviceId} onChange={onServiceChange} required disabled={locked} testId="service-select" placeholder="انتخاب خدمت" />
@@ -121,14 +154,15 @@ export function BookingForm(props: Props) {
             onPreferredPractitionerChange?.(id);
             if (requirementsReady && id && id!==selectedPractitioner && !selectedResourceIds.includes(id)) onToggleResource(id);
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
-        <JalaliDateTimeField label="زمان نوبت" testId="appointment-start" value={localStart} onChange={onLocalStartChange} required disabled={locked} compact hidePreview />
+        <JalaliDateTimeField label="زمان نوبت" testId="appointment-start" value={localStart} onChange={onLocalStartChange} required disabled={locked} compact hidePreview
+          renderTime={(time,update)=><VisitClock value={capped&&chosenTime!==localStart?"":time} availability={policy} onChange={v=>{update(v);setChosenTime(v?day+"T"+v:"");}} disabled={locked}/>}/>
       </div>
       {showAdvanced ? <div className="desk-booking-advanced">
         <button type="button" className="desk-advanced-trigger desk-advanced-disclosure" aria-expanded={advanced} aria-controls="desk-booking-details" onClick={()=>setAdvancedService(advanced ? null : serviceId)} data-testid="desk-advanced-toggle">
-          <Icon name="catalog" size="sm"/><span className="flex-1 text-start">جزئیات خدمت</span><span className="desk-advanced-caption">{advanced ? "بستن" : "نمایش"}</span><Icon name={advanced ? "minus" : "plus"} size="sm"/>
+          <Icon name="catalog" size="sm"/><span className="flex-1 text-start">تنظیمات تکمیلی {note.trim()?"+1":""}</span><span className="desk-advanced-caption">{advanced ? "بستن" : "نمایش"}</span><Icon name={advanced ? "minus" : "plus"} size="sm"/>
         </button>
         {requiresAdvanced && !advanced ? <p className="ds-field-error" role="alert">{selectionCheck.message ?? "منابع الزامی این خدمت را انتخاب کنید."}</p> : null}
-        <Collapsible open={advanced} id="desk-booking-details" label="جزئیات خدمت"><div className="space-y-3 pt-2" data-testid={advanced ? "desk-advanced-panel" : undefined}>
+        <Dialog open={advanced} title="تنظیمات تکمیلی مراجعه" onClose={()=>setAdvancedService(null)} footer={<Button onClick={()=>setAdvancedService(null)} data-testid="desk-details-done">بازگشت به پذیرش</Button>}><div className="space-y-3 pt-2" data-testid={advanced ? "desk-advanced-panel" : undefined}>
           {advancedOptions}
           {serviceId && requirementsReady && requirementsState.status==="ready" && requirementsState.items.some(r=>r.required_resource_type!=="PRACTITIONER") ? <fieldset className="space-y-2" data-testid="resource-fieldset" disabled={locked}>
             <legend className="ds-field-label">اتاق، تجهیزات و امکانات خدمت</legend>
@@ -141,9 +175,18 @@ export function BookingForm(props: Props) {
             </label>)}</div>
             {!selectionCheck.ok ? <p className="ds-field-error">{selectionCheck.message}</p> : null}
           </fieldset> : null}
-        </div></Collapsible>
+          {!props.waitlistConversion&&<div className="space-y-2">
+            <Button variant="ghost" icon={showNote?"minus":"plus"} aria-expanded={showNote} onClick={()=>setShowNote(!showNote)}>توضیحات {!showNote&&note.trim()?"+1":""}</Button>
+            {showNote&&<><textarea className="ds-input" style={{height:100}} aria-label="توضیحات مراجعه" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/>
+            {note&&<Button size="sm" variant="ghost" icon="trash" onClick={()=>setNote("")}>حذف متن</Button>}</>}
+          </div>}
+        </div></Dialog>
       </div> : null}
-      {dateLabel && time ? <p className="desk-date-caption desk-booking-date-summary" dir="rtl" data-testid="appointment-start-date-label"><Icon name="calendarClock" size="sm"/><span>{dateLabel}</span><span aria-hidden="true">·</span><b dir="ltr">{time}</b></p> : null}
+      {availability.error&&<p className="ds-field-error">{availability.error.message}<Button variant="ghost" onClick={availability.reload}>تلاش مجدد</Button></p>}
+      {courses.error&&<p className="ds-field-error">{courses.error.message}<Button variant="ghost" onClick={courses.reload}>تلاش مجدد</Button></p>}
+      {policy&&canUseCourses&&<DeskCoursePicker key={serviceId} policy={policy} courses={relevant} selection={choice} onChange={setSelected}/>}
+      {today&&serviceId&&<label className="flex gap-2 items-center text-sm"><input type="checkbox" className="ds-check" checked={confirm??false} onChange={e=>setConfirm(e.target.checked)}/>مراجعه امروز انجام شده است</label>}
+      {dateLabel && time && !slotMissing ? <p className="desk-date-caption desk-booking-date-summary" dir="rtl" data-testid="appointment-start-date-label"><Icon name="calendarClock" size="sm"/><span>{dateLabel}</span><span aria-hidden="true">·</span><b dir="ltr">{time}</b></p> : null}
       {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
       {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده مجاز به ارائه این خدمت نیست؛ خدمت یا درمانگر را تغییر دهید.</p> : null}
@@ -152,7 +195,7 @@ export function BookingForm(props: Props) {
       {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
       {props.consumables}
       <div className="desk-booking-footer">
-        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={onAddToInvoice} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن به سبد"}</Button> : null}
+        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,note:note.trim()||undefined,warning:policy?.warning,confirmVisit:today&&!!confirm})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن به سبد"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}
       </div>
       <div className="desk-booking-secondary">

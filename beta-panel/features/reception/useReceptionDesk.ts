@@ -102,8 +102,8 @@ export function useReceptionDesk() {
 
   const pendingDraft = unsubmittedDeskDraft(drafts.liveDraftLine(lineArgs), drafts.draftLines);
 
-  function addDraftLine(replaceKey?: string, stockPlan?: DraftServiceLine["stockPlan"]) {
-    if (!pendingDraft || !drafts.addDraftLine({...lineArgs, stockPlan}, replaceKey)) {
+  function addDraftLine(replaceKey?: string, stockPlan?: DraftServiceLine["stockPlan"], extras?:import("./types").VisitExtras) {
+    if (!pendingDraft || !drafts.addDraftLine({...lineArgs, stockPlan,extras}, replaceKey)) {
       feedback.setError("برای ذخیره خدمت، خدمت، منابع و زمان را کامل کنید.");
       return false;
     }
@@ -202,6 +202,7 @@ export function useReceptionDesk() {
     clearPatient,
     lastBooking: booking.lastBooking,
     draftLines: drafts.draftLines,
+    replaceLines: drafts.replaceDraftLines,
     liveDraftLine: pendingDraft,
     addDraftLine,
     loadDraftLine,

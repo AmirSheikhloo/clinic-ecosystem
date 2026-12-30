@@ -128,8 +128,9 @@ class AppointmentLifecycleService:
             )
         except InvalidStatusTransition as exc:
             raise Conflict(str(exc), code=exc.code, extra=exc.extra) from exc
+        record = None
         if to_status == "COMPLETED":
-            await SqlServicePerformance(self._uow.session).record_completion_service(
+            record = await SqlServicePerformance(self._uow.session).record_completion_service(
                 tenant_id=actor.tenant_id, patient_id=appt["patient_profile_id"],
                 appointment_id=appointment_id, service_id=appt["service_id"],
                 operator_user_id=actor.account_id, now=now,
@@ -150,6 +151,8 @@ class AppointmentLifecycleService:
                 tenant_id=actor.tenant_id, appointment_id=appointment_id,
                 new_status=to_status,
             )
+        from clinic_ecosystem.application.treatment_courses.desk import on_outcome
+        await on_outcome(self._uow.session,actor,appointment_id,to_status,record)
         details: dict[str, Any] = {
             "from_status": appt["status"], "to_status": to_status,
             "from_version": expected_version, "to_version": version,

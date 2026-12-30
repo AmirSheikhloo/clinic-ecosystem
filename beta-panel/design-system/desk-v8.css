@@ -1,0 +1,48 @@
+/* Desk workspace, appointment fields and the portaled review forms. */
+@media (min-width:1001px) {
+ .reception-workspace .desk-layout-booking { grid-template-columns:minmax(0, 2.5fr) minmax(288px, 1fr); gap:16px; }
+}
+.reception-workspace .desk-layout-booking .desk-cart-card { display:flex;flex-direction:column;gap:10px;margin:0; }
+.reception-workspace .desk-layout-booking .desk-cart-card>* { margin-block:0; }
+.visit-clock {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;border:1px solid var(--ds-border);border-radius:10px;min-height:40px;background:var(--ds-surface);font-size:14px;font-variant-numeric:tabular-nums;}
+.visit-clock input {width:100%;min-width:0;text-align:center;height:36px;border-radius:8px;}
+.visit-clock input:nth-child(2){grid-column:3;grid-row:1;}
+.visit-clock b {grid-column:2;grid-row:1;}
+.visit-clock input:focus-visible {outline:2px solid var(--ds-primary);background:var(--ds-primary-soft);}
+.visit-alert-wrap {position:relative;display:inline-flex;vertical-align:middle;align-items:center;}
+.visit-alert {width:26px;height:26px;display:grid;place-items:center;color:var(--ds-danger);background:color-mix(in srgb,var(--ds-danger) 10%,transparent);border-radius:50%;cursor:help;}
+.visit-alert-wrap [role=tooltip] {position:absolute;z-index:20;bottom:calc(100% + 4px);inset-inline-start:0;padding:8px 12px;border-radius:9px;background:#193340;color:white;font-size:.78rem;font-weight:400;width:min(210px,55vw);line-height:1.8;white-space:normal;}
+.visit-slot {border:1px solid var(--ds-border);border-radius:10px;padding:10px 0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;}
+.visit-slot:is(:hover,:focus-visible,[aria-pressed=true]):enabled {background:var(--ds-primary-soft);border-color:var(--ds-primary);color:var(--ds-primary);}
+.visit-slot:disabled {opacity:.5;text-decoration:line-through;cursor:not-allowed;}
+.desk-lines {container-type:inline-size;padding:16px;}
+.desk-lines>header,.visit-summary>div,.visit-total,.visit-pay-row,.desk-course-bar {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;}
+.desk-lines>header {margin-bottom:14px;}
+.desk-line {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(80px,1fr) 66px 1fr 1fr 100px;align-items:center;gap:8px;padding:13px 8px;border-bottom:1px solid var(--ds-border);font-size:.81rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.desk-line:last-child {border-bottom:0;}
+.desk-line small {display:block;color:var(--ds-text-muted);font-size:.74rem;margin-top:3px;text-align:right;}
+.desk-line>[role=cell]:nth-child(3) button {background:var(--ds-primary-soft);color:var(--ds-primary);width:22px;min-height:28px;border-radius:6px;}
+.desk-line>[role=cell]:nth-child(3) button:disabled {opacity:.45;}
+.desk-columns {background:var(--ds-surface-muted);border:0;border-radius:9px;font-size:.76rem;color:var(--ds-text-muted);}
+@container (max-width:690px) {
+ .desk-line {grid-template-columns:1fr 1fr 1fr;gap:10px;}
+ .desk-columns {display:none;}
+ .desk-line>[role=cell]:nth-child(4)::before {content:"فی ";color:var(--ds-text-muted);}
+ .desk-line>[role=cell]:nth-child(5)::before {content:"خالص ";color:var(--ds-text-muted);}
+}
+@container (max-width:370px) {
+ .desk-line {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+.visit-summary>div,.visit-pay-row {padding-block:9px;font-size:.85rem;border-bottom:1px solid var(--ds-border);font-variant-numeric:tabular-nums;}
+.visit-summary>.visit-total,.visit-total {background:var(--ds-primary-soft);border-radius:10px;color:var(--ds-primary);margin-block:10px;padding:14px 10px;border:0;font-size:.93rem;font-weight:650;}
+.visit-total del {font-size:.76rem;font-weight:400;color:var(--ds-text-muted);}
+.desk-course-bar {padding:10px;background:var(--ds-surface-muted);border-radius:12px;font-size:.83rem;}
+.desk-course-bar .ds-input {max-width:76px;margin-inline-start:6px;}
+.visit-changed {position:relative;}
+.visit-changed::after {content:"";position:absolute;top:0;inset-inline-end:0;background:var(--ds-danger);height:8px;width:8px;border-radius:50%;}
+.course-mark {flex:1;height:8px;border-radius:6px;background:var(--ds-border);}
+.course-mark[data-state=done] {background:var(--ds-primary);}
+.course-mark[data-state=booked] {background:#e49a32;}
+@media (prefers-reduced-motion:no-preference) {
+ .visit-slot, .visit-clock input {transition:background-color .12s ease;}
+}
