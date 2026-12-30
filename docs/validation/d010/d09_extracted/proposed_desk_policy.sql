@@ -88,7 +88,9 @@ CREATE UNIQUE INDEX course_session_status_current_uq ON public.treatment_course_
 DO $$
 DECLARE relation text;
 BEGIN
- FOREACH relation IN ARRAY ARRAY['treatment_courses','treatment_course_sessions'] LOOP
+ FOREACH relation IN ARRAY ARRAY['treatment_courses','treatment_course_sessions',
+     'notification_outbox_synthetic','synthetic_notification_deliveries','patient_notification_preferences',
+     'treatment_recall_schedules','treatment_reminder_policy_snapshots'] LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',relation);
   EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',relation);
   EXECUTE format('DROP POLICY IF EXISTS desk_tenant ON public.%I',relation);

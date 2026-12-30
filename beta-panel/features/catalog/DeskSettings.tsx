@@ -11,6 +11,9 @@ const switches = [
   ["allow_count", "تغییر تعداد پیش‌فرض در پذیرش"],
   ["same_provider", "ادامه فقط با همان درمانگر"],
   ["reminders", "یادآوری موعد پیشنهادی در محیط آزمایشی"],
+  ["appointment_reminder", "یادآوری نوبت قطعی"],
+  ["absence_followup", "پیگیری عدم مراجعه"],
+  ["recurring_followup", "یادآوری خدمت تکرارشونده بدون دوره"],
   ["deduct_cancel", "کسر جلسه در صورت لغو"],
   ["deduct_absence", "کسر جلسه در صورت عدم مراجعه"],
   ["advance_some", "پیشنهاد پیش‌پرداخت چند جلسه"],
@@ -228,7 +231,8 @@ function Editor({
             </select>
           </label>
           {numeric("فاصله جلسات", t.interval_value, 1, 366, (interval_value) => update({ interval_value }))}
-          {t.reminders && numeric("چند روز پیش از موعد", t.lead, 0, 30, (lead) => update({ lead }))}
+          {(t.reminders || t.recurring_followup) &&
+            numeric("چند روز پیش از موعد", t.lead, 0, 30, (lead) => update({ lead }))}
           {switches.map(([key, label]) => (
             <label key={key} className="flex items-center gap-2">
               <input
@@ -241,6 +245,40 @@ function Editor({
             </label>
           ))}
         </div>
+        {(t.reminders || t.appointment_reminder || t.absence_followup || t.recurring_followup) && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>
+              ساعت یادآوری به وقت تهران
+              <input
+                type="time"
+                className="ds-input"
+                required
+                value={new Date(t.send_minute * 60000).toISOString().slice(11, 16)}
+                onChange={(e) => {
+                  const [h, m] = e.target.value.split(":").map(Number);
+                  if (Number.isFinite(m)) update({ send_minute: h * 60 + m });
+                }}
+              />
+            </label>
+            {t.appointment_reminder &&
+              numeric("چند روز قبل از نوبت", t.appointment_lead, 0, 30, (appointment_lead) =>
+                update({ appointment_lead }),
+              )}
+            {t.absence_followup && (
+              <>
+                {numeric("فاصله پیگیری به روز", t.absence_spacing, 1, 90, (absence_spacing) =>
+                  update({ absence_spacing }),
+                )}
+                {numeric("حداکثر دفعات پیگیری", t.absence_attempts, 1, 10, (absence_attempts) =>
+                  update({ absence_attempts }),
+                )}
+              </>
+            )}
+            <p className="ds-hint sm:col-span-2">
+              پیام‌ها فقط در صف آزمایشی ثبت می‌شوند. ساعت سکوت و انصراف بیمار رعایت می‌شود.
+            </p>
+          </div>
+        )}
         <p className="ds-hint">
           پیش‌پرداخت به اعتبار ریالی بیمار افزوده می‌شود. تعرفه هر جلسه در زمان مراجعه تعیین می‌شود.
         </p>

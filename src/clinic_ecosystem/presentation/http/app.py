@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+import os
+from contextlib import asynccontextmanager, suppress
 from typing import AsyncIterator
 
 from fastapi import FastAPI
@@ -114,9 +116,27 @@ def create_app(
             resolved_settings.auth_realm_enabled,
             app.state.db_role_verified,
         )
+        scheduler = None
+        if (
+            owned_engine is not None
+            and resolved_settings.clinic_env == "test"
+            and resolved_settings.is_realm_usable
+            and resolved_settings.auth_realm_tenant_id is not None
+            and os.environ.get("CLINIC_OPS_SCHEMA_MODE") == "disposable"
+            and os.environ.get("CLINIC_DEMO_DISPOSABLE_MARKER") == "clinic-ecosystem-synthetic-preview-v1"
+            and os.environ.get("CLINIC_PREVIEW_REMINDERS") == "1"
+        ):
+            from clinic_ecosystem.application.treatment_courses.reminder_worker import run_preview_scheduler
+            scheduler = asyncio.create_task(
+                run_preview_scheduler(owned_engine, resolved_settings.auth_realm_tenant_id)
+            )
         try:
             yield
         finally:
+            if scheduler is not None:
+                scheduler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scheduler
             if owned_engine is not None:
                 await owned_engine.dispose()
 

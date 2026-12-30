@@ -56,14 +56,15 @@ test("manager changes informational insurance and sees it after reload", async (
   expect(patient.status).toBe(201);
   await page.goto(`/patients/${patient.body?.patient_profile_id}`);
   await page.getByTestId("patient-insurance-toggle").click();
-  await expect(page.getByTestId("patient-insurance-current")).toHaveText("نامشخص");
+  await expect(page.getByTestId("patient-insurance-current")).toHaveText("نامشخص · تکمیلی ثبت نشده");
   await choose(page,"insurance-status","دارای بیمه");
   await choose(page,"insurance-company","تأمین اجتماعی");
+  await choose(page,"insurance-supplementary","بیمه ایران");
   await page.getByTestId("insurance-save").click();
-  await expect(page.getByTestId("patient-insurance-current")).toContainText("تأمین اجتماعی");
+  await expect(page.getByTestId("patient-insurance-current")).toHaveText("دارای بیمه · تأمین اجتماعی · تکمیلی بیمه ایران");
   await page.reload();
   await page.getByTestId("patient-insurance-toggle").click();
-  await expect(page.getByTestId("patient-insurance-current")).toContainText("تأمین اجتماعی");
+  await expect(page.getByTestId("patient-insurance-current")).toHaveText("دارای بیمه · تأمین اجتماعی · تکمیلی بیمه ایران");
   await page.getByTestId("patient-insurance").scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("insurance-informational-mobile.png")});
   await page.goto(`/patients?q=${encodeURIComponent(patientName)}`);

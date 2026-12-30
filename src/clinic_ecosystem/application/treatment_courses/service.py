@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -221,6 +221,9 @@ class TreatmentCourseService:
             suppress_reason = "COURSE_COMPLETE" if new_status == "COMPLETED" else "REASSESSMENT_REQUIRED"
         elif suppressed:
             suppress_reason = "QUALIFYING_FUTURE_APPOINTMENT"
+        send_at = tehran_date_to_utc_noon(plan.reminder_tehran) + timedelta(
+            minutes=course.get("desk_terms", {}).get("send_minute", 720) - 720
+        )
         await self._store.insert_recall_schedule(
             tenant_id=tenant_id,
             schedule_id=schedule_id,
@@ -232,7 +235,7 @@ class TreatmentCourseService:
             source_session_id=session_id,
             suggested_date_tehran=plan.suggested_tehran,
             reminder_date_tehran=plan.reminder_tehran,
-            scheduled_at_utc=tehran_date_to_utc_noon(plan.reminder_tehran),
+            scheduled_at_utc=send_at,
             status="SUPPRESSED" if suppress_reason else "SCHEDULED",
             suppress_reason=suppress_reason,
             policy_snapshot_id=policy_id,
@@ -260,7 +263,7 @@ class TreatmentCourseService:
                     (prefs["quiet_hours_end_minute"] if prefs and prefs["quiet_hours_end_minute"] is not None else course["quiet_hours_end_minute"])
                 )
                 earliest = defer_for_quiet_hours(
-                    candidate_utc=tehran_date_to_utc_noon(plan.reminder_tehran),
+                    candidate_utc=send_at,
                     quiet_start_minute=quiet_start,
                     quiet_end_minute=quiet_end,
                 )

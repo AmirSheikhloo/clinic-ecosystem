@@ -65,6 +65,13 @@ export type Terms = {
   scheduling_mode: "ROLLING" | "FIXED";
   lead: number;
   reminders: boolean;
+  appointment_reminder: boolean;
+  appointment_lead: number;
+  absence_followup: boolean;
+  absence_spacing: number;
+  absence_attempts: number;
+  recurring_followup: boolean;
+  send_minute: number;
   deduct_cancel: boolean;
   deduct_absence: boolean;
   advance_some: boolean;
