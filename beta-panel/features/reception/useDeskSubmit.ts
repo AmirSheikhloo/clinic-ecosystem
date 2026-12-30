@@ -180,7 +180,9 @@ export function useDeskSubmit({
   function buildGroupIntent(
     ackByLine: Record<string, OverlapConflict[]> | null = null,
   ): GroupBookingIntent | null {
-    const queued = draftLines.filter(line => !line.appointmentId && !line.product);
+    const queued = draftLines.filter(line => !line.appointmentId && !line.product).flatMap(line=>[
+      line,...(line.upcoming??[]).map(future=>({...line,...future,confirmVisit:false,note:undefined,stockPlan:undefined}))
+    ]);
     if (!selectedPatient || queued.length === 0) return null;
     return {
       patientId: selectedPatient.patient_profile_id,

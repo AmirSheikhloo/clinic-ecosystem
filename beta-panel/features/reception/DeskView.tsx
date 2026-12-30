@@ -398,10 +398,10 @@ export function DeskView() {
     {key:"active-"+patientId,patient:desk.selectedPatient,insuranceCode,lines:desk.draftLines}] : cartSlots;
   const dirty = !!(desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length);
   return (
-    <main className="space-y-5 reception-workspace" data-testid="desk-page">
+    <main className="space-y-5 reception-workspace" data-step={stage} data-testid="desk-page">
       <div className="desk-title-row"><PageHeader title="میز پذیرش" />
 
-      <StageRail
+      {stage===1?<StageRail
         stage={stage}
         patientDone={!!desk.selectedPatient}
         linesCount={desk.draftLines.length}
@@ -418,7 +418,7 @@ export function DeskView() {
           if(s===4){requestPayment();return;}
           setStage(s);
         }}
-      />
+      />:<span className="desk-stage-caption">{stage===4?"ثبت مالی":"پذیرش جدید"}</span>}
       {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy} onClick={requestReset} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>
 
       <ConfirmDialog open={resetConfirm} title="پاک کردن اطلاعات پذیرش" tone="danger" confirmLabel="پاک کردن" onCancel={()=>setResetConfirm(false)} onConfirm={resetDesk} testId="desk-reset-confirm">اطلاعات واردشده و سبد فعلی پاک می‌شوند. نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.</ConfirmDialog>
@@ -467,7 +467,7 @@ export function DeskView() {
         </Button> : null}
       </div> : null}
 
-      {/* 65/35 catalog/cart desktop — single page scroll (no nested scroll regression) */}
+
       <div className={`desk-layout ${stage === 2 || stage===3 ? "desk-layout-booking" : ""}`}>
         <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : stage===4 ? "hidden" : ""}`}>
           {stage === 1 || !desk.selectedPatient ? (
@@ -555,7 +555,7 @@ export function DeskView() {
                   disabled={desk.submitting} /> زمان خارج از بازه پیشنهادی بیمار را تأیید می‌کنم</label>
               </div> : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 desk-tabs">
                 {can(P.inventoryAdjust)&&can(P.financeInvoiceDraft)&&!desk.waitlistEntryId?<SegmentedControl label="نوع ردیف" value={mode} options={[{value:"service",label:"خدمات",icon:"stethoscope",testId:"service-tab"},{value:"product",label:"اقلام",icon:"layers",testId:"product-tab"}]} onChange={setMode} disabled={desk.submitting||!!editingLineKey}/>:<h2 className="ds-section-title">خدمات</h2>}
                 {(desk.serviceId || preferredPractitionerId || desk.departmentId || bookingTimeEdited) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={clearBookingEditor} data-testid="desk-clear-booking">پاک کردن</Button> : null}
               </div>
@@ -585,6 +585,7 @@ export function DeskView() {
                 onAddToInvoice={extra => {
                   if(stockReady && desk.addDraftLine(editingLineKey ?? undefined,stockPlan ?? undefined,extra)){
                     requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-testid="service-select-input"]')?.focus());
+                    setBookingTimeEdited(false);
                     setEditingLineKey(null);
                     setPreferredPractitionerId("");
                     setBookingFormRevision(v=>v+1);
@@ -649,7 +650,7 @@ export function DeskView() {
               onBusyChange={setCashierBusy}
               resourceNames={new Map(desk.resources.filter(r=>r.resource_type==="PRACTITIONER").map(r=>[r.id,r.resource_name]))}
               onReview={requestReview}
-              reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || !!editingLineKey || desk.submitting || !!desk.pendingConflicts || desk.draftLines.length>40 || desk.draftLines.filter(l=>!l.product&&!l.appointmentId).length>20}
+              reviewDisabled={!desk.draftLines.length || !!desk.liveDraftLine || !!editingLineKey || desk.submitting || !!desk.pendingConflicts || desk.draftLines.length>40 || desk.draftLines.reduce((n,l)=>n+(l.product||l.appointmentId?0:1+(l.upcoming?.length??0)),0)>20}
               departmentNames={new Map(activeDepartments.map(department => [department.id, department.department_name]))}
               patient={desk.selectedPatient}
               lines={desk.draftLines}

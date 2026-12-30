@@ -194,14 +194,14 @@ export function BookingForm(props: Props) {
       {matrix.error ? <p className="ds-field-error" role="alert">{matrix.error.message}</p> : null}
       {!serviceId ? <p className="ds-hint" data-testid="booking-missing">برای ادامه، انتخاب خدمت الزامی است.</p> : null}
       {props.consumables}
-      <div className="desk-booking-footer">
+      <div className="desk-booking-actions"><div className="desk-booking-footer">
         {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,note:note.trim()||undefined,warning:policy?.warning,confirmVisit:today&&!!confirm})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن به سبد"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}
       </div>
       <div className="desk-booking-secondary">
         {props.waitlistConversion ? <Button type="submit" variant="primary" icon="calendar" loading={submitting} disabled={!canSubmit || queuedCount>0 || locked || blocked} data-testid="appointment-submit">تبدیل به نوبت</Button> : null}
         {props.onAddPatient ? <Button type="button" variant="ghost" icon="patients" onClick={props.onAddPatient} disabled={locked} data-testid="desk-add-multi-patient">افزودن بیمار دیگر</Button> : null}
-      </div>
+      </div></div>
     </form>
   );
 }

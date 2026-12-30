@@ -99,3 +99,34 @@ BEGIN
   EXECUTE format('CREATE POLICY desk_migration ON public.%I TO db_migrator USING(true) WITH CHECK(true)',relation);
  END LOOP;
 END $$;
+
+-- A capped service cannot double-assign a physical resource. A FREE queue
+-- remains independent of other FREE queues under the existing PO contract.
+CREATE OR REPLACE FUNCTION public.desk_physical_resource_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE
+ kind text;
+ capped boolean;
+BEGIN
+ IF NEW.allocation_status NOT IN ('PENDING_PAYMENT_HOLD','CONFIRMED','CHECKED_IN') THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' AND OLD.allocation_status IN ('PENDING_PAYMENT_HOLD','CONFIRMED','CHECKED_IN')
+    AND OLD.time_slot=NEW.time_slot AND OLD.resource_id=NEW.resource_id THEN RETURN NEW; END IF;
+ SELECT resource_type INTO kind FROM public.bookable_resources
+ WHERE tenant_id=NEW.tenant_id AND id=NEW.resource_id FOR UPDATE;
+ IF kind='PRACTITIONER' THEN RETURN NEW; END IF;
+ SELECT EXISTS(SELECT 1 FROM public.appointments a JOIN public.desk_service_policy p
+    ON p.tenant_id=a.tenant_id AND p.service_id=a.service_id
+    WHERE a.tenant_id=NEW.tenant_id AND a.id=NEW.appointment_id AND p.mode<>'FREE') INTO capped;
+ IF EXISTS (
+    SELECT 1 FROM public.appointment_resource_allocations r
+    JOIN public.appointments a ON a.tenant_id=r.tenant_id AND a.id=r.appointment_id
+    LEFT JOIN public.desk_service_policy p ON p.tenant_id=a.tenant_id AND p.service_id=a.service_id
+    WHERE r.tenant_id=NEW.tenant_id AND r.resource_id=NEW.resource_id AND r.appointment_id<>NEW.appointment_id
+      AND r.time_slot && NEW.time_slot AND r.allocation_status IN ('PENDING_PAYMENT_HOLD','CONFIRMED','CHECKED_IN')
+      AND (capped OR p.mode<>'FREE')
+ ) THEN RAISE EXCEPTION 'Physical resource unavailable' USING ERRCODE='CE401'; END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS desk_physical_resource_limit ON public.appointment_resource_allocations;
+CREATE TRIGGER desk_physical_resource_limit BEFORE INSERT OR UPDATE OF time_slot,resource_id,allocation_status
+ ON public.appointment_resource_allocations FOR EACH ROW EXECUTE FUNCTION public.desk_physical_resource_guard();

@@ -5,6 +5,7 @@
  * Prepaid entitlement remains disabled; UI never offers package redemption.
  */
 import Link from "next/link";
+import {Dialog} from "@/components/ui/Dialog";
 import { CourseSessionsDialog } from "./CourseSessionsDialog";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -27,6 +28,10 @@ type CourseRow = {
   service_id: string;
   service_name?: string | null;
   planned_sessions: number;
+  booked: number;
+  deducted: number;
+  number: string;
+  valid_through: string|null;
   completed_session_count: number;
   status: string;
   billing_mode: string;
@@ -58,6 +63,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
   const [refresh, setRefresh] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const mutationLock = useRef(false);
+  const [filterService, filterByService]=useState("");
   const [courseFilter, setCourseFilter] = useState("ALL");
   const [error, setError] = useState<string | null>(null);
   const [showEnroll, setShowEnroll] = useState(false);
@@ -226,8 +232,14 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
           </Button>
         </form>
       ) : null}
-      {query.data && !query.error && query.data.items.length > 0 ? <div className="flex flex-wrap gap-2" role="group" aria-label="فیلتر دوره درمان">{["ALL", "ACTIVE", "PAUSED", "REASSESSMENT_REQUIRED", "COMPLETED", "TERMINATED"].map(value => <Button key={value} size="sm" variant={courseFilter === value ? "primary" : "subtle"} aria-pressed={courseFilter === value} onClick={() => setCourseFilter(value)} data-testid={`course-filter-${value}`}>{value === "ALL" ? "همه" : STATUS_FA[value]} · {query.data!.items.filter(c => value === "ALL" || c.status === value).length}</Button>)}</div> : null}
-      {query.data && !query.error && courseFilter !== "ALL" && !query.data.items.some(c => c.status === courseFilter) ? <EmptyState title="دوره‌ای در این وضعیت نیست" /> : null}
+      {query.data && !query.error && query.data.items.length>0 && <label className="ds-field-label">فیلتر خدمت
+       <select className="ds-input" value={filterService} onChange={e=>filterByService(e.target.value)}>
+        <option value="">همه خدمات</option>
+        {Array.from(new Map(query.data.items.map(c=>[c.service_id,c.service_name]))).map(([id,name])=><option key={id} value={id}>{name||"خدمت دوره"}</option>)}
+       </select>
+      </label>}
+      {query.data && !query.error && query.data.items.length > 0 ? <div className="flex flex-wrap gap-2" role="group" aria-label="فیلتر دوره درمان">{["ALL", "ACTIVE", "PAUSED", "REASSESSMENT_REQUIRED", "COMPLETED", "TERMINATED"].map(value => <Button key={value} size="sm" variant={courseFilter === value ? "primary" : "subtle"} aria-pressed={courseFilter === value} onClick={() => setCourseFilter(value)} data-testid={`course-filter-${value}`}>{value === "ALL" ? "همه" : STATUS_FA[value]} · {query.data!.items.filter(c => (!filterService||filterService===c.service_id)&&(value === "ALL" || c.status === value)).length}</Button>)}</div> : null}
+      {query.data && !query.error && courseFilter !== "ALL" && !query.data.items.some(c => (!filterService||filterService===c.service_id)&&c.status === courseFilter) ? <EmptyState title="دوره‌ای در این وضعیت نیست" /> : null}
       {!query.loading && !query.error && query.data && query.data.items.length === 0 && !showEnroll ? (
         <EmptyState
           title="دوره‌ای ثبت نشده"
@@ -235,7 +247,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
         />
       ) : !query.error && (query.data?.items.length ?? 0) > 0 ? (
         <ul className="space-y-2">
-          {(query.data?.items ?? []).filter(c => courseFilter === "ALL" || c.status === courseFilter).map((c) => (
+          {(query.data?.items ?? []).filter(c => (!filterService||filterService===c.service_id)&&(courseFilter === "ALL" || c.status === courseFilter)).map((c) => (
             <li key={c.id} className="ds-card px-4 py-3 text-sm" data-testid="patient-course-row">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium">
@@ -246,6 +258,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
                 </span>
                 <StatusBadge tone={c.status === "ACTIVE" || c.status === "COMPLETED" ? "ok" : c.status === "TERMINATED" ? "danger" : "warn"}>{STATUS_FA[c.status] ?? "نامشخص"}</StatusBadge>
               </div>
+              <p>دوره {c.number} · {c.booked} رزروشده · {c.deducted} کسرشده · {Math.max(0,c.planned_sessions-c.completed_session_count-c.booked-c.deducted)} قابل نوبت‌دهی {c.valid_through&&<> · معتبر تا {formatJalaliFromTehranYmd(c.valid_through)}</>}</p>
               <progress className="mt-2 w-full" max={c.planned_sessions} value={c.completed_session_count} aria-label="پیشرفت دوره" />
               <p className="mt-1 text-[var(--ds-text-muted)]">
                 فاصله: {c.interval_value}{" "}
@@ -272,6 +285,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
               {can(P.coursesManage) && c.can_manage &&
               (c.status === "ACTIVE" || c.status === "PAUSED" || c.status === "REASSESSMENT_REQUIRED") ? (
                 <div className="mt-2 flex flex-wrap gap-2">
+                  {c.billing_mode==="PAY_PER_SESSION"&&<Agreement key={c.id+":"+c.aggregate_version} course={c} disabled={blocked} reload={()=>setRefresh(v=>v+1)}/>}
                   {c.status === "ACTIVE" ? (
                     <Button
                       variant="ghost"
@@ -319,4 +333,37 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
       </ConfirmDialog>
     </section>
   );
+}
+
+function Agreement({course,disabled,reload}:{course:CourseRow;disabled:boolean;reload:()=>void}){
+ const [open,show]=useState(false);
+ const [count,setCount]=useState(course.planned_sessions);
+ const [days,extend]=useState(0);
+ const [reason,setReason]=useState("");
+ const [busy,setBusy]=useState(false);
+ const [error,fail]=useState("");
+ const {keyFor}=useIdempotencyKey();
+ const minimum=Math.max(1,course.completed_session_count+course.booked+course.deducted);
+ return <><Button variant="ghost" disabled={disabled} onClick={()=>show(true)}>تعداد و اعتبار دوره</Button>
+  <Dialog open={open} title={"اصلاح دوره "+course.number} onClose={()=>{if(!busy)show(false);}}>
+    <form className="space-y-3" onSubmit={async e=>{
+      e.preventDefault();if(busy||disabled)return;
+      const body={planned_sessions:count,extension_days:days,reason};
+      setBusy(true);fail("");
+      try{
+        const result=await apiJson("/api/v1/courses/"+course.id+"/agreement",{method:"PUT",body,version:course.aggregate_version,idempotencyKey:keyFor(JSON.stringify([course.id,course.aggregate_version,body]))});
+        if(result.ok){show(false);reload();}
+        else if(result.status===412){show(false);reload();}
+        else fail(result.status===409?"ابتدا وضعیت جلسات تعهدشده را بررسی کنید.":result.message);
+      }finally{setBusy(false);}
+    }}>
+     <label>تعداد جلسات<input type="number" min={minimum} max={100} required className="ds-input" value={count||""} onChange={e=>setCount(+e.target.value)}/></label>
+     {course.valid_through&&<label>تعداد روز تمدید<input type="number" min={0} max={3650} className="ds-input" value={days} onChange={e=>extend(+e.target.value)}/></label>}
+     <label>دلیل تغییر<select className="ds-input" required value={reason} onChange={e=>setReason(e.target.value)}>
+       <option value="">انتخاب دلیل</option><option value="PATIENT_REQUEST">درخواست بیمار</option><option value="PROVIDER_REVIEW">بازبینی درمانگر</option><option value="ENTRY_CORRECTION">اصلاح ثبت</option>
+     </select></label>
+     {error&&<p role="alert">{error}</p>}
+     <Button type="submit" loading={busy} disabled={disabled||(!days&&count===course.planned_sessions)}>ثبت تغییرات</Button>
+    </form>
+  </Dialog></>;
 }

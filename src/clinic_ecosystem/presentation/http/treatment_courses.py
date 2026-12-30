@@ -230,7 +230,8 @@ async def list_patient_courses(
                 "valid_through": r["valid_through"],
                 "created_at_utc":r["created_at_utc"],
                 "booked":r["booked"], "deducted":r["deducted"],
-                "terms":{k:v for k,v in r["desk_terms"].items() if k!="providers"},
+                "terms":{"interval_kind":r["interval_kind"],"interval_value":r["interval_value"],
+                         **{k:v for k,v in r["desk_terms"].items() if k!="providers"}},
                 "completed_session_count": r["completed_session_count"],
                 "status": r["status"],
                 "billing_mode": r["billing_mode"],
@@ -597,3 +598,65 @@ async def synthetic_reminder_health(principal: Principal, uow: Uow) -> dict[str,
         "real_bot_enabled": False,
         "as_of_utc": datetime.utcnow().isoformat() + "Z",
     }
+
+
+class CourseAmendment(BaseModel):
+    planned_sessions: int = Field(ge=1, le=100)
+    extension_days: int = Field(default=0, ge=0, le=3650)
+    reason: Literal["PATIENT_REQUEST", "PROVIDER_REVIEW", "ENTRY_CORRECTION"]
+
+
+@router.put("/{course_id}/agreement")
+async def amend_course(course_id: UUID, body: CourseAmendment, principal: Principal, uow: Uow,
+                       if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+                       idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+    from datetime import timedelta
+    from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+
+    tenant=principal.claims.tenant_id
+    granted=await load_granted(principal,uow)
+    require(granted,perm.COURSES_MANAGE)
+    await _require_courses_schema(uow)
+    store=SqlTreatmentCourseStore(uow.session)
+    course=await store.get_course(tenant,course_id)
+    require_object_scope(await load_scopes(principal,uow,perm.COURSES_MANAGE),service_id=course["service_id"])
+    expected=_parse_if_match(if_match)
+    if expected is None or expected<1:
+        raise PreconditionRequired("Course version is required")
+
+    async def action():
+        current=await store.get_course_for_update(tenant,course_id)
+        if current["aggregate_version"]!=expected:
+            raise PreconditionFailed("Course changed",extra={"current_version":current["aggregate_version"]})
+        if current["status"] not in {"ACTIVE","PAUSED","REASSESSMENT_REQUIRED"} or current["billing_mode"]!="PAY_PER_SESSION":
+            raise Conflict("Inactive or prepaid course",code="course_not_active")
+        minimum=await uow.session.scalar(text("""
+            SELECT coalesce(max(session_no),0) FROM treatment_course_sessions
+            WHERE tenant_id=:tenant AND course_id=:course
+            AND (status IN ('BOOKED','COMPLETED','PLANNED') OR forfeited)
+        """),dict(tenant=tenant,course=course_id))
+        if body.planned_sessions<max(minimum,current["completed_session_count"]):
+            raise Conflict("Course has protected sessions",code="course_reservations_pending")
+        until=current["valid_through"]
+        if body.extension_days:
+            if until is None:
+                raise Conflict("Course has no expiry",code="course_has_no_expiry")
+            today=datetime.now(require_tehran_zoneinfo()).date()
+            until=max(until,today-timedelta(days=1))+timedelta(days=body.extension_days)
+        if not body.extension_days and body.planned_sessions==current["planned_sessions"]:
+            raise ValidationFailed("No changes",code="course_no_changes")
+        await uow.session.execute(text("""
+            UPDATE treatment_courses SET planned_sessions=:n, valid_through=:until,
+              updated_at_utc=now(),aggregate_version=aggregate_version+1
+            WHERE tenant_id=:t AND id=:id
+        """),dict(n=body.planned_sessions,until=until,t=tenant,id=course_id))
+        before=jsonable_encoder({k:current[k] for k in ("planned_sessions","valid_through","aggregate_version")})
+        after=jsonable_encoder(dict(planned_sessions=body.planned_sessions,valid_through=until,aggregate_version=expected+1))
+        await SqlAuditStore(uow.session).append(tenant_id=tenant,actor_type="USER_ACCOUNT",actor_id=principal.account.id,
+            operation="course.agreement_changed",target_type="treatment_course",target_id=course_id,
+            details=dict(before=before,after=after,reason=body.reason))
+        return after
+    result,_=await run_idempotent(uow,tenant_id=tenant,principal_id=principal.claims.principal_id,
+        scope="course.agreement",key=validate_key(idempotency_key),
+        request_payload={"id":str(course_id),"version":expected,**body.model_dump()},action=action)
+    return result

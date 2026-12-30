@@ -169,7 +169,7 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   const appointmentId = idMatch![0];
 
   // Duplicate submission of same intent must replay, not create a second row
-  await page.getByTestId("desk-stage-3").click();
+  await page.getByTestId("desk-back").click();
   await page.getByTestId("desk-review-confirm").click();
   await expect(status).toContainText(appointmentId, { timeout: 45_000 });
   const statusAfterDup = await status.innerText();

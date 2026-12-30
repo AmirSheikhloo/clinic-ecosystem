@@ -120,10 +120,11 @@ test("unique active national lookup selects automatically", async ({page}) => {
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
-  await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
+  await expect(page.getByTestId("desk-patient-avatar")).toHaveCount(0);
+  await expect(page.getByTestId("summary-patient-identifier")).toContainText(prefix+digit);
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
   await page.getByTestId("desk-back").click();
-  await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
+  await expect(page.getByTestId("desk-stage-patient").getByTestId("selected-patient")).toContainText(prefix+digit);
 });
 
 

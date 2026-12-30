@@ -115,7 +115,9 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   // Queue a billable line then mutate via cashier checkout (synthetic CASH only).
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
-  await page.getByTestId("desk-stage-2").click();
+  await page.getByTestId("desk-back").click();
+  await expect(page.getByTestId("desk-review-confirm")).toBeVisible();
+  await page.keyboard.press("Escape");
   await pickComboboxOption(page, "service-select", service);
   const advanced=page.getByTestId("desk-advanced-toggle");
   await expect(advanced).toBeVisible();

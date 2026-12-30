@@ -307,13 +307,14 @@ class AppointmentLifecycleService:
             }[blocker], code=blocker)
         # Manual status correction is not constrained by online working hours.
 
+        record = None
         # A staff correction to COMPLETED explicitly attests actual service.
         # Missing facts carry the recording time, not an invented past time.
         if target_status == "COMPLETED":
             performance = SqlServicePerformance(self._uow.session)
             if not await performance.schema_ready():
                 raise Conflict("Performed-service schema unavailable", code="ops_schema_unavailable")
-            await performance.record_completion_service(
+            record = await performance.record_completion_service(
                 tenant_id=actor.tenant_id, patient_id=appt["patient_profile_id"],
                 appointment_id=appointment_id, service_id=appt["service_id"],
                 operator_user_id=actor.account_id, now=now,
@@ -329,6 +330,9 @@ class AppointmentLifecycleService:
         )
         if version is None:
             raise PreconditionFailed("Appointment was modified by someone else")
+        if target_status in {"COMPLETED","NO_SHOW","CANCELLED"}:
+            from clinic_ecosystem.application.treatment_courses.desk import on_outcome
+            await on_outcome(self._uow.session,actor,appointment_id,target_status,record)
 
         if needs_reclaim:
             await self._admin.reactivate_allocations(
@@ -423,6 +427,8 @@ class AppointmentLifecycleService:
         await self._repo.lock_resources(actor.tenant_id, resource_ids)
         appt = await self._lock_and_load(actor, appointment_id, expected_version)
         self._require_mutable(appt)
+        from clinic_ecosystem.application.treatment_courses.desk import check_move
+        await check_move(self._uow.session,actor.tenant_id,appointment_id,start_at_utc)
         if (appt["scheduled_start_at_utc"], appt["scheduled_end_at_utc"]) == (
             start_at_utc, end_at_utc,
         ):
