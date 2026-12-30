@@ -21,6 +21,7 @@ export type PatientHistoryItem = {
   scheduled_end_at_utc: string;
   service_id: string;
   service_name: string;
+  course_session?: {number:string;session:number;total:number};
 };
 
 export type PatientStatusFilter = "active" | "inactive" | "all";

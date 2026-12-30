@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
 
+from clinic_ecosystem.presentation.http.course_projection import course_labels
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -500,6 +501,7 @@ async def dashboard_day(
     draft_eligible = await eligible_agreed_appointments(
         principal, uow, finance_ops, tenant_id, rows, agreed_amounts,
     ) if allow_agreement_projection else set()
+    labels=await course_labels(principal,uow,[r["appointment_id"] for r in rows])
     with_notes = await appointments_with_notes(principal, uow, [r["appointment_id"] for r in rows])
     items: list[dict] = []
     for r in rows:
@@ -511,6 +513,7 @@ async def dashboard_day(
             "patient_last_name": r["patient_last_name"],
             "service_id": str(r["service_id"]),
             "service_name": r["service_name"],
+            **labels.get(str(r["appointment_id"]),{}),
             "has_operational_notes": r["appointment_id"] in with_notes,
             "status": "CONFIRMED" if r["status"] == "CHECKED_IN" else r["status"],
             "scheduled_start_at_utc": r["scheduled_start_at_utc"].isoformat(),

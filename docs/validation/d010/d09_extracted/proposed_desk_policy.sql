@@ -111,6 +111,8 @@ BEGIN
  IF NEW.allocation_status NOT IN ('PENDING_PAYMENT_HOLD','CONFIRMED','CHECKED_IN') THEN RETURN NEW; END IF;
  IF TG_OP='UPDATE' AND OLD.allocation_status IN ('PENDING_PAYMENT_HOLD','CONFIRMED','CHECKED_IN')
     AND OLD.time_slot=NEW.time_slot AND OLD.resource_id=NEW.resource_id THEN RETURN NEW; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.desk_service_policy WHERE tenant_id=NEW.tenant_id AND mode<>'FREE')
+ THEN RETURN NEW; END IF;
  SELECT resource_type INTO kind FROM public.bookable_resources
  WHERE tenant_id=NEW.tenant_id AND id=NEW.resource_id FOR UPDATE;
  IF kind='PRACTITIONER' THEN RETURN NEW; END IF;

@@ -1,4 +1,5 @@
 "use client";
+import {CourseLabel} from "@/features/courses/CourseLabel";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -43,7 +44,7 @@ export function PatientHistory({ patientId }: { patientId: string }) {
               empty={<EmptyState icon="calendar" title="هنوز نوبتی برای این بیمار ثبت نشده است" />}
               columns={[
                 { key: "time", header: "زمان", cell: (r) => formatTehran(r.scheduled_start_at_utc), className: "tabular-nums" },
-                { key: "service", header: "خدمت", cell: (r) => r.service_name },
+                { key: "service", header: "خدمت", cell: (r) => <>{r.service_name}<CourseLabel item={r}/></> },
                 { key: "channel", header: "نوع ثبت", cell: (r) => bookingChannelLabel(r.booking_channel) },
                 { key: "status", header: "وضعیت", cell: (r) => <StatusBadge tone={appointmentStatusTone(r.status)}>{appointmentStatusLabel(r.status)}</StatusBadge> },
                 {

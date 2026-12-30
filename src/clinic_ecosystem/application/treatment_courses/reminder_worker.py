@@ -119,6 +119,35 @@ class SyntheticReminderWorker:
                 await self._invalidate(row["id"], tenant_id, "SCHEDULE_VERSION_MISMATCH", now)
                 return "INVALIDATED"
 
+        # The desk may book another session after the recall was staged.
+        # Re-evaluate at delivery, including consent and the current destination.
+        if row.get("course_id") and row["message_type"]=="course.return_visit_reminder":
+            eligible = await self._session.scalar(text("""
+                SELECT EXISTS (
+                  SELECT 1 FROM treatment_courses c
+                  JOIN treatment_recall_schedules s ON s.tenant_id=c.tenant_id AND s.course_id=c.id
+                  LEFT JOIN patient_notification_preferences p
+                    ON p.tenant_id=c.tenant_id AND p.patient_id=c.patient_id
+                  WHERE c.tenant_id=:t AND c.id=:course AND c.status='ACTIVE'
+                    AND s.id=:schedule AND s.schedule_version=c.current_schedule_version
+                    AND s.status='SCHEDULED'
+                    AND NOT coalesce(p.recalls_opted_out,false)
+                    AND coalesce(p.destination_generation,1)=:generation
+                    AND coalesce(p.destination_ref,'synthetic:default')=:destination
+                    AND NOT EXISTS (
+                      SELECT 1 FROM treatment_course_sessions b JOIN appointments a
+                        ON a.tenant_id=b.tenant_id AND a.id=b.appointment_id
+                      WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.status='BOOKED'
+                        AND a.status IN ('CONFIRMED','CHECKED_IN','PENDING_PAYMENT_HOLD')
+                        AND a.scheduled_end_at_utc>:now
+                    )
+                )
+            """),dict(t=tenant_id,course=row["course_id"],schedule=row["schedule_id"],now=now,
+                       generation=row["destination_generation"],destination=dest))
+            if not eligible:
+                await self._invalidate(row["id"],tenant_id,"RECALL_NO_LONGER_ELIGIBLE",now)
+                return "INVALIDATED"
+
         # Recipient identity generation drift → invalidate (must re-stage).
         payload = row["payload_json"]
         if isinstance(payload, str):

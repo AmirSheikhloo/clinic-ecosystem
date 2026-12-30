@@ -1,4 +1,5 @@
 "use client";
+import {PatientInsurance} from "@/features/patients/PatientInsurance";
 
 import {Dialog} from "@/components/ui/Dialog";
 import {PatientEditForm} from "@/features/patients/PatientEditForm";
@@ -65,7 +66,7 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
   const [editing,setEditing]=useState(false);
   const profile = useApiQuery<PatientRow>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
-  const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
+  const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null;supplementary_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
   const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
   const phoneDisplay = lookup?.mode === "phone" ? lookup.value : details.masked_phone;
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
@@ -76,7 +77,8 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
         <p className="desk-patient-name" data-testid="summary-patient">{details.first_name} {details.last_name}</p>
         <div className="desk-patient-facts">
           <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number || "—"}</b></span>
-          <span className="desk-patient-fact"><Icon name="access" size="sm" />{coverageLabel ?? "بیمه نامشخص"}</span>
+          <span className="desk-patient-fact"><Icon name="access" size="sm" />بیمه پایه {coverageLabel ?? "نامشخص"}</span>
+          <span className="desk-patient-fact">تکمیلی {coverage.error||!coverage.data?"نامشخص":coverage.data.supplementary_name??"ثبت نشده"}</span>
           <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <b dir="ltr">{details.masked_identifier}</b> : <span>شناسه ثبت نشده</span>}</span>
           <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <b dir="ltr">{phoneDisplay}</b> : <span>تلفن ثبت نشده</span>}</span>
         </div>
@@ -88,6 +90,7 @@ export function SelectedSummary({ patient, onClear, clearTestId = "selected-pati
         {profile.data && !profile.error && can(P.patientsUpdate) && <>
           <Button icon="edit" variant="ghost" onClick={()=>setEditing(true)} data-testid="selected-patient-edit">ویرایش</Button>
           <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
+            <PatientInsurance patientId={patient.patient_profile_id} onChanged={coverage.reload}/>
             <PatientEditForm key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={()=>{profile.reload();setEditing(false);}} onStale={profile.reload}/>
           </Dialog></>}
         {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}

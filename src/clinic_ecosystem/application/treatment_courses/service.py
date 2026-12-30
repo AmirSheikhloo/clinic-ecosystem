@@ -215,7 +215,9 @@ class TreatmentCourseService:
         schedule_id = new_uuid7()
         logical_key = f"course:{course_id}:v{schedule_version}:remind:{plan.reminder_tehran.isoformat()}"
         suppress_reason = None
-        if new_status != "ACTIVE":
+        if not course.get("desk_terms",{}).get("reminders",True):
+            suppress_reason = "SERVICE_REMINDERS_DISABLED"
+        elif new_status != "ACTIVE":
             suppress_reason = "COURSE_COMPLETE" if new_status == "COMPLETED" else "REASSESSMENT_REQUIRED"
         elif suppressed:
             suppress_reason = "QUALIFYING_FUTURE_APPOINTMENT"
@@ -262,7 +264,7 @@ class TreatmentCourseService:
                     quiet_start_minute=quiet_start,
                     quiet_end_minute=quiet_end,
                 )
-                dest_ref = prefs["destination_ref"] if prefs else "synthetic:default"
+                dest_ref = (prefs["destination_ref"] if prefs else None) or "synthetic:default"
                 dest_gen = int(prefs["destination_generation"]) if prefs else 1
                 await self._store.stage_synthetic_reminder(
                     tenant_id=tenant_id,

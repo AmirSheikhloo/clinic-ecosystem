@@ -89,9 +89,12 @@ def test_registered_coverage_does_not_change_checkout_amount(ops):
     assert client.get(insured,headers=owner).json()["version"] == 0
     assert client.put(insured,headers=owner,json={"coverage_status":"RECORDED","expected_version":0}).status_code == 400
     coverage = {"coverage_status":"RECORDED","insurer_id":str(insurer),"expected_version":0}
+    coverage["supplementary_id"]=str(insurer)
+    assert client.put(insured,headers=owner,json=dict(coverage,supplementary_id=str(uuid4()))).status_code==400
     saved = client.put(insured,headers=owner,json=coverage)
     assert saved.status_code == 200,saved.text
     assert client.put(insured,headers=owner,json=coverage).status_code == 412
+    assert client.get(insured,headers=owner).json()["supplementary_name"] == "Synthetic insurer"
     assert client.get(insured,headers=owner).json()["insurer_name"] == "Synthetic insurer"
     assert client.put(uninsured,headers=owner,json={"coverage_status":"UNINSURED","expected_version":0}).status_code == 200
     summary = client.get("/api/v1/ops/insurance/summary",headers=owner)

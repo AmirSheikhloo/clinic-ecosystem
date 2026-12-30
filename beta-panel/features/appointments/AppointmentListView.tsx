@@ -1,4 +1,5 @@
 "use client";
+import {CourseLabel} from "@/features/courses/CourseLabel";
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/components/session/SessionProvider";
@@ -461,7 +462,7 @@ function AppointmentListContent({
                 { key: "patient", header: "بیمار", className: "font-medium", cell: (row) => (
                   <span>{`${row.patient_first_name} ${row.patient_last_name}`}</span>
                 ) },
-                { key: "service", header: "خدمت", cell: (row) => row.service_name },
+                { key: "service", header: "خدمت", cell: (row) => <>{row.service_name}<CourseLabel item={row}/></> },
                 {
                   key: "status",
                   header: "وضعیت",

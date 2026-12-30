@@ -7,6 +7,7 @@ export type AppointmentItem = {
   scheduled_start_at_utc: string;
   scheduled_end_at_utc: string;
   has_operational_notes?: boolean;
+  course_session?: {number:string;session:number;total:number};
 };
 
 export type CalendarItem = AppointmentItem & {

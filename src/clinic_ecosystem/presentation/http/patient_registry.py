@@ -6,6 +6,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from clinic_ecosystem.presentation.http.course_projection import course_labels
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
 
@@ -72,6 +73,7 @@ class PatientPatch(BaseModel):
 
 
 class HistoryItem(BaseModel):
+    course_session: dict[str, int | str] | None = None
     appointment_id: str
     status: str
     booking_channel: str
@@ -214,7 +216,7 @@ async def patch_patient(
     )
 
 
-@router.get("/{patient_profile_id}/appointments", response_model=HistoryPage)
+@router.get("/{patient_profile_id}/appointments", response_model=HistoryPage, response_model_exclude_none=True)
 async def patient_history(
     patient_profile_id: UUID,
     principal: Principal,
@@ -234,9 +236,11 @@ async def patient_history(
         offset=offset,
         scopes=scopes,
     )
+    labels=await course_labels(principal,uow,[row["appointment_id"] for row in rows])
     return HistoryPage(
         items=[
             HistoryItem(
+                **labels.get(str(r["appointment_id"]),{}),
                 appointment_id=str(r["appointment_id"]),
                 status=r["status"],
                 booking_channel=r["booking_channel"],

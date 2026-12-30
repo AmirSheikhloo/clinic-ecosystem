@@ -1,4 +1,5 @@
 "use client";
+import {CourseLabel} from "@/features/courses/CourseLabel";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -326,7 +327,7 @@ export function AppointmentDetailsDialog({ appointmentId, initialMode = "view", 
               <Row label="وضعیت نوبت">
                 <span data-testid="appointment-status"><OperationalStatusBadge appointmentId={detail.appointment_id} status={detail.status} needsStatus={needsOperationalStatus(detail.status, detail.scheduled_end_at_utc, now)} /></span>
               </Row>
-              <Row label="خدمت">{detail.service_name}</Row>
+              <Row label="خدمت">{detail.service_name}<CourseLabel item={detail}/></Row>
               <Row label="روش نوبت‌گیری">{bookingChannelLabel(detail.booking_channel)}</Row>
               {String(detail.booking_channel || "").startsWith("ONLINE") ? (
                 <Row label="وضعیت بررسی آنلاین">

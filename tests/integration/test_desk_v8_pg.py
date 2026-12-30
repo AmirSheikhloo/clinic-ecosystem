@@ -142,7 +142,51 @@ def test_course_group_capacity_and_status(desk):
         c["next_suggested_date_tehran"] == (at.date() + timedelta(days=14)).isoformat()
     )
     assert c["number"] == "0001"
+
+    # Confirming the first line may stage a recall before the next line is booked.
+    # On delivery the worker must re-evaluate the newly committed appointment.
+    async def suppress_obsolete():
+        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+        from sqlalchemy import text
+        from clinic_ecosystem.application.treatment_courses.reminder_worker import (
+            SyntheticReminderWorker,
+        )
+
+        engine = create_async_engine(desk.topology.cloud_tenant.sqlalchemy_async_url())
+        try:
+            async with AsyncSession(engine) as session, session.begin():
+                await session.execute(
+                    text("SELECT set_config('app.current_tenant_id',:t,true)"),
+                    dict(t=str(seed.tenant_a_id)),
+                )
+                worker = SyntheticReminderWorker(session)
+                result = await worker.run_once(
+                    tenant_id=seed.tenant_a_id, now_utc=at + timedelta(days=13)
+                )
+                assert result.delivered == 0
+                assert (
+                    await worker.run_once(
+                        tenant_id=seed.tenant_a_id, now_utc=at + timedelta(days=13)
+                    )
+                ).claimed == 0
+        finally:
+            await engine.dispose()
+
+    import asyncio
+
+    asyncio.run(suppress_obsolete())
     b = r.json()["lines"][1]["appointment_id"]
+    label = {"number": "0001", "session": 2, "total": 7}
+    assert (
+        desk.client.get("/api/v1/appointments/" + b, headers=h).json()["course_session"]
+        == label
+    )
+    history = desk.client.get(
+        "/api/v1/patients/" + pid + "/appointments", headers=h
+    ).json()["items"]
+    assert (
+        next(x for x in history if x["appointment_id"] == b)["course_session"] == label
+    )
     retry = book([line(at + timedelta(days=7)), line(at + timedelta(days=14))])
     assert retry.status_code == 409, retry.text
     assert _post(desk, h, b, "cancel", _version(desk, h, b)).status_code == 200
@@ -298,3 +342,73 @@ def test_counter_sale_atomic_stock_and_credit(desk):
     ]
     assert next(x for x in results if x.status_code == 200).json()["outstanding"] == 0
     assert stock() == 4
+
+
+@pytest.mark.asyncio
+async def test_postgres_channel_limits(desk):
+    """Exercise the database guard with the three channel codes, independent of the HTTP role."""
+    from zoneinfo import ZoneInfo
+    import asyncpg
+
+    seed = desk.seed.base
+    t, s, p = seed.tenant_a_id, seed.service_a_id, seed.patient_a_id
+    conn = await asyncpg.connect(desk.topology.cloud_tenant.asyncpg_dsn())
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT set_config('app.current_tenant_id',$1,true)", str(t)
+            )
+            length = await conn.fetchval(
+                "SELECT default_duration_minutes FROM services WHERE tenant_id=$1 AND id=$2",
+                t,
+                s,
+            )
+            slot = datetime.now(ZoneInfo("Asia/Tehran")).replace(
+                hour=8, minute=0, second=0, microsecond=0
+            ) + timedelta(days=90)
+            await conn.execute(
+                """
+                INSERT INTO desk_service_policy(tenant_id,service_id,mode,capacity,online_capacity,
+                                                first_minute,last_minute,version,course_defaults)
+                VALUES($1,$2,'SHARED',1,1,480,1200,1,'{}')
+                ON CONFLICT (tenant_id,service_id) DO UPDATE SET mode='SHARED',capacity=1,online_capacity=1
+            """,
+                t,
+                s,
+            )
+
+            async def schedule(channel):
+                async with conn.transaction():
+                    await conn.execute(
+                        """
+                        INSERT INTO appointments(id,tenant_id,beneficiary_patient_id,service_id,status,
+                            booking_channel,capacity_pool,scheduled_start_at_utc,scheduled_end_at_utc,
+                            aggregate_version,created_at_utc,updated_at_utc)
+                        VALUES ($1,$2,$3,$4,'CONFIRMED',$5,$6,$7,$8,1,now(),now())
+                    """,
+                        uuid4(),
+                        t,
+                        p,
+                        s,
+                        channel,
+                        "MANUAL" if channel == "MANUAL_STAFF" else "ONLINE",
+                        slot,
+                        slot + timedelta(minutes=length),
+                    )
+
+            await schedule("MANUAL_STAFF")
+            for channel in ("ONLINE_WEB", "ONLINE_BOT"):
+                with pytest.raises(asyncpg.PostgresError) as ex:
+                    await schedule(channel)
+                assert ex.value.sqlstate == "CE401"
+            await conn.execute(
+                "UPDATE desk_service_policy SET mode='SEPARATE' WHERE tenant_id=$1 AND service_id=$2",
+                t,
+                s,
+            )
+            await schedule("ONLINE_WEB")
+            with pytest.raises(asyncpg.PostgresError) as ex:
+                await schedule("ONLINE_BOT")
+            assert ex.value.sqlstate == "CE401"
+    finally:
+        await conn.close()

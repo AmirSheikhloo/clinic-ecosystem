@@ -32,3 +32,13 @@ BEGIN
       FOREIGN KEY (tenant_id, insurer_id) REFERENCES public.clinic_insurers(tenant_id,id) NOT VALID;
   END IF;
 END $coverage$;
+
+ALTER TABLE public.patient_insurance_coverages ADD COLUMN IF NOT EXISTS supplementary_id uuid;
+DO $coverage$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.patient_insurance_coverages'::regclass
+                AND conname='supplementary_insurer_tenant') THEN
+   ALTER TABLE public.patient_insurance_coverages ADD CONSTRAINT supplementary_insurer_tenant
+     FOREIGN KEY (tenant_id,supplementary_id) REFERENCES public.clinic_insurers(tenant_id,id);
+ END IF;
+END $coverage$;

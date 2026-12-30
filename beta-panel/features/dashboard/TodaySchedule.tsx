@@ -1,4 +1,5 @@
 "use client";
+import {CourseLabel} from "@/features/courses/CourseLabel";
 
 import Link from "next/link";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -280,7 +281,7 @@ export function TodaySchedule({
               width: "17%",
               cell: (row) => (
                 <span className="ds-cell-stack">
-                  <span>{row.service_name}</span>
+                  <span>{row.service_name}<CourseLabel item={row}/></span>
                   <span className="text-xs text-[var(--ds-text-muted)]">
                     {row.practitioner_name || "بدون ارائه‌دهنده تخصیص‌یافته"}
                   </span>

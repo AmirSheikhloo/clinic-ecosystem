@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from clinic_ecosystem.presentation.http.course_projection import course_labels
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from pydantic import BaseModel, Field
 
@@ -99,7 +100,8 @@ def _item(r: dict[str, Any]) -> dict[str, Any]:
 
 async def _items_with_notes(principal: Principal, uow: Uow, rows: list[dict[str,Any]]) -> list[dict]:
     with_notes = await appointments_with_notes(principal, uow, [row["appointment_id"] for row in rows])
-    return [{**_item(row),"has_operational_notes":row["appointment_id"] in with_notes} for row in rows]
+    labels=await course_labels(principal,uow,[row["appointment_id"] for row in rows])
+    return [{**_item(row),**labels.get(str(row["appointment_id"]),{}),"has_operational_notes":row["appointment_id"] in with_notes} for row in rows]
 
 
 def validate_management_channel_filters(
@@ -473,6 +475,7 @@ async def appointment_details(
         "missing_required_resources": missing_required,
         "can_view_clinical_encounter": perm.PRACTITIONER_CLINICAL_VIEW in granted and
             await available_clinical_encounter(principal,uow,appointment_id),
+        **(await course_labels(principal,uow,[appointment_id])).get(str(appointment_id),{}),
         "has_operational_notes": bool(await appointments_with_notes(principal, uow, [appointment_id])),
         "can_cancel": manual and status_now in {"CONFIRMED", "CHECKED_IN"}
             and perm.APPOINTMENTS_CANCEL in allowed_actions,
