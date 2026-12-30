@@ -27,6 +27,12 @@ test("desk validates time and previews stock and split payment without submittin
   await page.getByLabel("کاهش تعداد").click();
   await ui("service-tab").click();
   await expect(ui("visit-minute")).toHaveValue("45");
+  for (let iteration=0;iteration<3;iteration++){
+    await ui("product-tab").click();
+    await expect(ui("selected-patient")).toHaveCount(1);
+    await ui("service-tab").click();
+    await expect(ui("selected-patient")).toHaveCount(1);
+  }
   for (const [width, height] of [
     [1024, 768],
     [1280, 720],
@@ -48,6 +54,7 @@ test("desk validates time and previews stock and split payment without submittin
   await page.keyboard.press("Escape");
   await expect(ui("desk-review-confirm")).toHaveCount(0);
   await expect(ui("invoice-line")).toHaveCount(1);
+  await expect(ui("selected-patient")).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath("desk-items.png"), fullPage: true });
   expect(writes).toEqual([]);
 });

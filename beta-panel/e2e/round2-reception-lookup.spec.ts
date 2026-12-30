@@ -124,7 +124,7 @@ test("unique active national lookup selects automatically", async ({page}) => {
   await expect(page.getByTestId("summary-patient-identifier")).toContainText(prefix+digit);
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
   await page.getByTestId("desk-back").click();
-  await expect(page.getByTestId("desk-stage-patient").getByTestId("selected-patient")).toContainText(prefix+digit);
+  await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
 });
 
 

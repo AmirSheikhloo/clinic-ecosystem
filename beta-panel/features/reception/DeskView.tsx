@@ -617,7 +617,7 @@ export function DeskView() {
             </section>
           ) : null}
 
-          {(stage===2||stage===3)&&<DeskLines key={patientId} lines={desk.draftLines} canDiscount={can(P.financeDiscount)}
+          {(stage===2||stage===3)&&<DeskLines key={"lines-"+patientId} lines={desk.draftLines} canDiscount={can(P.financeDiscount)}
             disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy} onEdit={editCartLine}
             onChange={lines=>{desk.replaceLines(lines);if(editingLineKey&&!lines.some(l=>l.key===editingLineKey))clearBookingEditor();}}
             practitioners={new Map(desk.resources.filter(r=>r.resource_type==="PRACTITIONER").map(r=>[r.id,r.resource_name]))}
