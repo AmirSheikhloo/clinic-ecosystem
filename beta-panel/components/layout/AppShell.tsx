@@ -37,7 +37,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
   const items = ready ? visibleNav(permissions) : NAV_ITEMS.filter((item) => item.anyOf.length === 0);
 
   return (
-    <div className="ds-shell" data-desk-active={deskActive}>
+    <div className="ds-shell">
       <Sidebar
         items={items}
         pathname={pathname}
@@ -46,7 +46,7 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
         onToggle={() => setPreference("sidebar", collapsed ? "expanded" : "collapsed")}
       />
       <div className="ds-main">
-        <TopBar deskItems={deskActive ? items : undefined} pathname={pathname} onOpenNav={() => setNavOpen(true)} />
+        <TopBar pathname={pathname} onOpenNav={() => setNavOpen(true)} />
         <div className="ds-page" data-testid="page-frame" tabIndex={-1}>
           {status === "error" ? <Alert tone="warn" testId="session-recheck"
             action={<Button size="sm" variant="subtle" onClick={reload}>بررسی دوباره</Button>}>

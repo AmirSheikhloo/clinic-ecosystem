@@ -5,6 +5,12 @@ test("desk validates time and previews stock and split payment without submittin
   await loginAs(page, credsFromEnv("OWNER"), "owner");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/desk");
+  const sidebar = page.getByTestId("app-sidebar");
+  const topbar = page.getByTestId("app-topbar");
+  await expect(page.getByTestId("desk-stage-patient")).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  const initialSidebar = await sidebar.boundingBox();
+  const initialTopbar = await topbar.boundingBox();
   await deskRegisterPatient(page, "بیمار", "آزمایشی");
   const writes: string[] = [];
   page.on("request", (r) => {
@@ -14,6 +20,12 @@ test("desk validates time and previews stock and split payment without submittin
   await expect(ui("desk-status")).toHaveCount(0, { timeout: 7500 });
   await expect(ui("desk-footer").getByTestId("print-estimate")).toBeVisible();
   await expect(ui("desk-footer").getByTestId("desk-add-multi-patient")).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  for (const id of ["breadcrumbs", "tehran-clock", "topbar-account"]) {
+    await expect(topbar.getByTestId(id)).toBeVisible();
+  }
+  expect(await sidebar.boundingBox()).toEqual(initialSidebar);
+  expect(await topbar.boundingBox()).toEqual(initialTopbar);
   await ui("visit-hour").fill("24");
   await expect(ui("visit-hour")).not.toHaveValue("24");
   await ui("visit-hour").fill("11");
@@ -21,7 +33,7 @@ test("desk validates time and previews stock and split payment without submittin
   await ui("visit-minute").fill("45");
   await ui("visit-minute").press("Enter");
   await ui("product-tab").click();
-  const first = ui("sale-product").locator("option").filter({ hasText: /قلم/ }).first();
+  const first = ui("sale-product").locator('option:not([value=""])').first();
   await expect(first).toBeAttached();
   await pickComboboxOption(page, "sale-product", await first.innerText());
   await ui("add-product").click();
@@ -36,6 +48,15 @@ test("desk validates time and previews stock and split payment without submittin
     await ui("service-tab").click();
     await expect(ui("selected-patient")).toHaveCount(1);
   }
+  await ui("sidebar-toggle").click();
+  await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThanOrEqual(68);
+  await page.screenshot({ path: test.info().outputPath("desk-sidebar-collapsed.png") });
+  await expect(ui("invoice-line")).toHaveCount(1);
+  await expect(ui("tehran-clock")).toBeVisible();
+  await ui("sidebar-toggle").click();
+  await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBe(initialSidebar!.width);
   for (const [width, height] of [
     [320, 640],
     [390, 844],
@@ -50,6 +71,9 @@ test("desk validates time and previews stock and split payment without submittin
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(1);
+    if ([1024, 1366, 1920].includes(width)) {
+      await page.screenshot({ path: test.info().outputPath(`desk-outlet-${width}.png`) });
+    }
     const line = ui("invoice-line").last();
     await line.scrollIntoViewIfNeeded();
     const [row, footer, fields, invoice, print, add] = await Promise.all(
@@ -64,9 +88,17 @@ test("desk validates time and previews stock and split payment without submittin
     );
     expect(row!.y + row!.height).toBeLessThanOrEqual(footer!.y + 1);
     if (width >= 1024) {
-      expect(fields!.x - invoice!.x - invoice!.width).toBeGreaterThanOrEqual(12);
+      await expect(sidebar).toBeVisible();
+      const rail = await sidebar.boundingBox();
+      expect(footer!.x + footer!.width).toBeLessThanOrEqual(rail!.x);
+      expect(fields!.x + fields!.width).toBeLessThanOrEqual(rail!.x);
       expect(Math.abs(print!.y - add!.y)).toBeLessThanOrEqual(1);
       expect(add!.x - print!.x - print!.width).toBeGreaterThanOrEqual(6);
+    } else {
+      await expect(ui("mobile-nav-open")).toBeVisible();
+    }
+    if (width >= 1280) {
+      expect(fields!.x - invoice!.x - invoice!.width).toBeGreaterThanOrEqual(12);
     } else {
       expect(invoice!.y).toBeGreaterThan(fields!.y + fields!.height);
     }
