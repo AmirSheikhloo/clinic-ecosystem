@@ -68,9 +68,11 @@ test("reception submits queued rows for two departments in one booking", async (
     expect(shift.body?.id).toBeTruthy();
     createdShift = String(shift.body!.id);
   }
-  await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
+  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   const paid = page.waitForResponse(response => response.url().endsWith("/api/v1/finance/desk-checkout") && response.request().method() === "POST");
-  await page.getByTestId("cashier-pay-cash").click();
+  await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("visit-method-none").getByRole("button").click();
+  await page.getByRole("option",{name:"نقدی",exact:true}).click();
   await page.getByTestId("cashier-checkout").click();
   const response = await paid;
   expect(response.status(), await response.text()).toBe(200);

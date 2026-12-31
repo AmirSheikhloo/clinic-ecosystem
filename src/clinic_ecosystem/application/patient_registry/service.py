@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
+from clinic_ecosystem.infrastructure.persistence.patient_contacts import contacts
+from clinic_ecosystem.domain.identity.patient_name import canonical_name
 from uuid import UUID
 
 from clinic_ecosystem.application.shared.actor import Actor
@@ -41,7 +43,7 @@ def validate_changes(changes: PatientChanges) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name in ("first_name", "last_name"):
         if name in changes.fields_set:
-            value = (getattr(changes, name) or "").strip()
+            value = canonical_name(getattr(changes, name) or "")
             if not value or len(value) > 120:
                 raise ValidationFailed(f"{name} must be 1-120 characters")
             out[name] = value
@@ -83,6 +85,7 @@ class PatientRegistryService:
         patient_profile_id: UUID,
         expected_version: int,
         changes: PatientChanges,
+        contact_changes: dict | None = None,
     ) -> PatientProfileRow:
         normalized = validate_changes(changes)
         profile_fields = {"first_name", "last_name", "birth_date", "dossier_number"}
@@ -105,6 +108,11 @@ class PatientRegistryService:
             for name, value in normalized.items()
             if getattr(current, name) != value
         ]
+        if contact_changes:
+            if perm.PATIENTS_UPDATE not in granted:
+                raise Forbidden("Permission denied", code="permission_denied")
+            await contacts(self._uow.session, actor.tenant_id, current.person_id, contact_changes)
+            changed.extend(contact_changes)
         if not changed:
             return current
 

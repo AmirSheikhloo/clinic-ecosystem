@@ -130,7 +130,7 @@
   color: var(--ds-text-muted);
   font-size: 0.74rem;
   margin-top: 3px;
-  text-align: right;
+  text-align: center;
 }
 .desk-line > [role="cell"]:nth-child(3) button {
   background: var(--ds-primary-soft);
@@ -158,11 +158,11 @@
     display: none;
   }
   .desk-line > [role="cell"]:nth-child(4)::before {
-    content: "فی ";
+    content: "مبلغ (تومان) ";
     color: var(--ds-text-muted);
   }
   .desk-line > [role="cell"]:nth-child(5)::before {
-    content: "خالص ";
+    content: none;
     color: var(--ds-text-muted);
   }
 }

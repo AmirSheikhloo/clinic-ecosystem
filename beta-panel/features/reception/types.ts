@@ -52,6 +52,7 @@ export type SaleProduct = {
   item_name: string;
   unit_code: string;
   default_price_irr: number;
+  tracked?:boolean;
   available: string;
 };
 export type Terms = {
@@ -103,6 +104,7 @@ export type DeskCourse = {
   terms: Partial<Terms>;
 };
 export type VisitExtras = {
+  stockCatalog?:import("./ConsumableEditor").StockCatalog;
   interval?: { kind: Terms["interval_kind"]; value: number };
   upcoming?: { localStart: string; key: string }[];
   course?: import("@/lib/booking").CourseChoice;

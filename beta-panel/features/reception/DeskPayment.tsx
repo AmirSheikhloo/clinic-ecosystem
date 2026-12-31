@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { SelectMenu } from "@/components/forms/SelectMenu";
 import { MoneyInput } from "@/components/forms/MoneyInput";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/forms/SegmentedControl";
@@ -68,26 +69,15 @@ function PaymentRows({ value, onChange, due }: Pick<Props, "value" | "onChange" 
       </div>
       {(rows.length ? rows : [null]).map((method) => (
         <div key={method ?? "none"} className="visit-tender">
-          <select
-            className="ds-input"
-            value={method ?? ""}
-            aria-label="روش پرداخت"
-            data-testid={"visit-method-" + (method ?? "none")}
-            onChange={(event) => {
-              const next = { ...amounts };
-              if (method) delete next[method];
-              const selected = event.target.value as Method | "";
-              if (selected) next[selected] = method ? (advance ? rest : amounts[method]) : rest;
+          <SelectMenu placeholder="روش پرداخت" value={method??""} testId={"visit-method-"+(method??"none")}
+            options={[{value:"",label:"بدون دریافت"},...choices.filter(m=>m===method||!rows.includes(m)).map(m=>({value:m,label:methods[m]}))]}
+            onChange={option=>{
+              const next={...amounts};
+              if(method)delete next[method];
+              const selected=option as Method|"";
+              if(selected)next[selected]=method?(advance?rest:amounts[method]):rest;
               update(next);
-            }}
-          >
-            <option value="">بدون دریافت</option>
-            {choices.map((m) => (
-              <option key={m} value={m} disabled={method !== m && rows.includes(m)}>
-                {methods[m]}
-              </option>
-            ))}
-          </select>
+            }}/>
           <MoneyInput
             aria-label={method ? "مبلغ " + methods[method] : "مبلغ پرداخت"}
             disabled={!method || !!advance}
@@ -144,30 +134,9 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
     <div className="visit-payment space-y-3">
       {credits.length > 0 && due > 0 && (
         <div className="grid grid-cols-2 gap-2">
-          <label>
-            اعتبار موجود
-            <select
-              className="ds-input"
-              value={value.creditId}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  method: "NONE",
-                  amounts: {},
-                  advance: 0,
-                  creditId: e.target.value,
-                  credit: 0,
-                })
-              }
-            >
-              <option value="">بدون مصرف اعتبار</option>
-              {credits.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {formatToman(c.available_irr)} · {c.receipt_number.slice(-6)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectMenu label="اعتبار موجود" value={value.creditId}
+            options={[{value:"",label:"بدون مصرف اعتبار"},...credits.map(c=>({value:c.id,label:formatToman(c.available_irr)+" — "+c.receipt_number.slice(-6)}))]}
+            onChange={creditId=>onChange({...value,method:"NONE",amounts:{},advance:0,creditId,credit:0})}/>
           {source && (
             <label>
               مصرف اعتبار (تومان)
@@ -312,7 +281,7 @@ export function OverallDiscount({
   const [open, setOpen] = useState(value.mode !== "none");
   return (
     <div className="visit-discount">
-      <Button variant="ghost" size="sm" icon="percent" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button variant="subtle" className={!open && (value.fixed||value.bps)?"visit-changed":""} size="sm" icon="percent" aria-expanded={open} onClick={() => setOpen(!open)}>
         تخفیف کلی
       </Button>
       {open && (

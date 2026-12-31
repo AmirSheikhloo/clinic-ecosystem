@@ -1,4 +1,5 @@
 "use client";
+import {patientName} from "@/lib/format/patient-name";
 
 import { useState, type FormEvent } from "react";
 import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
@@ -104,8 +105,8 @@ export function PatientQuickRegister({
     <form onSubmit={event=>{if(!ready || registering) {event.preventDefault();return;}onRegister(event);}} className="desk-registration-form space-y-4 border-t border-[var(--ds-border)] pt-4" aria-label="ثبت بیمار جدید">
       <h3 className="ds-section-title">اطلاعات بیمار جدید</h3>
       <div className="desk-registration-grid">
-        <TextField requiredMark label="نام" data-testid="patient-first-name" value={firstName} onChange={e => onFirstNameChange(e.target.value)} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام" onBlur={touch("first")} error={missing("first",firstName,"نام الزامی است.")} />
-        <TextField requiredMark label="نام خانوادگی" data-testid="patient-last-name" value={lastName} onChange={e => onLastNameChange(e.target.value)} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام خانوادگی" onBlur={touch("last")} error={missing("last",lastName,"نام خانوادگی الزامی است.")} />
+        <TextField requiredMark label="نام" data-testid="patient-first-name" value={firstName} onChange={e => onFirstNameChange(patientName(e.target.value))} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام" onBlur={touch("first")} error={missing("first",firstName,"نام الزامی است.")} />
+        <TextField requiredMark label="نام خانوادگی" data-testid="patient-last-name" value={lastName} onChange={e => onLastNameChange(patientName(e.target.value))} required disabled={registering} maxLength={100} autoComplete="off" placeholder="نام خانوادگی" onBlur={touch("last")} error={missing("last",lastName,"نام خانوادگی الزامی است.")} />
         {phonePrefilled ? <DigitCounterInput validateOnBlur kind="national_id" label="کد ملی" dir="ltr" className="desk-national-input" value={nationalId} onValueChange={onNationalIdChange} required disabled={registering} data-testid="patient-national-id"/> : <DigitCounterInput kind="phone" localPhone validateOnBlur label="تلفن" required data-testid="patient-phone" value={phone} onValueChange={onPhoneChange} dir="ltr" className="desk-national-input" disabled={registering} placeholder="شماره تماس 11 رقمی" />}
         <div className="space-y-1" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) touch("gender")();}}>
           <span className="ds-field-label">جنسیت <span className="desk-required" aria-hidden="true">*</span></span>

@@ -37,9 +37,9 @@ test("desk validates time and previews stock and split payment without submittin
   await expect(first).toBeAttached();
   await pickComboboxOption(page, "sale-product", await first.innerText());
   await ui("add-product").click();
-  await page.getByLabel("افزایش تعداد").click();
+  await page.getByLabel("افزایش تعداد",{exact:true}).click();
   await expect(ui("invoice-line")).toContainText("2");
-  await page.getByLabel("کاهش تعداد").click();
+  await page.getByLabel("کاهش تعداد",{exact:true}).click();
   await ui("service-tab").click();
   await expect(ui("visit-minute")).toHaveValue("45");
   for (let iteration = 0; iteration < 3; iteration++) {
@@ -104,6 +104,10 @@ test("desk validates time and previews stock and split payment without submittin
     }
   }
   await ui("selected-patient-edit").click();
+  await expect(ui("edit-phone")).toHaveValue("09123456789");
+  await expect(ui("patient-dossier")).toHaveText(/^\d+$/);
+  await ui("patient-last-name").fill("علي۴۲3ئك");
+  await expect(ui("patient-last-name")).toHaveValue("علییک");
   await ui("patient-last-name").fill("آزمایشی جدید");
   await ui("patient-save").click();
   await expect(ui("summary-patient")).toHaveText("بیمار آزمایشی جدید");
@@ -113,13 +117,14 @@ test("desk validates time and previews stock and split payment without submittin
   await ui("line-discount").click();
   await ui("row-cut").fill("10");
   await page.getByRole("button", { name: "اعمال تخفیف" }).click();
-  await expect(ui("invoice-line")).toContainText("تخفیف 10");
+  await expect(ui("invoice-line")).toContainText("10 تومان تخفیف");
   await ui("desk-goto-review").click();
   await page.getByRole("button", { name: "تخفیف کلی", exact: true }).click();
   await ui("cashier-discount-fixed-mode").click();
   await ui("cashier-discount").fill("10");
   await expect(ui("invoice-patient")).toHaveText("بیمار آزمایشی جدید");
-  await ui("visit-method-none").selectOption("CASH");
+  await ui("visit-method-none").getByRole("button").click();
+  await page.getByRole("option",{name:"نقدی",exact:true}).click();
   await ui("pay-CASH").fill("100");
   await ui("visit-add-method").click();
   await ui("pay-POS").fill("200");

@@ -103,7 +103,7 @@ export function JalaliDateField({
           {label}
         </label>
       ) : null}
-      <div ref={wrapRef} className={compact ? "desk-inline-picker" : "relative flex items-center gap-1.5"}>
+      <div ref={wrapRef} className="desk-inline-picker">
         <input
           ref={inputRef}
           id={inputId}
@@ -154,7 +154,7 @@ export function JalaliDateField({
           label="انتخاب تاریخ شمسی"
           role="dialog"
           testId={`${testId}-popover`}
-          className={enhancedCalendar ? "desk-calendar-popover desk-birth-calendar" : compact ? "desk-calendar-popover" : undefined}
+          className={enhancedCalendar ? "desk-calendar-popover desk-birth-calendar" : "desk-calendar-popover"}
           maxPanelHeight={enhancedCalendar ? 440 : undefined}
         >
           <JalaliCalendarPicker

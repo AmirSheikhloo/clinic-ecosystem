@@ -70,13 +70,13 @@ test("calendar: overlapping visits sit in separate lanes and the toolbar does no
   const slot = tehranSlot(0, 22);
   await page.goto("/desk");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
-  await deskRegisterPatient(page, "Lane", `A${RUN}`);
-  await expect(page.getByTestId("summary-patient")).toContainText(`Lane A${RUN}`);
+  await deskRegisterPatient(page, "Lane", `A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await expect(page.getByTestId("summary-patient")).toContainText(`Lane A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
   await deskBook(page, slot);
   await acknowledgeIfAsked(page);
   await expect(page.getByTestId("desk-status")).toContainText("نوبت");
   await expect(page.getByTestId("invoice-lines")).toContainText(process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation");
-  await deskRegisterPatient(page, "Lane", `B${RUN}`);
+  await deskRegisterPatient(page, "Lane", `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
   await deskBook(page, slot);
   await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", { timeout: 45_000 });
   await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
@@ -84,7 +84,7 @@ test("calendar: overlapping visits sit in separate lanes and the toolbar does no
   await page.goto("/appointments?view=day");
   await expect(page.getByTestId("appointments-page")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("filter-resource").selectOption({ label: process.env.BETA01B_RESOURCE_NAME || "Room Alpha" });
-  const events = page.getByTestId("timeline-event").filter({ hasText: `${RUN}` });
+  const events = page.getByTestId("timeline-event").filter({ hasText: RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)]) });
   await expect(events).toHaveCount(2, { timeout: 30_000 });
   const [first, second] = await Promise.all([events.nth(0).boundingBox(), events.nth(1).boundingBox()]);
   const apart = first!.x + first!.width <= second!.x + 2 || second!.x + second!.width <= first!.x + 2;
@@ -112,7 +112,7 @@ test("patient table columns keep their widths across result sets", async ({ page
   await expect(page.getByTestId("patients-result-row").first()).toBeVisible({ timeout: 45_000 });
   const widths = () => page.locator("table.ds-table th").evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().width)));
   const all = await widths();
-  await page.getByTestId("patients-search-query").fill(`A${RUN}`);
+  await page.getByTestId("patients-search-query").fill(`A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
   await page.getByTestId("patients-search-submit").click();
   await expect(page.getByTestId("patients-result-row")).toHaveCount(1, { timeout: 30_000 });
   const filtered = await widths();

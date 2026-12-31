@@ -26,7 +26,8 @@ _LOTS = """
 
 async def sale_catalog(session, tenant):
     sql = f"""
-        SELECT item.*, COALESCE((SELECT SUM(quantity) FROM ({_LOTS.replace(":item", "item.id")}) lots),0)::text available
+        SELECT item.*, EXISTS (SELECT 1 FROM inventory_lots WHERE tenant_id=:tenant AND item_id=item.id) AS tracked,
+        COALESCE((SELECT SUM(quantity) FROM ({_LOTS.replace(":item", "item.id")}) lots),0)::text available
         FROM ({_ITEMS}) item ORDER BY item.item_name,item.id
     """
     return [
@@ -113,7 +114,14 @@ async def sell_products(session, *, tenant, invoice, actor, products, lines, now
             remaining -= debit
             if not remaining:
                 break
-        if remaining:
+        if remaining and product.allow_shortfall:
+            # Never debit a fictional lot or let an available lot go negative.
+            await session.execute(text("""
+                INSERT INTO desk_stock_shortfalls
+                    (tenant_id, invoice_id, invoice_line_id, item_id, missing_quantity)
+                VALUES (:tenant,:invoice,:line,:item,:missing)
+            """), dict(params, invoice=invoice, line=line["id"], missing=remaining))
+        elif remaining:
             raise Conflict(
                 "Insufficient available stock", code="inventory_insufficient_stock"
             )

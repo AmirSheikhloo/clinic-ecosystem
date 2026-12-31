@@ -116,8 +116,8 @@ test.describe.configure({ mode: "serial" });
 
 test("BETA-01B reception browser acceptance gate", async ({ page, request }) => {
   requireCreds();
-  const synthFirst = "SynE2E";
-  const synthLast = `Pat${Date.now().toString().slice(-6)}`;
+  const synthFirst = "SynETwoE";
+  const synthLast = `Pat${Date.now().toString().slice(-6).replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
   const startLocal = tehranSlot();
 
   // 1) Unauthenticated visitor redirected to login
@@ -169,8 +169,9 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   const appointmentId = idMatch![0];
 
   // Duplicate submission of same intent must replay, not create a second row
-  await page.getByTestId("desk-back").click();
-  await page.getByTestId("desk-review-confirm").click();
+  await page.getByTestId("desk-goto-review").click();
+  await expect(page.getByTestId("desk-review-confirm")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(status).toContainText(appointmentId, { timeout: 45_000 });
   const statusAfterDup = await status.innerText();
   expect(statusAfterDup).toMatch(/بازیابی تکرار|نوبت ثبت شد|تأیید تداخل/);
@@ -187,7 +188,7 @@ test("BETA-01B reception browser acceptance gate", async ({ page, request }) => 
   // A second manual appointment at the same time is independent.
   await navLink(page, "میز پذیرش").click();
   await expect(page.getByTestId("desk-page")).toBeVisible();
-  await registerAndSelectPatient(page, "Overlap", `Case${Date.now().toString().slice(-5)}`);
+  await registerAndSelectPatient(page, "Overlap", `Case${Date.now().toString().slice(-5).replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
   await bookConsultation(page, startLocal);
   await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", {timeout:45_000});
   await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);

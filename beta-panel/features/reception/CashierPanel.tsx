@@ -33,7 +33,9 @@ type Props = {
   reviewOnly?: boolean;
   discount: DeskDiscount;
   onDiscountChange: (value: DeskDiscount) => void;
-  onConfirmReview?: () => void;
+  onConfirmReview?: (post?:boolean) => void;
+  autoPost?:boolean;
+  onPostStarted?:()=>void;
   resourceNames?: Map<string, string>;
   onClearCart?: () => void;
   onReview?: () => void;
@@ -78,7 +80,7 @@ export function CashierPanel({
   discount,
   onDiscountChange,
   onConfirmReview,
-  departmentNames,
+  autoPost,onPostStarted,
   onClearCart,
   onReview,
   onReset,
@@ -136,7 +138,7 @@ export function CashierPanel({
   const across = new Set(services.map((l) => l.departmentId).filter(Boolean)).size > 1;
   const unbooked = services.some((l) => !l.appointmentId);
   const blocked = !!(
-    busy ||
+    busy || locked ||
     !patientId ||
     !lines.length ||
     draft ||
@@ -156,12 +158,13 @@ export function CashierPanel({
         ? "ثبت با اعتبار"
         : "ثبت بدون پرداخت";
   async function checkout(withPayment: boolean) {
-    if (!canPost || summaryOnly || reviewOnly || unbooked || lock.current || !patientId || blocked) return;
+    if (!canPost || !reviewOnly || unbooked || lock.current || !patientId || blocked) return;
     const pay = withPayment && canPay;
     const advance = pay && split.advance > 0;
     const body = {
       patient_id: patientId,
       post: true,
+      complete_today:can(P.appointmentsComplete),
       lines: lines.flatMap((l, i) =>
         l.product
           ? []
@@ -180,6 +183,7 @@ export function CashierPanel({
               {
                 item_id: l.product.id,
                 quantity: l.quantity,
+                allow_shortfall: l.product.tracked===false || Number(l.quantity)>Number(l.product.available),
                 unit_price_irr: l.product.default_price_irr,
                 discount_amount: totals.cuts[i],
               },
@@ -230,6 +234,15 @@ export function CashierPanel({
       onBusyChange?.(false);
     }
   }
+  // Only an explicit final click may chain booking and posting. Never retry a failed charge automatically.
+  const consumed=useRef(false);
+  useLayoutEffect(()=>{
+    if(!autoPost){consumed.current=false;return;}
+    if(consumed.current||unbooked||blocked||!reviewOnly)return;
+    consumed.current=true;
+    onPostStarted?.();
+    void checkout(true);
+  });
   function printSheet(
     title: string,
     items: { label: string; amount: number }[],
@@ -306,7 +319,7 @@ export function CashierPanel({
           <b data-testid="cashier-payable">{formatToman(totals.payable)}</b>
         </span>
       </div>
-      <small>مبالغ به تومان</small>
+
       {across && (
         <p className="ds-hint" data-testid="cashier-shared-department-hint">
           {unbooked
@@ -322,7 +335,7 @@ export function CashierPanel({
         {reviewOnly && (
           <div className="visit-balance">
             <div>
-              مانده قابل دریافت <strong data-testid="cashier-payable">{formatToman(totals.payable)}</strong>
+              مبلغ فاکتور <strong>{formatToman(totals.payable)}</strong>
             </div>
             <small>تومان</small>
           </div>
@@ -338,32 +351,7 @@ export function CashierPanel({
           />
         )}
       </div>
-      <details className="visit-review-lines" open={!reviewOnly || undefined}>
-        <summary>
-          <span data-testid="invoice-patient">
-            {patient?.first_name} {patient?.last_name}
-          </span>{" "}
-          · {lines.length} ردیف · جزئیات صورتحساب
-        </summary>
-        <ul data-testid="invoice-lines">
-          {lines.map((l) => (
-            <li className="visit-pay-row" key={l.key} data-testid="invoice-line">
-              <span>
-                {l.serviceName} {l.product && " × " + l.quantity} {departmentNames?.get(l.departmentId ?? "")}
-                <small>
-                  {l.courseLabel}{" "}
-                  {l.upcoming?.length
-                    ? " · " + l.upcoming.length + " نوبت آینده بدون هزینه در این صورتحساب"
-                    : ""}{" "}
-                  {l.confirmVisit ? " · انجام‌شده امروز" : l.product ? "" : " · رزرو"}
-                </small>
-              </span>
-              <b>{formatToman(l.priceIrr - (l.discountIrr ?? 0))}</b>
-            </li>
-          ))}
-        </ul>
-      </details>
-      {!reviewOnly && summary}
+      <div className="visit-pay-row"><b data-testid="invoice-patient">{patient?.first_name} {patient?.last_name}</b><span>{lines.length} ردیف</span></div>
       {reviewOnly && across && (
         <p className="ds-hint">پرداخت مشترک این بخش‌ها به شیفت فعال صندوق مرکزی نیاز دارد.</p>
       )}
@@ -380,8 +368,9 @@ export function CashierPanel({
         />
       )}
       {reviewOnly && unbooked && (
-        <p className="ds-hint">با تأیید، نوبت‌ها قطعی می‌شوند. ثبت مالی تأیید جداگانه دارد.</p>
+        <p className="ds-hint">در ثبت نهایی، ابتدا نوبت‌ها ثبت می‌شوند. اگر ثبت مالی ناموفق باشد، نوبت‌ها محفوظ می‌مانند.</p>
       )}
+      {canPost && can(P.financeInvoiceView) && <label className="flex gap-2 items-center"><input type="checkbox" checked={printAfter} onChange={e=>setPrintAfter(e.target.checked)}/>چاپ پس از ثبت فاکتور</label>}
       {bookingError && <Alert>{bookingError}</Alert>}
       {error && <Alert testId="cashier-error">{error}</Alert>}
     </div>
@@ -396,22 +385,22 @@ export function CashierPanel({
         <h2 className="ds-section-title">
           <Icon name="wallet" /> {done ? "صورتحساب ثبت شد" : "صورتحساب"}
         </h2>
-        {warning && !summaryOnly && <VisitWarning />}
-        {summaryOnly && (
-          <span className="visit-pill">
-            {split.received || split.credit ? "در انتظار ثبت" : "پرداخت نشده"}
+        {!done && <small>تومان</small>}
+        {(summaryOnly || reviewOnly) && !done && (
+          <span className="visit-pill" data-state={!lines.length?"empty":!split.remaining?"full":split.received||split.credit?"partial":"none"}>
+            {!lines.length?"بدون ردیف":!totals.payable?"بدون هزینه":!split.remaining?"آماده تسویه":split.received||split.credit?"پرداخت بخشی":"بدون دریافت"}
           </span>
         )}
       </header>
-      {summaryOnly && (
+      {(summaryOnly || reviewOnly) && !done && (
         <>
           {summary}
           <div className="visit-balance">
             <div>
-              پرداخت آماده ثبت <b data-testid="visit-ready">{formatToman(split.received + split.credit)}</b>
+              مبلغ واردشده <b data-testid="visit-ready">{formatToman(split.received + split.credit)}</b>
             </div>
             <div>
-              مانده <strong data-testid="visit-balance">{formatToman(split.remaining)}</strong>
+              مانده پس از ثبت <strong data-testid="visit-balance">{formatToman(split.remaining)}</strong>
             </div>
           </div>
           <Button
@@ -446,7 +435,7 @@ export function CashierPanel({
                   />
                   <Popover
                     open={menu}
-                    side="top"
+                    side="top" align="end" className="desk-more-menu"
                     label="عملیات بیشتر پذیرش"
                     anchorRef={menuAnchor}
                     onClose={() => setMenu(false)}
@@ -529,66 +518,24 @@ export function CashierPanel({
         testId="visit-review-dialog"
         open={!!reviewOnly}
         onClose={() => {
-          if (!reviewDisabled) onClose();
+          if (!locked && !busy) onClose();
         }}
         size={groupReview ? "lg" : "md"}
         headerActions={warning ? <VisitWarning /> : undefined}
         footer={
           <>
-            <Button variant="ghost" disabled={blocked} onClick={onClose} data-testid="visit-save-payment">
-              ذخیره نحوه پرداخت
-            </Button>
-            <Button disabled={blocked} onClick={onConfirmReview} data-testid="desk-review-confirm">
-              {unbooked ? "تأیید نوبت‌ها و ادامه" : "ادامه به ثبت مالی"}
-            </Button>
+            <Button variant="ghost" disabled={locked||busy} onClick={onClose} data-testid="visit-save-payment">بازگشت به سبد</Button>
+            {unbooked && <Button variant="subtle" disabled={blocked} onClick={()=>onConfirmReview?.(false)} data-testid="desk-review-confirm">فقط ثبت نوبت‌ها</Button>}
+            {canPost && <Button disabled={blocked} onClick={()=>unbooked?onConfirmReview?.(true):void checkout(true)} data-testid="cashier-checkout">{canPay?label:"ثبت بدون پرداخت"}</Button>}
           </>
         }
       >
         {groupReview}
-        {content}
+        <fieldset disabled={busy||locked} className="min-w-0">{content}</fieldset>
       </Dialog>
-      {!summaryOnly && !reviewOnly && !done && (
-        <>
-          {content}
-          {canPost ? (
-            <div className="space-y-3">
-              {can(P.financeInvoiceView) && (
-                <label className="flex gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={printAfter}
-                    onChange={(e) => setPrintAfter(e.target.checked)}
-                  />
-                  ثبت و چاپ صورتحساب
-                </label>
-              )}
-              <div className="flex gap-2 flex-wrap">
-                <Button
-                  disabled={blocked || unbooked}
-                  onClick={() => void checkout(true)}
-                  data-testid="cashier-checkout"
-                >
-                  {canPay ? label : "ثبت بدون پرداخت"}
-                </Button>
-                {canPay && !!(split.received || split.credit) && (
-                  <Button
-                    variant="ghost"
-                    disabled={blocked || unbooked}
-                    onClick={() => void checkout(false)}
-                    data-testid="cashier-post-only"
-                  >
-                    ثبت بدون پرداخت
-                  </Button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <p>برای ثبت صورتحساب دسترسی صندوق لازم است.</p>
-          )}
-        </>
-      )}
       {done && result && (
         <div className="space-y-3" data-testid="cashier-result">
+          <Button variant="subtle" onClick={onReset}>پذیرش بعدی</Button>
           <StatusBadge tone="ok">ثبت شد</StatusBadge> شماره {result.invoice_number ?? result.id}
           <p>
             {financialStatusFa(result.financial_status)} · مانده {formatToman(result.outstanding)} تومان

@@ -1,4 +1,5 @@
 "use client";
+import {patientName} from "@/lib/format/patient-name";
 
 import { FormEvent, useEffect, useRef, useLayoutEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -235,7 +236,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   }
 
   function changeSearchQuery(value: string) {
-    const normalized = searchMode === "national" ? normalizeNationalIdInput(value) : searchMode === "phone" ? normalizeDeskPhoneInput(value) : normalizeInputDigits(value).slice(0,120);
+    const normalized = searchMode === "national" ? normalizeNationalIdInput(value) : searchMode === "phone" ? normalizeDeskPhoneInput(value) : patientName(value).slice(0,120);
     if (normalized === query) return;
     setQuery(normalized);
     setSearchState(null);

@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import text
+from clinic_ecosystem.domain.identity.patient_name import canonical_name
+from clinic_ecosystem.infrastructure.persistence.patient_registry import SqlPatientRegistry
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
@@ -41,6 +43,11 @@ class SqlPatientRepository:
         current = now or datetime.now(timezone.utc)
         person_id = new_uuid7()
         patient_id = new_uuid7()
+        await SqlPatientRegistry(self._session).lock_dossier_namespace(tenant_id)
+        dossier = await self._session.scalar(text("""
+            SELECT (coalesce(max(dossier_number::bigint),10000)+1)::text
+            FROM patient_profiles WHERE tenant_id=:tenant AND dossier_number ~ '^[0-9]{1,17}$'
+        """), {"tenant":tenant_id})
         await self._session.execute(
             text(
                 """
@@ -69,12 +76,12 @@ class SqlPatientRepository:
                 INSERT INTO patient_profiles (
                     id, tenant_id, person_id, dossier_number, is_active, created_at_utc
                 ) VALUES (
-                    :patient_id, :tenant_id, :person_id, NULL, TRUE, :now
+                    :patient_id, :tenant_id, :person_id, :dossier, TRUE, :now
                 )
                 """
             ),
             {
-                "patient_id": patient_id,
+                "patient_id": patient_id, "dossier": dossier,
                 "tenant_id": tenant_id,
                 "person_id": person_id,
                 "now": current,
@@ -132,7 +139,7 @@ class SqlPatientRepository:
     ) -> list[PatientRecord]:
         # Escape LIKE metacharacters so literal % / _ in names are not wildcards.
         escaped = (
-            query.strip()
+            canonical_name(query)
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")
@@ -149,9 +156,9 @@ class SqlPatientRepository:
                 WHERE p.tenant_id = :tenant_id
                   AND p.is_active = TRUE
                   AND (
-                    tp.first_name ILIKE :pattern ESCAPE '\\'
-                    OR tp.last_name ILIKE :pattern ESCAPE '\\'
-                    OR (tp.first_name || ' ' || tp.last_name) ILIKE :pattern ESCAPE '\\'
+                    translate(tp.first_name,'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
+                    OR translate(tp.last_name,'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
+                    OR translate((tp.first_name || ' ' || tp.last_name),'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
                   )
                 ORDER BY tp.last_name ASC, tp.first_name ASC, p.id ASC
                 LIMIT :limit OFFSET :offset

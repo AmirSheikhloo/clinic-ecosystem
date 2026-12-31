@@ -133,13 +133,13 @@ function LoginForm() {
         </section>
       ) : null}
 
-      <form onSubmit={onSubmit} className="ds-card space-y-4 p-6" aria-label="ورود به پنل">
+      <form autoComplete="off" onSubmit={onSubmit} className="ds-card space-y-4 p-6" aria-label="ورود به پنل">
         <TextField
           label="شناسهٔ ورود"
           data-testid="login-identifier"
           value={login}
           onChange={(e) => setLogin(normalizeInputDigits(e.target.value))}
-          autoComplete="username"
+          autoComplete="off"
           dir="ltr"
           className="text-right"
           required
@@ -150,7 +150,7 @@ function LoginForm() {
           data-testid="login-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
+          autoComplete="off"
           dir="ltr"
           className="text-right"
           required

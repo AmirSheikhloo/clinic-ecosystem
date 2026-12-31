@@ -1143,7 +1143,7 @@ class SqlFinanceOps:
         if not appointment_ids:
             return {}
         rows = (await self._session.execute(text("""
-            SELECT a.id, a.department_id, a.service_id, a.status, a.scheduled_start_at_utc, ARRAY(
+            SELECT a.id, a.department_id, a.service_id, a.status, a.aggregate_version, a.scheduled_start_at_utc, ARRAY(
                 SELECT ar.resource_id FROM appointment_resource_allocations ar
                 JOIN bookable_resources r ON r.tenant_id=ar.tenant_id AND r.id=ar.resource_id
                 WHERE ar.tenant_id=a.tenant_id AND ar.appointment_id=a.id AND r.resource_type='PRACTITIONER'

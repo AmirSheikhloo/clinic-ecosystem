@@ -177,7 +177,7 @@ export function DeskCoursePicker({
   const input = useRef<HTMLInputElement>(null);
   const terms = policy.course_defaults;
   const canCreate = !!terms.sessions || terms.allow_custom;
-  if (!canCreate && !courses.length) return null;
+
   const close = () => {
     setDialog(null);
     setDraft(null);
@@ -193,7 +193,7 @@ export function DeskCoursePicker({
           </Button>,
           tools,
         )}
-      <div className="desk-course-bar">
+      {(selection.choice||selection.invalid)&&<div className="desk-course-bar">
         <span>
           {selection.active.length > 1 && selection.invalid
             ? `${selection.active.length} دوره فعال برای این خدمت`
@@ -224,7 +224,7 @@ export function DeskCoursePicker({
             انتخاب دوره
           </Button>
         </div>
-      </div>
+      </div>}
       {courses.length > 0 && (
         <Button className="visit-history" size="sm" variant="ghost" onClick={() => setDialog("history")}>
           پرونده دوره‌ها
@@ -253,6 +253,7 @@ export function DeskCoursePicker({
           ))}
           {dialog === "choose" && (
             <>
+              {!canCreate && !courses.length && <p className="ds-hint">برای این خدمت دوره‌ای تعریف نشده است. مدیر می‌تواند در تنظیمات خدمت، دوره را فعال کند.</p>}
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="ghost"
@@ -325,9 +326,9 @@ export function VisitFollowups({ patientId, services }: { patientId: string; ser
   return (
     <>
       <Button variant="subtle" data-testid="visit-followups" onClick={() => setOpen(true)}>
-        پیگیری مراجعات
+        پیگیری دوره‌های فعال
       </Button>
-      <Dialog open={open} title="پیگیری مراجعات" onClose={() => setOpen(false)}>
+      <Dialog open={open} title="پیگیری دوره‌های فعال" onClose={() => setOpen(false)}>
         <div className="visit-courses space-y-3 text-sm">
           {query.error ? (
             <Button variant="ghost" onClick={query.reload}>

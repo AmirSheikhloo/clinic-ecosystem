@@ -12,7 +12,7 @@ from clinic_ecosystem.infrastructure.demo.ids import (
     synthetic_national_id,
 )
 from clinic_ecosystem.infrastructure.demo.names import (
-    EXCEPTION_REASONS,
+    EXCEPTION_REASONS, FIRST_NAMES,
     pick_name,
     similar_pair,
     staff_name,
@@ -189,6 +189,11 @@ def build_patients(targets: DemoTargets) -> PeopleBundle:
             used_nids.add(candidate)
             nid_budget -= 1
 
+    # Assign gender only to known synthetic fixtures. Real patients use the stored field.
+    from clinic_ecosystem.domain.identity.patient_name import canonical_name
+    for person in bundle.persons:
+        person.gender = "FEMALE" if person.first_name in FIRST_NAMES[18:40] else "MALE"
+        person.last_name = canonical_name(person.last_name)
     return bundle
 
 

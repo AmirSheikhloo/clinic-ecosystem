@@ -1,4 +1,5 @@
 "use client";
+import {patientName} from "@/lib/format/patient-name";
 
 import type { FormEvent } from "react";
 import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
@@ -77,8 +78,8 @@ export function PatientRegisterForm({
 
   return (
     <form onSubmit={onRegister} className="space-y-4" aria-label="ثبت بیمار جدید" data-testid="patients-register-form">
-      <TextField label="نام" value={firstName} onChange={(e) => onFirstNameChange(e.target.value)} required maxLength={100} autoComplete="off" data-testid="patients-first-name" />
-      <TextField label="نام خانوادگی" value={lastName} onChange={(e) => onLastNameChange(e.target.value)} required maxLength={100} autoComplete="off" data-testid="patients-last-name" />
+      <TextField label="نام" value={firstName} onChange={(e) => onFirstNameChange(patientName(e.target.value))} required maxLength={100} autoComplete="off" data-testid="patients-first-name" />
+      <TextField label="نام خانوادگی" value={lastName} onChange={(e) => onLastNameChange(patientName(e.target.value))} required maxLength={100} autoComplete="off" data-testid="patients-last-name" />
       <SegmentedControl
         label="نوع شناسه"
         value={identityType}

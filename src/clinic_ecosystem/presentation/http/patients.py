@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from clinic_ecosystem.domain.identity.patient_name import canonical_name
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -153,7 +154,7 @@ async def register_patient(
         """), {"tenant": principal.claims.tenant_id, "insurer": body.insurer_id}):
             raise HTTPException(status_code=400, detail={"error": "coverage_insurer_invalid", "message": "Insurer is unavailable"})
 
-    first, last = body.first_name.strip(), body.last_name.strip()
+    first, last = canonical_name(body.first_name), canonical_name(body.last_name)
     if not first or not last:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

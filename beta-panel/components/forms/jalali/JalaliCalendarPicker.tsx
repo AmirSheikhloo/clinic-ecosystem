@@ -41,7 +41,7 @@ function dayLabel(ymd: string): string {
 /** Keyboard-operable Jalali month grid (Saturday first). Values are Gregorian Tehran dates. */
 export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClear, compact = false, enhanced = false }: Props) {
   const today = tehranTodayYmd();
-  const [jumpOpen, setJumpOpen] = useState(enhanced);
+  const [jumpOpen, setJumpOpen] = useState(enhanced||!compact);
   const [focusYmd, setFocusYmd] = useState(() => clampToJalaliRange(value || today));
   const needsFocus = useRef(true);
   const buttons = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -62,7 +62,7 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (enhanced && event.target instanceof HTMLElement && !event.target.closest(".ds-cal-day")) return;
+    if (event.target instanceof HTMLElement && !event.target.closest(".ds-cal-day")) return;
     const steps: Record<string, number> = { ArrowRight: -1, ArrowLeft: 1, ArrowUp: -7, ArrowDown: 7 };
     if (event.key in steps) {
       event.preventDefault();
@@ -80,8 +80,8 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
   }
 
   return (
-    <div className={compact ? "ds-cal desk-month-calendar" : "ds-cal"} data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
-      <div className={compact ? "desk-month-header" : "mb-2 flex items-center gap-1"}>
+    <div className="ds-cal desk-month-calendar" data-testid={`${testId}-picker`} onKeyDown={onKeyDown}>
+      <div className="desk-month-header">
         <Button
           variant="subtle"
           size="sm"
@@ -90,36 +90,11 @@ export function JalaliCalendarPicker({ value, min, max, testId, onSelect, onClea
           onClick={() => setFocusYmd(shiftJalaliMonth(focusYmd, -1))}
           data-testid={`${testId}-prev`}
         />
-        {compact ? <button className="desk-month-title" type="button" aria-expanded={jumpOpen} onClick={()=>setJumpOpen(v=>!v)}>{JALALI_MONTHS[jm - 1]} {jy}</button> : null}
-        {enhanced && jumpOpen ? <div className="desk-month-jump desk-birth-jump">
+        {<button className="desk-month-title" type="button" aria-expanded={jumpOpen} onClick={()=>setJumpOpen(v=>!v)}>{JALALI_MONTHS[jm - 1]} {jy}</button>}
+        {jumpOpen ? <div className="desk-month-jump desk-birth-jump">
           <SelectMenu label="ماه" value={String(jm)} options={JALALI_MONTHS.map((name,index)=>({value:String(index+1),label:name})).filter(option=>inRange(fromJalali(jy,Number(option.value),1),undefined,max))} onChange={month=>jumpTo(jy,Number(month))} testId={`${testId}-month`} />
           <SelectMenu label="سال" searchable value={String(jy)} options={YEARS.filter(year=>!max || year<=jalaliParts(max).jy).map(year=>({value:String(year),label:String(year)}))} onChange={year=>{const next=Number(year);jumpTo(next,max && next===jalaliParts(max).jy ? Math.min(jm,jalaliParts(max).jm) : jm);}} testId={`${testId}-year`} />
-        </div> : !enhanced && (!compact || jumpOpen) ? <div className={compact ? "desk-month-jump" : "flex flex-1 gap-1"}><select
-          className="ds-input !min-h-[var(--ds-control-height-sm)] flex-1 !py-0 text-sm"
-          aria-label="ماه"
-          value={jm}
-          onChange={(e) => jumpTo(jy, Number(e.target.value))}
-          data-testid={`${testId}-month`}
-        >
-          {JALALI_MONTHS.map((name, index) => (
-            <option key={name} value={index + 1}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="ds-input !min-h-[var(--ds-control-height-sm)] !w-24 !py-0 text-sm"
-          aria-label="سال"
-          value={jy}
-          onChange={(e) => jumpTo(Number(e.target.value), jm)}
-          data-testid={`${testId}-year`}
-        >
-          {YEARS.map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
-        </select></div> : null}
+        </div> : null}
         <Button
           variant="subtle"
           size="sm"

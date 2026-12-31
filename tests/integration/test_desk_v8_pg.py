@@ -342,6 +342,11 @@ def test_counter_sale_atomic_stock_and_credit(desk):
     ]
     assert next(x for x in results if x.status_code == 200).json()["outstanding"] == 0
     assert stock() == 4
+    over = dict(sale, products=[dict(line,quantity=9,allow_shortfall=True)])
+    response=post(desk,path,over,h)
+    assert response.status_code==200,response.text
+    assert stock()==0
+    assert desk.admin_query("SELECT missing_quantity FROM desk_stock_shortfalls WHERE item_id=$1",i)[0][0]==5
 
 
 @pytest.mark.asyncio
@@ -412,3 +417,42 @@ async def test_postgres_channel_limits(desk):
             assert ex.value.sqlstate == "CE401"
     finally:
         await conn.close()
+
+
+def test_governance_idle_policy(desk):
+    path="/api/v1/desk-policy/session/idle"
+    assert desk.client.get(path,headers=desk.unauthorized()).status_code==403
+    owner=desk.owner()
+    for v,m in enumerate([10,0,15]):
+        r=desk.client.put(path,headers=owner,json={"minutes":m,"version":v})
+        assert r.status_code==200,r.text
+        assert desk.client.get(path,headers=owner).json()=={"minutes":m,"version":v+1}
+    assert desk.client.put(path,headers=owner,json={"minutes":0,"version":1}).status_code==409
+
+
+def test_post_finalizes_only_todays_visits(desk):
+    from zoneinfo import ZoneInfo
+    h,seed=desk.owner(),desk.seed.base
+    sid,pid,rid=map(str,(seed.service_a_id,seed.patient_a_id,seed.resource_a_id))
+    at=datetime.now(ZoneInfo("Asia/Tehran")).replace(hour=15,minute=0,second=0,microsecond=0)
+    duration=desk.admin_query("SELECT default_duration_minutes FROM services WHERE id=$1",seed.service_a_id)[0][0]
+    group=post(desk,"/api/v1/appointments/group",{
+        "beneficiary_patient_id":pid,
+        "lines":[dict(client_line_id=str(uuid4()),service_id=sid,resource_ids=[rid],
+            start_at_utc=start.isoformat(),end_at_utc=(start+timedelta(minutes=duration)).isoformat())
+            for start in [at,at+timedelta(days=3)]]},h)
+    assert group.status_code==200,group.text
+    lines=[dict(service_id=sid,appointment_id=x["appointment_id"]) for x in group.json()["lines"]]
+    def states():
+        return [desk.admin_query("SELECT status FROM appointments WHERE id=$1",x["appointment_id"])[0][0] for x in lines]
+    assert states()==["CONFIRMED","CONFIRMED"]
+    path=FIN+"/desk-checkout"
+    body=dict(patient_id=pid,complete_today=True,lines=lines)
+    failed=post(desk,path,dict(body,payments=[dict(method="CASH",amount_irr=9007199254740991)]),h)
+    assert failed.status_code>=400
+    assert states()==["CONFIRMED","CONFIRMED"]
+    key=str(uuid4())
+    paid=post(desk,path,body,h,key)
+    assert paid.status_code==200,paid.text
+    assert states()==["COMPLETED","CONFIRMED"]
+    assert post(desk,path,body,h,key).json()["replayed"]

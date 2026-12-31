@@ -104,6 +104,45 @@ async def _read(uow, tenant, service, *, lock=False):
     return Policy.model_validate(dict(row)) if row else Policy(), duration
 
 
+class IdlePolicy(BaseModel):
+    minutes: int = Field(strict=True, ge=0, le=120)
+    version: int = Field(strict=True, ge=0)
+
+
+async def _policy_manager(principal, uow):
+    require(await load_granted(principal, uow), perm.GOVERNANCE_MANAGE)
+    require_object_scope(await load_scopes(principal, uow, perm.GOVERNANCE_MANAGE))
+    return principal.claims.tenant_id
+
+
+@router.get("/session/idle")
+async def read_idle(principal: Principal, uow: Uow):
+    tenant = await _policy_manager(principal, uow)
+    result = await uow.session.execute(text(
+        "SELECT minutes,version FROM staff_idle_policy WHERE tenant_id=:t"), {"t": tenant})
+    return result.mappings().first() or {"minutes": None, "version": 0}
+
+
+@router.put("/session/idle")
+async def set_idle(body: IdlePolicy, principal: Principal, uow: Uow):
+    tenant = await _policy_manager(principal, uow)
+    if 0 < body.minutes < 5:
+        raise ValidationFailed("Minimum idle interval is five minutes")
+    sql = """UPDATE staff_idle_policy SET minutes=:m,version=version+1
+             WHERE tenant_id=:t AND version=:v RETURNING version""" if body.version else """
+             INSERT INTO staff_idle_policy (tenant_id,minutes) VALUES (:t,:m)
+             ON CONFLICT DO NOTHING RETURNING version"""
+    version = await uow.session.scalar(text(sql), {"t":tenant,"m":body.minutes,"v":body.version})
+    if not version:
+        raise Conflict("Session policy changed", code="stale_version")
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="staff.idle_policy.updated", target_type="tenant", target_id=tenant,
+        details={"minutes":body.minutes,"version":version})
+    await uow.commit()
+    return {"minutes":body.minutes,"version":version}
+
+
 @router.put("/{service}")
 async def save_policy(
     service: UUID,

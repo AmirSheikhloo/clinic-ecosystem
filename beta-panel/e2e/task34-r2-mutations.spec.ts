@@ -92,8 +92,8 @@ async function logout(page: Page) {
 
 test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({ page }) => {
   test.setTimeout(300_000);
-  const first = "MutR2";
-  const last = `Ck${RUN}`;
+  const first = "MutRTwo";
+  const last = `Ck${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
   const slot = tehranSlot(3, 17);
 
   await loginDemoAlias(page, "receptionist");
@@ -115,8 +115,8 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   // Queue a billable line then mutate via cashier checkout (synthetic CASH only).
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
-  await page.getByTestId("desk-back").click();
-  await expect(page.getByTestId("desk-review-confirm")).toBeVisible();
+  await page.getByTestId("desk-goto-review").click();
+  await expect(page.getByTestId("desk-review-confirm")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await pickComboboxOption(page, "service-select", service);
   const advanced=page.getByTestId("desk-advanced-toggle");
@@ -139,12 +139,12 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   await page.getByTestId("desk-review-confirm").click();
   // The second booking may overlap the dense synthetic calendar.
   const reviewOverlap = page.getByTestId("overlap-dialog");
-  const reviewCheckout = page.getByTestId("cashier-checkout");
+  const reviewCheckout = page.getByTestId("desk-status");
   await expect(reviewOverlap.or(reviewCheckout)).toBeVisible({ timeout: 45_000 });
   if (await reviewOverlap.isVisible()) {
     await page.getByTestId("overlap-confirm").click();
   }
-  await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
+  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   // The queued line is deliberately a second appointment at a different time.
   // A one-line group is rendered as a single booking confirmation.
   await expect(status).toContainText(/نوبت.*ثبت شد|گروه پذیرش.*ثبت شد/);
@@ -152,8 +152,10 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   expect(groupIds).toHaveLength(1);
   const secondAppointmentId = groupIds[0];
   expect(secondAppointmentId).not.toBe(appointmentId);
-  await expect(page.getByTestId("cashier-checkout")).toBeEnabled({ timeout: 15_000 });
-  await page.getByTestId("cashier-pay-cash").click();
+
+  await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("visit-method-none").getByRole("button").click();
+  await page.getByRole("option",{name:"نقدی",exact:true}).click();
   await page.getByTestId("cashier-checkout").click();
   await expect(page.getByTestId("cashier-result").or(page.getByTestId("cashier-error"))).toBeVisible({
     timeout: 45_000,

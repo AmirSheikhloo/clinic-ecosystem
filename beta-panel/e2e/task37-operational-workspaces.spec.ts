@@ -84,7 +84,7 @@ test("stock item, decimal intake and low-stock threshold persist", async ({ page
 test("performed appointment becomes a course session and advances the next visit", async ({ page }) => {
   requireCreds();
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
-  const marker = "Course" + Date.now();
+  const marker = "Course" + Date.now().toString().replace(/\d/g,d=>"abcdefghij"[Number(d)]);
   await page.goto("/desk");
   await deskRegisterPatient(page, "Session", marker);
   await deskBook(page, tehranSlot(1, 21));

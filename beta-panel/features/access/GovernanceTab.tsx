@@ -87,6 +87,32 @@ function GovernanceDialog({ target, roles, onClose, onSaved }: { target: Target;
   );
 }
 
+function IdleSettings(){
+  const path="/api/v1/desk-policy/session/idle";
+  const policy=useApiQuery<{minutes:number|null;version:number}>(path,"بارگذاری تنظیمات نشست ناموفق بود");
+  const [minutes,setMinutes]=useState<number>();
+  const [busy,setBusy]=useState(false);
+  const toast=useToast();
+  const current=minutes??policy.data?.minutes??15;
+  async function save(){
+    if(!policy.data||busy)return;
+    setBusy(true);
+    try{
+      const result=await apiJson(path,{method:"PUT",body:{minutes:current,version:policy.data.version}});
+      if(result.ok){toast.success("برای ورودهای بعدی ذخیره شد");setMinutes(undefined);policy.reload();}
+      else {toast.failure(result.message);policy.reload();}
+    }finally{setBusy(false);}
+  }
+  return <section className="ds-card p-4 space-y-3" data-testid="idle-settings">
+    <h2 className="ds-section-title">خروج خودکار کارکنان</h2>
+    <label className="flex gap-2"><input type="checkbox" checked={current!==0} disabled={busy||!policy.data} onChange={e=>setMinutes(e.target.checked?15:0)}/>خروج در صورت عدم فعالیت</label>
+    {current!==0 && <label>زمان انتظار (۵ تا ۱۲۰ دقیقه)<input className="ds-input" type="number" min={5} max={120} value={current||""} disabled={busy||!policy.data} onChange={e=>setMinutes(e.target.value?+e.target.value:-1)}/></label>}
+    <p className="ds-hint">تغییرات از ورود بعدی اعمال می‌شود. حداکثر زمان هر نشست ۱۲ ساعت است.</p>
+    {policy.error&&<Alert>{policy.error.message}</Alert>}
+    <Button disabled={busy||!policy.data||!!policy.error||!Number.isInteger(current)||(current!==0&&(current<5||current>120))} onClick={save}>ذخیره تنظیمات خروج</Button>
+  </section>
+}
+
 export function GovernanceTab() {
   const { can, reload: reloadSession } = useSession();
   const toast = useToast();
@@ -113,6 +139,7 @@ export function GovernanceTab() {
           </div>
         ))}
       </section>
+      {canManage && <IdleSettings/>}
       {canManage && accounts.data && (
         <div className="flex flex-wrap items-end gap-2">
           <SelectField label="افزودن نقش حاکمیتی به کاربر" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="governance-pick">

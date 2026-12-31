@@ -63,12 +63,12 @@ def test_update_requires_if_match_and_detects_stale_versions(ops) -> None:
     rec = ops.receptionist()
     pid = _register(ops, rec, "Vera", "Version")
     url = f"/api/v1/patients/{pid}"
-    assert ops.client.patch(url, headers=rec, json={"first_name": "Vera2"}).status_code == 428
+    assert ops.client.patch(url, headers=rec, json={"first_name": "VeraNew"}).status_code == 428
     assert ops.client.patch(url, headers=_hdr(rec, "abc"), json={"first_name": "x"}).status_code == 400
 
-    ok = ops.client.patch(url, headers=_hdr(rec, 1), json={"first_name": "Vera2", "dossier_number": "D-1001"})
+    ok = ops.client.patch(url, headers=_hdr(rec, 1), json={"first_name": "VeraNew"})
     assert ok.status_code == 200, ok.text
-    assert ok.json()["aggregate_version"] == 2 and ok.json()["dossier_number"] == "D-1001"
+    assert ok.json()["aggregate_version"] == 2 and ok.json()["dossier_number"].isdigit()
     assert ok.headers["ETag"] == '"2"'
 
     stale = ops.client.patch(url, headers=_hdr(rec, 1), json={"first_name": "Stale"})
@@ -76,12 +76,12 @@ def test_update_requires_if_match_and_detects_stale_versions(ops) -> None:
     assert stale.json()["current_version"] == 2
     assert stale.headers["content-type"].startswith("application/problem+json")
 
-    noop = ops.client.patch(url, headers=_hdr(rec, 2), json={"first_name": "Vera2"})
+    noop = ops.client.patch(url, headers=_hdr(rec, 2), json={"first_name": "VeraNew"})
     assert noop.status_code == 200 and noop.json()["aggregate_version"] == 2
 
     other = _register(ops, rec, "Dup", "Dossier")
     dup = ops.client.patch(f"/api/v1/patients/{other}", headers=_hdr(rec, 1), json={"dossier_number": "D-1001"})
-    assert dup.status_code == 409 and dup.json()["error"] == "dossier_in_use"
+    assert dup.status_code == 400
 
     bad = ops.client.patch(url, headers=_hdr(rec, 2), json={"first_name": "   "})
     assert bad.status_code == 400
@@ -130,3 +130,22 @@ def test_patient_history_lists_appointments(ops) -> None:
     body = res.json()
     assert set(body) == {"items", "total", "limit", "offset"}
     assert ops.client.get(f"/api/v1/patients/{pid}/appointments", headers=ops.unauthorized()).status_code == 403
+
+
+def test_authorized_contact_corrections(ops, monkeypatch):
+    import secrets
+    monkeypatch.setenv("CLINIC_ENV","test")
+    for key in ("AES","HMAC"):
+        monkeypatch.setenv(f"CLINIC_PII_{key}_KEY_HEX",secrets.token_hex(32))
+    h=ops.receptionist()
+    pid=_register(ops,h,"علي","كريمي")
+    url=f"/api/v1/patients/{pid}"
+    assert ops.client.get(url,headers=h).json()["last_name"]=="کریمی"
+    assert ops.client.get(url+"/contacts",headers=ops.unauthorized()).status_code==403
+    for version,phone,code in [(1,"09123456781","0024087033"),(2,"09123456782","0084575948")]:
+        data={"phone":phone,"national_id":code}
+        patched=ops.client.patch(url,headers=_hdr(h,version),json=data)
+        assert patched.status_code==200,patched.text
+        assert ops.client.get(url+"/contacts",headers=h).json()==data
+        assert phone not in ops.client.get(url,headers=h).text
+        assert ops.client.patch(url,headers=_hdr(h,version),json=data).status_code==412

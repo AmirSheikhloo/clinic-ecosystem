@@ -22,8 +22,8 @@ export function CartRowActions({label,inline,onEdit,onRemove,removeMessage,disab
   if (!onEdit && !onRemove) return null;
   return <>
     {inline ? <>
-      {onEdit && <Button size="sm" variant="ghost" icon="edit" aria-label={`ویرایش ${label}`} disabled={disabled} onClick={onEdit} data-testid={testId+"-edit"}/>}
-      {onRemove && <Button size="sm" variant="ghost" icon="trash" aria-label={`حذف ${label}`} disabled={disabled} onClick={()=>removeMessage ? setConfirm(true) : onRemove()} data-testid={testId+"-remove"}/>}
+      {onEdit && <Button size="sm" variant="ghost" icon="editBox" data-tip="ویرایش خدمت" aria-label={`ویرایش ${label}`} disabled={disabled} onClick={onEdit} data-testid={testId+"-edit"}/>}
+      {onRemove && <Button size="sm" variant="ghost" icon="trash" data-tip="حذف ردیف" aria-label={`حذف ${label}`} disabled={disabled} onClick={()=>removeMessage ? setConfirm(true) : onRemove()} data-testid={testId+"-remove"}/>}
     </> : <>
     <Button ref={anchor} size="sm" variant="ghost" icon="more" className="desk-row-action-trigger"
       aria-label={`عملیات ${label}`} aria-expanded={open} aria-haspopup="dialog"

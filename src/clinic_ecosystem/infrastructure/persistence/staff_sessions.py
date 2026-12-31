@@ -43,6 +43,10 @@ class SqlStaffSessions:
 
     async def create(self, account_id: UUID, now: datetime, idle_seconds: int) -> StaffSession:
         session_id = new_uuid7()
+        policy = await self.db.scalar(text("SELECT minutes FROM staff_idle_policy WHERE tenant_id=:t"),
+                                      {"t": self.tenant_id})
+        if policy is not None:
+            idle_seconds = policy * 60 if policy else 43200
         idle_expiry = now + timedelta(seconds=idle_seconds)
         absolute_expiry = now + timedelta(hours=12)
         await self.db.execute(

@@ -7,7 +7,8 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from clinic_ecosystem.presentation.http.course_projection import course_labels
-from fastapi import APIRouter, Depends, Header, Query, Response
+from clinic_ecosystem.infrastructure.persistence.patient_contacts import contacts
+from fastapi import HTTPException, APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
 
 from clinic_ecosystem.application.patient_registry.service import (
@@ -65,6 +66,8 @@ class PatientPage(BaseModel):
 
 
 class PatientPatch(BaseModel):
+    phone: str | None = None
+    national_id: str | None = None
     first_name: str | None = None
     last_name: str | None = None
     birth_date: date | None = None
@@ -174,6 +177,17 @@ async def get_patient(
     )
 
 
+@router.get("/{patient_profile_id}/contacts")
+async def edit_contacts(patient_profile_id: UUID, principal: Principal, uow: Uow, response: Response):
+    granted = await load_granted(principal, uow)
+    for permission in (perm.PATIENTS_VIEW_PROFILE, perm.PATIENTS_UPDATE):
+        require(granted, permission)
+        require_object_scope(await load_scopes(principal, uow, permission))
+    row = await PatientRegistryService(uow).require(actor_of(principal), patient_profile_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await contacts(uow.session, principal.claims.tenant_id, row.person_id)
+
+
 @router.patch("/{patient_profile_id}", response_model=PatientProfile)
 async def patch_patient(
     patient_profile_id: UUID,
@@ -186,7 +200,9 @@ async def patch_patient(
     granted = await load_granted(principal, uow)
     require(granted, perm.PATIENTS_VIEW_PROFILE)
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
-    if body.model_fields_set & {"first_name", "last_name", "birth_date", "dossier_number"}:
+    if "dossier_number" in body.model_fields_set:
+        raise HTTPException(status_code=400,detail="Dossier number is assigned automatically")
+    if body.model_fields_set & {"phone","national_id","first_name", "last_name", "birth_date", "dossier_number"}:
         require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_UPDATE))
     if "is_active" in body.model_fields_set:
         require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_SET_ACTIVE))
@@ -202,7 +218,8 @@ async def patch_patient(
     service = PatientRegistryService(uow)
     try:
         row = await service.update(
-            actor_of(principal), granted, patient_profile_id, expected, changes
+            actor_of(principal), granted, patient_profile_id, expected, changes,
+            contact_changes=body.model_dump(include={"phone","national_id"},exclude_unset=True),
         )
         await uow.commit()
     except BaseException:

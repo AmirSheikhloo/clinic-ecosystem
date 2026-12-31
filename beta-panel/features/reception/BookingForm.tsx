@@ -60,6 +60,7 @@ type Props = {
   canSubmitGroup?: boolean;
   billableItems?: BillableItem[];
   advancedOptions?: ReactNode;
+  stockCatalog?:import("./ConsumableEditor").StockCatalog;
   consumables?: ReactNode;
   hasAdvancedDepartments?: boolean;
   departmentBlocked?: boolean;
@@ -124,10 +125,9 @@ export function BookingForm(props: Props) {
   const [showNote,setShowNote]=useState(!!note);
   const [selected,setSelected]=useState<VisitExtras["course"]|null>(props.initial?.course);
   const [chosenTime,setChosenTime]=useState(props.editing?localStart:"");
-  const [confirm,setConfirm]=useState<boolean|undefined>(props.initial?.confirmVisit);
   const [lastDay,setLastDay]=useState(tehranTodayYmd);
   const [seenService,setSeenService]=useState(serviceId);
-  if(seenService!==serviceId){setSeenService(serviceId);setStockService(null);setAdvancedService(null);setSelected(undefined);setChosenTime("");setNote("");setShowNote(false);setConfirm(undefined);}
+  if(seenService!==serviceId){setSeenService(serviceId);setStockService(null);setAdvancedService(null);setSelected(undefined);setChosenTime("");setNote("");setShowNote(false);}
   const day=localStart.slice(0,10)||lastDay;
   if(day!==lastDay)setLastDay(day);
   const provider=chosenPractitioners[0]?.id;
@@ -143,7 +143,6 @@ export function BookingForm(props: Props) {
   const courses=useApiQuery<{items:DeskCourse[]}>(canUseCourses&&patientId&&serviceId?`/api/v1/courses/patients/${patientId}`:null,"دریافت دوره‌ها ناموفق بود");
   const relevant=(courses.data?.items??[]).filter(c=>c.service_id===serviceId);
   const choice=resolveCourse(canUseCourses?policy:undefined,relevant,selected,day);
-  const today=day===tehranTodayYmd() && can(P.appointmentsComplete) && !props.waitlistConversion;
   const slotMissing=capped&&(!chosenTime||chosenTime!==localStart||!policy.slots.some(s=>s.time===localStart.slice(11,16)&&s.available>0));
   const blocked = eligibilityBlocked || !!props.departmentBlocked || !!slotMissing || !!availability.error || availability.stale || !policy || courses.loading || !!courses.error || choice.invalid;
   const service = services.find(item=>item.id===serviceId);
@@ -178,8 +177,7 @@ export function BookingForm(props: Props) {
             if (requirementsReady && id && id!==selectedPractitioner && !selectedResourceIds.includes(id)) onToggleResource(id);
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
         <div className="visit-add">
-      {today&&serviceId&&<label className="flex gap-2 items-center"><input type="checkbox" className="ds-check" checked={confirm??false} onChange={e=>setConfirm(e.target.checked)}/>مراجعه امروز انجام شده است</label>}
-        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,note:note.trim()||undefined,warning:policy?.warning,confirmVisit:today&&!!confirm})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
+        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,stockCatalog:props.stockCatalog,note:note.trim()||undefined,warning:policy?.warning})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}
         {props.waitlistConversion ? <Button type="submit" variant="primary" icon="calendar" loading={submitting} disabled={!canSubmit || queuedCount>0 || locked || blocked} data-testid="appointment-submit">تبدیل به نوبت</Button> : null}
         </div>
@@ -214,7 +212,6 @@ export function BookingForm(props: Props) {
       {availability.error&&<p className="ds-field-error">{availability.error.message}<Button variant="ghost" onClick={availability.reload}>تلاش مجدد</Button></p>}
       {courses.error&&<p className="ds-field-error">{courses.error.message}<Button variant="ghost" onClick={courses.reload}>تلاش مجدد</Button></p>}
       {policy&&canUseCourses&&<DeskCoursePicker tools={courseTools} key={serviceId} policy={policy} courses={relevant} selection={choice} onChange={setSelected}/>}
-      {requirementsState.status === "loading" ? <p className="ds-hint" role="status">در حال بررسی خدمت…</p> : null}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
       {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده مجاز به ارائه این خدمت نیست؛ خدمت یا درمانگر را تغییر دهید.</p> : null}
       {props.departmentBlocked ? <p className="ds-field-error" role="alert">بخش انتخاب‌شده برای این خدمت یا درمانگر مجاز نیست؛ بخش دیگری انتخاب کنید.</p> : null}

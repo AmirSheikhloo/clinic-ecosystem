@@ -1,4 +1,5 @@
 export type PatientRow = {
+  gender?: string | null;
   patient_profile_id: string;
   person_id: string;
   first_name: string;

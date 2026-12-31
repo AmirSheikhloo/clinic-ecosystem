@@ -1987,3 +1987,14 @@
   .reception-workspace .desk-patient-summary .desk-patient-facts {gap:6px;}
   @media(max-width:480px){.desk-multi-patient-select{grid-template-columns:28px minmax(0,1fr)}.desk-multi-total{grid-column:2;}}
 }
+
+.desk-inline-picker {position:relative;min-width:0}
+.desk-inline-picker>.ds-input {padding-left:2.6rem;width:100%}
+.desk-inline-picker>.ds-btn {position:absolute;left:0;top:0;height:100%;min-height:0;width:2.5rem;padding:0;display:grid;place-items:center;border:0;background:transparent}
+.desk-calendar-popover:has(.ds-cal) {max-height:none!important;overflow:visible!important;width:min(310px,calc(100vw - 20px))}
+.desk-calendar-popover .desk-month-calendar {padding:10px!important}
+.desk-calendar-popover .desk-month-calendar .ds-cal-day {min-height:0;aspect-ratio:auto;height:clamp(18px,calc((100dvh - 215px)/6),34px);padding:0}
+.desk-month-jump>.ds-select {min-width:0;flex:1}
+.desk-month-jump .ds-field-label {display:none!important}
+.desk-month-calendar .desk-month-header {margin-bottom:6px}
+@media(max-height:415px){.desk-calendar-popover .desk-month-calendar{padding:5px!important}.desk-month-calendar .desk-month-header {margin:0;gap:2px}.desk-month-calendar .ds-cal-grid{gap:1px}.desk-month-calendar .ds-btn{min-height:24px;padding:1px 5px}}

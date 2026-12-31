@@ -2002,6 +2002,7 @@ class DeskCheckoutLineIn(BaseModel):
 
 
 class SaleItemIn(BaseModel):
+    allow_shortfall: bool = False
     item_id: UUID
     quantity: int = Field(strict=True, ge=1, le=1000000)
     unit_price_irr: int = Field(strict=True, ge=0)
@@ -2019,6 +2020,7 @@ class DeskCreditIn(BaseModel):
 
 
 class DeskCheckoutIn(BaseModel):
+    complete_today: bool = False
     products: list[SaleItemIn] = Field(default_factory=list, max_length=40)
     payments: list[TenderIn] = Field(default_factory=list, max_length=3)
     credit: DeskCreditIn | None = None
@@ -2855,6 +2857,23 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     applied_irr = 0
     unapplied_credit_irr = 0
     if body.post:
+        if body.complete_today:
+            from clinic_ecosystem.application.appointment_admin.service import AppointmentLifecycleService
+            from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+            from clinic_ecosystem.presentation.http.common import actor_of
+            from clinic_ecosystem.presentation.http.schedule_validation import require_schedule_scope
+
+            tz = require_tehran_zoneinfo()
+            for appt, row in contexts.items():
+                if row["scheduled_start_at_utc"].astimezone(tz).date() != now.astimezone(tz).date():
+                    continue
+                if row["status"] not in ("CONFIRMED", "CHECKED_IN"):
+                    continue
+                require(granted, perm.APPOINTMENTS_COMPLETE)
+                await require_schedule_scope(principal, uow, perm.APPOINTMENTS_COMPLETE,
+                    department_id=row["department_id"], service_id=row["service_id"],
+                    practitioner_ids=row["practitioners"])
+                await AppointmentLifecycleService(uow).complete(actor_of(principal), appt, row["aggregate_version"])
         invoice_number = await finance.post_invoice(
             tenant_id=principal.claims.tenant_id,
             invoice_id=invoice_id,

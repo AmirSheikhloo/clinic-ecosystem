@@ -15,23 +15,23 @@ const options: {value:Status;label:string}[] = [
   {value:"RECORDED",label:"دارای بیمه"}, {value:"UNINSURED",label:"فاقد بیمه"}, {value:"UNKNOWN",label:"نامشخص"},
 ];
 
-export function PatientInsurance({patientId,onChanged}: {patientId:string;onChanged?:()=>void}) {
-  const [open,setOpen] = useState(false);
+export function PatientInsurance({patientId,onChanged,inline=false}: {inline?:boolean;patientId:string;onChanged?:()=>void}) {
+  const [open,setOpen] = useState(inline);
   const route = `/api/v1/patients/${patientId}/insurance`;
   const query = useApiQuery<Coverage>(open ? route : null,"بارگذاری اطلاعات بیمه ناموفق بود");
   return <section className="ds-card p-4" data-testid="patient-insurance">
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    {!inline && <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="ds-section-title">وضعیت بیمه</h2>
       <Button size="sm" variant="subtle" data-testid="patient-insurance-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}>
         {open ? "بستن اطلاعات بیمه" : "مشاهدهٔ بیمه"}
       </Button>
-    </div>
+    </div>}
     {open ? <div className="mt-3 space-y-3">
       {query.error ? <Alert>{query.error.message}</Alert> : null}
       {query.loading ? <p role="status" className="ds-hint">در حال دریافت اطلاعات بیمه…</p> : null}
       {query.data && !query.error ? <>
-        <p data-testid="patient-insurance-current">{options.find(item=>item.value===query.data?.coverage_status)?.label ?? "نامشخص"}
-          {query.data.insurer_name ? ` · ${query.data.insurer_name}` : ""} · تکمیلی {query.data.supplementary_name??"ثبت نشده"}</p>
+        {(!inline||!query.data.can_edit)&&<p data-testid="patient-insurance-current">{options.find(item=>item.value===query.data?.coverage_status)?.label ?? "نامشخص"}
+          {query.data.insurer_name ? ` · ${query.data.insurer_name}` : ""} · تکمیلی {query.data.supplementary_name??"ثبت نشده"}</p>}
         {query.data.can_edit ? <InsuranceForm key={query.data.version} coverage={query.data} route={route} onSaved={()=>{query.reload();onChanged?.();}}/> : null}
       </> : null}
     </div> : null}
@@ -61,7 +61,7 @@ function InsuranceForm({coverage,route,onSaved}: {coverage:Coverage;route:string
     } finally {setBusy(false);}
   }
 
-  return <form className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event=>{event.preventDefault();void save();}}>
+  return <form className="grid items-end gap-3 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();void save();}}>
     <SelectMenu label="وضعیت پوشش" value={status} options={options} disabled={busy}
       onChange={value=>setStatus(value as Status)} testId="insurance-status"/>
     {status==="RECORDED" ? <SelectMenu label="شرکت بیمه" value={insurer} options={optionsInsurer} onChange={setInsurer}
@@ -69,7 +69,7 @@ function InsuranceForm({coverage,route,onSaved}: {coverage:Coverage;route:string
     <SelectMenu label="بیمه تکمیلی" value={supplementary} options={[{value:"",label:"ثبت نشده"},...optionsInsurer]}
       onChange={setSupplementary} disabled={busy} searchable testId="insurance-supplementary"/>
     <Button className="justify-self-start" type="submit" disabled={busy || !valid} loading={busy} data-testid="insurance-save">ذخیرهٔ بیمه</Button>
-    {error ? <div className="sm:col-span-3"><Alert>{error}</Alert></div> : null}
-    <p className="ds-hint sm:col-span-3">این اطلاعات در پرونده ثبت می‌شود. مبلغ خدمات بر اساس تعرفهٔ کلینیک است.</p>
+    {error ? <div className="sm:col-span-2"><Alert>{error}</Alert></div> : null}
+    <p className="ds-hint sm:col-span-2">این اطلاعات در پرونده ثبت می‌شود. مبلغ خدمات بر اساس تعرفهٔ کلینیک است.</p>
   </form>;
 }
