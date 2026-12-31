@@ -250,12 +250,13 @@ export function CashierPanel({
     onPostStarted?.();
     void checkout(true);
   });
-  async function printSheet(title:string,items:{label:string;amount:number;discount?:number}[],cut:number,due:number,paid?:number,date?:string,name?:string,hints?:string[]){
+  async function printSheet(title:string,items:{label:string;amount:number;discount?:number}[],cut:number,due:number,paid?:number,date?:string,name?:string,hints?:string[],invoiceNumber?:string){
     const money=(n:number)=>formatToman(n)+" تومان";
     const rows:Slip=[
       [title,date??new Intl.DateTimeFormat("fa-IR-u-nu-latn",{timeZone:"Asia/Tehran"}).format(new Date())],
       ["مراجعه‌کننده",name??(patient?.first_name+" "+patient?.last_name)],
     ];
+    if(invoiceNumber)rows.push(["شماره فیش",invoiceNumber]);
     if(patient?.dossier_number)rows.push(["شماره پرونده",patient.dossier_number]);
     for(const item of items){
       rows.push([item.label,money(item.amount)]);
@@ -269,11 +270,19 @@ export function CashierPanel({
     setPrinting(true);
     try {
       await window.astraPrinter.print(rows);
-      toast.success("فیش به صف چاپ ارسال شد");
+      toast.notify("ok","فیش به صف چاپ ارسال شد",{dedupeKey:"station-receipt",pageOrigin:true});
     }catch{toast.failure("ارسال چاپ تأیید نشد. چاپگر این ایستگاه و صف چاپ را بررسی کنید.");}
     finally{setPrinting(false);}
   }
-  async function printFinal(id: string) {
+  const printLock=useRef(false);
+  async function printFinal(id:string){
+    if(printLock.current)return;
+    printLock.current=true;
+    setPrinting(true);
+    try{await fetchAndPrint(id);}
+    finally{printLock.current=false;setPrinting(false);}
+  }
+  async function fetchAndPrint(id: string) {
     const response = await apiJson<{
       invoice_number: string;
       jalali_date:string; patient_display:string;course_session_hint:string;next_suggested_hint:string;
@@ -289,11 +298,11 @@ export function CashierPanel({
     }
     const snap = response.data;
     await printSheet(
-      "صورتحساب " + snap.invoice_number,
+      "صورتحساب",
       snap.lines.map((l) => ({ label: l.description, amount: l.amount_irr,discount:l.discount_irr })),
       snap.discount_irr,
       snap.total_payable_irr,
-      snap.paid_irr,snap.jalali_date,snap.patient_display,[snap.course_session_hint,snap.next_suggested_hint],
+      snap.paid_irr,snap.jalali_date,snap.patient_display,[snap.course_session_hint,snap.next_suggested_hint],snap.invoice_number,
     );
   }
   const summary = (
@@ -550,7 +559,7 @@ export function CashierPanel({
           {posted&&<PostedInvoice id={result.id} number={result.invoice_number??result.id} canPay={can(P.financeReceiptRecord)}
             onClose={()=>showPosted(false)} onUpdate={(outstanding,allocated_total)=>setResult({...result,outstanding,allocated_total})}/>}
         </>}
-        <Button onClick={onNext} data-testid="next-admission">پذیرش بعدی</Button>
+        <Button onClick={onNext} disabled={printing} data-testid="next-admission">پذیرش بعدی</Button>
       </div>}
     </section>
   );

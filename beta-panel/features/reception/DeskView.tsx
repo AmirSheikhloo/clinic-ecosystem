@@ -681,7 +681,7 @@ export function DeskView() {
                 {desk.message}<Button variant="ghost" icon="close" aria-label="بستن پیام" onClick={()=>desk.setMessage(null)}/>
               </span> : null}
               footer={footer}
-              onReset={requestReset} onNext={cartSlots.length>1?requestReset:resetDesk}
+              onReset={requestReset} onNext={cartSlots.length?requestReset:resetDesk}
               onAddPatient={FEATURE_FLAGS.multiPatientCart && !desk.waitlistEntryId ? addCurrentPatientToMultiCart : undefined}
               locked={desk.submitting || !!desk.pendingConflicts || cashierBusy}
               bookingError={desk.error}

@@ -170,6 +170,19 @@ test("one final click books and posts exactly once without leaving the desk",asy
   await page.getByTestId("print-receipt").click();
   await expect(page.getByTestId("receipt-preview")).toContainText("مانده");
   await page.keyboard.press("Escape");
+  await page.evaluate(()=>{
+    window.astraPrinter={
+      list:async()=>({names:["Test"]}),select:async()=>true,
+      print:async rows=>{
+        document.documentElement.dataset.slip=JSON.stringify(rows);
+        return true;
+      },
+    };
+  });
+  await page.getByTestId("print-receipt").click();
+  await expect(page.locator("html")).toHaveAttribute("data-slip",/شماره فیش/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-slip",/09123456789/);
+  await expect(page.getByTestId("receipt-preview")).toHaveCount(0);
   await page.getByTestId("reopen-invoice").click();
   await expect(page.getByTestId("posted-invoice")).toContainText("مبلغ فاکتور");
   await page.getByTestId("balance-payment").fill("100");
