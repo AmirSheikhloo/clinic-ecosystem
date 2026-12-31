@@ -324,7 +324,7 @@ export function DeskLines({
             </div>
             {!!l.stockPlan?.items.length&&<div className="stock-children" data-open={expanded.includes(l.key)} inert={!expanded.includes(l.key)}><div>
               {l.stockPlan.items.map(i=>{const info=l.stockCatalog?.items.find(x=>x.item_id===i.item_id);
-               return <div key={i.item_id}><b>{info?.item_name??"قلم مصرفی"}</b><span>{i.quantity_scaled/10**(info?.quantity_scale??0)} {info?.unit_code}</span><small>مصرف خدمت</small></div>})}
+               return <div key={i.item_id}><b>{info?.item_name??"قلم مصرفی"}</b><span>{i.quantity_scaled/10**(info?.quantity_scale??0)} {info?.unit_code==="EA"?"عدد":info?.unit_code}</span><small>مصرف خدمت</small></div>})}
               <CartStockEditor line={l} disabled={disabled} onSave={replace}/>
             </div></div>}</Fragment>
           ))}

@@ -26,7 +26,7 @@ export function ConsumableEditor({catalog,draft,onChange,disabled}:{catalog:Stoc
   const valid=stockPlanFromDraft(catalog,d);
   if(!catalog.items.length && !Object.keys(d.quantities).length)return null;
   return <section className="space-y-3 rounded-xl border border-slate-200 p-3" data-testid="desk-consumables">
-    <div><h3 className="ds-section-title">اقلام مصرفی خدمت</h3><p className="ds-hint">پیشنهاد مدیر را می‌توانید تغییر دهید. موجودی هنگام ثبت انجام خدمت کسر می‌شود، نه هنگام نوبت‌دهی.</p></div>
+    <div><h3 className="ds-section-title">اقلام مصرفی خدمت</h3><p className="ds-hint">پیشنهاد مدیر را می‌توانید تغییر دهید. موجودی هنگام ثبت انجام خدمت کسر می‌شود.</p></div>
     {!valid ? <p role="alert" className="ds-field-error">اقلام یا مقدارها نامعتبر شده‌اند. پیشنهادهای جدید را بازیابی یا مقدارها را اصلاح کنید.</p> : null}
     {Object.entries(d.quantities).map(([id,q])=>{
       const item=catalog.items.find(i=>i.item_id===id);
@@ -38,7 +38,7 @@ export function ConsumableEditor({catalog,draft,onChange,disabled}:{catalog:Stoc
             const raw=e.currentTarget.value;const scaled=Number(raw)*factor;
             update({...d.quantities,[id]:raw && Number.isFinite(scaled)&&Math.abs(scaled-Math.round(scaled))<1e-6?Math.round(scaled):0});
           }}/>
-        <span className="text-sm">{item?.unit_code}</span>
+        <span className="text-sm">{item?.unit_code==="EA"?"عدد":item?.unit_code}</span>
         <Button type="button" variant="ghost" size="sm" icon="trash" disabled={disabled} onClick={()=>{const next={...d.quantities};delete next[id];update(next);}}>حذف</Button>
       </div>;
     })}

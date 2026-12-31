@@ -166,4 +166,18 @@ test("one final click books and posts exactly once without leaving the desk",asy
   expect(writes).toHaveLength(2);
   expect(writes[0]).toContain("/appointments/group");
   expect(writes[1]).toContain("/finance/desk-checkout");
+  await expect(page.getByTestId("cashier-result")).toContainText("پرداخت نشده");
+  await page.getByTestId("print-receipt").click();
+  await expect(page.getByTestId("receipt-preview")).toContainText("مانده");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("reopen-invoice").click();
+  await expect(page.getByTestId("posted-invoice")).toContainText("مبلغ فاکتور");
+  await page.getByTestId("balance-payment").fill("100");
+  await page.getByTestId("collect-balance").click();
+  await expect(page.getByTestId("posted-invoice")).toContainText("دریافت ثبت شد");
+  await expect(page.getByTestId("receipt-method-edit")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("next-admission").click();
+  await expect(page.getByTestId("desk-stage-patient")).toBeVisible();
+  expect(writes).toHaveLength(2);
 });

@@ -620,7 +620,6 @@ export function DeskView() {
                 onSubmit={desk.submitAppointment}
                 onAddToInvoice={extra => {
                   if(stockReady && desk.addDraftLine(editingLineKey ?? undefined,stockPlan ?? undefined,extra)){
-                    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-testid="service-select-input"]')?.focus());
                     toast.notify("ok",editingLineKey?"تغییرات خدمت ذخیره شد":"خدمت به پیش‌فاکتور اضافه شد",{pageOrigin:true,dedupeKey:"desk-line"});
                     desk.setMessage(null);
                     setBookingTimeEdited(false);

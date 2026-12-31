@@ -53,6 +53,13 @@ def test_split_receipt_is_conserved_and_replay_safe(desk):
     result = r.json()
     assert len(result["receipt_ids"]) == 2 and result["received_irr"] == 3000
     assert result["patient_payable_total"] == result["outstanding"] + 3000
+    slip = desk.client.get(FIN + "/invoices/" + result["id"] + "/print-snapshot", headers=owner)
+    assert slip.status_code == 200, slip.text
+    receipt = slip.json()
+    assert receipt["paid_irr"] == 3000
+    assert receipt["lines"][0]["discount_irr"] == receipt["discount_irr"] == 100
+    assert receipt["total_payable_irr"] == result["patient_payable_total"]
+    assert "national_id" not in receipt and "phone" not in receipt
     retry = post(desk, path, body, owner, key).json()
     assert retry["replayed"] and retry["receipt_ids"] == result["receipt_ids"]
     before = desk.admin_query("SELECT count(*) FROM payment_receipts")
@@ -456,3 +463,27 @@ def test_post_finalizes_only_todays_visits(desk):
     assert paid.status_code==200,paid.text
     assert states()==["COMPLETED","CONFIRMED"]
     assert post(desk,path,body,h,key).json()["replayed"]
+
+
+def test_receptionist_starts_custom_course_without_service_defaults(isolated_plane_topology):
+    from contextlib import contextmanager
+
+    with contextmanager(make_ops_stack)(isolated_plane_topology, disposable_ops=True) as ops:
+        seed, headers = ops.seed.base, ops.receptionist()
+        start = (datetime.now(timezone.utc) + timedelta(days=4)).replace(
+            hour=9, minute=0, second=0, microsecond=0
+        )
+        patient = str(seed.patient_a_id)
+        line = {
+            "client_line_id": str(uuid4()),
+            "service_id": str(seed.service_a_id),
+            "resource_ids": [str(seed.resource_a_id)],
+            "start_at_utc": start.isoformat(),
+            "end_at_utc": (start + timedelta(minutes=30)).isoformat(),
+            "course": {"sessions": 3, "policy_version": 0, "new_group": str(uuid4())},
+        }
+        res = post(ops, "/api/v1/appointments/group",
+                   {"beneficiary_patient_id":patient,"lines":[line]}, headers)
+        assert res.status_code == 200, res.text
+        courses = ops.client.get("/api/v1/courses/patients/" + patient, headers=headers)
+        assert courses.json()["items"][0]["planned_sessions"] == 3

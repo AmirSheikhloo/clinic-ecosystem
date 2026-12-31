@@ -921,3 +921,10 @@
 .receipt-slip>div:last-child{border-bottom:1px solid currentColor;font-weight:bold}
 .desk-return{display:flex;width:fit-content;margin-right:auto}
 @media(max-width:580px){.visit-links{grid-template-columns:1fr}.visit-links [data-testid=desk-settings]{grid-column:1;grid-row:auto}.visit-tender .tender-value{grid-column:1;grid-row:2}}
+
+.visit-review .visit-tenders{align-content:start;gap:10px;min-height:90px}
+.visit-review .visit-tender-labels{align-items:end}
+.ds-dialog[data-testid=visit-review-dialog]{height:min(665px,92dvh)}
+.visit-review .visit-total,.visit-review .visit-pay-row{flex-wrap:wrap;gap:8px}
+.visit-review .visit-discount label{margin-top:0}
+.stock-children>div>div:not(:has(button)){display:grid;grid-template-columns:minmax(0,2fr) 1fr 1fr}

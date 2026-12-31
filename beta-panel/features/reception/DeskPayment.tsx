@@ -284,9 +284,9 @@ export function OverallDiscount({
     if(!open)return;
     function outside(e:Event){if(!box.current?.contains(e.target as Node))setOpen(false);}
     function escape(e:KeyboardEvent){if(e.key==="Escape"){e.stopPropagation();e.preventDefault();setOpen(false);box.current?.querySelector("button")?.focus();}}
-    document.addEventListener("pointerdown",outside,true);
+    document.addEventListener("click",outside,true);
     window.addEventListener("keydown",escape,true);
-    return ()=>{document.removeEventListener("pointerdown",outside,true);window.removeEventListener("keydown",escape,true);};
+    return ()=>{document.removeEventListener("click",outside,true);window.removeEventListener("keydown",escape,true);};
   },[open]);
   return (
     <div className="visit-discount" ref={box}>

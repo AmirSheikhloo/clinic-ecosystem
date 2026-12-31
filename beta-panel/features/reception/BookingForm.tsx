@@ -186,7 +186,7 @@ export function BookingForm(props: Props) {
       {props.consumables && <>
         {props.stockInvalid && <button type="button" className="ds-field-error" onClick={()=>setStockService(serviceId)}>اقلام مصرفی را بررسی کنید.</button>}
         <Dialog title="اقلام مصرفی خدمت" open={!!serviceId && stockService===serviceId} onClose={()=>setStockService(null)}
-          footer={<Button onClick={()=>setStockService(null)}>بازگشت به پذیرش</Button>}><p className="ds-hint">مواد مصرفی از موجودی خدمت کسر می‌شوند و قیمت جداگانه ندارند. برای فروش به بیمار از زبانه اقلام استفاده کنید.</p>{props.consumables}</Dialog>
+          footer={<Button onClick={()=>setStockService(null)}>بازگشت به پذیرش</Button>}><p className="ds-hint">این مواد هزینهٔ جداگانه ندارند. برای فروش جداگانه به بیمار از زبانهٔ اقلام استفاده کنید.</p>{props.consumables}</Dialog>
       </>}
       {showAdvanced && (
         <Dialog open={advanced} title="تنظیمات تکمیلی مراجعه" onClose={()=>setAdvancedService(null)} footer={<Button onClick={()=>setAdvancedService(null)} data-testid="desk-details-done">بازگشت به پذیرش</Button>}><div className="space-y-3 pt-2" data-testid={advanced ? "desk-advanced-panel" : undefined}>

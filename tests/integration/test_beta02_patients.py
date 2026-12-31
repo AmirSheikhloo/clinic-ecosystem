@@ -163,6 +163,14 @@ def test_authorized_contact_corrections(contact_ops, monkeypatch):
         assert phone != profile["masked_phone"] and code != profile["masked_identifier"]
         assert ops.client.patch(url,headers=_hdr(h,version),json=data).status_code==412
 
+    coverage={"coverage_status":"UNINSURED","expected_version":0}
+    saved=ops.client.patch(url,headers=_hdr(h,3),json={"first_name":"کامران","coverage":coverage})
+    assert saved.status_code==200,saved.text
+    assert ops.client.get(url+"/insurance",headers=h).json()["coverage_status"]=="UNINSURED"
+    conflict=ops.client.patch(url,headers=_hdr(h,4),json={"first_name":"رضا","coverage":coverage})
+    assert conflict.status_code in (409,412),conflict.text
+    assert ops.client.get(url,headers=h).json()["first_name"]=="کامران"
+
     path="/api/v1/desk-policy/settings/display"
     admin=ops.owner()
     payload={"masked":True,"version":0}
