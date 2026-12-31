@@ -22,7 +22,9 @@ const switches = [
 
 export function DeskSettings({
   services,
+  onSaved,
 }: {
+  onSaved?: () => void;
   services: { id: string; service_name: string; is_active: boolean }[];
 }) {
   const [open, show] = useState(false);
@@ -42,7 +44,7 @@ export function DeskSettings({
           notify("");
         }}
       >
-        تنظیمات پذیرش و دوره
+        {onSaved ? "تنظیمات مدیر" : "تنظیمات پذیرش و دوره"}
       </Button>
       <Dialog
         open={open}
@@ -88,6 +90,7 @@ export function DeskSettings({
               busy={busy}
               lock={lock}
               done={() => {
+                onSaved?.();
                 notify("تنظیمات ذخیره شد.");
                 q.reload();
               }}

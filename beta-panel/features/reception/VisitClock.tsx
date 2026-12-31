@@ -100,7 +100,7 @@ export function VisitClock({ value, onChange, disabled, availability }: Props) {
   }
   return (
     <div className="space-y-1">
-      <span className="ds-field-label">ساعت</span>
+      <span className="ds-field-label">ساعت مراجعه</span>
       <div className="visit-clock" dir="ltr" data-testid="appointment-start-time">
         {[0, 1].map((i) => (
           <input

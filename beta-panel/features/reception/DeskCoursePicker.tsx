@@ -1,11 +1,12 @@
 "use client";
+import { createPortal } from "react-dom";
 import { useRef, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { useApiQuery } from "@/lib/use-api-query";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { tehranTodayYmd } from "@/lib/tehran";
-import type { DeskCourse, Policy, VisitExtras } from "./types";
+import type { DeskCourse, Policy, Service, VisitExtras } from "./types";
 import type { CourseChoice } from "@/lib/booking";
 
 const statusLabels: Record<string, string> = {
@@ -159,11 +160,13 @@ export function resolveCourse(
 }
 
 export function DeskCoursePicker({
+  tools,
   policy,
   courses,
   selection,
   onChange,
 }: {
+  tools: HTMLDivElement | null;
   policy: Policy;
   courses: DeskCourse[];
   selection: ReturnType<typeof resolveCourse>;
@@ -182,48 +185,57 @@ export function DeskCoursePicker({
   const create = (count: number) => onChange({ sessions: count, policy_version: policy.version });
   const changeable = terms.sessions ? terms.allow_count : terms.allow_custom;
   return (
-    <div className="desk-course-bar">
-      <span>
-        {selection.active.length > 1 && selection.invalid
-          ? `${selection.active.length} دوره فعال`
-          : selection.label}
-      </span>
-      {selection.choice?.sessions !== undefined && changeable && (
-        <label>
-          تعداد جلسات{" "}
-          <input
-            type="number"
-            min={1}
-            max={100}
-            value={selection.choice.sessions || ""}
-            className="ds-input"
-            onChange={(e) => create(+e.target.value)}
-          />
-        </label>
-      )}
-      <div className="flex flex-wrap gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          icon="layers"
-          className={selection.changed ? "visit-changed" : ""}
-          onClick={() => setDialog("choose")}
-          data-testid="desk-course"
-        >
-          انتخاب دوره
-        </Button>
-        {courses.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => setDialog("history")}>
-            پرونده دوره‌ها
-          </Button>
+    <>
+      {tools &&
+        createPortal(
+          <Button variant="ghost" icon="catalog" onClick={() => setDialog("choose")}>
+            دوره درمانی
+          </Button>,
+          tools,
         )}
+      <div className="desk-course-bar">
+        <span>
+          {selection.active.length > 1 && selection.invalid
+            ? `${selection.active.length} دوره فعال برای این خدمت`
+            : selection.label}
+        </span>
+        {selection.choice?.sessions !== undefined && changeable && (
+          <label>
+            تعداد جلسات{" "}
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={selection.choice.sessions || ""}
+              className="ds-input"
+              onChange={(e) => create(+e.target.value)}
+            />
+          </label>
+        )}
+        <div className="flex flex-wrap gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="layers"
+            className={selection.changed ? "visit-changed" : ""}
+            onClick={() => setDialog("choose")}
+            data-testid="desk-course"
+          >
+            انتخاب دوره
+          </Button>
+        </div>
       </div>
+      {courses.length > 0 && (
+        <Button className="visit-history" size="sm" variant="ghost" onClick={() => setDialog("history")}>
+          پرونده دوره‌ها
+        </Button>
+      )}
       <Dialog
         open={!!dialog}
         title={dialog === "history" ? "پرونده دوره‌های این خدمت" : "انتخاب دوره درمانی"}
         onClose={close}
       >
-        <div className="space-y-3 text-sm">
+        <div className="visit-courses space-y-3 text-sm">
           {(dialog === "history" ? courses : selection.active).map((c) => (
             <section className="ds-card p-4" key={c.id}>
               <Card c={c} />
@@ -299,6 +311,44 @@ export function DeskCoursePicker({
           )}
         </div>
       </Dialog>
-    </div>
+    </>
+  );
+}
+
+export function VisitFollowups({ patientId, services }: { patientId: string; services: Service[] }) {
+  const [open, setOpen] = useState(false);
+  const query = useApiQuery<{ items: DeskCourse[] }>(
+    open ? `/api/v1/courses/patients/${patientId}` : null,
+    "دریافت دوره‌های بیمار ناموفق بود",
+  );
+  const active = query.data?.items.filter((course) => course.status === "ACTIVE");
+  return (
+    <>
+      <Button variant="subtle" data-testid="visit-followups" onClick={() => setOpen(true)}>
+        پیگیری مراجعات
+      </Button>
+      <Dialog open={open} title="پیگیری مراجعات" onClose={() => setOpen(false)}>
+        <div className="visit-courses space-y-3 text-sm">
+          {query.error ? (
+            <Button variant="ghost" onClick={query.reload}>
+              {query.error.message} · تلاش مجدد
+            </Button>
+          ) : !active ? (
+            <p role="status">در حال دریافت دوره‌ها…</p>
+          ) : !active.length ? (
+            <p>این بیمار دورهٔ فعال ندارد.</p>
+          ) : (
+            active.map((c) => (
+              <section key={c.id} className="ds-card p-4 space-y-2">
+                <h3 className="ds-section-title">
+                  {services.find((s) => s.id === c.service_id)?.service_name ?? "دوره درمانی"}
+                </h3>
+                <Card c={c} />
+              </section>
+            ))
+          )}
+        </div>
+      </Dialog>
+    </>
   );
 }

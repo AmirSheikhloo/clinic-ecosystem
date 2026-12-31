@@ -1,5 +1,6 @@
 /** Stroke icons on a 24x24 grid. One consistent set; sizes come from --ds-icon-* tokens. */
 export const ICON_PATHS = {
+  printer: ["M6 9V3h12v6", "M6 17H3V9h18v8h-3", "M6 14h12v7H6z", "M17 11.5h1"],
   dashboard: ["M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z"],
   desk: [
     "M8 2v4",

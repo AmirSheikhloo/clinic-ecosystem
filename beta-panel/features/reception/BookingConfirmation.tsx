@@ -10,16 +10,18 @@ type Props = {
   message: string;
   booking: BookedSummary;
   onNext: () => void;
+  onDismiss?: () => void;
   onContinueToCashier?: () => void;
   showPatientProfile?: boolean;
 };
 
 /** Success summary shown after a booking; it keeps the form intact so a repeat submit replays safely. */
-export function BookingConfirmation({ message, booking, onNext, onContinueToCashier, showPatientProfile }: Props) {
+export function BookingConfirmation({ message, booking, onNext, onDismiss, onContinueToCashier, showPatientProfile }: Props) {
   const trackingCode = message.match(/کد پیگیری: ([0-9a-f-]{36})/i)?.[1] ?? booking.appointmentId;
   return (
     <section className="ds-alert ds-alert-ok flex-col !items-stretch gap-3" role="status" data-testid="desk-status" aria-label="نتیجهٔ ثبت نوبت">
       <div className="flex items-start gap-2">
+        {onDismiss && <Button variant="ghost" icon="close" aria-label="بستن پیام" onClick={onDismiss}/>}
         <Icon name="success" className="mt-1" />
         <div className="min-w-0 flex-1">
           <p className="font-semibold">

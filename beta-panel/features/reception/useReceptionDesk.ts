@@ -189,6 +189,8 @@ export function useReceptionDesk() {
     identityExceptionReason: patients.identityExceptionReason,
     setIdentityExceptionReason: patients.setIdentityExceptionReason,
     message: feedback.message,
+    setMessage: feedback.setMessage,
+    setError: feedback.setError,
     error: feedback.error,
     submitting: submit.submitting,
     registering: patients.registering,

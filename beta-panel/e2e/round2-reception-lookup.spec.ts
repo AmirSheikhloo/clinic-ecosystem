@@ -140,7 +140,9 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
   await expect(page.getByTestId("desk-identified-search")).toHaveCount(0);
+  await page.getByTestId("visit-actions").click();
   await expect(page.getByTestId("desk-reset")).toBeVisible();
+  await page.keyboard.press("Escape");
   const fields=page.getByTestId("desk-booking-fields");
   await expect(fields).toBeVisible();
   const service=await page.getByTestId("service-select-input").boundingBox();
@@ -148,7 +150,9 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   const date=await page.getByTestId("appointment-start").boundingBox();
   const time=await page.getByTestId("appointment-start-time").boundingBox();
   expect(service && practitioner && date && time).toBeTruthy();
-  for(const box of [practitioner,date,time]) expect(Math.abs(service!.y-box!.y)).toBeLessThanOrEqual(5);
+  expect(practitioner!.y - service!.y - service!.height).toBeGreaterThanOrEqual(10);
+  expect(Math.abs(practitioner!.x+practitioner!.width-service!.x-service!.width)).toBeLessThanOrEqual(2);
+  for(const box of [date,time]) expect(Math.abs(service!.y-box!.y)).toBeLessThanOrEqual(5);
   await expect(page.getByTestId("desk-advanced-panel")).toHaveCount(0);
   const cart=await page.getByTestId("desk-cart-column").boundingBox();
   const form=await page.getByTestId("desk-stage-booking").boundingBox();

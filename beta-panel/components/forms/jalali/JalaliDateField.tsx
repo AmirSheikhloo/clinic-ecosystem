@@ -10,6 +10,7 @@ import { JalaliCalendarPicker } from "./JalaliCalendarPicker";
 
 export type JalaliDateFieldProps = {
   label?: string;
+  caption?: string;
   /** Gregorian `YYYY-MM-DD` (Asia/Tehran) or empty. */
   value: string;
   onChange: (ymd: string) => void;
@@ -39,6 +40,7 @@ function autoSlash(text: string): string {
  */
 export function JalaliDateField({
   label,
+  caption,
   value,
   onChange,
   min,
@@ -133,6 +135,7 @@ export function JalaliDateField({
             }
           }}
         />
+        {caption && !message && <span className="visit-date-label" data-testid={testId+"-date-label"}>{caption}</span>}
         <Button
           variant="ghost"
           icon="calendar"

@@ -16,7 +16,7 @@ export type Payment = {
   credit: number;
   advance: number;
 };
-export const empty: Payment = { method: "CASH", amounts: {}, creditId: "", credit: 0, advance: 0 };
+export const empty: Payment = { method: "NONE", amounts: {}, creditId: "", credit: 0, advance: 0 };
 type Props = {
   value: Payment;
   onChange: (v: Payment) => void;
@@ -25,6 +25,7 @@ type Props = {
   canPay: boolean;
   canCredit: boolean;
   line?: DraftServiceLine;
+  review?: boolean;
 };
 export function calculatePayment(value: Payment, due: number) {
   const credit = Math.min(value.credit, due);
@@ -43,20 +44,104 @@ export function calculatePayment(value: Payment, due: number) {
   const received = payments.reduce((n, p) => n + p.amount_irr, 0);
   return { credit, rest, advance, amounts, payments, received, remaining: rest + advance - received };
 }
-export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, line }: Props) {
+// Keep the desk draft in the same integer-rial tender representation as checkout.
+function PaymentRows({ value, onChange, due }: Pick<Props, "value" | "onChange" | "due">) {
+  const { rest, amounts, advance, remaining } = calculatePayment(value, due);
+  const choices = Object.keys(methods) as Method[];
+  const rows = choices.filter((m) => amounts[m] !== undefined);
+  const available = choices.filter((m) => !rows.includes(m));
+  function update(next: Tender) {
+    const keys = Object.keys(next) as Method[];
+    onChange({
+      ...value,
+      method: keys.length > 1 ? "SPLIT" : (keys[0] ?? "NONE"),
+      amounts: next,
+      advance: 0,
+    });
+  }
+  if (!rest) return null;
+  return (
+    <div className="visit-tenders">
+      <div className="visit-tender-labels">
+        <b>روش پرداخت</b>
+        <b>مبلغ (تومان)</b>
+      </div>
+      {(rows.length ? rows : [null]).map((method) => (
+        <div key={method ?? "none"} className="visit-tender">
+          <select
+            className="ds-input"
+            value={method ?? ""}
+            aria-label="روش پرداخت"
+            data-testid={"visit-method-" + (method ?? "none")}
+            onChange={(event) => {
+              const next = { ...amounts };
+              if (method) delete next[method];
+              const selected = event.target.value as Method | "";
+              if (selected) next[selected] = method ? (advance ? rest : amounts[method]) : rest;
+              update(next);
+            }}
+          >
+            <option value="">بدون دریافت</option>
+            {choices.map((m) => (
+              <option key={m} value={m} disabled={method !== m && rows.includes(m)}>
+                {methods[m]}
+              </option>
+            ))}
+          </select>
+          <MoneyInput
+            aria-label={method ? "مبلغ " + methods[method] : "مبلغ پرداخت"}
+            disabled={!method || !!advance}
+            data-testid={method ? "pay-" + method : "visit-no-payment"}
+            maxIrr={method ? splitDue(amounts, rest, method) : 0}
+            valueIrr={method ? amounts[method] || "" : ""}
+            placeholder="0"
+            onValueIrrChange={(n) => {
+              if (method) update({ ...amounts, [method]: n || 0 });
+            }}
+          />
+          <Button
+            variant="ghost"
+            icon="trash"
+            disabled={!method}
+            aria-label={"حذف " + (method ? methods[method] : "روش پرداخت")}
+            onClick={() => {
+              if (method) {
+                const next = { ...amounts };
+                delete next[method];
+                update(next);
+              }
+            }}
+          />
+        </div>
+      ))}
+      {rows.length > 0 && available.length > 0 && !advance && (
+        <Button
+          variant="ghost"
+          icon="plus"
+          data-testid="visit-add-method"
+          onClick={() => update({ ...amounts, [available[0]]: Math.max(0, remaining) })}
+        >
+          افزودن روش پرداخت
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, line, review }: Props) {
   const creditQuery = useApiQuery<{ items: { id: string; receipt_number: string; available_irr: string }[] }>(
     canCredit ? `/api/v1/finance/desk-credit/${patient}` : null,
     "اعتبار بیمار در دسترس نیست",
   );
   const credits = creditQuery.data?.items ?? [];
   const source = credits.find((i) => i.id === value.creditId);
-  const { rest, advance, amounts, remaining } = calculatePayment(value, due);
+  const { rest, advance, remaining, received, credit } = calculatePayment(value, due);
   const prepay = line?.advance;
   const single = value.method !== "SPLIT" && value.method !== "NONE";
   const [count, setCount] = useState(1);
   if (!canPay) return <p className="ds-hint">فقط امکان ثبت بدون دریافت وجه وجود دارد.</p>;
   return (
-    <div className="space-y-3">
+    <div className="visit-payment space-y-3">
       {credits.length > 0 && due > 0 && (
         <div className="grid grid-cols-2 gap-2">
           <label>
@@ -65,7 +150,14 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
               className="ds-input"
               value={value.creditId}
               onChange={(e) =>
-                onChange({ ...value, amounts: {}, advance: 0, creditId: e.target.value, credit: 0 })
+                onChange({
+                  ...value,
+                  method: "NONE",
+                  amounts: {},
+                  advance: 0,
+                  creditId: e.target.value,
+                  credit: 0,
+                })
               }
             >
               <option value="">بدون مصرف اعتبار</option>
@@ -82,45 +174,55 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
               <MoneyInput
                 maxIrr={Math.min(due, Number(source.available_irr))}
                 valueIrr={value.credit || ""}
-                onValueIrrChange={(v) => onChange({ ...value, credit: v || 0, amounts: {} })}
+                onValueIrrChange={(v) =>
+                  onChange({ ...value, method: "NONE", advance: 0, credit: v || 0, amounts: {} })
+                }
               />
             </label>
           )}
         </div>
       )}
       {creditQuery.error && <p className="ds-hint">{creditQuery.error.message}</p>}
-      <div role="group" aria-label="روش پرداخت" className="flex flex-wrap gap-1">
-        {([...Object.keys(methods), "SPLIT", "NONE"] as Payment["method"][]).map((m) => (
-          <Button
-            key={m}
-            size="sm"
-            variant={value.method === m ? "primary" : "subtle"}
-            aria-pressed={value.method === m}
-            data-testid={`cashier-pay-${m.toLowerCase()}`}
-            onClick={() => onChange({ ...value, method: m, amounts: {}, advance: 0 })}
-          >
-            {m === "SPLIT" ? "ترکیبی" : m === "NONE" ? "بدون دریافت" : methods[m]}
-          </Button>
-        ))}
-      </div>
-      {rest > 0 && value.method !== "NONE" && (
-        <div className="grid gap-2 sm:grid-cols-3">
-          {(Object.keys(methods) as Method[])
-            .filter((m) => !single || m === value.method)
-            .map((m) => (
-              <label key={m} className={single ? "sm:col-span-3" : ""}>
-                {methods[m]} (تومان)
-                <MoneyInput
-                  valueIrr={advance ? rest + advance : (value.amounts[m] ?? "")}
-                  maxIrr={single ? rest : splitDue(value.amounts, rest, m)}
-                  disabled={!!advance}
-                  placeholder={formatToman(single ? rest : splitDue(value.amounts, rest, m))}
-                  data-testid={single ? "cashier-pay-amount" : "pay-" + m}
-                  onValueIrrChange={(n) => onChange({ ...value, amounts: { ...value.amounts, [m]: n || 0 } })}
-                />
-              </label>
+      {review ? (
+        <PaymentRows value={value} onChange={onChange} due={due} />
+      ) : (
+        <>
+          <div role="group" aria-label="روش پرداخت" className="flex flex-wrap gap-1">
+            {([...Object.keys(methods), "SPLIT", "NONE"] as Payment["method"][]).map((m) => (
+              <Button
+                key={m}
+                size="sm"
+                variant={value.method === m ? "primary" : "subtle"}
+                aria-pressed={value.method === m}
+                data-testid={`cashier-pay-${m.toLowerCase()}`}
+                onClick={() => onChange({ ...value, method: m, amounts: {}, advance: 0 })}
+              >
+                {m === "SPLIT" ? "ترکیبی" : m === "NONE" ? "بدون دریافت" : methods[m]}
+              </Button>
             ))}
-        </div>
+          </div>
+          {rest > 0 && value.method !== "NONE" && (
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(Object.keys(methods) as Method[])
+                .filter((m) => !single || m === value.method)
+                .map((m) => (
+                  <label key={m} className={single ? "sm:col-span-3" : ""}>
+                    {methods[m]} (تومان)
+                    <MoneyInput
+                      valueIrr={advance ? rest + advance : (value.amounts[m] ?? "")}
+                      maxIrr={single ? rest : splitDue(value.amounts, rest, m)}
+                      disabled={!!advance}
+                      placeholder={formatToman(single ? rest : splitDue(value.amounts, rest, m))}
+                      data-testid={single ? "cashier-pay-amount" : "pay-" + m}
+                      onValueIrrChange={(n) =>
+                        onChange({ ...value, amounts: { ...value.amounts, [m]: n || 0 } })
+                      }
+                    />
+                  </label>
+                ))}
+            </div>
+          )}
+        </>
       )}
       {prepay &&
         line &&
@@ -178,6 +280,18 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
             )}
           </div>
         )}
+      {review && (
+        <div className="visit-pay-row">
+          <span>جمع دریافتی</span>
+          <b>{formatToman(received)}</b>
+        </div>
+      )}
+      {review && !!credit && (
+        <div className="visit-pay-row">
+          <span>مصرف اعتبار</span>
+          <b>{formatToman(credit)}</b>
+        </div>
+      )}
       <div className="visit-total">
         <span>مانده پس از پرداخت</span>
         <b data-testid="payment-remaining">{formatToman(remaining)} تومان</b>
@@ -197,7 +311,7 @@ export function OverallDiscount({
 }) {
   const [open, setOpen] = useState(value.mode !== "none");
   return (
-    <div className="space-y-2">
+    <div className="visit-discount">
       <Button variant="ghost" size="sm" icon="percent" aria-expanded={open} onClick={() => setOpen(!open)}>
         تخفیف کلی
       </Button>

@@ -1,11 +1,13 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiJson } from "@/lib/api";
+import { Popover } from "@/components/ui/Popover";
 import { Dialog } from "@/components/ui/Dialog";
 import { VisitWarning } from "./DeskLines";
 import { deskTotals } from "./desk-amounts";
@@ -37,6 +39,10 @@ type Props = {
   onReview?: () => void;
   reviewDisabled?: boolean;
   onAddPatient?: () => void;
+  onReset?: () => void;
+  feedback?: React.ReactNode;
+  footer?: HTMLDivElement | null;
+  locked?: boolean;
   onBusyChange?: (busy: boolean) => void;
   patient: Patient | null;
   lines: DraftServiceLine[];
@@ -75,6 +81,11 @@ export function CashierPanel({
   departmentNames,
   onClearCart,
   onReview,
+  onReset,
+  onAddPatient,
+  footer,
+  feedback,
+  locked,
   reviewDisabled,
   onBusyChange,
   onClose,
@@ -82,6 +93,8 @@ export function CashierPanel({
   groupReview,
 }: Props) {
   const { can } = useSession();
+  const menuAnchor = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState(false);
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
   const canPay = canPost && can(P.financeReceiptRecord);
   const canDiscount = can(P.financeDiscount);
@@ -113,6 +126,7 @@ export function CashierPanel({
     setError("");
   }
   if (seen !== patientId) {
+    setMenu(false);
     setSeen(patientId);
     setResult(null);
     setPrintAfter(false);
@@ -303,40 +317,59 @@ export function CashierPanel({
     </div>
   );
   const content = (
-    <div className="space-y-3 text-sm">
-      <p data-testid="invoice-patient">
-        {patient?.first_name} {patient?.last_name}
-      </p>
-      <ul data-testid="invoice-lines">
-        {lines.map((l) => (
-          <li className="visit-pay-row" key={l.key} data-testid="invoice-line">
-            <span>
-              {l.serviceName} {l.product && " × " + l.quantity} {departmentNames?.get(l.departmentId ?? "")}
-              <small>
-                {l.courseLabel}{" "}
-                {l.upcoming?.length
-                  ? " · " + l.upcoming.length + " نوبت آینده بدون هزینه در این صورتحساب"
-                  : ""}{" "}
-                {l.confirmVisit ? " · انجام‌شده امروز" : l.product ? "" : " · رزرو"}
-              </small>
-            </span>
-            <b>{formatToman(l.priceIrr - (l.discountIrr ?? 0))}</b>
-          </li>
-        ))}
-      </ul>
-      {canDiscount && (
-        <OverallDiscount
-          value={discount}
-          onChange={(d) => {
-            onDiscountChange(d);
-            setPayment(empty);
-          }}
-          limit={totals.gross - totals.lineCut}
-        />
+    <div className={reviewOnly ? "visit-review" : "space-y-3 text-sm"}>
+      <div className="visit-review-head">
+        {reviewOnly && (
+          <div className="visit-balance">
+            <div>
+              مانده قابل دریافت <strong data-testid="cashier-payable">{formatToman(totals.payable)}</strong>
+            </div>
+            <small>تومان</small>
+          </div>
+        )}
+        {canDiscount && (
+          <OverallDiscount
+            value={discount}
+            onChange={(d) => {
+              onDiscountChange(d);
+              setPayment(empty);
+            }}
+            limit={totals.gross - totals.lineCut}
+          />
+        )}
+      </div>
+      <details className="visit-review-lines" open={!reviewOnly || undefined}>
+        <summary>
+          <span data-testid="invoice-patient">
+            {patient?.first_name} {patient?.last_name}
+          </span>{" "}
+          · {lines.length} ردیف · جزئیات صورتحساب
+        </summary>
+        <ul data-testid="invoice-lines">
+          {lines.map((l) => (
+            <li className="visit-pay-row" key={l.key} data-testid="invoice-line">
+              <span>
+                {l.serviceName} {l.product && " × " + l.quantity} {departmentNames?.get(l.departmentId ?? "")}
+                <small>
+                  {l.courseLabel}{" "}
+                  {l.upcoming?.length
+                    ? " · " + l.upcoming.length + " نوبت آینده بدون هزینه در این صورتحساب"
+                    : ""}{" "}
+                  {l.confirmVisit ? " · انجام‌شده امروز" : l.product ? "" : " · رزرو"}
+                </small>
+              </span>
+              <b>{formatToman(l.priceIrr - (l.discountIrr ?? 0))}</b>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {!reviewOnly && summary}
+      {reviewOnly && across && (
+        <p className="ds-hint">پرداخت مشترک این بخش‌ها به شیفت فعال صندوق مرکزی نیاز دارد.</p>
       )}
-      {summary}
       {patientId && (
         <DeskPayment
+          review={reviewOnly}
           patient={patientId}
           value={payment}
           onChange={setPayment}
@@ -363,23 +396,24 @@ export function CashierPanel({
         <h2 className="ds-section-title">
           <Icon name="wallet" /> {done ? "صورتحساب ثبت شد" : "صورتحساب"}
         </h2>
-        {warning && <VisitWarning />}
-        {summaryOnly && !!lines.length && (
-          <Button
-            size="sm"
-            icon="trash"
-            variant="ghost"
-            disabled={busy}
-            onClick={onClearCart}
-            data-testid="desk-clear-cart"
-          >
-            پاک کردن سبد
-          </Button>
+        {warning && !summaryOnly && <VisitWarning />}
+        {summaryOnly && (
+          <span className="visit-pill">
+            {split.received || split.credit ? "در انتظار ثبت" : "پرداخت نشده"}
+          </span>
         )}
       </header>
       {summaryOnly && (
         <>
           {summary}
+          <div className="visit-balance">
+            <div>
+              پرداخت آماده ثبت <b data-testid="visit-ready">{formatToman(split.received + split.credit)}</b>
+            </div>
+            <div>
+              مانده <strong data-testid="visit-balance">{formatToman(split.remaining)}</strong>
+            </div>
+          </div>
           <Button
             icon="paymentCard"
             className="w-full"
@@ -389,39 +423,125 @@ export function CashierPanel({
           >
             ثبت نحوه پرداخت
           </Button>
-          <Button
-            variant="ghost"
-            className="w-full"
-            disabled={!lines.length}
-            data-testid="print-estimate"
-            onClick={() =>
-              printSheet(
-                "پیش‌فاکتور · فاقد اعتبار پرداخت",
-                lines.map((l) => ({
-                  label: l.serviceName + (l.quantity ? " × " + l.quantity : ""),
-                  amount: l.priceIrr,
-                })),
-                totals.totalCut,
-                totals.payable,
-              )
-            }
-          >
-            چاپ پیش‌فاکتور
-          </Button>
+          {footer &&
+            createPortal(
+              <>
+                <div className="visit-footer-info">
+                  <span>
+                    مانده <b>{formatToman(split.remaining)}</b> تومان
+                  </span>
+                  {feedback}
+                </div>
+                <div className="visit-footer-controls">
+                  <Button
+                    variant="ghost"
+                    icon="more"
+                    ref={menuAnchor}
+                    onClick={() => setMenu(!menu)}
+                    aria-label="عملیات بیشتر پذیرش"
+                    aria-expanded={menu}
+                    aria-haspopup="dialog"
+                    data-testid="visit-actions"
+                    disabled={locked}
+                  />
+                  <Popover
+                    open={menu}
+                    side="top"
+                    label="عملیات بیشتر پذیرش"
+                    anchorRef={menuAnchor}
+                    onClose={() => setMenu(false)}
+                  >
+                    <div className="grid gap-1">
+                      {!!lines.length && (
+                        <Button
+                          variant="ghost"
+                          icon="trash"
+                          onClick={() => {
+                            setMenu(false);
+                            onClearCart?.();
+                          }}
+                          disabled={locked || !onClearCart}
+                          data-testid="desk-clear-cart"
+                        >
+                          پاک کردن سبد
+                        </Button>
+                      )}
+                      <Button
+                        variant="danger"
+                        icon="trash"
+                        disabled={locked}
+                        onClick={() => {
+                          setMenu(false);
+                          onReset?.();
+                        }}
+                        data-testid="desk-reset"
+                      >
+                        پاک کردن پذیرش
+                      </Button>
+                    </div>
+                  </Popover>
+                  {onAddPatient && (
+                    <Button
+                      variant="ghost"
+                      icon="patients"
+                      onClick={onAddPatient}
+                      disabled={locked}
+                      data-testid="desk-add-multi-patient"
+                    >
+                      افزودن بیمار دیگر
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    icon="printer"
+                    disabled={!lines.length || locked}
+                    data-testid="print-estimate"
+                    onClick={() =>
+                      printSheet(
+                        "پیش‌فاکتور · فاقد اعتبار پرداخت",
+                        lines.map((l) => ({
+                          label: l.serviceName + (l.quantity ? " × " + l.quantity : ""),
+                          amount: l.priceIrr,
+                        })),
+                        totals.totalCut,
+                        totals.payable,
+                      )
+                    }
+                  >
+                    چاپ پیش‌فاکتور
+                  </Button>
+                  <Button
+                    disabled={blocked || locked}
+                    onClick={onReview}
+                    data-testid="visit-review"
+                    title="بازبینی قبل از ثبت"
+                  >
+                    {canPay ? label : "ثبت بدون پرداخت"}
+                  </Button>
+                </div>
+              </>,
+              footer,
+            )}
         </>
       )}
       <Dialog
         title="ثبت نحوه پرداخت"
+        testId="visit-review-dialog"
         open={!!reviewOnly}
         onClose={() => {
           if (!reviewDisabled) onClose();
         }}
-        size="lg"
+        size={groupReview ? "lg" : "md"}
         headerActions={warning ? <VisitWarning /> : undefined}
         footer={
-          <Button disabled={blocked} onClick={onConfirmReview} data-testid="desk-review-confirm">
-            {unbooked ? "تأیید نوبت‌ها و ادامه" : "ادامه به ثبت مالی"}
-          </Button>
+          <>
+            <Button variant="ghost" disabled={blocked} onClick={onClose} data-testid="visit-save-payment">
+              ذخیره نحوه پرداخت
+            </Button>
+            <Button disabled={blocked} onClick={onConfirmReview} data-testid="desk-review-confirm">
+              {unbooked ? "تأیید نوبت‌ها و ادامه" : "ادامه به ثبت مالی"}
+            </Button>
+          </>
         }
       >
         {groupReview}

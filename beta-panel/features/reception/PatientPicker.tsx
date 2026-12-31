@@ -70,6 +70,33 @@ export function SelectedSummary({ patient, onClear, onPatientSaved, clearTestId 
   const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
   const phoneDisplay = lookup?.mode === "phone" ? lookup.value : details.masked_phone;
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
+  if (!showChange) {
+    const href = `/patients/${patient.patient_profile_id}?from=desk`;
+    const name = <strong data-testid="summary-patient">{details.first_name} {details.last_name}</strong>;
+    return (
+      <div className="visit-patient" data-testid="selected-patient">
+        <div className="visit-person">
+          {profilePath ? <Link href={href} title="پرونده بیمار" data-testid="selected-patient-profile">{name}</Link> : name}
+          {profilePath && can(P.patientsViewHistory) &&
+            <Link href={href + "&tab=appointments"} data-testid="desk-history"><Icon name="calendar" size="sm"/> تاریخچه نوبت‌ها</Link>}
+          {profile.data && !profile.error && can(P.patientsUpdate) && <>
+            <Button icon="edit" variant="ghost" aria-label="ویرایش بیمار" onClick={()=>setEditing(true)} data-testid="selected-patient-edit"/>
+            <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
+              <PatientInsurance patientId={patient.patient_profile_id} onChanged={coverage.reload}/>
+              <PatientEditForm key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();setEditing(false);}} onStale={profile.reload}/>
+            </Dialog>
+          </>}
+        </div>
+        <div className="visit-facts">
+          <span data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode==="national" ? "کد ملی" : "شناسه"} <b dir="ltr">{lookup?.mode==="national" ? lookup.value : details.masked_identifier || "—"}</b></span>
+          <span data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>تلفن <b dir="ltr">{phoneDisplay || "—"}</b></span>
+          <span><Icon name="catalog" size="sm"/>پرونده <b dir="ltr">{details.dossier_number || "—"}</b></span>
+          <span><Icon name="access" size="sm"/>بیمه پایه <b>{coverageLabel ?? "نامشخص"}</b></span>
+          <span><Icon name="access" size="sm"/>تکمیلی <b>{coverage.error||!coverage.data?"نامشخص":coverage.data.supplementary_name??"ثبت نشده"}</b></span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="desk-patient-summary ds-card" data-testid="selected-patient">
       <div className="desk-patient-person">

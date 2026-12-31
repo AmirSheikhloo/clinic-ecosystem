@@ -11,6 +11,9 @@ test("desk validates time and previews stock and split payment without submittin
     if (r.method() === "POST" && /\/api\/(v1\/)?(appointments|finance)/.test(r.url())) writes.push(r.url());
   });
   const ui = (id: string) => page.getByTestId(id);
+  await expect(ui("desk-status")).toHaveCount(0, { timeout: 7500 });
+  await expect(ui("desk-footer").getByTestId("print-estimate")).toBeVisible();
+  await expect(ui("desk-footer").getByTestId("desk-add-multi-patient")).toBeVisible();
   await ui("visit-hour").fill("24");
   await expect(ui("visit-hour")).not.toHaveValue("24");
   await ui("visit-hour").fill("11");
@@ -27,13 +30,16 @@ test("desk validates time and previews stock and split payment without submittin
   await page.getByLabel("کاهش تعداد").click();
   await ui("service-tab").click();
   await expect(ui("visit-minute")).toHaveValue("45");
-  for (let iteration=0;iteration<3;iteration++){
+  for (let iteration = 0; iteration < 3; iteration++) {
     await ui("product-tab").click();
     await expect(ui("selected-patient")).toHaveCount(1);
     await ui("service-tab").click();
     await expect(ui("selected-patient")).toHaveCount(1);
   }
   for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+    [820, 1024],
     [1024, 768],
     [1280, 720],
     [1366, 768],
@@ -44,17 +50,48 @@ test("desk validates time and previews stock and split payment without submittin
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(1);
+    const line = ui("invoice-line").last();
+    await line.scrollIntoViewIfNeeded();
+    const [row, footer, fields, invoice, print, add] = await Promise.all(
+      [
+        line,
+        ui("desk-footer"),
+        ui("desk-stage-booking"),
+        ui("desk-cart-column"),
+        ui("print-estimate"),
+        ui("desk-add-multi-patient"),
+      ].map((element) => element.boundingBox()),
+    );
+    expect(row!.y + row!.height).toBeLessThanOrEqual(footer!.y + 1);
+    if (width >= 1024) {
+      expect(fields!.x - invoice!.x - invoice!.width).toBeGreaterThanOrEqual(12);
+      expect(Math.abs(print!.y - add!.y)).toBeLessThanOrEqual(1);
+      expect(add!.x - print!.x - print!.width).toBeGreaterThanOrEqual(6);
+    } else {
+      expect(invoice!.y).toBeGreaterThan(fields!.y + fields!.height);
+    }
   }
   await ui("selected-patient-edit").click();
   await ui("patient-last-name").fill("آزمایشی جدید");
   await ui("patient-save").click();
   await expect(ui("summary-patient")).toHaveText("بیمار آزمایشی جدید");
   await expect(ui("invoice-line")).toHaveCount(1);
+  await expect(ui("visit-ready")).toHaveText("0");
+  const gross = Number((await ui("invoice-total").innerText()).replaceAll(",", ""));
+  await ui("line-discount").click();
+  await ui("row-cut").fill("10");
+  await page.getByRole("button", { name: "اعمال تخفیف" }).click();
+  await expect(ui("invoice-line")).toContainText("تخفیف 10");
   await ui("desk-goto-review").click();
+  await page.getByRole("button", { name: "تخفیف کلی", exact: true }).click();
+  await ui("cashier-discount-fixed-mode").click();
+  await ui("cashier-discount").fill("10");
   await expect(ui("invoice-patient")).toHaveText("بیمار آزمایشی جدید");
-  await ui("cashier-pay-split").click();
+  await ui("visit-method-none").selectOption("CASH");
   await ui("pay-CASH").fill("100");
+  await ui("visit-add-method").click();
   await ui("pay-POS").fill("200");
+  await expect(ui("payment-remaining")).toHaveText((gross - 320).toLocaleString("en-US") + " تومان");
   await expect(ui("payment-remaining")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("desk-split.png") });
   await page.keyboard.press("Escape");
@@ -62,5 +99,10 @@ test("desk validates time and previews stock and split payment without submittin
   await expect(ui("invoice-line")).toHaveCount(1);
   await expect(ui("selected-patient")).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath("desk-items.png"), fullPage: true });
+  await expect(ui("visit-ready")).toHaveText("300");
+  await ui("visit-review").click();
+  await expect(ui("cashier-discount")).toHaveValue("10");
+  await ui("visit-save-payment").click();
+  await expect(ui("visit-ready")).toHaveText("300");
   expect(writes).toEqual([]);
 });

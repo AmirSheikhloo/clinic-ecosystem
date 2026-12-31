@@ -70,6 +70,7 @@ test("reception submits queued rows for two departments in one booking", async (
   }
   await expect(page.getByTestId("desk-stage-booking")).toHaveCount(0);
   const paid = page.waitForResponse(response => response.url().endsWith("/api/v1/finance/desk-checkout") && response.request().method() === "POST");
+  await page.getByTestId("cashier-pay-cash").click();
   await page.getByTestId("cashier-checkout").click();
   const response = await paid;
   expect(response.status(), await response.text()).toBe(200);

@@ -11,6 +11,7 @@ export type ComboboxOption = {
 
 type Props = {
   label: string;
+  selectedText?: string;
   options: ComboboxOption[];
   value: string;
   onChange: (value: string) => void;
@@ -30,6 +31,7 @@ type Props = {
  */
 export function SearchableCombobox({
   label,
+  selectedText,
   options,
   value,
   onChange,
@@ -112,7 +114,7 @@ export function SearchableCombobox({
     }
   }
 
-  const display = open ? query : selected?.label ?? "";
+  const display = open ? query : selectedText ?? selected?.label ?? "";
 
   return (
     <div ref={rootRef} className="relative block space-y-1 text-sm">

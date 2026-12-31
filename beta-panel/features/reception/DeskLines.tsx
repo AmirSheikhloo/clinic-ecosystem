@@ -5,6 +5,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { MoneyInput } from "@/components/forms/MoneyInput";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
+import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/tehran";
 import { formatToman } from "@/lib/format/money";
 import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -12,6 +13,14 @@ import { SessionPlanner } from "./SessionPlanner";
 import { CartRowActions } from "./CartRowActions";
 import type { DraftServiceLine, SaleProduct } from "./types";
 
+const dateFormatter = new Intl.DateTimeFormat("fa-IR-u-nu-latn", {
+  weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tehran",
+});
+function visitDate(day: string) {
+  const parts = dateFormatter.formatToParts(new Date(tehranLocalToUtcIso(day + "T12:00")));
+  const get = (type: string) => parts.find(part => part.type === type)?.value;
+  return `${get("weekday")}، ${get("day")} ${get("month")} ${get("year")}`;
+}
 export function VisitWarning() {
   const [show, setShow] = useState(false);
   const text = "برای این زمان، برنامه حضور درمانگر ثبت نشده است.";
@@ -166,7 +175,7 @@ export function DeskLines({
       replace({ ...line, quantity, priceIrr, discountIrr: Math.min(priceIrr, line.discountIrr ?? 0) });
   }
   return (
-    <section className="ds-card desk-lines">
+    <section className="visit-card desk-lines">
       <header>
         <h2 className="ds-section-title">خدمات و اقلام انتخاب‌شده</h2>
         <span className="desk-cart-count">{lines.length} مورد</span>
@@ -223,11 +232,11 @@ export function DeskLines({
               <div role="cell">
                 {l.localStart ? (
                   <>
-                    {formatJalaliFromTehranYmd(l.localStart.slice(0, 10))}
+                    {visitDate(l.localStart.slice(0, 10))}
                     <small dir="ltr">{l.localStart.slice(11, 16)}</small>
                   </>
                 ) : (
-                  "—"
+                  <>{visitDate(tehranTodayYmd())}<small>—</small></>
                 )}
               </div>
               <div role="cell" className="flex items-center gap-1">
@@ -252,7 +261,7 @@ export function DeskLines({
                     </button>
                   </>
                 ) : (
-                  "—"
+                  "1"
                 )}
               </div>
               <div role="cell">{formatToman(l.product?.default_price_irr ?? l.priceIrr)}</div>
@@ -275,7 +284,7 @@ export function DeskLines({
                     }}
                   />
                 )}
-                <CartRowActions
+                <CartRowActions inline
                   label={l.serviceName}
                   disabled={disabled}
                   testId="invoice-line-actions"
