@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from clinic_ecosystem.presentation.http.course_projection import course_labels
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -382,6 +382,7 @@ class FinanceQuickIn(BaseModel):
 
 @router.get("/dashboard/day")
 async def dashboard_day(
+    response: Response,
     principal: Principal,
     uow: Uow,
     start_at_utc: Annotated[datetime, Query()],
@@ -488,6 +489,13 @@ async def dashboard_day(
         patient_profile_ids=patient_ids,
     )
     patient_ids = [r["patient_profile_id"] for r in rows]
+    from clinic_ecosystem.infrastructure.persistence.patient_contacts import display_contacts
+    response.headers["Cache-Control"] = "private, no-store"
+    display = {}
+    if perm.PATIENTS_VIEW_PROFILE in granted and SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE)
+    ):
+        display = await display_contacts(uow.session, tenant_id, patient_ids)
     insurance_by_patient = await queries.insurance_labels_for_patients(
         tenant_id=tenant_id, patient_ids=patient_ids
     )
@@ -523,6 +531,7 @@ async def dashboard_day(
             "capacity_pool": r["capacity_pool"],
             "aggregate_version": r["aggregate_version"],
             "resource_names": resources,
+            **display.get(r["patient_profile_id"], {}),
             "national_id_masked": r.get("national_id_masked"),
             "patient_phone_masked": r.get("patient_phone_masked"),
             "insurance_label": insurance_by_patient.get(r["patient_profile_id"]),

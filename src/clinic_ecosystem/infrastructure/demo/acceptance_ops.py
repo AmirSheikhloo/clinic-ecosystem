@@ -274,6 +274,22 @@ async def persist_acceptance_stock_cases(
     """, demo_uuid(seed, "acceptance_bom", 0), tenant, catalog.services[2].id,
         demo_uuid(seed, "inv_item", 0), now)
 
+    from clinic_ecosystem.application.treatment_courses.course_defaults import CourseDefaults
+    for index, sessions in [(0, 5), (1, 6), (2, 10), (13, 4)]:
+        terms = CourseDefaults(sessions=sessions, allow_count=True, interval_value=7)
+        await conn.execute("""
+            INSERT INTO desk_service_policy(tenant_id,service_id,mode,capacity,online_capacity,
+                                            first_minute,last_minute,version,course_defaults)
+            VALUES($1,$2,'FREE',1,1,480,1080,1,$3::jsonb)
+        """,tenant,catalog.services[index].id,terms.model_dump_json())
+    for index,(service,item,quantity) in enumerate([(1,13,2),(1,14,1),(8,1,1),(8,2,1)],1):
+        await conn.execute("""
+            INSERT INTO service_item_suggestions(id,tenant_id,service_id,inventory_item_id,
+                default_quantity_scaled,quantity_scale,bom_version,is_active,created_at_utc)
+            VALUES ($1,$2,$3,$4,$5,0,'acceptance-v1',true,$6)
+        """,demo_uuid(seed,"acceptance_bom",index),tenant,catalog.services[service].id,
+            demo_uuid(seed,"inv_item",item),quantity,now)
+
 
 async def localize_acceptance_base(conn: asyncpg.Connection, tenant: UUID) -> None:
     """Keep the minimal topology fixtures readable in the manual profile."""

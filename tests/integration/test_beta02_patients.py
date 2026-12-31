@@ -132,7 +132,14 @@ def test_patient_history_lists_appointments(ops) -> None:
     assert ops.client.get(f"/api/v1/patients/{pid}/appointments", headers=ops.unauthorized()).status_code == 403
 
 
-def test_authorized_contact_corrections(ops, monkeypatch):
+@pytest.fixture
+def contact_ops(isolated_plane_topology):
+    from tests.integration.beta02_support import make_ops_stack
+    yield from make_ops_stack(isolated_plane_topology, disposable_ops=True)
+
+
+def test_authorized_contact_corrections(contact_ops, monkeypatch):
+    ops = contact_ops
     import secrets
     monkeypatch.setenv("CLINIC_ENV","test")
     for key in ("AES","HMAC"):
@@ -151,5 +158,23 @@ def test_authorized_contact_corrections(ops, monkeypatch):
         patched=ops.client.patch(url,headers=_hdr(h,version),json=data)
         assert patched.status_code==200,patched.text
         assert ops.client.get(url+"/contacts",headers=h).json()==data
-        assert phone not in ops.client.get(url,headers=h).text
+        profile = ops.client.get(url,headers=h).json()
+        assert profile["display_phone"] == phone and profile["display_identifier"] == code
+        assert phone != profile["masked_phone"] and code != profile["masked_identifier"]
         assert ops.client.patch(url,headers=_hdr(h,version),json=data).status_code==412
+
+    path="/api/v1/desk-policy/settings/display"
+    admin=ops.owner()
+    payload={"masked":True,"version":0}
+    assert ops.client.put(path,headers=h,json=payload).status_code == 403
+    assert ops.client.put(path,headers=admin,json=payload).status_code == 200
+    try:
+        assert ops.client.put(path,headers=admin,json=payload).status_code == 409
+        for who in [admin,h]:
+            for target in (url, url+"/contacts", "/api/v1/patients/directory"):
+                res=ops.client.get(target,headers=who)
+                assert res.status_code==200 and phone not in res.text and code not in res.text
+        assert ops.client.get(url+"/contacts", headers=h).json()["masked"]
+        assert ops.client.get(url,headers=h).json()["display_phone"] == profile["masked_phone"]
+    finally:
+        assert ops.client.put(path,headers=admin,json={"masked":False,"version":1}).status_code == 200

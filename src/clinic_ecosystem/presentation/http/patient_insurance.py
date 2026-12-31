@@ -69,6 +69,12 @@ async def get_coverage(principal: Principal, uow: Uow, patient_id: UUID) -> dict
 @router.put("/patients/{patient_id}/insurance")
 async def save_coverage(principal: Principal, uow: Uow, patient_id: UUID, body: CoverageIn) -> dict:
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
+    result = await write_coverage(principal, uow, patient_id, body)
+    await uow.commit()
+    return result
+
+
+async def write_coverage(principal, uow, patient_id, body):
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_UPDATE))
     await require_coverage_schema(uow)
     if (body.coverage_status == "RECORDED") != (body.insurer_id is not None):
@@ -119,7 +125,6 @@ async def save_coverage(principal: Principal, uow: Uow, patient_id: UUID, body: 
                  "supplementary_id":str(params["supplementary"]) if params["supplementary"] else None,
                  "insurer_id":str(body.insurer_id) if body.insurer_id else None},
     )
-    await uow.commit()
     return {"version":version}
 
 

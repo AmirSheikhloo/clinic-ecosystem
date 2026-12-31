@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
+from .course_defaults import CourseDefaults
 
 from clinic_ecosystem.application.shared.errors import Conflict
 from clinic_ecosystem.application.treatment_courses.service import (
@@ -33,6 +34,9 @@ async def reserve(
             raise Conflict("Group policy mismatch", code="course_version_conflict")
     created = course_id is None
     if created:
+        # Serialize a first booking with a concurrent first policy save.
+        await session.execute(text("SELECT id FROM services WHERE tenant_id=:t AND id=:s FOR SHARE"),
+                              {"t":tenant, "s":service})
         policy = (
             (
                 await session.execute(
@@ -46,9 +50,9 @@ async def reserve(
             .mappings()
             .one_or_none()
         )
-        if not policy or choice.policy_version != policy["version"]:
+        if choice.policy_version != (policy["version"] if policy else 0):
             raise Conflict("Course defaults changed", code="course_version_conflict")
-        terms = dict(policy["course_defaults"])
+        terms = dict(policy["course_defaults"]) if policy else CourseDefaults().model_dump()
         count = choice.sessions
         if (
             not count

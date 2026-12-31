@@ -880,3 +880,44 @@
 .visit-desk .visit-tools-actions .ds-btn {white-space:nowrap}
 .visit-desk .visit-tools-actions {flex-wrap:wrap}
 .visit-desk [aria-label="پاک کردن انتخاب"] {top:50%;transform:translateY(-50%);bottom:auto}
+
+/* Desk controls, receipt and payment totals */
+.patient-file-tag {padding:6px 12px;border-radius:9px;color:var(--ds-primary);background:var(--ds-primary-soft);font-size:13px}
+.patient-file-tag b{margin-inline-start:6px;font-variant-numeric:tabular-nums}
+[data-testid=patient-edit-form] .ds-digit-counter-badge{left:auto!important;right:10px!important}
+[data-testid=patient-edit-form] .ds-digit-counter-input{direction:ltr;text-align:left;padding-right:55px!important;padding-left:14px!important}
+.visit-links{display:grid;grid-template-columns:minmax(145px,auto) auto;align-items:center;gap:6px 10px}
+.visit-links :is([data-testid=desk-history],[data-testid=visit-followups]){grid-column:1;justify-content:center;width:100%;border:1px solid color-mix(in srgb,var(--ds-primary) 52%,var(--ds-border));background:var(--ds-surface);color:var(--ds-primary);min-height:38px}
+.visit-links [data-testid=desk-settings]{grid-column:2;grid-row:1/span 2}
+.visit-links [data-testid=desk-history]:hover,.visit-links [data-testid=visit-followups]:hover{background:var(--ds-primary-soft)}
+.stock-children>div>div{border-inline-start:4px solid var(--ds-primary);align-items:center;border-block-end:1px solid var(--ds-border)}
+.stock-fold{font-size:20px;line-height:1;padding-bottom:6px}
+.visit-money{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px;max-width:100%;overflow-wrap:anywhere}
+.visit-money small,.visit-balance strong small,.tender-value small{font-size:12px;font-weight:500;color:var(--ds-text-muted)}
+.visit-review .visit-review-head{display:grid;grid-template-columns:minmax(0,1fr);padding:14px 16px;gap:8px;justify-items:stretch}
+.visit-review .visit-discount{display:grid;gap:6px;justify-items:stretch}
+.visit-review .visit-discount>.ds-btn{justify-self:start;min-height:36px;margin:0}
+.visit-review .visit-discount .ds-segmented{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px}
+.visit-review .visit-discount .ds-segmented button{display:flex;align-items:center;justify-content:center;text-align:center;min-width:0;padding:4px 2px;margin:0}
+.tender-value{position:relative;min-width:0}
+.tender-value input.ds-input{direction:ltr;text-align:left;width:100%;padding-right:50px}
+.tender-value small{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none}
+.booking-only,.booking-actions{font-size:13px;line-height:2;color:var(--ds-text-muted)}
+.booking-only summary,.booking-actions summary{cursor:pointer;color:var(--ds-primary);padding:6px 0}
+.booking-confirm{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;background:var(--ds-primary-soft);padding:18px;border-radius:14px;border:1px solid var(--ds-border)}
+.booking-confirm>div{align-items:center}
+.booking-actions[open]{flex-basis:100%}
+.desk-cart-card .desk-cart-heading.bill-saved{background:color-mix(in srgb,#1a965a 11%,var(--ds-surface));padding:22px 18px}
+.bill-saved .ds-section-title,.bill-result [data-tone=paid]{color:#147044}
+.bill-result{display:grid;gap:12px;padding:18px}
+.bill-result [data-tone]{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;font-weight:700;padding-bottom:10px}
+.bill-result [data-tone=unpaid]{color:var(--ds-danger,#b32323)}
+.bill-result [data-tone=partial]{color:var(--ds-warning,#925009)}
+.bill-result .ds-btn{width:100%;min-height:45px;justify-content:center;border:1px solid var(--ds-border)}
+.receipt-slip{max-width:80mm;margin:18px auto;font-size:13px;line-height:2;overflow-wrap:anywhere}
+.receipt-slip h3{text-align:center;font-size:19px;font-weight:bold;margin-bottom:12px}
+.receipt-slip>div{display:flex;gap:12px;justify-content:space-between;padding:6px;border:1px solid currentColor;border-bottom:0}
+.receipt-slip bdi{max-width:60%}
+.receipt-slip>div:last-child{border-bottom:1px solid currentColor;font-weight:bold}
+.desk-return{display:flex;width:fit-content;margin-right:auto}
+@media(max-width:580px){.visit-links{grid-template-columns:1fr}.visit-links [data-testid=desk-settings]{grid-column:1;grid-row:auto}.visit-tender .tender-value{grid-column:1;grid-row:2}}

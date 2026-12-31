@@ -1,4 +1,5 @@
 "use client";
+import { AstraMark } from "@/components/layout/SidebarBrand";
 
 import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -104,7 +105,7 @@ function LoginForm() {
         <span className="ds-brand-mark !h-12 !w-12 !bg-[var(--ds-primary)] text-[var(--ds-on-primary)]" aria-hidden="true">
           <Icon name="stethoscope" size="lg" />
         </span>
-        <h1 className="text-2xl font-bold text-[var(--ds-heading)]">کلینیک اکوسیستم</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--ds-heading)]"><AstraMark/>AstraMed</h1>
         <p className="text-sm text-[var(--ds-text-muted)]">ورود کارکنان به پنل عملیات</p>
       </div>
 

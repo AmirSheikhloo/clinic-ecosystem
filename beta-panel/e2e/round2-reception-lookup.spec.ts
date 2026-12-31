@@ -24,7 +24,7 @@ test("reception can select a patient using an exact phone without an ordinary de
   await page.setViewportSize({width:820,height:1100});
   await page.goto("/desk");
   await expect(page.getByTestId("desk-lookup-department")).toHaveCount(0);
-  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("desk-search-phone").click();
   const seen: string[] = [];
   page.on("request", request => {
@@ -59,7 +59,7 @@ test("reception national-ID search waits for a complete valid value and distingu
   await page.goto("/desk");
   const field = page.getByTestId("patient-search-query");
   await expect(field).toBeFocused();
-  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("desk-search-national").click();
   await expect(page.getByTestId("cashier-panel")).toBeHidden();
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);

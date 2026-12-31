@@ -48,7 +48,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
   const { setError, setMessage } = feedback;
   const [query, setQuery] = useState("");
   const [selectedLookup, setSelectedLookup] = useState<{mode: PatientSearchMode; value: string} | null>(null);
-  const [searchMode, setSearchModeState] = useState<PatientSearchMode>("phone");
+  const [searchMode, setSearchModeState] = useState<PatientSearchMode>("national");
   const [retry, setRetry] = useState(0);
   const [lookupNeedsScope, setLookupNeedsScope] = useState(false);
   const selectionChanged = useRef(onSelectionChange);
@@ -204,7 +204,7 @@ export function useDeskPatients(feedback: DeskFeedback, onSelectionChange: () =>
     setSelectedPatient(null);
     setSelectedLookup(null);
     setQuery("");
-    setSearchModeState("phone");
+    setSearchModeState("national");
     setLookupNeedsScope(false);
     setSearchState(null);
     setFirstName("");

@@ -104,7 +104,7 @@ class ReceptionStockPlan(BaseModel):
 class DeskCourseChoice(BaseModel):
     course_id: UUID | None = None
     sessions: int | None = Field(default=None,ge=1,le=100)
-    policy_version: int | None = Field(default=None,ge=1)
+    policy_version: int | None = Field(default=None,ge=0)
     new_group: UUID | None = None
 
 

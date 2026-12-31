@@ -9,7 +9,7 @@ import { apiJson } from "@/lib/api";
 import { useApiQuery } from "@/lib/use-api-query";
 
 type Status = "RECORDED" | "UNINSURED" | "UNKNOWN";
-type Coverage = {supplementary_id:string|null;supplementary_name:string|null;coverage_status:Status;insurer_id:string|null;insurer_name:string|null;version:number;
+export type Coverage = {supplementary_id:string|null;supplementary_name:string|null;coverage_status:Status;insurer_id:string|null;insurer_name:string|null;version:number;
   can_edit:boolean;insurers:{id:string;insurer_name:string}[]};
 const options: {value:Status;label:string}[] = [
   {value:"RECORDED",label:"دارای بیمه"}, {value:"UNINSURED",label:"فاقد بیمه"}, {value:"UNKNOWN",label:"نامشخص"},

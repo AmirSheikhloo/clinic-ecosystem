@@ -197,6 +197,7 @@ export async function deskBook(page: Page, startLocal: string, action: "book"|"i
     await expect(page.getByTestId("appointment-submit")).toBeEnabled({timeout:15_000});await page.getByTestId("appointment-submit").click();
   }else{
     await expect(page.getByTestId("add-service-line")).toBeEnabled({timeout:15_000});await page.getByTestId("add-service-line").click();await page.getByTestId("desk-goto-review").click();
+    if(action==="book")await page.getByTestId("desk-booking-options").click();
     await page.getByTestId(action==="invoice"?"cashier-checkout":"desk-review-confirm").click();
   }
 }

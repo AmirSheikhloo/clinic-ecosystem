@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from clinic_ecosystem.presentation.http.course_projection import course_labels
-from clinic_ecosystem.infrastructure.persistence.patient_contacts import contacts
+from clinic_ecosystem.infrastructure.persistence.patient_contacts import contacts, display_contacts, masked_policy
 from fastapi import HTTPException, APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel
 
@@ -34,7 +34,7 @@ from clinic_ecosystem.presentation.http.dependencies import (
     get_authenticated_principal,
     get_uow,
 )
-from clinic_ecosystem.presentation.http.patient_insurance import require_coverage_schema
+from clinic_ecosystem.presentation.http.patient_insurance import require_coverage_schema, CoverageIn, write_coverage
 from clinic_ecosystem.presentation.http.scope_access import load_scopes, require_object_scope
 
 router = APIRouter(prefix="/api/v1/patients", tags=["patient-registry"])
@@ -43,6 +43,8 @@ Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
 
 
 class PatientProfile(BaseModel):
+    display_identifier: str | None = None
+    display_phone: str | None = None
     patient_profile_id: str
     person_id: str
     first_name: str
@@ -66,6 +68,7 @@ class PatientPage(BaseModel):
 
 
 class PatientPatch(BaseModel):
+    coverage: CoverageIn | None = None
     phone: str | None = None
     national_id: str | None = None
     first_name: str | None = None
@@ -121,16 +124,18 @@ async def to_profile_with_masks(
     registry: SqlPatientRegistry, *, tenant_id: UUID, row: PatientProfileRow
 ) -> PatientProfile:
     masks = await registry.masked_identity(tenant_id=tenant_id, person_id=row.person_id)
+    visible = await display_contacts(registry._session, tenant_id, [row.patient_profile_id])
     return to_profile(
         row,
         masked_identifier=masks.masked_identifier,
         identifier_type=masks.identifier_type,
         masked_phone=masks.masked_phone,
-    )
+    ).model_copy(update=visible.get(row.patient_profile_id, {}))
 
 
 @router.get("/directory", response_model=PatientPage)
 async def list_directory(
+    response: Response,
     principal: Principal,
     uow: Uow,
     q: Annotated[str | None, Query(max_length=120)] = None,
@@ -157,8 +162,14 @@ async def list_directory(
         coverage_status=coverage_status,
         insurer_id=insurer_id,
     )
+    response.headers["Cache-Control"] = "private, no-store"
+    visible = {}
+    if perm.PATIENTS_VIEW_PROFILE in granted and SqlPermissionService(uow.session).is_unrestricted(
+        await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE)
+    ):
+        visible = await display_contacts(uow.session, principal.claims.tenant_id, [r.patient_profile_id for r in rows])
     return PatientPage(
-        items=[to_profile(r) for r in rows], total=total, limit=limit, offset=offset
+        items=[to_profile(r).model_copy(update=visible.get(r.patient_profile_id, {})) for r in rows], total=total, limit=limit, offset=offset
     )
 
 
@@ -170,6 +181,7 @@ async def get_patient(
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
     row = await PatientRegistryService(uow).require(actor_of(principal), patient_profile_id)
     set_etag(response, row.aggregate_version)
+    response.headers["Cache-Control"] = "private, no-store"
     return await to_profile_with_masks(
         SqlPatientRegistry(uow.session),
         tenant_id=principal.claims.tenant_id,
@@ -185,6 +197,8 @@ async def edit_contacts(patient_profile_id: UUID, principal: Principal, uow: Uow
         require_object_scope(await load_scopes(principal, uow, permission))
     row = await PatientRegistryService(uow).require(actor_of(principal), patient_profile_id)
     response.headers["Cache-Control"] = "private, no-store"
+    if await masked_policy(uow.session, principal.claims.tenant_id):
+        return {"masked": True, "phone": None, "national_id": None}
     return await contacts(uow.session, principal.claims.tenant_id, row.person_id)
 
 
@@ -221,16 +235,17 @@ async def patch_patient(
             actor_of(principal), granted, patient_profile_id, expected, changes,
             contact_changes=body.model_dump(include={"phone","national_id"},exclude_unset=True),
         )
+        if body.coverage is not None:
+            await write_coverage(principal, uow, patient_profile_id, body.coverage)
+        profile = await to_profile_with_masks(
+            SqlPatientRegistry(uow.session), tenant_id=principal.claims.tenant_id, row=row)
         await uow.commit()
     except BaseException:
         await uow.rollback()
         raise
     set_etag(response, row.aggregate_version)
-    return await to_profile_with_masks(
-        SqlPatientRegistry(uow.session),
-        tenant_id=principal.claims.tenant_id,
-        row=row,
-    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return profile
 
 
 @router.get("/{patient_profile_id}/appointments", response_model=HistoryPage, response_model_exclude_none=True)

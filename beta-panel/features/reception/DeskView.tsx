@@ -434,7 +434,7 @@ export function DeskView() {
           </div>
           {(stage === 2 || stage===3) && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} onPatientSaved={desk.updateSelectedPatient} lookup={desk.selectedLookup} onClear={clearPatientContext} clearTestId="desk-edit-patient" showChange={false} allowProfile={can(P.patientsViewProfile)} /> : null}
           <div className="visit-links">
-            {patientId && desk.selectedPatient?.person_id && can(P.patientsViewProfile) && can(P.patientsViewHistory) && <Link className="ds-btn ds-btn-subtle" href={`/patients/${patientId}?from=desk&tab=appointments`} data-testid="desk-history"><Icon name="calendar" size="sm"/>تاریخچه نوبت‌ها</Link>}
+            {patientId && desk.selectedPatient?.person_id && can(P.patientsViewProfile) && can(P.patientsViewHistory) && <Link target="_blank" rel="noopener" className="ds-btn ds-btn-subtle" href={`/patients/${patientId}?from=desk&tab=appointments`} data-testid="desk-history"><Icon name="calendar" size="sm"/>تاریخچه نوبت‌ها</Link>}
             {can(P.servicesManage) && can(P.coursesManage) && <DeskSettings services={desk.services} onSaved={()=>setPolicyRevision(v=>v+1)}/>}
             {patientId && (can(P.coursesView) || can(P.coursesManage)) && <VisitFollowups key={patientId} services={desk.services} patientId={patientId}/>}
           </div>
@@ -682,7 +682,7 @@ export function DeskView() {
                 {desk.message}<Button variant="ghost" icon="close" aria-label="بستن پیام" onClick={()=>desk.setMessage(null)}/>
               </span> : null}
               footer={footer}
-              onReset={requestReset}
+              onReset={requestReset} onNext={cartSlots.length>1?requestReset:resetDesk}
               onAddPatient={FEATURE_FLAGS.multiPatientCart && !desk.waitlistEntryId ? addCurrentPatientToMultiCart : undefined}
               locked={desk.submitting || !!desk.pendingConflicts || cashierBusy}
               bookingError={desk.error}

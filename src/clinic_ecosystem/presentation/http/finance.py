@@ -563,7 +563,7 @@ async def invoice_print_snapshot(
     )
     patient_display = names.get(row["beneficiary_patient_id"]) or "بیمار"
     # Privacy: never include national ID, phone, bank, or clinical notes.
-    discount_irr = sum(int(ln["discount_amount"] or 0) for ln in lines)
+    discount_irr = sum(int(ln["discount_amount"] or 0) for ln in lines if ln.get("line_status", "ACTIVE") == "ACTIVE")
     paid_irr = int(bal.get("allocated_total") or 0)
     from sqlalchemy import text
 
@@ -644,6 +644,7 @@ async def invoice_print_snapshot(
         "lines": [
             {
                 "description": ln["description_snapshot"],
+                "discount_irr": int(ln["discount_amount"] or 0),
                 "amount_irr": int(ln["patient_payable_amount"])
                 + int(adj_by_line.get(ln["id"], 0)),
                 "quantity_scaled": int(ln.get("quantity_scaled") or 1),

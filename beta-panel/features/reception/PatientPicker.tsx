@@ -1,5 +1,5 @@
 "use client";
-import {PatientInsurance} from "@/features/patients/PatientInsurance";
+import type {Coverage} from "@/features/patients/PatientInsurance";
 
 import {Dialog} from "@/components/ui/Dialog";
 import {PatientEditForm,type Contacts} from "@/features/patients/PatientEditForm";
@@ -17,8 +17,8 @@ import { DigitCounterInput } from "@/components/forms/DigitCounterInput";
 import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { PATIENT_SEARCH_MIN, type PatientSearchMode } from "./useDeskPatients";
 const SEARCH_MODES = [
-  { value: "phone", label: "تلفن", icon: "smartphone", testId: "desk-search-phone" },
   { value: "national", label: "کد ملی", icon: "catalog", testId: "desk-search-national" },
+  { value: "phone", label: "تلفن", icon: "smartphone", testId: "desk-search-phone" },
   { value: "name", label: "نام", icon: "user", testId: "desk-search-name" },
   { value: "other", label: "سایر…", testId: "desk-search-other" },
 ] as const;
@@ -66,11 +66,13 @@ export function SelectedSummary({ patient, onClear, onPatientSaved, clearTestId 
   const profilePath = allowProfile && patient.person_id ? `/api/v1/patients/${patient.patient_profile_id}` : null;
   const [editing,setEditing]=useState(false);
   const profile = useApiQuery<PatientRow>(profilePath, "خواندن اطلاعات بیمار ناموفق بود");
-  const coverage = useApiQuery<{coverage_status:string;insurer_name:string|null;supplementary_name:string|null}>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
+  const coverage = useApiQuery<Coverage>(profilePath ? profilePath + "/insurance" : null, "خواندن بیمه ناموفق بود");
   const details = profile.data?.patient_profile_id === patient.patient_profile_id && !profile.error ? profile.data : patient;
   const contacts=useApiQuery<Contacts>(profilePath&&can(P.patientsUpdate)?profilePath+"/contacts":null,"خواندن اطلاعات تماس ناموفق بود");
-  const phoneDisplay = contacts.data?.phone ?? (lookup?.mode==="phone"?lookup.value:null);
-  const nationalDisplay=contacts.data?.national_id??(lookup?.mode==="national"?lookup.value:null);
+  const policy=useApiQuery<{masked:boolean}>(!profilePath&&lookup?"/api/v1/desk-policy/display/status":null);
+  const typed=policy.data?.masked===false&&!policy.error?lookup?.value:lookup?.value?"****"+lookup.value.slice(-4):null;
+  const phoneDisplay = details.display_phone ?? contacts.data?.phone ?? (!profilePath&&lookup?.mode==="phone"?typed:null);
+  const nationalDisplay=details.display_identifier??contacts.data?.national_id??(!profilePath&&lookup?.mode==="national"?typed:null);
   const coverageLabel = !coverage.error && coverage.data ? coverage.data.coverage_status === "UNINSURED" ? "بدون بیمه" : coverage.data.insurer_name ?? "نامشخص" : null;
   if (!showChange) {
     const href = `/patients/${patient.patient_profile_id}?from=desk`;
@@ -79,14 +81,14 @@ export function SelectedSummary({ patient, onClear, onPatientSaved, clearTestId 
       <div className="visit-patient" data-testid="selected-patient">
         <div className="visit-person">
           <PatientAvatar gender={details.gender}/>
-          {profilePath ? <Link href={href} title="پرونده بیمار" data-testid="selected-patient-profile">{name}</Link> : name}
+          {profilePath ? <Link target="_blank" rel="noopener" href={href} title="پرونده بیمار" data-testid="selected-patient-profile">{name}</Link> : name}
           {profile.data && !profile.error && can(P.patientsUpdate) && <>
             <Button icon="editBox" variant="ghost" aria-label="ویرایش اطلاعات بیمار" data-tip="ویرایش اطلاعات بیمار" onClick={()=>setEditing(true)} data-testid="selected-patient-edit"/>
             <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
               <div className="patient-edit-grid">
             {contacts.error && <p role="alert">{contacts.error.message}</p>}
-            <PatientEditForm contacts={contacts.data??undefined} key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();contacts.reload();setEditing(false);}} onStale={()=>{profile.reload();contacts.reload();}}/>
-            <PatientInsurance inline patientId={patient.patient_profile_id} onChanged={coverage.reload}/>
+            <PatientEditForm coverage={coverage.data??undefined} contacts={contacts.data??undefined} key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();contacts.reload();coverage.reload();setEditing(false);}} onStale={()=>{profile.reload();contacts.reload();coverage.reload();}}/>
+            {coverage.error && <p role="alert">{coverage.error.message}</p>}
             </div>
             </Dialog>
           </>}
@@ -110,21 +112,21 @@ export function SelectedSummary({ patient, onClear, onPatientSaved, clearTestId 
           <span className="desk-patient-fact"><Icon name="catalog" size="sm"/> پرونده: <b dir="ltr">{details.dossier_number || "—"}</b></span>
           <span className="desk-patient-fact"><Icon name="access" size="sm" />بیمه پایه {coverageLabel ?? "نامشخص"}</span>
           <span className="desk-patient-fact">تکمیلی {coverage.error||!coverage.data?"نامشخص":coverage.data.supplementary_name??"ثبت نشده"}</span>
-          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{lookup?.mode === "national" ? <b dir="ltr">{lookup.value}</b> : details.masked_identifier ? <b dir="ltr">{details.masked_identifier}</b> : <span>شناسه ثبت نشده</span>}</span>
+          <span className="desk-patient-fact" data-testid="summary-patient-identifier"><Icon name="user" size="sm"/>{nationalDisplay ? <b dir="ltr">{nationalDisplay}</b> : details.masked_identifier ? <b dir="ltr">{details.masked_identifier}</b> : <span>شناسه ثبت نشده</span>}</span>
           <span className="desk-patient-fact" data-testid="summary-patient-phone"><Icon name="smartphone" size="sm"/>{lookup?.mode === "phone" ? <b dir="ltr">{phoneDisplay}</b> : phoneDisplay ? <b dir="ltr">{phoneDisplay}</b> : <span>تلفن ثبت نشده</span>}</span>
         </div>
       </div>
       </div>
       <div className="desk-patient-actions">
-        {allowProfile && patient.person_id ? <Link href={`/patients/${patient.patient_profile_id}?from=desk`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
-        {allowProfile && patient.person_id && can(P.patientsViewHistory) && <Link href={`/patients/${patient.patient_profile_id}?from=desk&tab=appointments`} className="ds-btn ds-btn-ghost" data-testid="desk-history"><Icon name="calendar" size="sm"/> تاریخچه نوبت‌ها</Link>}
+        {allowProfile && patient.person_id ? <Link target="_blank" rel="noopener" href={`/patients/${patient.patient_profile_id}?from=desk`} className="ds-btn ds-btn-ghost" data-testid="selected-patient-profile"><Icon name="catalog" size="sm" /> پرونده بیمار</Link> : null}
+        {allowProfile && patient.person_id && can(P.patientsViewHistory) && <Link target="_blank" rel="noopener" href={`/patients/${patient.patient_profile_id}?from=desk&tab=appointments`} className="ds-btn ds-btn-ghost" data-testid="desk-history"><Icon name="calendar" size="sm"/> تاریخچه نوبت‌ها</Link>}
         {profile.data && !profile.error && can(P.patientsUpdate) && <>
           <Button icon="edit" variant="ghost" onClick={()=>setEditing(true)} data-testid="selected-patient-edit">ویرایش</Button>
           <Dialog open={editing} title="ویرایش اطلاعات بیمار" onClose={()=>setEditing(false)}>
             <div className="patient-edit-grid">
             {contacts.error && <p role="alert">{contacts.error.message}</p>}
-            <PatientEditForm contacts={contacts.data??undefined} key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();contacts.reload();setEditing(false);}} onStale={()=>{profile.reload();contacts.reload();}}/>
-            <PatientInsurance inline patientId={patient.patient_profile_id} onChanged={coverage.reload}/>
+            <PatientEditForm coverage={coverage.data??undefined} contacts={contacts.data??undefined} key={profile.data.aggregate_version} patient={profile.data} canUpdate onSaved={row=>{onPatientSaved?.(row);profile.reload();contacts.reload();coverage.reload();setEditing(false);}} onStale={()=>{profile.reload();contacts.reload();coverage.reload();}}/>
+            {coverage.error && <p role="alert">{coverage.error.message}</p>}
             </div>
           </Dialog></>}
         {showChange ? <Button variant="ghost" icon="transfer" onClick={onClear} data-testid={clearTestId}>تغییر بیمار</Button> : null}

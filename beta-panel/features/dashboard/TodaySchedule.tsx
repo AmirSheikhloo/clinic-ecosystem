@@ -230,9 +230,9 @@ export function TodaySchedule({
                     </Link>
                     <BookingChannelIndicator channel={row.booking_channel} />
                   </span>
-                  {row.patient_phone_masked ? (
+                  {(row.display_phone ?? row.patient_phone_masked) ? (
                     <span className="ltr-isolate text-xs text-[var(--ds-text-muted)]" dir="ltr">
-                      {row.patient_phone_masked}
+                      {(row.display_phone ?? row.patient_phone_masked)}
                     </span>
                   ) : null}
                 </span>
@@ -246,7 +246,7 @@ export function TodaySchedule({
               cell: (row) => (
                 <span className="ds-cell-stack text-sm">
                   <span className="ltr-isolate tabular-nums" dir="ltr">
-                    {row.national_id_masked || "—"}
+                    {(row.display_identifier ?? row.national_id_masked) || "—"}
                   </span>
                   <span className="text-xs text-[var(--ds-text-muted)]">{row.insurance_label || "بیمه نامشخص"}</span>
                 </span>

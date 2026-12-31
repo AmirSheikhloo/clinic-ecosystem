@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState,useRef,useEffect } from "react";
 import { SelectMenu } from "@/components/forms/SelectMenu";
 import { MoneyInput } from "@/components/forms/MoneyInput";
 import { Button } from "@/components/ui/Button";
@@ -65,7 +65,7 @@ function PaymentRows({ value, onChange, due }: Pick<Props, "value" | "onChange" 
     <div className="visit-tenders">
       <div className="visit-tender-labels">
         <b>روش پرداخت</b>
-        <b>مبلغ (تومان)</b>
+        <b>مبلغ دریافتی</b>
       </div>
       {(rows.length ? rows : [null]).map((method) => (
         <div key={method ?? "none"} className="visit-tender">
@@ -78,7 +78,7 @@ function PaymentRows({ value, onChange, due }: Pick<Props, "value" | "onChange" 
               if(selected)next[selected]=method?(advance?rest:amounts[method]):rest;
               update(next);
             }}/>
-          <MoneyInput
+          <div className="tender-value"><MoneyInput
             aria-label={method ? "مبلغ " + methods[method] : "مبلغ پرداخت"}
             disabled={!method || !!advance}
             data-testid={method ? "pay-" + method : "visit-no-payment"}
@@ -88,7 +88,7 @@ function PaymentRows({ value, onChange, due }: Pick<Props, "value" | "onChange" 
             onValueIrrChange={(n) => {
               if (method) update({ ...amounts, [method]: n || 0 });
             }}
-          />
+          /><small>تومان</small></div>
           <Button
             variant="ghost"
             icon="trash"
@@ -252,13 +252,13 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
       {review && (
         <div className="visit-pay-row">
           <span>جمع دریافتی</span>
-          <b>{formatToman(received)}</b>
+          <b>{formatToman(received)} تومان</b>
         </div>
       )}
       {review && !!credit && (
         <div className="visit-pay-row">
           <span>مصرف اعتبار</span>
-          <b>{formatToman(credit)}</b>
+          <b>{formatToman(credit)} تومان</b>
         </div>
       )}
       <div className="visit-total">
@@ -278,11 +278,20 @@ export function OverallDiscount({
   onChange: (d: DeskDiscount) => void;
   limit: number;
 }) {
-  const [open, setOpen] = useState(value.mode !== "none");
+  const [open, setOpen] = useState(false);
+  const box=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!open)return;
+    function outside(e:Event){if(!box.current?.contains(e.target as Node))setOpen(false);}
+    function escape(e:KeyboardEvent){if(e.key==="Escape"){e.stopPropagation();e.preventDefault();setOpen(false);box.current?.querySelector("button")?.focus();}}
+    document.addEventListener("pointerdown",outside,true);
+    window.addEventListener("keydown",escape,true);
+    return ()=>{document.removeEventListener("pointerdown",outside,true);window.removeEventListener("keydown",escape,true);};
+  },[open]);
   return (
-    <div className="visit-discount">
+    <div className="visit-discount" ref={box}>
       <Button variant="subtle" className={!open && (value.fixed||value.bps)?"visit-changed":""} size="sm" icon="percent" aria-expanded={open} onClick={() => setOpen(!open)}>
-        تخفیف کلی
+        تخفیف فاکتور
       </Button>
       {open && (
         <>

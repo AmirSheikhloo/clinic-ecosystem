@@ -2,12 +2,13 @@ import { expect, test } from "@playwright/test";
 import { credsFromEnv, loginAs } from "./ops-helpers";
 import { navLink } from "./helpers";
 
-test("stage 1 phone defaults, inline validation, responsive alignment and immediate query reset", async ({page})=>{
+test("stage 1 national ID defaults, inline validation, responsive alignment and immediate query reset", async ({page})=>{
   await loginAs(page,credsFromEnv("MANAGER"),"manager");
   await page.goto("/desk");
   const field=page.getByTestId("patient-search-query");
-  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked","true");
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked","true");
   await expect(page.getByTestId("digit-counter-badge-phone")).toHaveCount(0);
+  await page.getByTestId("desk-search-phone").click();
   await field.fill("۰۹۱۲");
   await expect(field).toHaveValue("0912");
   await expect(page.getByTestId("digit-counter-badge-phone")).toHaveText("7");
@@ -92,7 +93,7 @@ test("stage 1 preserves synthetic registration draft across sidebar navigation a
   await page.getByTestId("desk-reset").click();
   await page.getByTestId("desk-reset-confirm-confirm").click();
   await expect(page.getByTestId("patient-first-name")).toHaveCount(0);
-  await expect(page.getByTestId("desk-search-phone")).toHaveAttribute("aria-checked","true");
+  await expect(page.getByTestId("desk-search-national")).toHaveAttribute("aria-checked","true");
 });
 
 test("other identities use bounded FIDA and passport inputs with inline errors",async({page})=>{

@@ -109,6 +109,7 @@ async function bookConsultation(page: Page, startLocal: string) {
   await expect(page.getByTestId("add-service-line")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("add-service-line").click();
   await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-booking-options").click();
   await page.getByTestId("desk-review-confirm").click();
 }
 

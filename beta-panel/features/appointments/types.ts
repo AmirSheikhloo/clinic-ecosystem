@@ -18,6 +18,8 @@ export type CalendarItem = AppointmentItem & {
   resource_names: string[];
   aggregate_version: number;
   /** Optional enriched projections when available from ops APIs. */
+  display_identifier?: string | null;
+  display_phone?: string | null;
   patient_phone_masked?: string | null;
   national_id_masked?: string | null;
   insurance_label?: string | null;

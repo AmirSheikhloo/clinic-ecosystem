@@ -1,5 +1,7 @@
-"""Full identity is available only on the authorized, single-patient edit path."""
+"""Contact reads for authorized, tenant-scoped patient views."""
 import re
+from cryptography.exceptions import InvalidTag
+from clinic_ecosystem.infrastructure.crypto.pii_box import CryptoUnavailable
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from clinic_ecosystem.infrastructure.crypto.pii_box import (
@@ -76,3 +78,47 @@ async def contacts(db, tenant, person, updates=None):
         except IntegrityError as exc:
             raise Conflict("Duplicate identifier",code="duplicate_official_identifier") from exc
     return result
+
+
+async def masked_policy(db, tenant):
+    if not await db.scalar(text("SELECT to_regclass('public.patient_display_policy') IS NOT NULL")):
+        return True
+    return bool(await db.scalar(text(
+        "SELECT masked FROM patient_display_policy WHERE tenant_id=:t"
+    ), {"t": tenant}))
+
+
+async def display_contacts(db, tenant, patients):
+    """Only call with an already authorized page. Do not decrypt masked results."""
+    if not patients:
+        return {}
+    masked = await masked_policy(db, tenant)
+    output = {}
+    for phone in (True, False):
+        table = "person_phones" if phone else "person_identifiers"
+        condition = "" if phone else "AND d.id_type='IR_NATIONAL_ID'"
+        order = "d.is_primary DESC," if phone else ""
+        rows = await db.execute(text(f"""
+            SELECT DISTINCT ON (p.id) p.id AS profile, d.*
+            FROM patient_profiles p JOIN {table} d
+              ON d.tenant_id=p.tenant_id AND d.person_id=p.person_id
+            WHERE p.tenant_id=:tenant AND p.id=ANY(CAST(:ids AS uuid[])) {condition}
+            ORDER BY p.id,{order}d.created_at_utc,d.id
+        """), {"tenant":tenant,"ids":list(set(patients))})
+        for row in rows.mappings():
+            display = row["masked_phone" if phone else "masked_display"]
+            if not masked:
+                try:
+                    common = dict(keys=load_pii_keys(),tenant_id=tenant,person_id=row["person_id"],
+                                  record_id=row["id"],nonce_96bit=row["nonce_96bit"],
+                                  auth_tag_128bit=row["auth_tag_128bit"])
+                    if phone:
+                        number = open_phone(**common,ciphertext=row["phone_ciphertext"])
+                        display = "0"+number[3:] if number.startswith("+98") else number
+                    else:
+                        display = open_identifier(**common,ciphertext=row["id_ciphertext"],
+                            id_type=row["id_type"],issuing_country_or_authority=row["issuing_country_or_authority"])
+                except (CryptoUnavailable, InvalidTag):
+                    pass  # Retain only the masked projection on key or authentication failure.
+            output.setdefault(row["profile"], {})["display_phone" if phone else "display_identifier"] = display
+    return output

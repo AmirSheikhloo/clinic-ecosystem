@@ -103,6 +103,10 @@ export function PatientDirectory({ refreshToken }: Props) {
           ) : (
             `${row.first_name} ${row.last_name}`
           )}
+          {(row.display_phone || row.display_identifier) && <span className="flex flex-wrap gap-x-3 text-xs font-normal mt-1">
+            {row.display_identifier && <span>کد ملی <bdi dir="ltr">{row.display_identifier}</bdi></span>}
+            {row.display_phone && <span>تلفن <bdi dir="ltr">{row.display_phone}</bdi></span>}
+          </span>}
         </span>
       ),
     },

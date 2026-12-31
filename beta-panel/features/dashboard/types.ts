@@ -14,6 +14,8 @@ export type DayEnrichment = {
   has_operational_notes?: boolean;
   course_session?: {number:string;session:number;total:number};
   national_id_masked?: string | null;
+  display_identifier?: string | null;
+  display_phone?: string | null;
   patient_phone_masked?: string | null;
   insurance_label?: string | null;
   practitioner_name?: string | null;

@@ -96,7 +96,7 @@ type AllocationRow = {
   refunded_irr?: number;
 };
 
-type InvoiceDetail = {
+export type InvoiceDetail = {
   id: string;
   invoice_number: string | null;
   status: string;
@@ -148,7 +148,7 @@ function LedgerReference({ label, value }: { label: string; value: string }) {
 }
 
 /** After reverse-before-refund, balance can reopen as UNPAID — treat refund history as authoritative. */
-function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
+export function blockRepayAfterRefund(detail: InvoiceDetail): boolean {
   if (!Array.isArray(detail.refunds) || detail.allocations.some(a=>a.allocation_kind === "APPLY" && (a.reversed_irr ?? 0) > (a.refunded_irr ?? 0))) return true;
   const refunded = detail.refunds.reduce((s, r) => s + r.amount_irr, 0);
   if (refunded <= 0) {

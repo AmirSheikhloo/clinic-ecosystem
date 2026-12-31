@@ -94,15 +94,15 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
                   <ActiveBadge active={patient.is_active} />
                   <span className="tabular-nums">شماره پرونده: {patient.dossier_number ?? "—"}</span>
                   <span className="tabular-nums">تاریخ تولد: {patient.birth_date ? formatJalaliFromTehranYmd(patient.birth_date) : "ثبت نشده"}</span>
-                  {patient.masked_identifier ? (
+                  {(patient.display_identifier ?? patient.masked_identifier) ? (
                     <span className="tabular-nums" data-testid="patient-masked-id">
-                      شناسه: {patient.masked_identifier}
+                      شناسه: {(patient.display_identifier ?? patient.masked_identifier)}
                       {patient.identifier_type ? ` (${identityTypeFa(patient.identifier_type)})` : ""}
                     </span>
                   ) : null}
-                  {patient.masked_phone ? (
+                  {(patient.display_phone ?? patient.masked_phone) ? (
                     <span className="tabular-nums" data-testid="patient-masked-phone">
-                      تلفن: {patient.masked_phone}
+                      تلفن: {(patient.display_phone ?? patient.masked_phone)}
                     </span>
                   ) : null}
                   <span className="tabular-nums">ثبت: {formatJalaliDate(patient.created_at_utc)}</span>
@@ -110,7 +110,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
               }
               actions={
                 <>
-                  {fromDesk ? <Link href="/desk" scroll={false} className="ds-btn ds-btn-navigation" data-testid="patient-return-desk">بازگشت به میز پذیرش</Link> : returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
+                  {fromDesk ? <Link href="/desk" onClick={e=>{if(history.length===1){e.preventDefault();window.close();}}} scroll={false} className="ds-btn ds-btn-navigation desk-return" data-testid="patient-return-desk">بازگشت به میز پذیرش</Link> : returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
                     onClick={() => startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link>
                     : <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>}
                   {can(P.appointmentsList) && (

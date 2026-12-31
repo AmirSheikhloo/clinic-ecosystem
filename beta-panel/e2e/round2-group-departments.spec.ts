@@ -46,6 +46,7 @@ test("reception submits queued rows for two departments in one booking", async (
   await expect(page.getByTestId("group-submit")).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("reception-two-departments.png")});
   await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-booking-options").click();
   await page.getByTestId("desk-review-confirm").click();
   const overlap = page.getByTestId("overlap-dialog");
   const status = page.getByTestId("desk-status");

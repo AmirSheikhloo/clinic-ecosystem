@@ -124,7 +124,7 @@ test("desk validates time and previews stock and split payment without submittin
   await page.getByRole("button", { name: "اعمال تخفیف" }).click();
   await expect(ui("invoice-line")).toContainText("10 تومان تخفیف");
   await ui("desk-goto-review").click();
-  await page.getByRole("button", { name: "تخفیف کلی", exact: true }).click();
+  await page.getByRole("button", { name: "تخفیف فاکتور", exact: true }).click();
   await ui("cashier-discount-fixed-mode").click();
   await ui("cashier-discount").fill("10");
   await expect(ui("invoice-patient")).toHaveText("بیمار آزمایشی جدید");
@@ -143,6 +143,7 @@ test("desk validates time and previews stock and split payment without submittin
   await page.screenshot({ path: test.info().outputPath("desk-items.png"), fullPage: true });
   await expect(ui("visit-ready")).toHaveText("300");
   await ui("visit-review").click();
+  await page.getByRole("button",{name:"تخفیف فاکتور",exact:true}).click();
   await expect(ui("cashier-discount")).toHaveValue("10");
   await ui("visit-save-payment").click();
   await expect(ui("visit-ready")).toHaveText("300");

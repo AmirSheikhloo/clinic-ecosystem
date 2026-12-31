@@ -17,6 +17,7 @@ import { apiJson, type ApiFail } from "@/lib/api";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
+import { StationSettings } from "@/features/print/StationSettings";
 import { accountDisplayName, governanceLabel, toggleInSet, type AccountRow, type GovernanceRow } from "./types";
 
 const GOVERNANCE_LEVELS = [
@@ -87,6 +88,31 @@ function GovernanceDialog({ target, roles, onClose, onSaved }: { target: Target;
   );
 }
 
+function PatientDisplaySettings(){
+  const url="/api/v1/desk-policy/settings/display";
+  const query=useApiQuery<{masked:boolean;version:number}>(url);
+  const [busy,setBusy]=useState(false);
+  const toast=useToast();
+  async function change(masked:boolean) {
+    if(!query.data||busy)return;
+    setBusy(true);
+    try{
+      const r=await apiJson(url,{method:"PUT",body:{masked,version:query.data.version}});
+      if(r.ok) toast.success("تنظیمات نمایش برای کل کلینیک ذخیره شد");
+      else toast.failure(r.message);
+      query.reload();
+    }finally{setBusy(false);}
+  }
+  return <section className="ds-card p-4 space-y-3">
+    <h2 className="ds-section-title">حریم خصوصی و نمایش اطلاعات</h2>
+    <label className="flex gap-2"><input type="checkbox" data-testid="mask-patient-contacts"
+      disabled={busy||!query.data||query.refreshing||!!query.error} checked={query.data?.masked??false}
+      onChange={e=>void change(e.target.checked)}/>نمایش ستاره‌دار کد ملی و تلفن بیماران</label>
+    <p className="ds-hint">این تنظیم برای همه کاربران کلینیک از بارگذاری بعدی اطلاعات اعمال می‌شود.</p>
+    {query.error && <Alert>{query.error.message}</Alert>}
+  </section>
+}
+
 function IdleSettings(){
   const path="/api/v1/desk-policy/session/idle";
   const policy=useApiQuery<{minutes:number|null;version:number}>(path,"بارگذاری تنظیمات نشست ناموفق بود");
@@ -139,7 +165,7 @@ export function GovernanceTab() {
           </div>
         ))}
       </section>
-      {canManage && <IdleSettings/>}
+      {canManage && <><PatientDisplaySettings/><StationSettings/><IdleSettings/></>}
       {canManage && accounts.data && (
         <div className="flex flex-wrap items-end gap-2">
           <SelectField label="افزودن نقش حاکمیتی به کاربر" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="governance-pick">

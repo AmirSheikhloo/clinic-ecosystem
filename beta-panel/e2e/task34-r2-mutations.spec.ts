@@ -137,6 +137,7 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
 
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
   await page.getByTestId("desk-goto-review").click();
+  await page.getByTestId("desk-booking-options").click();
   await page.getByTestId("desk-review-confirm").click();
   // The second booking may overlap the dense synthetic calendar.
   const reviewOverlap = page.getByTestId("overlap-dialog");
@@ -165,7 +166,9 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
     throw new Error(`cashier checkout failed: ${await page.getByTestId("cashier-error").innerText()}`);
   }
   const invoiceText = await page.getByTestId("cashier-result").innerText();
-  expect(invoiceText).toMatch(/ثبت شد|شماره/);
+  expect(invoiceText).toMatch(/تسویه شد|پرداخت نشده|دریافت شد/);
+  await page.getByTestId("reopen-invoice").click();
+  await page.getByTestId("printer-diagnostics").click();
 
   // Real checkout produces a UUID invoice; read history without implying hardware printing.
   const printHistory = page.getByRole("region", { name: "تاریخچه چاپ" });

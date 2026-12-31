@@ -229,6 +229,7 @@ export function AppointmentsView() {
 
   return (
     <main className="space-y-5" data-testid="appointments-page">
+      {params.get("from")==="desk"&&<a href="/desk" className="ds-btn ds-btn-navigation desk-return" onClick={e=>{if(history.length===1){e.preventDefault();window.close();}}}>بازگشت به میز پذیرش</a>}
       {returnHref ? <Link className="ds-btn ds-btn-navigation" scroll={false} href={returnHref}
         onClick={()=>startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link> : null}
       <CalendarToolbar

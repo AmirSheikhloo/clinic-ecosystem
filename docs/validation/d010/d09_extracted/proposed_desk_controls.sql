@@ -40,3 +40,19 @@ DROP POLICY IF EXISTS maintenance ON desk_stock_shortfalls;
 CREATE POLICY maintenance ON desk_stock_shortfalls TO db_migrator USING(true) WITH CHECK(true);
 REVOKE ALL ON desk_stock_shortfalls FROM PUBLIC, db_app_runtime;
 GRANT SELECT, INSERT ON desk_stock_shortfalls TO db_app_runtime;
+
+CREATE TABLE IF NOT EXISTS patient_display_policy (
+ tenant_id uuid PRIMARY KEY REFERENCES tenant_registry(tenant_id),
+ masked boolean NOT NULL,
+ version integer NOT NULL DEFAULT 1
+);
+ALTER TABLE patient_display_policy ENABLE ROW LEVEL SECURITY;
+ALTER TABLE patient_display_policy FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_runtime ON patient_display_policy;
+CREATE POLICY tenant_runtime ON patient_display_policy FOR ALL TO db_app_runtime
+ USING (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid)
+ WITH CHECK (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid);
+DROP POLICY IF EXISTS maintenance ON patient_display_policy;
+CREATE POLICY maintenance ON patient_display_policy TO db_migrator USING(true) WITH CHECK(true);
+REVOKE ALL ON patient_display_policy FROM PUBLIC, db_app_runtime;
+GRANT SELECT, INSERT, UPDATE ON patient_display_policy TO db_app_runtime;

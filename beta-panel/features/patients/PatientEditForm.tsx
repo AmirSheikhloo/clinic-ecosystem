@@ -1,4 +1,6 @@
 "use client";
+import {SelectMenu} from "@/components/forms/SelectMenu";
+import type {Coverage} from "./PatientInsurance";
 import {patientName} from "@/lib/format/patient-name";
 
 import { useState, type FormEvent } from "react";
@@ -14,8 +16,9 @@ import type { PatientRow } from "./types";
 import {isValidNationalIdChecksum} from "@/lib/national-id";
 import {isValidDeskPhone} from "@/lib/phone";
 import {DigitCounterInput} from "@/components/forms/DigitCounterInput";
-export type Contacts={phone:string|null;national_id:string|null};
+export type Contacts={masked?:boolean;phone:string|null;national_id:string|null};
 type Props = {
+  coverage?:Coverage;
   contacts?:Contacts;
   patient: PatientRow;
   canUpdate: boolean;
@@ -23,11 +26,16 @@ type Props = {
   onStale: () => void;
 };
 
-export function PatientEditForm({ contacts, patient, canUpdate, onSaved, onStale }: Props) {
+export function PatientEditForm({ coverage,contacts, patient, canUpdate, onSaved, onStale }: Props) {
   const [firstName, setFirstName] = useState(patient.first_name);
   const [lastName, setLastName] = useState(patient.last_name);
   const [birthDate, setBirthDate] = useState(patient.birth_date ?? "");
   const [birthOpen,setBirthOpen]=useState(!!birthDate);
+  const [base,setBase]=useState<string>();
+  const [extra,setExtra]=useState<string>();
+  const insurer=base??coverage?.insurer_id??(coverage?.coverage_status==="UNINSURED"?"UNINSURED":"");
+  const supplementary=extra??coverage?.supplementary_id??"";
+  const options=coverage?.insurers.map(i=>({value:i.id,label:i.insurer_name}))??[];
   const [mobile,setMobile]=useState<string>();
   const [national,setNational]=useState<string>();
   const phoneChanged=mobile!==undefined && mobile!==(contacts?.phone??"");
@@ -48,6 +56,11 @@ export function PatientEditForm({ contacts, patient, canUpdate, onSaved, onStale
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         birth_date: birthDate || null,
+        ...(coverage?.can_edit && (base!==undefined||extra!==undefined)?{coverage:{
+          expected_version:coverage.version, supplementary_id:supplementary||null,
+          coverage_status:insurer==="UNINSURED"?"UNINSURED":insurer?"RECORDED":"UNKNOWN",
+          insurer_id:insurer && insurer!=="UNINSURED"?insurer:null,
+        }}:{}),
         ...(phoneChanged?{phone:mobile}:{}), ...(idChanged?{national_id:national}:{}),
       },
       fallbackMessage: "ذخیرهٔ تغییرات ناموفق بود",
@@ -65,21 +78,27 @@ export function PatientEditForm({ contacts, patient, canUpdate, onSaved, onStale
   return (
     <Card>
       <form onSubmit={save} className="space-y-3" data-testid="patient-edit-form">
-        <h2 className="ds-section-title">اطلاعات اداری</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="ds-section-title">مشخصات بیمار</h2>
+          <span className="patient-file-tag">پرونده <b dir="ltr" data-testid="patient-dossier">{patient.dossier_number??"—"}</b></span>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label="نام" value={firstName} onChange={(e) => setFirstName(patientName(e.target.value))} required disabled={!canUpdate} maxLength={120} data-testid="patient-first-name" />
           <TextField label="نام خانوادگی" value={lastName} onChange={(e) => setLastName(patientName(e.target.value))} required disabled={!canUpdate} maxLength={120} data-testid="patient-last-name" />
-          {contacts && <>
-            <label className="ds-field-label">شماره تلفن
-              <DigitCounterInput kind="phone" localPhone validateOnBlur dir="ltr" value={mobile??contacts.phone??""} onValueChange={setMobile} disabled={!canUpdate||busy} data-testid="edit-phone"/>
-            </label>
-            <label className="ds-field-label">کد ملی
-              <DigitCounterInput kind="national_id" validateOnBlur dir="ltr" value={national??contacts.national_id??""} onValueChange={setNational} disabled={!canUpdate||busy} data-testid="edit-national"/>
-            </label>
+          {contacts && !contacts.masked && <>
+            <DigitCounterInput label="شماره تلفن" kind="phone" localPhone validateOnBlur dir="ltr" value={mobile??contacts.phone??""} onValueChange={setMobile} disabled={!canUpdate||busy} data-testid="edit-phone"/>
+            <DigitCounterInput label="کد ملی" kind="national_id" validateOnBlur dir="ltr" value={national??contacts.national_id??""} onValueChange={setNational} disabled={!canUpdate||busy} data-testid="edit-national"/>
+          </>}
+          {contacts?.masked && <p className="ds-hint sm:col-span-2">نمایش شماره تماس و کد ملی در تنظیمات کلینیک محدود شده است.</p>}
+          {coverage?.can_edit && <>
+            <SelectMenu label="نوع بیمه" value={insurer} onChange={setBase} searchable disabled={busy} testId="edit-insurance"
+              options={[{value:"",label:"نامشخص"},{value:"UNINSURED",label:"بدون بیمه / آزاد"},...options]}/>
+            <SelectMenu label="بیمه تکمیلی" value={supplementary} onChange={setExtra} searchable disabled={busy} testId="edit-supplementary"
+              options={[{value:"",label:"ثبت نشده"},...options]}/>
           </>}
           {birthOpen ? <JalaliDateField label="تاریخ تولد" value={birthDate} onChange={setBirthDate} max={tehranTodayYmd()} disabled={!canUpdate} testId="patient-birth-date" allowClear /> :
             <Button variant="subtle" icon="plus" disabled={!canUpdate} onClick={()=>setBirthOpen(true)}>افزودن تاریخ تولد</Button>}
-          <span className="self-center ds-hint">شماره پرونده <b data-testid="patient-dossier">{patient.dossier_number??"—"}</b></span>
+
         </div>
         {failure && (
           <div className="space-y-2" data-testid="patient-edit-error">

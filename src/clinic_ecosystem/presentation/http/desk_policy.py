@@ -6,6 +6,7 @@ from uuid import UUID
 import json
 
 from fastapi import APIRouter, Depends, Header, Query
+from clinic_ecosystem.application.treatment_courses.course_defaults import CourseDefaults
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -37,30 +38,6 @@ from clinic_ecosystem.presentation.http.scope_access import (
 router = APIRouter(prefix="/api/v1/desk-policy", tags=["desk"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
 Uow = Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)]
-
-
-class CourseDefaults(BaseModel):
-    sessions: int | None = Field(default=None, ge=1, le=100)
-    allow_custom: bool = False
-    allow_count: bool = False
-    validity_days: int | None = Field(default=None, ge=1, le=3650)
-    same_provider: bool = False
-    interval_kind: Literal["FIXED_DAYS", "JALALI_CALENDAR_MONTH"] = "FIXED_DAYS"
-    interval_value: int = Field(default=14, ge=1, le=366)
-    scheduling_mode: Literal["ROLLING", "FIXED"] = "ROLLING"
-    reminders: bool = False
-    appointment_reminder: bool = False
-    appointment_lead: int = Field(default=1, ge=0, le=30)
-    absence_followup: bool = False
-    absence_spacing: int = Field(default=2, ge=1, le=90)
-    absence_attempts: int = Field(default=2, ge=1, le=10)
-    recurring_followup: bool = False
-    send_minute: int = Field(default=720, ge=0, le=1439)
-    lead: int = Field(default=2, ge=0, le=30)
-    deduct_cancel: bool = False
-    deduct_absence: bool = False
-    advance_some: bool = False
-    advance_all: bool = False
 
 
 class Policy(BaseModel):
@@ -141,6 +118,44 @@ async def set_idle(body: IdlePolicy, principal: Principal, uow: Uow):
         details={"minutes":body.minutes,"version":version})
     await uow.commit()
     return {"minutes":body.minutes,"version":version}
+
+
+class DisplayPolicy(BaseModel):
+    masked: bool = Field(strict=True)
+    version: int = Field(strict=True, ge=0)
+
+
+@router.get("/display/status")
+async def display_status(principal: Principal, uow: Uow):
+    from clinic_ecosystem.infrastructure.persistence.patient_contacts import masked_policy
+
+    return {"masked": await masked_policy(uow.session, principal.claims.tenant_id)}
+
+
+@router.get("/settings/display")
+async def get_display_policy(principal: Principal, uow: Uow):
+    tenant = await _policy_manager(principal, uow)
+    result = await uow.session.execute(text(
+        "SELECT masked,version FROM patient_display_policy WHERE tenant_id=:t"), {"t": tenant})
+    return result.mappings().first() or {"masked": False, "version": 0}
+
+
+@router.put("/settings/display")
+async def set_display_policy(body: DisplayPolicy, principal: Principal, uow: Uow):
+    tenant = await _policy_manager(principal, uow)
+    sql = """UPDATE patient_display_policy SET masked=:m,version=version+1
+             WHERE tenant_id=:t AND version=:v RETURNING version""" if body.version else """
+             INSERT INTO patient_display_policy (tenant_id,masked) VALUES (:t,:m)
+             ON CONFLICT DO NOTHING RETURNING version"""
+    version = await uow.session.scalar(text(sql), {"t":tenant,"m":body.masked,"v":body.version})
+    if not version:
+        raise Conflict("Display policy changed", code="stale_version")
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="patient.display_policy.updated", target_type="tenant", target_id=tenant,
+        details={"masked":body.masked,"version":version})
+    await uow.commit()
+    return {"masked":body.masked,"version":version}
 
 
 @router.put("/{service}")

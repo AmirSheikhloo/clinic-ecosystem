@@ -11,6 +11,8 @@ export type PatientRow = {
   created_at_utc: string;
   masked_identifier?: string | null;
   identifier_type?: string | null;
+  display_identifier?: string | null;
+  display_phone?: string | null;
   masked_phone?: string | null;
 };
 
