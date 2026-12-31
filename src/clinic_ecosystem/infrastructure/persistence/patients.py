@@ -138,8 +138,11 @@ class SqlPatientRepository:
         offset: int = 0,
     ) -> list[PatientRecord]:
         # Escape LIKE metacharacters so literal % / _ in names are not wildcards.
+        normalized = canonical_name(query)
+        if not normalized:
+            return []
         escaped = (
-            canonical_name(query)
+            normalized
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")

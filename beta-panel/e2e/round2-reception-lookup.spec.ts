@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { expect, test } from "@playwright/test";
 import { isValidNationalIdChecksum } from "../lib/national-id";
 import { bff, credsFromEnv, loginAs } from "./ops-helpers";
@@ -17,7 +18,7 @@ test("reception can select a patient using an exact phone without an ordinary de
   });
   expect(created.status).toBe(200);
   const patient = await bff(page,"POST","/api/v1/patients",{
-    body:{first_name:"جستجوی تلفن",last_name:marker,phone,identity_type:"EXCEPTION",identity_exception_reason:"Synthetic exact lookup"},
+    body:{first_name:"جستجوی تلفن",last_name:nameSuffix(marker),phone,identity_type:"EXCEPTION",identity_exception_reason:"Synthetic exact lookup"},
   });
   expect(patient.status).toBe(201);
   await page.setViewportSize({width:820,height:1100});
@@ -43,9 +44,9 @@ test("reception can select a patient using an exact phone without an ordinary de
   const response = await lookup;
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON().department_id).toBeUndefined();
-  await expect(page.getByTestId("patient-results")).toContainText(marker);
+  await expect(page.getByTestId("patient-results")).toContainText(nameSuffix(marker));
   await page.screenshot({path:test.info().outputPath("reception-exact-lookup-tablet.png")});
-  await page.getByTestId("patient-result").filter({hasText:marker}).click();
+  await page.getByTestId("patient-result").filter({hasText:nameSuffix(marker)}).click();
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("desk-advanced-toggle")).toHaveCount(0);
   await expect(page.getByTestId("desk-department")).toHaveCount(0);
@@ -120,7 +121,7 @@ test("unique active national lookup selects automatically", async ({page}) => {
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
   await expect(page.getByTestId("selected-patient")).toContainText("بیمار آزمایشی");
-  await expect(page.getByTestId("desk-patient-avatar")).toHaveCount(0);
+  await expect(page.getByTestId("desk-patient-avatar")).toHaveAttribute("data-gender","female");
   await expect(page.getByTestId("summary-patient-identifier")).toContainText(prefix+digit);
   await expect(page.getByTestId("patient-result")).toHaveCount(0);
   await page.getByTestId("desk-back").click();

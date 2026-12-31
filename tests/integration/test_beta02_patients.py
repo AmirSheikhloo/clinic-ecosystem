@@ -138,6 +138,10 @@ def test_authorized_contact_corrections(ops, monkeypatch):
     for key in ("AES","HMAC"):
         monkeypatch.setenv(f"CLINIC_PII_{key}_KEY_HEX",secrets.token_hex(32))
     h=ops.receptionist()
+    for invalid in ["امیر2", "۱۲", "علي۳", "علي!", "\u200c"]:
+        response = ops.client.post("/api/v1/patients", headers=h,
+                                   json={"first_name": invalid, "last_name": "کریمی"})
+        assert response.status_code == 400
     pid=_register(ops,h,"علي","كريمي")
     url=f"/api/v1/patients/{pid}"
     assert ops.client.get(url,headers=h).json()["last_name"]=="کریمی"

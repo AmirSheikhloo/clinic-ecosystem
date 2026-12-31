@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { expect,test } from "@playwright/test";
 import { bff,credsFromEnv,loginAs } from "./ops-helpers";
 
@@ -8,7 +9,7 @@ test("cashier assigns verified patient credit from an existing receipt",async ({
     body,headers:{"Idempotency-Key":crypto.randomUUID()},
   });
   const patient = await post("/api/v1/patients",{
-    first_name:"آزمایش",last_name:`اعتبار ${Date.now()}`,identity_type:"EXCEPTION",
+    first_name:"آزمایش",last_name:"اعتبار "+nameSuffix(Date.now()),identity_type:"EXCEPTION",
     identity_exception_reason:"Synthetic credit acceptance",
   });
   expect(patient.status,JSON.stringify(patient.body)).toBe(201);

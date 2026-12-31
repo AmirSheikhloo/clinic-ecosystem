@@ -7,6 +7,11 @@ const CSRF = "ce_beta_csrf";
 
 export type Creds = { login: string; password: string };
 
+/** Unique synthetic patient names must obey the same rules as manual entry. */
+export function nameSuffix(token: string | number) {
+  return String(token).replace(/\d/g, d => "abcdefghij"[Number(d)]);
+}
+
 export const RUN = Date.now().toString().slice(-6);
 
 export function credsFromEnv(prefix: "OWNER" | "MANAGER" | "DEPUTY"): Creds {
@@ -170,7 +175,7 @@ export async function findAppointmentRow(page: Page, patientToken: string) {
   return row;
 }
 
-export async function deskBook(page: Page, startLocal: string) {
+export async function deskBook(page: Page, startLocal: string, action: "book"|"invoice"="book") {
   const service = process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation";
   const resourceName = process.env.BETA01B_RESOURCE_NAME || "Room Alpha";
   await pickComboboxOption(page, "service-select", service);
@@ -191,7 +196,8 @@ export async function deskBook(page: Page, startLocal: string) {
   if(await page.getByTestId("desk-waitlist-conversion").isVisible()){
     await expect(page.getByTestId("appointment-submit")).toBeEnabled({timeout:15_000});await page.getByTestId("appointment-submit").click();
   }else{
-    await expect(page.getByTestId("add-service-line")).toBeEnabled({timeout:15_000});await page.getByTestId("add-service-line").click();await page.getByTestId("desk-goto-review").click();await page.getByTestId("desk-review-confirm").click();
+    await expect(page.getByTestId("add-service-line")).toBeEnabled({timeout:15_000});await page.getByTestId("add-service-line").click();await page.getByTestId("desk-goto-review").click();
+    await page.getByTestId(action==="invoice"?"cashier-checkout":"desk-review-confirm").click();
   }
 }
 

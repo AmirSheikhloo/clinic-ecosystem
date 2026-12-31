@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
@@ -5,7 +6,7 @@ import { bff, credsFromEnv, loginAs, ensurePractitionerService } from "./ops-hel
 
 test("the authorized report and CSV reconcile a performed share and its refund", async ({page}) => {
   await loginAs(page, credsFromEnv("OWNER"), "owner");
-  const marker = Date.now().toString();
+  const marker = nameSuffix(Date.now());
   const finance = "/api/v1/finance";
   const call = async (method: string, url: string, body?: unknown, code = 200) => {
     const result = await bff(page, method, url, {
@@ -224,7 +225,7 @@ test("freezes a shared funded service with explicit beneficiary bases", async ({
     resources.push(resource?.resource_id);
   }
   const patient=await call("POST","/api/v1/patients",{
-    first_name:"بیمار مصنوعی",last_name:tag,identity_type:"EXCEPTION",
+    first_name:"بیمار مصنوعی",last_name:nameSuffix(tag),identity_type:"EXCEPTION",
   },201);
   const catalog=await call("GET","/api/v1/catalog/services");
   const services=(Array.isArray(catalog)?catalog:catalog?.items) as {id:string;service_name:string}[];
@@ -287,7 +288,7 @@ test("purchases a package before booking, redeems a performed unit, and records 
   },201);
   const staff=await call("POST","/api/v1/staff",{first_name:"درمانگر بسته",last_name:marker,staff_kind:"DOCTOR"},201);
   await call("POST","/api/v1/ops/practitioner-mappings",{staff_profile_id:staff?.staff_profile_id,resource_id:resource?.resource_id});
-  const patient=await call("POST","/api/v1/patients",{first_name:"نیلوفر",last_name:`نمونه ${marker}`,
+  const patient=await call("POST","/api/v1/patients",{first_name:"نیلوفر",last_name:"نمونه "+nameSuffix(marker),
     identity_type:"EXCEPTION",identity_exception_reason:"پرونده مصنوعی بسته درمان"},201);
   const patientId=String(patient?.patient_profile_id);
   const packageTitle=`بسته آزمایشی بازتوانی ${marker}`;

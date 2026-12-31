@@ -1,5 +1,6 @@
 "use client";
 import { Fragment,useState } from "react";
+import { ConsumableEditor, stockPlanFromDraft, type StockDraft } from "./ConsumableEditor";
 import {toLatinDigits} from "@/lib/format/digits";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -144,6 +145,30 @@ export function Products({
       {!query.loading && query.data && !query.data.items.length && <p>قلم قابل فروش تعریف نشده است.</p>}
     </div>
   );
+}
+
+function CartStockEditor({line,disabled,onSave}:{
+  line:DraftServiceLine;
+  disabled:boolean;
+  onSave:(line:DraftServiceLine)=>void;
+}) {
+  const [draft,setDraft]=useState<StockDraft>();
+  const catalog=line.stockCatalog;
+  const plan=line.stockPlan;
+  if(!catalog || !plan || line.appointmentId) return null;
+  const updated=draft && stockPlanFromDraft(catalog,draft);
+  return <>
+    <Button variant="ghost" disabled={disabled} onClick={()=>setDraft({
+      version:plan.expected_bom_version,
+      quantities:Object.fromEntries(plan.items.map(item=>[item.item_id,item.quantity_scaled])),
+    })}>ویرایش اقلام همراه</Button>
+    <Dialog open={!!draft} title={line.serviceName} onClose={()=>setDraft(undefined)}
+      footer={<Button disabled={disabled||!updated} onClick={()=>{
+        if(updated){onSave({...line,stockPlan:updated});setDraft(undefined);}
+      }}>ذخیره اقلام همراه</Button>}>
+      <ConsumableEditor catalog={catalog} draft={draft} onChange={setDraft} disabled={disabled}/>
+    </Dialog>
+  </>;
 }
 
 export function DeskLines({
@@ -300,7 +325,7 @@ export function DeskLines({
             {!!l.stockPlan?.items.length&&<div className="stock-children" data-open={expanded.includes(l.key)} inert={!expanded.includes(l.key)}><div>
               {l.stockPlan.items.map(i=>{const info=l.stockCatalog?.items.find(x=>x.item_id===i.item_id);
                return <div key={i.item_id}><b>{info?.item_name??"قلم مصرفی"}</b><span>{i.quantity_scaled/10**(info?.quantity_scale??0)} {info?.unit_code}</span><small>مصرف خدمت</small></div>})}
-              {!l.appointmentId&&<Button variant="ghost" disabled={disabled} onClick={()=>onEdit(l)}>ویرایش اقلام همراه</Button>}
+              <CartStockEditor line={l} disabled={disabled} onSave={replace}/>
             </div></div>}</Fragment>
           ))}
         </div>

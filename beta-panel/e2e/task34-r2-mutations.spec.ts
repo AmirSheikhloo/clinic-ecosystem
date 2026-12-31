@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 /**
  * Task 34 R2 — mutation-focused Playwright E2E (synthetic preview only).
  * Prefer persisted state changes over mere visibility.
@@ -93,7 +94,7 @@ async function logout(page: Page) {
 test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({ page }) => {
   test.setTimeout(300_000);
   const first = "MutRTwo";
-  const last = `Ck${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
+  const last = `Ck${nameSuffix(RUN)}`;
   const slot = tehranSlot(3, 17);
 
   await loginDemoAlias(page, "receptionist");

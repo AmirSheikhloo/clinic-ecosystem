@@ -106,7 +106,7 @@ function IdleSettings(){
   return <section className="ds-card p-4 space-y-3" data-testid="idle-settings">
     <h2 className="ds-section-title">خروج خودکار کارکنان</h2>
     <label className="flex gap-2"><input type="checkbox" checked={current!==0} disabled={busy||!policy.data} onChange={e=>setMinutes(e.target.checked?15:0)}/>خروج در صورت عدم فعالیت</label>
-    {current!==0 && <label>زمان انتظار (۵ تا ۱۲۰ دقیقه)<input className="ds-input" type="number" min={5} max={120} value={current||""} disabled={busy||!policy.data} onChange={e=>setMinutes(e.target.value?+e.target.value:-1)}/></label>}
+    {current!==0 && <label>زمان انتظار (۵ تا ۱۲۰ دقیقه)<input className="ds-input" type="number" min={5} max={120} value={current<0?"":current} disabled={busy||!policy.data} onChange={e=>setMinutes(+e.target.value>0?+e.target.value:-1)}/></label>}
     <p className="ds-hint">تغییرات از ورود بعدی اعمال می‌شود. حداکثر زمان هر نشست ۱۲ ساعت است.</p>
     {policy.error&&<Alert>{policy.error.message}</Alert>}
     <Button disabled={busy||!policy.data||!!policy.error||!Number.isInteger(current)||(current!==0&&(current<5||current>120))} onClick={save}>ذخیره تنظیمات خروج</Button>

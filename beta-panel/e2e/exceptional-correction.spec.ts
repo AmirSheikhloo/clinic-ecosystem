@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
 import { bff, credsFromEnv, loginAs, ensurePractitionerService } from "./ops-helpers";
@@ -13,7 +14,7 @@ test("a documented mistaken completion releases the charge and preserves actual 
     return result.body;
   };
   const shift=await call("POST",finance+"/shifts",{label:"صندوق پذیرش رسیدگی",opening_cash_irr:0});
-  const patient=await call("POST","/api/v1/patients",{first_name:"نرگس",last_name:`نمونه ${tag}`,
+  const patient=await call("POST","/api/v1/patients",{first_name:"نرگس",last_name:"نمونه "+nameSuffix(tag),
     identity_type:"EXCEPTION",identity_exception_reason:"پرونده آزمایشی رسیدگی"},201);
   const resource=await call("POST","/api/v1/catalog/admin/resources",{
     resource_type:"PRACTITIONER",resource_name:`درمانگر رسیدگی ${tag}`,

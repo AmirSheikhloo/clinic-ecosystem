@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { expect, test, type Page } from "@playwright/test";
 import { bff, credsFromEnv, loginAs } from "./ops-helpers";
 
@@ -50,7 +51,7 @@ test("manager saves percentage and fixed service rules with exact previews", asy
 test("manager changes informational insurance and sees it after reload", async ({page}) => {
   await loginAs(page,credsFromEnv("MANAGER"),"manager");
   await page.setViewportSize({width:430,height:920});
-  const patientName = `آزمایشی بیمه ${Date.now()}`;
+  const patientName = "آزمایشی بیمه "+nameSuffix(Date.now());
   const patient = await bff(page,"POST","/api/v1/patients",{body:{first_name:"بیمار",last_name:patientName,
     identity_type:"EXCEPTION",identity_exception_reason:"Synthetic browser coverage evidence"}});
   expect(patient.status).toBe(201);

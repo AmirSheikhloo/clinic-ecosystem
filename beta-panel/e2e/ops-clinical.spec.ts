@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 /**
  * Patient registry, appointment calendar lifecycle, dashboard and global search
  * against real BFF + API + PG15. Synthetic data only.
@@ -24,7 +25,7 @@ import {
 test.describe.configure({ mode: "serial" });
 
 const first = "OpsPat";
-const last = `Reg${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
+const last = `Reg${nameSuffix(RUN)}`;
 
 test("manager: patient registry — register, search, profile edit, deactivate", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
@@ -80,7 +81,7 @@ test("manager: patient registry — register, search, profile edit, deactivate",
 test("manager: calendar views, details, unrestricted manual reschedule, cancel", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
   const pFirst = "CalPat";
-  const pLast = `A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
+  const pLast = `A${nameSuffix(RUN)}`;
   const slotA = tehranSlot(0, 22);
 
   await page.goto("/desk");
@@ -90,7 +91,7 @@ test("manager: calendar views, details, unrestricted manual reschedule, cancel",
   await acknowledgeIfAsked(page);
 
   // Second patient booked on the same resource and slot needs no acknowledgement.
-  await deskRegisterPatient(page, "CalPat", `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await deskRegisterPatient(page, "CalPat", `B${nameSuffix(RUN)}`);
   await deskBook(page, slotA);
   await expect(page.getByTestId("desk-status")).toContainText("نوبت ثبت شد", { timeout: 45_000 });
   await expect(page.getByTestId("overlap-dialog")).toHaveCount(0);
@@ -130,10 +131,10 @@ test("manager: calendar views, details, unrestricted manual reschedule, cancel",
   await findAppointmentRow(page, pLast);
 
   // Details dialog, then reschedule B onto A's slot without acknowledgement.
-  const rowB = await findAppointmentRow(page, `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  const rowB = await findAppointmentRow(page, `B${nameSuffix(RUN)}`);
   await rowB.getByTestId("appointment-open").click();
   const dialog = page.getByTestId("appointment-dialog");
-  await expect(dialog).toContainText(`B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await expect(dialog).toContainText(`B${nameSuffix(RUN)}`);
   await expect(dialog.getByTestId("appointment-allocations")).toContainText("Room Alpha");
   await dialog.getByTestId("appointment-reschedule").click();
   await fillJalaliDateTime(page, "reschedule-start", tehranSlot(0, 19));
@@ -142,7 +143,7 @@ test("manager: calendar views, details, unrestricted manual reschedule, cancel",
   await expect(page.getByTestId("appointment-dialog")).toHaveCount(0);
 
   // Reschedule back onto A: manual capacity remains unrestricted.
-  await (await findAppointmentRow(page, `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`)).getByTestId("appointment-open").click();
+  await (await findAppointmentRow(page, `B${nameSuffix(RUN)}`)).getByTestId("appointment-open").click();
   await page.getByTestId("appointment-reschedule").click();
   await fillJalaliDateTime(page, "reschedule-start", slotA);
   await page.getByTestId("reschedule-submit").click();
@@ -150,28 +151,28 @@ test("manager: calendar views, details, unrestricted manual reschedule, cancel",
   await expectToast(page, "نوبت جابه‌جا شد");
 
   // Cancel B — reason code is required; free-text alone no longer submits.
-  await (await findAppointmentRow(page, `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`)).getByTestId("appointment-open").click();
+  await (await findAppointmentRow(page, `B${nameSuffix(RUN)}`)).getByTestId("appointment-open").click();
   await page.getByTestId("appointment-cancel").click();
   await page.getByTestId("cancel-reason-code").selectOption("PATIENT_REQUEST");
   await page.getByTestId("cancel-reason").fill("synthetic cancel");
   await page.getByTestId("cancel-confirm").click();
   await expectToast(page, "نوبت لغو شد");
   await page.getByTestId("filter-status").selectOption("CANCELLED");
-  await findAppointmentRow(page, `B${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await findAppointmentRow(page, `B${nameSuffix(RUN)}`);
 
   // Patient-to-appointment navigation: patient profile history links back to the calendar.
   await page.getByTestId("filter-status").selectOption("");
-  await (await findAppointmentRow(page, `A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`)).getByTestId("appointment-open").click();
+  await (await findAppointmentRow(page, `A${nameSuffix(RUN)}`)).getByTestId("appointment-open").click();
   await page.getByTestId("appointment-patient-link").click();
   await expect(page.getByTestId("patient-profile-page")).toBeVisible();
   await expect(page.getByTestId("patient-history-row")).toHaveCount(1);
   await page.getByTestId("history-calendar-link").click();
   await expect(page.getByTestId("appointments-page")).toBeVisible();
   await expect(dialog.getByTestId("appointment-detail")).toBeVisible();
-  await expect(dialog).toContainText(`A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await expect(dialog).toContainText(`A${nameSuffix(RUN)}`);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await findAppointmentRow(page, `A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await findAppointmentRow(page, `A${nameSuffix(RUN)}`);
 });
 
 test("manager: dashboard shows real counts and patients search finds authorized records", async ({ page }) => {
@@ -185,14 +186,14 @@ test("manager: dashboard shows real counts and patients search finds authorized 
 
   // Top-bar global search removed (UX-04); patients workspace search is the authorized finder.
   await gotoNav(page, "بیماران", "patients-page");
-  await page.getByTestId("patients-search-query").fill(`A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await page.getByTestId("patients-search-query").fill(`A${nameSuffix(RUN)}`);
   await page.getByTestId("patients-search-submit").click();
-  const row = page.getByTestId("patients-result-row").filter({ hasText: `A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}` });
+  const row = page.getByTestId("patients-result-row").filter({ hasText: `A${nameSuffix(RUN)}` });
   await expect(row.first()).toBeVisible({ timeout: 15_000 });
   await row.first().getByTestId("patients-open-profile").click();
   await expect(page.getByTestId("patient-profile-page")).toBeVisible({ timeout: 20_000 });
 
-  const summary = await bff(page, "GET", `/api/v1/search?q=${encodeURIComponent(`A${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`)}`);
+  const summary = await bff(page, "GET", `/api/v1/search?q=${encodeURIComponent(`A${nameSuffix(RUN)}`)}`);
   expect(summary.status).toBe(200);
   await assertNoNonLatinDigits(page);
 });

@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { readFile } from "node:fs/promises";
 import { expect,test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
@@ -7,7 +8,7 @@ test("reception note persists, marks the calendar and exports only reportable te
   await loginAs(page,credsFromEnv("OWNER"),"owner");
   const marker = Date.now().toString();
   const patient = await bff(page,"POST","/api/v1/patients",{body:{
-    first_name:"یادداشت نوبت",last_name:marker,
+    first_name:"یادداشت نوبت",last_name:nameSuffix(marker),
     identity_type:"EXCEPTION",identity_exception_reason:"Synthetic notes test patient",
   }});
   expect(patient.status).toBe(201);

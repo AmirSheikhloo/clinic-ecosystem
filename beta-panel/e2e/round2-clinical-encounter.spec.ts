@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { tehranTodayYmd } from "../lib/tehran";
@@ -51,7 +52,7 @@ test("assigned practitioner records a first course session and a shared clinical
   await page.keyboard.press("Escape");
   const assigned = await bff(page,"PUT",`/api/v1/access/accounts/${staff.body?.account_id}/roles`,{body:{role_ids:[role.body?.role_id]}});
   expect(assigned.status).toBe(200);
-  const patient = await bff(page,"POST","/api/v1/patients",{body:{first_name:"پرونده درمانی",last_name:marker,
+  const patient = await bff(page,"POST","/api/v1/patients",{body:{first_name:"پرونده درمانی",last_name:nameSuffix(marker),
     identity_type:"EXCEPTION",identity_exception_reason:"Synthetic clinical evidence"}});
   expect(patient.status).toBe(201);
   const catalog = await bff(page,"GET","/api/v1/catalog/services");

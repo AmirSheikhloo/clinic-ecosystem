@@ -1,5 +1,6 @@
 "use client";
 
+import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
 import { Alert } from "@/components/feedback/Alert";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
@@ -439,17 +440,8 @@ export function OpsConfigView() {
                 required
               />
             </div>
-            <label className="text-sm">
-              تاریخ (تهران، YYYY-MM-DD)
-              <input
-                type="date"
-                className="ds-input mt-1"
-                value={closureDate}
-                onChange={(e) => setClosureDate(e.target.value)}
-                data-testid="ops-closure-date"
-                required
-              />
-            </label>
+            <JalaliDateField label="تاریخ (تهران)" testId="ops-closure-date"
+              value={closureDate} onChange={setClosureDate} required />
             <label className="text-sm">
               دلیل
               <input

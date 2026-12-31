@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { credsFromEnv, deskRegisterPatient, loginAs, pickComboboxOption } from "./ops-helpers";
+import { credsFromEnv, deskBook, tehranSlot, deskRegisterPatient, loginAs, pickComboboxOption } from "./ops-helpers";
 
 test("desk validates time and previews stock and split payment without submitting", async ({ page }) => {
   await loginAs(page, credsFromEnv("OWNER"), "owner");
@@ -36,6 +36,11 @@ test("desk validates time and previews stock and split payment without submittin
   const first = ui("sale-product").locator('option:not([value=""])').first();
   await expect(first).toBeAttached();
   await pickComboboxOption(page, "sale-product", await first.innerText());
+  const quantity=page.locator("#product-quantity");
+  await quantity.fill("۵۰۰۰۰۰");
+  await expect(quantity).toHaveValue("500000");
+  await expect(ui("add-product")).toBeEnabled();
+  await quantity.fill("1");
   await ui("add-product").click();
   await page.getByLabel("افزایش تعداد",{exact:true}).click();
   await expect(ui("invoice-line")).toContainText("2");
@@ -142,4 +147,22 @@ test("desk validates time and previews stock and split payment without submittin
   await ui("visit-save-payment").click();
   await expect(ui("visit-ready")).toHaveText("300");
   expect(writes).toEqual([]);
+});
+
+
+test("one final click books and posts exactly once without leaving the desk",async({page})=>{
+  await loginAs(page,credsFromEnv("OWNER"),"owner");
+  await page.goto("/desk");
+  await deskRegisterPatient(page,"پذیرش","پرداخت آزمایشی");
+  const writes:string[]=[];
+  page.on("request",req=>{
+    if(req.method()==="POST" && /\/(appointments\/group|finance\/desk-checkout)$/.test(req.url()))writes.push(req.url());
+  });
+  await deskBook(page,tehranSlot(0,21),"invoice");
+  await expect(page.getByTestId("cashier-result")).toBeVisible();
+  await expect(page.getByTestId("visit-review-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("desk-stage-booking")).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toContain("/appointments/group");
+  expect(writes[1]).toContain("/finance/desk-checkout");
 });

@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 /**
  * Jalali controls, keyboard-first reception, responsive navigation and breadcrumbs
  * against the real BFF + API + PG15. Synthetic data only.
@@ -54,7 +55,7 @@ test("Jalali date control: typed input, Persian digits, calendar popover and Esc
 
 test("reception: keyboard patient search, selection, booking, then next-patient reset", async ({ page }) => {
   await loginAs(page, credsFromEnv("MANAGER"), "manager");
-  const last = `Key${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
+  const last = `Key${nameSuffix(RUN)}`;
   const created = await bff(page, "POST", "/api/patients", { body: { first_name: "UxPat", last_name: last } });
   expect(created.status).toBe(201);
 
@@ -100,7 +101,7 @@ test("desk shows required resources clearly and registers a patient with a Jalal
   await page.getByTestId("desk-search-other").click();
   await page.getByTestId("desk-add-birth").click();
   await page.getByTestId("patient-birth-date").fill("1370/05/15");
-  await deskRegisterPatient(page, "UxBirth", `Jal${RUN.replace(/\d/g,d=>"abcdefghij"[Number(d)])}`);
+  await deskRegisterPatient(page, "UxBirth", `Jal${nameSuffix(RUN)}`);
   await expect(page.getByTestId("desk-stage-booking")).toBeVisible({ timeout: 15_000 });
   await pickComboboxOption(page, "service-select", process.env.BETA01B_SERVICE_NAME || "Tenant A Consultation");
   await page.getByTestId("desk-advanced-toggle").click();

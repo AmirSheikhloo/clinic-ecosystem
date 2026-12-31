@@ -866,7 +866,7 @@
 [data-testid=desk-advanced-panel],.visit-courses {display:grid;gap:16px}
 [data-testid=desk-advanced-panel]>* ,.visit-courses>* {margin:0}
 [data-testid=desk-advanced-panel] .desk-resource-option {padding:12px;border-radius:10px}
-.visit-top {position:fixed;bottom:24px;left:24px;z-index:12;box-shadow:0 2px 12px #0002;border-radius:50%!important}
+.visit-top {position:fixed;bottom:96px;left:16px;z-index:12;box-shadow:0 2px 12px #0002;border-radius:50%!important}
 .visit-desk .visit-top[data-tip] {position:fixed}
 .visit-top[data-tip]::after {transform:none;left:0}
 @media(prefers-reduced-motion:reduce){.stock-children,.stock-fold{transition:none}}

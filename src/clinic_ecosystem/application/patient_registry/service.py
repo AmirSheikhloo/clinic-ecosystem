@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
 from clinic_ecosystem.infrastructure.persistence.patient_contacts import contacts
-from clinic_ecosystem.domain.identity.patient_name import canonical_name
+from clinic_ecosystem.domain.identity.patient_name import canonical_name, valid_patient_name
 from uuid import UUID
 
 from clinic_ecosystem.application.shared.actor import Actor
@@ -44,8 +44,8 @@ def validate_changes(changes: PatientChanges) -> dict[str, Any]:
     for name in ("first_name", "last_name"):
         if name in changes.fields_set:
             value = canonical_name(getattr(changes, name) or "")
-            if not value or len(value) > 120:
-                raise ValidationFailed(f"{name} must be 1-120 characters")
+            if not valid_patient_name(value):
+                raise ValidationFailed(f"{name} must be 1-120 letters and word separators")
             out[name] = value
     if "birth_date" in changes.fields_set:
         value = changes.birth_date

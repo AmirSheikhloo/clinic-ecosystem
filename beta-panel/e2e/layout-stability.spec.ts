@@ -1,3 +1,4 @@
+import { nameSuffix } from "./ops-helpers";
 /**
  * Shell geometry regression suite (real BFF + API + PG15, synthetic data).
  *
@@ -126,7 +127,7 @@ test("long account names and breadcrumbs do not resize the clock or account area
   await page.setViewportSize({ width: 1280, height: 800 });
   await loginAs(page, credsFromEnv("OWNER"), "owner");
   const created = await bff(page, "POST", "/api/patients", {
-    body: { first_name: "نام‌بسیار‌طولانی‌برای‌آزمون‌چیدمان", last_name: `Long${RUN}` },
+    body: { first_name: "نام‌بسیار‌طولانی‌برای‌آزمون‌چیدمان", last_name: "Long"+nameSuffix(RUN) },
   });
   expect(created.status).toBe(201);
   const profileId = String((created.body as { patient_profile_id?: string }).patient_profile_id);
