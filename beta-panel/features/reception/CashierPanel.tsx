@@ -20,6 +20,7 @@ import { formatToman } from "@/lib/format/money";
 
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
+import { buildSlip, slipSections, type ReceiptSnapshot, type ReceiptBrand } from "@/features/print/receiptSlip";
 import type {Slip} from "@/features/print/StationSettings";
 import type { DeskDiscount } from "./ReviewDiscounts";
 import type { DraftServiceLine, Patient } from "./types";
@@ -250,22 +251,21 @@ export function CashierPanel({
     onPostStarted?.();
     void checkout(true);
   });
-  async function printSheet(title:string,items:{label:string;amount:number;discount?:number}[],cut:number,due:number,paid?:number,date?:string,name?:string,hints?:string[],invoiceNumber?:string){
-    const money=(n:number)=>formatToman(n)+" تومان";
-    const rows:Slip=[
-      [title,date??new Intl.DateTimeFormat("fa-IR-u-nu-latn",{timeZone:"Asia/Tehran"}).format(new Date())],
-      ["مراجعه‌کننده",name??(patient?.first_name+" "+patient?.last_name)],
-    ];
-    if(invoiceNumber)rows.push(["شماره فیش",invoiceNumber]);
-    if(patient?.dossier_number)rows.push(["شماره پرونده",patient.dossier_number]);
-    for(const item of items){
-      rows.push([item.label,money(item.amount)]);
-      if(item.discount)rows.push(["تخفیف این ردیف",money(item.discount)]);
-    }
-    if(cut) rows.push(["مجموع تخفیف",money(cut)]);
-    rows.push(["قابل پرداخت",money(due)]);
-    if(paid!==undefined)rows.push(["دریافتی",money(paid)],["مانده",money(Math.max(0,due-paid))]);
-    for(const hint of hints??[])if(hint)rows.push(["دوره درمان",hint]);
+  async function printEstimate(){
+    if(printLock.current)return;
+    printLock.current=true; setPrinting(true);
+    try{
+      const response=await apiJson<ReceiptBrand>("/api/v1/desk-policy/receipt-brand");
+      if(!response.ok){toast.failure(response.message);return;}
+      const now=new Date();
+      await sendSlip(buildSlip({...response.data, patient_display: patient ? patient.first_name+" "+patient.last_name : "—",
+        dossier_number:patient?.dossier_number, jalali_date:new Intl.DateTimeFormat("fa-IR-u-nu-latn",{timeZone:"Asia/Tehran"}).format(now),
+        time:new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now),
+        date_label:"تاریخ پیش‌فاکتور", lines:lines.map((l,i)=>({description:l.serviceName,gross_irr:l.priceIrr,discount_irr:totals.cuts[i],
+          amount_irr:l.priceIrr-totals.cuts[i],quantity_scaled:l.quantity??1})), discount_irr:totals.totalCut,total_payable_irr:totals.payable}));
+    }finally{printLock.current=false;setPrinting(false);}
+  }
+  async function sendSlip(rows:Slip){
     if(!window.astraPrinter){setPreview(rows);return;}
     setPrinting(true);
     try {
@@ -283,27 +283,13 @@ export function CashierPanel({
     finally{printLock.current=false;setPrinting(false);}
   }
   async function fetchAndPrint(id: string) {
-    const response = await apiJson<{
-      invoice_number: string;
-      jalali_date:string; patient_display:string;course_session_hint:string;next_suggested_hint:string;
-      lines: { description: string; amount_irr: number;discount_irr:number }[];
-      discount_irr: number;
-      total_payable_irr: number;
-      paid_irr: number;
-    }>(`/api/v1/finance/invoices/${id}/print-snapshot`);
+    const response = await apiJson<ReceiptSnapshot>(`/api/v1/finance/invoices/${id}/print-snapshot`);
     if (!mounted.current) return;
     if (!response.ok) {
       toast.failure("ثبت انجام شد. دریافت نسخه چاپی ناموفق بود.");
       return;
     }
-    const snap = response.data;
-    await printSheet(
-      "صورتحساب",
-      snap.lines.map((l) => ({ label: l.description, amount: l.amount_irr,discount:l.discount_irr })),
-      snap.discount_irr,
-      snap.total_payable_irr,
-      snap.paid_irr,snap.jalali_date,snap.patient_display,[snap.course_session_hint,snap.next_suggested_hint],snap.invoice_number,
-    );
+    await sendSlip(buildSlip(response.data));
   }
   const summary = (
     <div className="visit-summary">
@@ -497,17 +483,7 @@ export function CashierPanel({
                     icon="printer"
                     disabled={!lines.length || locked || printing}
                     data-testid="print-estimate"
-                    onClick={() =>
-                      printSheet(
-                        "پیش‌فاکتور · فاقد اعتبار پرداخت",
-                        lines.map((l,i) => ({
-                          label: l.serviceName + (l.quantity ? " × " + l.quantity : ""),
-                          amount: l.priceIrr-totals.cuts[i],discount:totals.cuts[i],
-                        })),
-                        totals.totalCut,
-                        totals.payable,
-                      )
-                    }
+                    onClick={()=>void printEstimate()}
                   >
                     چاپ پیش‌فاکتور
                   </Button>
@@ -546,7 +522,7 @@ export function CashierPanel({
       </Dialog>
       {preview&&<Dialog title="پیش‌نمایش فیش" open onClose={()=>setPreview(null)} testId="receipt-preview">
         <p className="ds-hint">در مرورگر فقط پیش‌نمایش در دسترس است. برای چاپ مستقیم از برنامه ایستگاه AstraMed استفاده کنید.</p>
-        <div className="receipt-slip"><h3>AstraMed</h3>{preview.map(([k,v],i)=><div key={i}><span>{k}</span><bdi>{v}</bdi></div>)}</div>
+        <div className="receipt-slip" dir="rtl">{slipSections(preview).map((part,i)=><section className={"slip-"+part.kind} key={i}>{part.title&&<h3>{part.title}</h3>}{part.rows.map(([k,v],j)=><div key={j}><span>{k}</span><bdi>{v}</bdi></div>)}</section>)}</div>
       </Dialog>}
       {done&&result&&<div className="bill-result" data-testid="cashier-result">
         <div role="status" data-tone={result.outstanding?(result.allocated_total?"partial":"unpaid"):"paid"}>

@@ -914,11 +914,15 @@
 .bill-result [data-tone=unpaid]{color:var(--ds-danger,#b32323)}
 .bill-result [data-tone=partial]{color:var(--ds-warning,#925009)}
 .bill-result .ds-btn{width:100%;min-height:45px;justify-content:center;border:1px solid var(--ds-border)}
-.receipt-slip{max-width:80mm;margin:18px auto;font-size:13px;line-height:2;overflow-wrap:anywhere}
-.receipt-slip h3{text-align:center;font-size:19px;font-weight:bold;margin-bottom:12px}
-.receipt-slip>div{display:flex;gap:12px;justify-content:space-between;padding:6px;border:1px solid currentColor;border-bottom:0}
-.receipt-slip bdi{max-width:60%}
-.receipt-slip>div:last-child{border-bottom:1px solid currentColor;font-weight:bold}
+.receipt-slip{max-width:80mm;margin:18px auto;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.receipt-slip section{margin:8px 0;border:1px solid currentColor;padding:5px 9px}
+.receipt-slip h3{font-weight:700;font-size:14px;text-align:center;margin:2px 0 5px}
+.receipt-slip .slip-header,.receipt-slip .slip-title,.receipt-slip .slip-footer{border:0;padding:0;margin:4px 0}
+.receipt-slip .slip-header h3{font-size:19px}
+.receipt-slip .slip-title h3,.receipt-slip .slip-footer h3{font-size:11px;font-weight:400}
+.receipt-slip section>div{display:flex;gap:8px;justify-content:space-between;padding:3px 0}
+.receipt-slip bdi{max-width:62%;text-align:left}
+.receipt-slip .slip-summary{font-weight:700}
 .desk-return{display:flex;width:fit-content;margin-right:auto}
 @media(max-width:580px){.visit-links{grid-template-columns:1fr}.visit-links [data-testid=desk-settings]{grid-column:1;grid-row:auto}.visit-tender .tender-value{grid-column:1;grid-row:2}}
 

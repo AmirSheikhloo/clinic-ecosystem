@@ -12,6 +12,7 @@ export type ThermalLine = {
 
 export type ThermalReceiptInput = {
   clinicName: string;
+  showSoftwareName?: boolean;
   invoiceNumber: string;
   /** Immutable snapshot timestamp (ISO or Jalali label); never live tariff. */
   jalaliDate: string;
@@ -102,6 +103,7 @@ export function buildThermalReceiptText(input: ThermalReceiptInput): string {
     lines.push(rule);
     lines.push("*** نمونه مصنوعی — فاکتور مالیاتی نیست ***");
   }
+  if (input.showSoftwareName) lines.push("AstraMed");
   return lines.join("\n");
 }
 

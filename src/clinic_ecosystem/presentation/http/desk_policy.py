@@ -158,6 +158,40 @@ async def set_display_policy(body: DisplayPolicy, principal: Principal, uow: Uow
     return {"masked":body.masked,"version":version}
 
 
+class ReceiptBrand(BaseModel):
+    clinic_name: str = Field(min_length=1, max_length=120)
+    show_software_name: bool = Field(strict=True)
+    version: int = Field(strict=True, ge=0)
+
+
+@router.get("/receipt-brand")
+async def get_receipt_brand(principal: Principal, uow: Uow):
+    from clinic_ecosystem.infrastructure.persistence.receipt_settings import receipt_brand
+
+    return await receipt_brand(uow.session, principal.claims.tenant_id)
+
+
+@router.put("/receipt-brand")
+async def save_receipt_brand(body: ReceiptBrand, principal: Principal, uow: Uow):
+    tenant = await _policy_manager(principal, uow)
+    name = body.clinic_name.strip()
+    if not name or any(ord(c) < 32 for c in name):
+        raise ValidationFailed("Invalid clinic name")
+    sql = """UPDATE clinic_receipt_settings SET clinic_name=:n,show_software_name=:s,version=version+1
+             WHERE tenant_id=:t AND version=:v RETURNING version""" if body.version else """
+             INSERT INTO clinic_receipt_settings (tenant_id,clinic_name,show_software_name) VALUES (:t,:n,:s)
+             ON CONFLICT DO NOTHING RETURNING version"""
+    version = await uow.session.scalar(text(sql), {"t":tenant,"n":name,"s":body.show_software_name,"v":body.version})
+    if not version:
+        raise Conflict("Receipt settings changed", code="stale_version")
+    await SqlAuditStore(uow.session).append(
+        tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+        operation="clinic.receipt_brand.updated", target_type="tenant", target_id=tenant,
+        details={"version":version})
+    await uow.commit()
+    return {"clinic_name":name,"show_software_name":body.show_software_name,"version":version}
+
+
 @router.put("/{service}")
 async def save_policy(
     service: UUID,

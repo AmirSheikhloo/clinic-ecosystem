@@ -56,3 +56,35 @@ DROP POLICY IF EXISTS maintenance ON patient_display_policy;
 CREATE POLICY maintenance ON patient_display_policy TO db_migrator USING(true) WITH CHECK(true);
 REVOKE ALL ON patient_display_policy FROM PUBLIC, db_app_runtime;
 GRANT SELECT, INSERT, UPDATE ON patient_display_policy TO db_app_runtime;
+
+-- Tenant-defined printed identity and a transactional, tenant-local invoice counter.
+CREATE TABLE IF NOT EXISTS clinic_receipt_settings (
+ tenant_id uuid PRIMARY KEY REFERENCES tenant_registry(tenant_id),
+ clinic_name varchar(120) NOT NULL CHECK (length(btrim(clinic_name)) > 0),
+ show_software_name boolean NOT NULL DEFAULT true,
+ version integer NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS clinic_invoice_counter (
+ tenant_id uuid PRIMARY KEY REFERENCES tenant_registry(tenant_id),
+ last_number bigint NOT NULL CHECK (last_number >= 100000)
+);
+ALTER TABLE clinic_receipt_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_receipt_settings FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_runtime ON clinic_receipt_settings;
+CREATE POLICY tenant_runtime ON clinic_receipt_settings FOR ALL TO db_app_runtime
+ USING (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid)
+ WITH CHECK (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid);
+DROP POLICY IF EXISTS maintenance ON clinic_receipt_settings;
+CREATE POLICY maintenance ON clinic_receipt_settings TO db_migrator USING(true) WITH CHECK(true);
+REVOKE ALL ON clinic_receipt_settings FROM PUBLIC, db_app_runtime;
+GRANT SELECT, INSERT, UPDATE ON clinic_receipt_settings TO db_app_runtime;
+ALTER TABLE clinic_invoice_counter ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_invoice_counter FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_runtime ON clinic_invoice_counter;
+CREATE POLICY tenant_runtime ON clinic_invoice_counter FOR ALL TO db_app_runtime
+ USING (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid)
+ WITH CHECK (tenant_id=NULLIF(current_setting('app.current_tenant_id',true),'')::uuid);
+DROP POLICY IF EXISTS maintenance ON clinic_invoice_counter;
+CREATE POLICY maintenance ON clinic_invoice_counter TO db_migrator USING(true) WITH CHECK(true);
+REVOKE ALL ON clinic_invoice_counter FROM PUBLIC, db_app_runtime;
+GRANT SELECT, INSERT, UPDATE ON clinic_invoice_counter TO db_app_runtime;

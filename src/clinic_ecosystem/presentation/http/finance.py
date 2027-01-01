@@ -636,22 +636,82 @@ async def invoice_print_snapshot(
                         label = _jalali_label_from_civil_date(crow["next_suggested_date_tehran"])
                         next_hint = f"پیشنهاد مراجعه بعدی: {label}"
 
+    from clinic_ecosystem.infrastructure.persistence.receipt_settings import receipt_brand
+    from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
+
+    tenant = principal.claims.tenant_id
+    brand = await receipt_brand(uow.session, tenant)
+    dossier = await uow.session.scalar(text("""
+        SELECT dossier_number FROM patient_profiles WHERE tenant_id=:t AND id=:p
+    """), {"t": tenant, "p": row["beneficiary_patient_id"]})
+    received = (await uow.session.execute(text("""
+        SELECT invoice_line_id, SUM(CASE WHEN allocation_kind='APPLY' THEN amount_irr
+            ELSE -amount_irr END) AS paid FROM receipt_allocations
+        WHERE tenant_id=:t AND invoice_id=:i GROUP BY invoice_line_id
+    """), {"t": tenant, "i": invoice_id})).mappings().all()
+    paid_by_line = {r["invoice_line_id"]: int(r["paid"]) for r in received}
+    reception_at = None
+    if row.get("reception_group_id"):
+        reception_at = await uow.session.scalar(text("""
+            SELECT created_at_utc FROM reception_groups WHERE tenant_id=:t AND id=:g
+        """), {"t": tenant, "g": row["reception_group_id"]})
+    receipt_at = reception_at or row.get("posted_at_utc")
+    course_exists = await uow.session.scalar(text(
+        "SELECT to_regclass('public.treatment_course_sessions') IS NOT NULL"
+    ))
+    print_lines = []
+    for ln in lines:
+        if ln.get("line_status", "ACTIVE") != "ACTIVE":
+            continue
+        provider = None
+        if ln.get("provider_resource_id"):
+            provider = await uow.session.scalar(text("""
+                SELECT resource_name FROM bookable_resources WHERE tenant_id=:t AND id=:r
+            """), {"t": tenant, "r": ln["provider_resource_id"]})
+        elif ln.get("appointment_id"):
+            provider = await uow.session.scalar(text("""
+                SELECT string_agg(DISTINCT r.resource_name, '، ' ORDER BY r.resource_name)
+                FROM appointment_resource_allocations a JOIN bookable_resources r
+                ON r.tenant_id=a.tenant_id AND r.id=a.resource_id
+                WHERE a.tenant_id=:t AND a.appointment_id=:a AND r.resource_type='PRACTITIONER'
+            """), {"t": tenant, "a": ln["appointment_id"]})
+        session_hint = None
+        if course_exists and ln.get("appointment_id") and SqlPermissionService(session=None).allows(
+            course_scopes, service_id=ln.get("service_id"), department_id=ln.get("department_id"),
+            provider_resource_id=ln.get("provider_resource_id"),
+        ):
+            sessions = (await uow.session.execute(text("""
+                SELECT s.session_no,c.planned_sessions FROM treatment_course_sessions s
+                JOIN treatment_courses c ON c.tenant_id=s.tenant_id AND c.id=s.course_id
+                WHERE s.tenant_id=:t AND s.appointment_id=:a AND s.patient_id=:p
+                  AND s.service_id=:s AND s.status IN ('BOOKED','COMPLETED') LIMIT 2
+            """), {"t": tenant, "a": ln["appointment_id"], "p": row["beneficiary_patient_id"],
+                   "s": ln["service_id"]})).mappings().all()
+            if len(sessions) == 1:
+                session_hint = f"{sessions[0]['session_no']} از {sessions[0]['planned_sessions']}"
+        adjustment = int(adj_by_line.get(ln["id"], 0))
+        amount = int(ln["patient_payable_amount"]) + adjustment
+        allocated = paid_by_line.get(ln["id"], 0)
+        print_lines.append({
+            "description": ln["description_snapshot"], "provider_name": provider,
+            "gross_irr": int(ln["gross_service_amount"]), "discount_irr": int(ln["discount_amount"] or 0),
+            "adjustment_irr": adjustment, "amount_irr": amount, "paid_irr": allocated,
+            "outstanding_irr": max(0, amount - allocated),
+            "quantity_scaled": int(ln["quantity_scaled"]), "quantity_scale": int(ln["quantity_scale"]),
+            "course_session_hint": session_hint,
+        })
     return {
         "invoice_id": str(row["id"]),
         "invoice_number": row["invoice_number"] or str(row["id"]),
-        "jalali_date": _jalali_label_from_utc(row.get("posted_at_utc")),
+        "clinic_name": brand["clinic_name"],
+        "show_software_name": brand["show_software_name"],
+        "dossier_number": dossier,
+        "jalali_date": _jalali_label_from_utc(receipt_at),
+        "time": receipt_at.astimezone(require_tehran_zoneinfo()).strftime("%H:%M") if receipt_at else None,
+        "date_label": "تاریخ پذیرش" if reception_at else "تاریخ ثبت",
         "patient_display": patient_display,
-        "lines": [
-            {
-                "description": ln["description_snapshot"],
-                "discount_irr": int(ln["discount_amount"] or 0),
-                "amount_irr": int(ln["patient_payable_amount"])
-                + int(adj_by_line.get(ln["id"], 0)),
-                "quantity_scaled": int(ln.get("quantity_scaled") or 1),
-            }
-            for ln in lines
-            if ln.get("line_status", "ACTIVE") == "ACTIVE"
-        ],
+        "lines": print_lines,
+        "outstanding_irr": int(bal.get("outstanding") or 0),
         "discount_irr": discount_irr,
         "total_payable_irr": int(bal.get("patient_payable_total") or 0),
         "paid_irr": paid_irr,

@@ -7,8 +7,22 @@ function render(rows, width) {
     if (typeof s !== "string" || s.length>512) throw Error("Invalid field");
     return s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
   };
-  const body=rows.map(([label,value])=>'<div><span>'+escape(label)+'</span><bdi>'+escape(value)+'</bdi></div>').join("");
-  return '<!doctype html><html lang="fa" dir="rtl"><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\'"><title>AstraMed</title><style>@page{margin:0}body{font:12px/1.75 Tahoma,Arial,sans-serif;color:black;width:'+(width-9)+'mm;margin:3mm auto;padding-bottom:4mm}h2{text-align:center;margin:0}div{display:flex;justify-content:space-between;gap:5px;padding:4px 3px;border:1px solid;border-bottom:0;break-inside:avoid;overflow-wrap:anywhere}div:last-child{border-bottom:1px solid;font-weight:bold}bdi{max-width:60%}div:first-of-type bdi{white-space:nowrap}div:nth-of-type(3) bdi{font:10px/1.6 monospace}</style><h2>AstraMed</h2>'+body+'</html>';
+  const kinds = {__header__:"header",__title__:"title",__service__:"service",__summary__:"summary",__footer__:"footer"};
+  const sections=[];
+  for(const item of rows){
+    if(!Array.isArray(item)||item.length!==2)throw Error("Invalid row");
+    const [label,value]=item;
+    const k=escape(label),v=escape(value);
+    if(Object.hasOwn(kinds,label))sections.push({kind:kinds[label],title:v,rows:[]});
+    else {
+      let last=sections.at(-1);
+      if(!last||["header","title","footer"].includes(last.kind)){last={kind:"details",title:"",rows:[]};sections.push(last);}
+      last.rows.push('<div><span>'+k+'</span><bdi>'+v+'</bdi></div>');
+    }
+  }
+  const body=sections.map(s=>'<section class="'+s.kind+'">'+(s.title?'<h2>'+s.title+'</h2>':'')+s.rows.join("")+'</section>').join("");
+  return '<!doctype html><html lang="fa" dir="rtl"><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\'"><title>Receipt</title><style>@page{margin:0}body{font:12px/1.65 Tahoma,Arial,sans-serif;color:black;width:'+(width-9)+'mm;margin:3mm auto;padding-bottom:4mm;overflow-wrap:anywhere}section{border:1px solid;margin:2mm 0;padding:1mm 2mm;break-inside:avoid}h2{text-align:center;margin:0 0 2mm;font-size:13px}.header,.title,.footer{border:0;margin:0;padding:0}.header h2{font-size:18px}.title h2,.footer h2{font-size:10px;font-weight:normal}div{display:flex;justify-content:space-between;gap:5px;padding:2px 0}bdi{max-width:62%;text-align:left}.summary{font-weight:bold}</style>'+body+'</html>';
+
 }
 
 async function send(contents, devices, config, rows) {

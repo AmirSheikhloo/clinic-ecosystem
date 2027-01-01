@@ -169,6 +169,9 @@ test("one final click books and posts exactly once without leaving the desk",asy
   await expect(page.getByTestId("cashier-result")).toContainText("پرداخت نشده");
   await page.getByTestId("print-receipt").click();
   await expect(page.getByTestId("receipt-preview")).toContainText("مانده");
+  await expect(page.locator(".receipt-slip .slip-header")).not.toContainText("AstraMed");
+  await expect(page.locator(".receipt-slip .slip-service").first()).toContainText("بدهی");
+  await expect(page.locator(".receipt-slip .slip-summary")).toContainText("مجموع قابل پرداخت");
   await page.keyboard.press("Escape");
   await page.evaluate(()=>{
     window.astraPrinter={
@@ -180,7 +183,7 @@ test("one final click books and posts exactly once without leaving the desk",asy
     };
   });
   await page.getByTestId("print-receipt").click();
-  await expect(page.locator("html")).toHaveAttribute("data-slip",/شماره فیش/);
+  await expect(page.locator("html")).toHaveAttribute("data-slip",/شماره قبض/);
   await expect(page.locator("html")).not.toHaveAttribute("data-slip",/09123456789/);
   await expect(page.getByTestId("receipt-preview")).toHaveCount(0);
   await page.getByTestId("reopen-invoice").click();

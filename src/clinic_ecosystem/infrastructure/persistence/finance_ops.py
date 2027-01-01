@@ -750,6 +750,16 @@ class SqlFinanceOps:
     ) -> str:
         await self.lock_invoice_postings(tenant_id=tenant_id, invoice_id=invoice_id)
         number = f"I{str(invoice_id).replace('-', '')[:31]}"
+        if await self._session.scalar(text("SELECT to_regclass('public.clinic_invoice_counter') IS NOT NULL")):
+            # Prefix separates new references from legacy UUID-derived and imported references.
+            # Atomic upsert serializes numbering for concurrent posts within one tenant.
+            serial = await self._session.scalar(text("""
+                INSERT INTO clinic_invoice_counter (tenant_id,last_number) VALUES (:tenant,100001)
+                ON CONFLICT (tenant_id) DO UPDATE SET last_number=clinic_invoice_counter.last_number+1
+                RETURNING last_number
+            """), {"tenant": tenant_id})
+            number = f"F-{serial}"
+
         version_clause = ""
         params: dict[str, Any] = {
             "number": number,
