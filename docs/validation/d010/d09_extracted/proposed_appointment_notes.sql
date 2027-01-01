@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS public.appointment_operational_notes (
   CHECK ((note_kind='RETRACTION')=(retracts_note_id IS NOT NULL)),
   CHECK (note_kind<>'RETRACTION' OR NOT show_in_report)
 );
+-- A report note is never implicitly printable. Link only explicit checkout notes.
+ALTER TABLE public.appointment_operational_notes ADD COLUMN IF NOT EXISTS receipt_invoice_id uuid;
+CREATE INDEX IF NOT EXISTS appointment_notes_print_idx ON
+  public.appointment_operational_notes(tenant_id,receipt_invoice_id)
+  WHERE receipt_invoice_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS appointment_notes_recent_idx ON
   public.appointment_operational_notes(tenant_id,appointment_id,created_at_utc DESC,id);
 

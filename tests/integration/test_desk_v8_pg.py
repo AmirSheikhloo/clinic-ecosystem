@@ -159,7 +159,7 @@ def test_course_group_capacity_and_status(desk):
         and c["booked"] == 1
     )
     assert (
-        c["next_suggested_date_tehran"] == (at.date() + timedelta(days=14)).isoformat()
+        c["next_suggested_date_tehran"] == (at.date() + timedelta(days=7)).isoformat()
     )
     assert c["number"] == "0001"
 
@@ -500,3 +500,39 @@ def test_receptionist_starts_custom_course_without_service_defaults(isolated_pla
         assert res.status_code == 200, res.text
         courses = ops.client.get("/api/v1/courses/patients/" + patient, headers=headers)
         assert courses.json()["items"][0]["planned_sessions"] == 3
+
+
+def test_desk_batch_atomic_replay_and_private_notes(desk):
+    owner, seed = desk.owner(), desk.seed.base
+    other = desk.client.post("/api/v1/patients", headers=owner,
+        json={"first_name":"Desk","last_name":"Group"}).json()["patient_profile_id"]
+    patients = [str(seed.patient_a_id), other]
+    rows = []
+    for i, pid in enumerate(patients):
+        at = datetime.now(timezone.utc).replace(hour=4,minute=30,second=0, microsecond=0) + timedelta(days=65+i)
+        duration = desk.admin_query("SELECT default_duration_minutes FROM services WHERE id=$1", seed.service_a_id)[0][0]
+        group = post(desk, "/api/v1/appointments/group", {
+            "beneficiary_patient_id":pid,
+            "lines":[dict(client_line_id=str(uuid4()),service_id=str(seed.service_a_id),
+                resource_ids=[str(seed.resource_a_id)],start_at_utc=at.isoformat(),
+                end_at_utc=(at+timedelta(minutes=duration)).isoformat())]}, owner)
+        assert group.status_code == 200, group.text
+        appt = group.json()["lines"][0]["appointment_id"]
+        rows.append(dict(patient_id=pid, lines=[dict(service_id=str(seed.service_a_id), appointment_id=appt)],
+            appointment_note=dict(body="Desk message "+str(i), print_on_receipt=bool(i)),
+            payments=[dict(method="CASH",amount_irr=1000)]))
+    path = FIN+"/desk-batch-checkout"
+    ordered = sorted(rows, key=lambda r:r["patient_id"])
+    invalid = [ordered[0], dict(ordered[1], payments=[dict(method="CASH",amount_irr=9007199254740991)])]
+    assert post(desk, path, {"patients":invalid}, owner).status_code >= 400
+    key = str(uuid4())
+    response = post(desk, path, {"patients":rows}, owner, key)
+    assert response.status_code == 200, response.text
+    assert post(desk, path, {"patients":rows}, owner, key).json()["replayed"]
+    for i, pid in enumerate(patients):
+        invoice = response.json()["invoices"][pid]
+        assert invoice["allocated_total"] == 1000
+        snap = desk.client.get(FIN+"/invoices/"+invoice["id"]+"/print-snapshot",headers=owner)
+        assert snap.json()["receipt_note"] == ("Desk message 1" if i else None)
+        notes = desk.client.get("/api/v1/appointments/"+rows[i]["lines"][0]["appointment_id"]+"/operational-notes",headers=owner)
+        assert [item["body"] for item in notes.json()["items"]] == ["Desk message "+str(i)]

@@ -3,7 +3,7 @@ import type { Slip } from "./StationSettings";
 
 export type ReceiptBrand = { clinic_name: string; version?: number };
 export type ReceiptSnapshot = ReceiptBrand & {
-  invoice_number?: string; dossier_number?: string | null; jalali_date: string;
+  receipt_note?:string|null; invoice_number?: string; dossier_number?: string | null; jalali_date: string;
   time?: string | null; date_label?: string; patient_display: string;
   lines: { description: string; amount_irr: number; gross_irr: number; discount_irr: number;
     provider_name?: string | null; quantity_scaled?: number; quantity_scale?: number;
@@ -20,6 +20,7 @@ export function buildSlip(s: ReceiptSnapshot): Slip {
   rows.push([s.date_label || "تاریخ پذیرش", s.jalali_date]);
   if (s.time) rows.push(["ساعت", s.time]);
   rows.push(["مراجعه‌کننده", s.patient_display]);
+  if(s.receipt_note)rows.push(["یادداشت",s.receipt_note]);
   for (const l of s.lines) {
     rows.push(["__service__", l.description]);
     if (l.provider_name) rows.push(["درمانگر", l.provider_name]);
@@ -47,4 +48,17 @@ export function slipSections(rows: Slip) {
     }
   }
   return sections;
+}
+
+export function combinedSlip(snapshots:ReceiptSnapshot[]):Slip{
+  if(snapshots.length===1)return buildSlip(snapshots[0]);
+  const rows:Slip=[["__header__",snapshots[0].clinic_name],["__title__","صورتحساب گروهی"]];
+  for(const s of snapshots){
+    const slip=buildSlip(s);
+    rows.push(["__patient__",s.patient_display],...slip.slice(2,slip.findIndex(([k])=>k==="__summary__")).filter(([k])=>k!=="مراجعه‌کننده"));
+  }
+  const sum=(field:"discount_irr"|"total_payable_irr"|"paid_irr"|"outstanding_irr")=>money(snapshots.reduce((n,s)=>n+(s[field]??0),0));
+  rows.push(["__summary__","جمع گروه"],["مجموع تخفیف",sum("discount_irr")],["مجموع قابل پرداخت",sum("total_payable_irr")],
+    ["جمع دریافتی",sum("paid_irr")],["مانده",sum("outstanding_irr")]);
+  return rows;
 }

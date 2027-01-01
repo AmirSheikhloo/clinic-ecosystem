@@ -106,9 +106,12 @@ export type DeskCourse = {
   terms: Partial<Terms>;
 };
 export type VisitExtras = {
+  companions?: DraftServiceLine[];
   stockCatalog?:import("./ConsumableEditor").StockCatalog;
   interval?: { kind: Terms["interval_kind"]; value: number };
-  upcoming?: { localStart: string; key: string }[];
+  providers?: {id:string; name:string}[];
+  sameProvider?:boolean;
+  upcoming?: { localStart: string; key: string; resourceIds?:string[] }[];
   course?: import("@/lib/booking").CourseChoice;
   courseLabel?: string;
   warning?: boolean;

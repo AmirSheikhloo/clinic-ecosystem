@@ -493,6 +493,8 @@ async def schedule_appointment_group(
             """), {"id":group_id, "tenant":tenant, "patient":body.beneficiary_patient_id,
                    "actor":principal.account.id, "correlation":command.correlation_id})
         new_groups = {}
+        previous_session = {}
+        schedules = None
         for line_no, line in enumerate(body.lines, start=1):
             practitioners = practitioners_by_line[line.client_line_id]
             for permission in requirements:
@@ -512,6 +514,25 @@ async def schedule_appointment_group(
                     line.service_id, line.stock_plan, principal.account.id)
             if line.course:
                 from clinic_ecosystem.application.treatment_courses.desk import reserve
+                from clinic_ecosystem.infrastructure.persistence.working_hours import disallowed_scopes, get_schedules
+
+                series = line.course.course_id or line.course.new_group
+                if series is not None:
+                    if series in previous_session:
+                        previous_start, had_provider = previous_session[series]
+                        if line.start_at_utc <= previous_start:
+                            raise Conflict("Course dates out of order", code="course_order_invalid")
+                        if had_provider and not practitioners:
+                            raise Conflict("Practitioner required", code="course_provider_mismatch")
+                        if practitioners:
+                            if schedules is None:
+                                schedules = await get_schedules(session, tenant)
+                            for provider in practitioners:
+                                hours = [r for r in schedules if r["practitioner_resource_id"] == provider]
+                                if not hours or disallowed_scopes(hours, line.department_id, {provider},
+                                                                 line.start_at_utc, line.end_at_utc):
+                                    raise Conflict("Outside therapist hours", code="course_provider_hours")
+                    previous_session[series] = (line.start_at_utc, bool(practitioners))
                 require_object_scope(await load_scopes(principal,booking_uow,perm.COURSES_MANAGE),service_id=line.service_id)
                 await reserve(session,tenant=tenant,patient=body.beneficiary_patient_id,actor=principal.account.id,
                               appointment=appointments[line.client_line_id],line=line,providers=practitioners,new_groups=new_groups)

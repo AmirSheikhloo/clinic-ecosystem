@@ -1,4 +1,5 @@
 "use client";
+import {chargeRows} from "./desk-group";
 import { Icon } from "@/components/ui/Icon";
 import { formatToman } from "@/lib/format/money";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
@@ -16,7 +17,7 @@ type Props = {
 /** Compact navigation only; no hidden checkout, cash collection or invented financial bindings. */
 export function MultiPatientCartPanel({slots,activePatientId,onSelectPatient,onRemovePatient,disabled}:Props) {
   if (!FEATURE_FLAGS.multiPatientCart) return null;
-  const total=slots.reduce((sum,slot)=>sum+slot.lines.reduce((a,line)=>a+line.priceIrr,0),0);
+  const total=slots.reduce((sum,slot)=>sum+chargeRows(slot.lines).reduce((a,line)=>a+line.priceIrr,0),0);
   return <section className="ds-card p-4 space-y-3" aria-label="بیماران پذیرش" data-testid="multi-patient-cart">
     <div className="flex items-center justify-between gap-3">
       <h2 className="ds-section-title flex items-center gap-2"><Icon name="patients" size="sm"/> بیماران پذیرش</h2>
@@ -30,8 +31,8 @@ export function MultiPatientCartPanel({slots,activePatientId,onSelectPatient,onR
           <button type="button" className="desk-multi-patient-select" aria-pressed={active} disabled={disabled}
             onClick={()=>onSelectPatient(id)} data-testid="multi-patient-select">
             <span className="desk-multi-avatar"><Icon name={active?"check":"user"} size="sm"/></span>
-            <span className="min-w-0"><span className="desk-multi-name">{name}</span><span className="desk-multi-subtitle">{slot.lines.length} خدمت {active?<span className="desk-multi-current">· در حال ویرایش</span>:null}</span></span>
-            <span className="desk-multi-total tabular-nums">{formatToman(slot.lines.reduce((sum,line)=>sum+line.priceIrr,0))} تومان</span>
+            <span className="min-w-0"><span className="desk-multi-name">{name} {slot.lines.some(l=>l.warning)&&<span className="ds-field-error" aria-label="هشدار حضور درمانگر"><Icon name="alert" size="sm"/></span>}</span><span className="desk-multi-subtitle">{slot.lines.length} خدمت {active?<span className="desk-multi-current">· در حال ویرایش</span>:null}</span></span>
+            <span className="desk-multi-total tabular-nums">{formatToman(chargeRows(slot.lines).reduce((sum,line)=>sum+line.priceIrr,0))} تومان</span>
           </button>
           {onRemovePatient ? <CartRowActions label={name} disabled={disabled} onRemove={()=>onRemovePatient(id)} removeMessage="اطلاعات موقت این بیمار از سبد حذف می‌شود. نوبت‌ها و پرداخت‌های ثبت‌شده باقی می‌مانند." testId="multi-patient-actions"/>:null}
         </li>;

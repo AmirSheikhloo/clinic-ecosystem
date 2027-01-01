@@ -41,7 +41,7 @@ test("reception submits queued rows for two departments in one booking", async (
   }
   const queue = page.getByTestId("invoice-lines");
   for (const department of departments) await expect(queue).toContainText(department);
-  await expect(page.getByTestId("cashier-shared-department-hint")).toContainText("ابتدا گروه پذیرش را ثبت کنید");
+  await expect(page.getByTestId("cashier-shared-department-hint")).toHaveCount(0);
   await expect(page.getByTestId("cashier-checkout")).toHaveCount(0);
   await expect(page.getByTestId("group-submit")).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("reception-two-departments.png")});
@@ -54,7 +54,7 @@ test("reception submits queued rows for two departments in one booking", async (
   if (await overlap.isVisible()) await page.getByTestId("overlap-confirm").click();
   await expect(status).toContainText("گروه پذیرش ثبت شد");
   for (const department of departments) await expect(queue).toContainText(department);
-  await expect(page.getByTestId("cashier-shared-department-hint")).toContainText("شیفت فعال صندوق مرکزی");
+  await expect(page.getByTestId("cashier-shared-department-hint")).toHaveCount(0);
   const current = await bff(page, "GET", "/api/v1/finance/shifts");
   expect(current.status).toBe(200);
   const central = (current.body?.items as { id: string; department_id: string | null; closed_at_utc: string | null }[])

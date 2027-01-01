@@ -1,5 +1,6 @@
 "use client";
 
+import { consumption } from "./desk-group";
 import { FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -191,7 +192,7 @@ export function useDeskSubmit({
         return {
           clientLineId: line.key,
           course:line.course,note:line.note,confirmVisit:line.confirmVisit,
-          stockPlan: line.stockPlan,
+          stockPlan: consumption(line),
           serviceId: line.serviceId,
           departmentId: line.departmentId,
           resourceIds: line.resourceIds,

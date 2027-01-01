@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/Button";
 import { PostedInvoice } from "./PostedInvoice";
 import {useToast} from "@/components/feedback/Toast";
 import { apiJson } from "@/lib/api";
-import { Popover } from "@/components/ui/Popover";
+import {bookSlot,chargeRows,distribute,productRows,requestKey,type DeskNote} from "./desk-group";
+import type {CartPatientSlot} from "./multi-patient-cart";
 import { Dialog } from "@/components/ui/Dialog";
 import { VisitWarning } from "./DeskLines";
 import { deskTotals } from "./desk-amounts";
-import { DeskPayment, OverallDiscount, calculatePayment, empty } from "./DeskPayment";
+import { CheckoutNotes, DeskPayment, OverallDiscount, calculatePayment, empty } from "./DeskPayment";
 import { EMPTY_DISCOUNT } from "./ReviewDiscounts";
 import { CheckoutIntentStore } from "@/lib/checkout-intent";
 import { appointmentIdForLine } from "./checkout-line-binding";
@@ -20,7 +21,7 @@ import { formatToman } from "@/lib/format/money";
 
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
-import { buildSlip, type ReceiptSnapshot, type ReceiptBrand } from "@/features/print/receiptSlip";
+import { buildSlip, combinedSlip, type ReceiptSnapshot, type ReceiptBrand } from "@/features/print/receiptSlip";
 import { ReceiptPreview } from "@/features/print/ReceiptPreview";
 import type {Slip} from "@/features/print/StationSettings";
 import type { DeskDiscount } from "./ReviewDiscounts";
@@ -30,7 +31,9 @@ import type { BookedSummary } from "./useDeskBookingState";
 type Props = {
   onClose: () => void;
   bookingError?: string | null;
-  groupReview?: React.ReactNode;
+  postedTarget:HTMLDivElement|null;
+  slots:CartPatientSlot[];
+  onBooked:(slot:CartPatientSlot)=>void;
   departmentNames?: Map<string, string>;
   summaryOnly?: boolean;
   reviewOnly?: boolean;
@@ -40,12 +43,10 @@ type Props = {
   autoPost?:boolean;
   onPostStarted?:()=>void;
   resourceNames?: Map<string, string>;
-  onClearCart?: () => void;
   onReview?: () => void;
   reviewDisabled?: boolean;
   onAddPatient?: () => void;
   onNext?:()=>void;
-  onReset?: () => void;
   feedback?: React.ReactNode;
   footer?: HTMLDivElement | null;
   locked?: boolean;
@@ -75,7 +76,6 @@ type CheckoutResult = {
 
 export function CashierPanel({
   patient,
-  lines,
   draft,
   lastBooking,
   onCleared,
@@ -85,9 +85,7 @@ export function CashierPanel({
   onDiscountChange,
   onConfirmReview,
   autoPost,onPostStarted,
-  onClearCart,
   onReview,
-  onReset,
   onAddPatient,
   footer,
   feedback,
@@ -96,22 +94,28 @@ export function CashierPanel({
   onBusyChange,
   onClose,onNext,
   bookingError,
-  groupReview,
+  slots,onBooked,postedTarget,
 }: Props) {
   const { can } = useSession();
-  const menuAnchor = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState(false);
   const canPost = can(P.financeInvoiceDraft) && can(P.financeInvoicePost);
   const canPay = canPost && can(P.financeReceiptRecord);
   const canDiscount = can(P.financeDiscount);
   const patientId = patient?.patient_profile_id;
+  const group=slots.length>1;
+  const ordered=[...slots].sort((a,b)=>a.patient.patient_profile_id.localeCompare(b.patient.patient_profile_id));
+  const lines=ordered.flatMap(s=>chargeRows(s.lines));
+  const keys=useRef(new Map<string,string>());
+  const [notes,setNotes]=useState<Record<string,DeskNote>>({});
+  const [saved,setSaved]=useState<{name:string;invoice:CheckoutResult;lines:DraftServiceLine[]}[]>([]);
+  const notesToKeep=Object.keys(notes).filter(id=>ordered.some(slot=>slot.patient.patient_profile_id===id&&slot.lines.some(l=>!l.product)));
+  if(notesToKeep.length!==Object.keys(notes).length)setNotes(Object.fromEntries(notesToKeep.map(id=>[id,notes[id]])));
   const totals = deskTotals(lines, canDiscount ? discount : EMPTY_DISCOUNT);
   const [payment, setPayment] = useState(empty);
   const [result, setResult] = useState<CheckoutResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const toast=useToast();
-  const [posted,showPosted]=useState(false);
+  const [posted,showPosted]=useState<number|null>(null);
   const [preview,setPreview]=useState<Slip|null>(null);
   const [printing,setPrinting]=useState(false);
   const [seen, setSeen] = useState(patientId);
@@ -131,23 +135,25 @@ export function CashierPanel({
   const [lastScope, setScope] = useState(scope);
   if (scope !== lastScope) {
     setScope(scope);
-    if(lines.length&&result)setResult(null);
+    if(lines.length&&result){setResult(null);showPosted(null);setSaved([]);}
     setPayment(empty);
     setError("");
   }
   if (seen !== patientId) {
-    setMenu(false);showPosted(false);setPreview(null);
+    showPosted(null);setPreview(null);
     setSeen(patientId);
     setResult(null);
   }
   const split = calculatePayment(payment, totals.payable);
   const services = lines.filter((l) => !l.product);
-  const across = new Set(services.map((l) => l.departmentId).filter(Boolean)).size > 1;
+  const parts=distribute(ordered,totals.cuts,split.payments);
+  const warnings=ordered.flatMap(s=>s.lines.filter(l=>l.warning).map(l=>s.patient.first_name+" "+s.patient.last_name+" · "+l.serviceName+" · "+l.localStart.slice(11,16)));
+  const across=ordered.some(s=>new Set(s.lines.map(l=>l.departmentId).filter(Boolean)).size>1);
   const unbooked = services.some((l) => !l.appointmentId);
   const blocked = !!(
     busy || locked ||
     !patientId ||
-    !lines.length ||
+    !lines.length || parts.some(p=>!p.lines.length||p.lines.length>40) ||
     draft ||
     reviewDisabled ||
     split.remaining < 0 ||
@@ -164,12 +170,55 @@ export function CashierPanel({
       : split.credit
         ? "ثبت با اعتبار"
         : "ثبت بدون پرداخت";
+  async function finish(items:typeof saved){
+    setSaved(items);setNotes({});keys.current.clear();
+    setResult(rollup(items));
+    onCleared?.();
+    if(window.astraPrinter&&can(P.financeInvoiceView)){
+      try{
+        const station=await window.astraPrinter.list();
+        if(station.autoPrint&&station.name&&mounted.current)await printFinal(items.map(item=>item.invoice.id));
+      }catch{toast.failure("صورتحساب ثبت شد. وضعیت چاپگر را بررسی کنید.");}
+    }
+  }
+  function rollup(items:typeof saved){
+    return {...items[0].invoice,outstanding:items.reduce((n,i)=>n+i.invoice.outstanding,0),
+      allocated_total:items.reduce((n,i)=>n+i.invoice.allocated_total,0)};
+  }
+  async function checkoutGroup(){
+    if(!group||!canPost||blocked||lock.current||!reviewOnly||split.advance||split.credit)return;
+    lock.current=true;setBusy(true);onBusyChange?.(true);setError("");
+    try{
+      const patients=[];
+      for(const part of parts){
+        const slot=await bookSlot(part.slot,keys.current);
+        if(!mounted.current)return;
+        if(slot!==part.slot)onBooked(slot);
+        const id=slot.patient.patient_profile_id;
+        const rows=chargeRows(slot.lines);
+        patients.push({patient_id:id,post:true,complete_today:can(P.appointmentsComplete),
+          appointment_note:slot.lines.some(l=>!l.product)?notes[id]:undefined,
+          lines:rows.flatMap((l,i)=>l.product?[]:[{appointment_id:l.appointmentId,service_id:l.serviceId,
+            unit_price_irr:l.priceIrr,discount_amount:part.discounts[i]}]),
+          products:productRows(rows,part.discounts),payments:canPay?part.payments:[]});
+      }
+      const body={patients};
+      const response=await apiJson<{invoices:Record<string,CheckoutResult>}>("/api/v1/finance/desk-batch-checkout",
+        {method:"POST",body,idempotencyKey:requestKey(keys.current,body),fallbackMessage:"نتیجه دریافت نشد. درخواست را بدون تغییر تکرار کنید."});
+      if(!mounted.current)return;
+      if(!response.ok){setError(response.error==="cashier_shift_required"&&across?"برای دریافت وجه این بخش‌ها، شیفت صندوق مرکزی را در امور مالی باز کنید. ثبت بدون پرداخت هم ممکن است.":response.message);return;}
+      await finish(parts.map(({slot,lines})=>({name:slot.patient.first_name+" "+slot.patient.last_name,lines,
+        invoice:response.data.invoices[slot.patient.patient_profile_id]})));
+    }catch(e){setError((e instanceof Error?e.message:"ارتباط قطع شد.")+" نوبت‌های ثبت‌شده محفوظ‌اند. پیش از تغییر سبد، نتیجه را بررسی کنید.");}
+    finally{lock.current=false;setBusy(false);onBusyChange?.(false);}
+  }
   async function checkout(withPayment: boolean) {
     if (!canPost || !reviewOnly || unbooked || lock.current || !patientId || blocked) return;
     const pay = withPayment && canPay;
     const advance = pay && split.advance > 0;
     const body = {
       patient_id: patientId,
+      appointment_note:services.length?notes[patientId]:undefined,
       post: true,
       complete_today:can(P.appointmentsComplete),
       lines: lines.flatMap((l, i) =>
@@ -184,19 +233,7 @@ export function CashierPanel({
               },
             ],
       ),
-      products: lines.flatMap((l, i) =>
-        l.product
-          ? [
-              {
-                item_id: l.product.id,
-                quantity: l.quantity,
-                allow_shortfall: l.product.tracked===false || Number(l.quantity)>Number(l.product.available),
-                unit_price_irr: l.product.default_price_irr,
-                discount_amount: totals.cuts[i],
-              },
-            ]
-          : [],
-      ),
+      products:productRows(lines,totals.cuts),
       payments: pay && !advance ? split.payments : [],
       credit: pay && split.credit ? { receipt_id: payment.creditId, amount_irr: split.credit } : null,
       payment_amount_irr: advance ? split.received : null,
@@ -228,19 +265,11 @@ export function CashierPanel({
       });
       if (!mounted.current) return;
       if (!response.ok) {
-        setError(response.message);
+        setError(response.error==="cashier_shift_required"&&across?"برای دریافت وجه این بخش‌ها، شیفت صندوق مرکزی را در امور مالی باز کنید. ثبت بدون پرداخت هم ممکن است.":response.message);
         return;
       }
       intent.current.complete();
-      setResult(response.data);
-      onCleared?.();
-      if (window.astraPrinter && can(P.financeInvoiceView)) {
-        // A committed invoice is never posted again for printing. Only a configured station auto-prints.
-        try{
-          const station=await window.astraPrinter.list();
-          if(station.autoPrint===true && station.name && mounted.current) await printFinal(response.data.id);
-        }catch{toast.failure("صورتحساب ثبت شد؛ وضعیت چاپگر را بررسی کنید.");}
-      }
+      await finish([{name:patient?.first_name+" "+patient?.last_name,invoice:response.data,lines}]);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -263,10 +292,10 @@ export function CashierPanel({
       const response=await apiJson<ReceiptBrand>("/api/v1/desk-policy/receipt-brand");
       if(!response.ok){toast.failure(response.message);return;}
       const now=new Date();
-      await sendSlip(buildSlip({...response.data, patient_display: patient ? patient.first_name+" "+patient.last_name : "—",
-        dossier_number:patient?.dossier_number, jalali_date:new Intl.DateTimeFormat("fa-IR-u-nu-latn",{timeZone:"Asia/Tehran"}).format(now),
+      await sendSlip(buildSlip({...response.data, patient_display: group?ordered.map(s=>s.patient.first_name+" "+s.patient.last_name).join("، "):patient ? patient.first_name+" "+patient.last_name : "—",
+        dossier_number:group?"گروهی":patient?.dossier_number, jalali_date:new Intl.DateTimeFormat("fa-IR-u-nu-latn",{timeZone:"Asia/Tehran"}).format(now),
         time:new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now),
-        date_label:"تاریخ پیش‌فاکتور", lines:lines.map((l,i)=>({description:l.serviceName,gross_irr:l.priceIrr,discount_irr:totals.cuts[i],
+        date_label:"تاریخ پیش‌فاکتور", lines:lines.map((l,i)=>({description:group?parts.find(p=>p.lines.includes(l))?.slot.patient.first_name+" · "+l.serviceName:l.serviceName,gross_irr:l.priceIrr,discount_irr:totals.cuts[i],
           amount_irr:l.priceIrr-totals.cuts[i],quantity_scaled:l.quantity??1})), discount_irr:totals.totalCut,total_payable_irr:totals.payable}));
     }finally{printLock.current=false;setPrinting(false);}
   }
@@ -280,21 +309,20 @@ export function CashierPanel({
     finally{setPrinting(false);}
   }
   const printLock=useRef(false);
-  async function printFinal(id:string){
+  async function printFinal(ids:string[]){
     if(printLock.current)return;
     printLock.current=true;
     setPrinting(true);
-    try{await fetchAndPrint(id);}
-    finally{printLock.current=false;setPrinting(false);}
-  }
-  async function fetchAndPrint(id: string) {
-    const response = await apiJson<ReceiptSnapshot>(`/api/v1/finance/invoices/${id}/print-snapshot`);
-    if (!mounted.current) return;
-    if (!response.ok) {
-      toast.failure("ثبت انجام شد. دریافت نسخه چاپی ناموفق بود.");
-      return;
+    try{
+      const snapshots:ReceiptSnapshot[]=[];
+      for(const id of ids){
+        const response=await apiJson<ReceiptSnapshot>("/api/v1/finance/invoices/"+id+"/print-snapshot");
+        if(!response.ok){toast.failure("دریافت نسخه چاپی ناموفق بود.");return;}
+        snapshots.push(response.data);
+      }
+      if(mounted.current)await sendSlip(combinedSlip(snapshots));
     }
-    await sendSlip(buildSlip(response.data));
+    finally{printLock.current=false;setPrinting(false);}
   }
   const summary = (
     <div className="visit-summary">
@@ -320,13 +348,7 @@ export function CashierPanel({
         </span>
       </div>
 
-      {across && (
-        <p className="ds-hint" data-testid="cashier-shared-department-hint">
-          {unbooked
-            ? "برای تسویهٔ مشترک، ابتدا گروه پذیرش را ثبت کنید."
-            : "پرداخت نقدی یا کارت‌خوان این گروه به شیفت فعال صندوق مرکزی نیاز دارد."}
-        </p>
-      )}
+      {!!warnings.length&&<div role="alert" className="desk-warnings"><b>خارج از برنامه حضور درمانگر</b>{warnings.map((w,i)=><p key={i}>{w}</p>)}</div>}
     </div>
   );
   const content = (
@@ -340,6 +362,9 @@ export function CashierPanel({
 
           </div>
         )}
+        <div className="desk-review-tools">
+        {services.length>0&&<CheckoutNotes patients={ordered.filter(s=>s.lines.some(l=>!l.product)).map(({patient:p})=>({id:p.patient_profile_id,name:p.first_name+" "+p.last_name}))}
+           notes={notes} save={(id,note)=>setNotes(old=>{const next={...old};if(note)next[id]=note;else delete next[id];return next})}/>}
         {canDiscount && (
           <OverallDiscount
             value={discount}
@@ -350,11 +375,15 @@ export function CashierPanel({
             limit={totals.gross - totals.lineCut}
           />
         )}
+        </div>
       </div>
-      <div className="visit-pay-row"><b data-testid="invoice-patient">{patient?.first_name} {patient?.last_name}</b><span>{lines.length} ردیف</span></div>
-      {reviewOnly && across && (
-        <p className="ds-hint">پرداخت مشترک این بخش‌ها به شیفت فعال صندوق مرکزی نیاز دارد.</p>
-      )}
+      {parts.map(({slot,due,remaining})=><div key={slot.patient.patient_profile_id} className="visit-pay-row">
+        <b data-testid="invoice-patient">{slot.patient.first_name} {slot.patient.last_name}</b>
+        {group?<span>{formatToman(due)} تومان · مانده {formatToman(remaining)} تومان</span>:<span>{lines.length} ردیف</span>}
+      </div>)}
+      {group&&<small>تخفیف و دریافتی به نسبت سهم هر بیمار تقسیم می‌شوند.</small>}
+      {!!warnings.length&&<div className="desk-warnings">خارج از برنامه حضور درمانگر{warnings.map((w,i)=><p key={i}>{w}</p>)}</div>}
+      {across&&split.payments.some(p=>p.method==="POS"||p.method==="CASH")&&<p className="ds-hint" data-testid="cashier-shared-department-hint">وجه خدمات چند بخش در صندوق مرکزی ثبت می‌شود.</p>}
       {patientId && (
         <DeskPayment
           review={reviewOnly}
@@ -363,15 +392,15 @@ export function CashierPanel({
           onChange={setPayment}
           due={totals.payable}
           canPay={canPay}
-          canCredit={canPay && can(P.financeInvoiceView)}
-          line={services.length === 1 ? services[0] : undefined}
+          canCredit={!group && canPay && can(P.financeInvoiceView)}
+          line={!group && services.length === 1 ? services[0] : undefined}
         />
       )}
       {error&&!unbooked&&services.length>0&&<p role="status">نوبت‌ها ثبت شده‌اند. وضعیت فاکتور را بررسی کنید و نوبت جدید نسازید.</p>}
-      {unbooked&&!lines.some(l=>l.product)&&!split.received&&!split.credit&&<details className="booking-only">
-        <summary data-testid="desk-booking-options">رزرو بدون فاکتور</summary>
+      {!group&&unbooked&&!lines.some(l=>l.product)&&!split.received&&!split.credit&&<details className="booking-only">
+        <summary data-testid="desk-booking-options">فقط رزرو زمان</summary>
         <p>فقط زمان نوبت رزرو می‌شود. برای بیمار بدهی ثبت نمی‌شود.</p>
-        <Button variant="subtle" disabled={blocked} onClick={()=>onConfirmReview?.(false)} data-testid="desk-review-confirm">تأیید رزرو بدون فاکتور</Button>
+        <Button variant="subtle" disabled={blocked} onClick={()=>onConfirmReview?.(false)} data-testid="desk-review-confirm">ثبت نوبت بدون ایجاد بدهی</Button>
       </details>}
 
       {bookingError && <Alert>{bookingError}</Alert>}
@@ -425,53 +454,6 @@ export function CashierPanel({
                   {feedback}
                 </div>
                 <div className="visit-footer-controls">
-                  <Button
-                    variant="ghost"
-                    icon="more"
-                    ref={menuAnchor}
-                    onClick={() => setMenu(!menu)}
-                    aria-label="عملیات بیشتر پذیرش"
-                    aria-expanded={menu}
-                    aria-haspopup="dialog"
-                    data-testid="visit-actions"
-                    disabled={locked}
-                  />
-                  <Popover
-                    open={menu}
-                    side="top" align="end" className="desk-more-menu"
-                    label="عملیات بیشتر پذیرش"
-                    anchorRef={menuAnchor}
-                    onClose={() => setMenu(false)}
-                  >
-                    <div className="grid gap-1">
-                      {!!lines.length && (
-                        <Button
-                          variant="ghost"
-                          icon="trash"
-                          onClick={() => {
-                            setMenu(false);
-                            onClearCart?.();
-                          }}
-                          disabled={locked || !onClearCart}
-                          data-testid="desk-clear-cart"
-                        >
-                          پاک کردن سبد
-                        </Button>
-                      )}
-                      <Button
-                        variant="danger"
-                        icon="trash"
-                        disabled={locked}
-                        onClick={() => {
-                          setMenu(false);
-                          onReset?.();
-                        }}
-                        data-testid="desk-reset"
-                      >
-                        پاک کردن پذیرش
-                      </Button>
-                    </div>
-                  </Popover>
                   {onAddPatient && (
                     <Button
                       variant="ghost"
@@ -513,16 +495,16 @@ export function CashierPanel({
         onClose={() => {
           if (!locked && !busy) onClose();
         }}
-        size={groupReview ? "lg" : "md"}
+        size={group ? "lg" : "md"}
         headerActions={warning ? <VisitWarning /> : undefined}
         footer={
           <>
             <Button variant="ghost" disabled={locked||busy} onClick={onClose} data-testid="visit-save-payment">بازگشت به سبد</Button>
-            {canPost && <Button disabled={blocked} onClick={()=>unbooked?onConfirmReview?.(true):void checkout(true)} data-testid="cashier-checkout">{canPay?label:"ثبت بدون پرداخت"}</Button>}
+            {canPost && <Button disabled={blocked} onClick={()=>group?void checkoutGroup():unbooked?onConfirmReview?.(true):void checkout(true)} data-testid="cashier-checkout">{canPay?label:"ثبت بدون پرداخت"}</Button>}
           </>
         }
       >
-        {groupReview}
+
         <fieldset disabled={busy||locked} className="min-w-0">{content}</fieldset>
       </Dialog>
       {preview&&<Dialog title="پیش‌نمایش فیش" open onClose={()=>setPreview(null)} testId="receipt-preview">
@@ -535,10 +517,18 @@ export function CashierPanel({
           {result.outstanding>0&&<span>مانده {formatToman(result.outstanding)} تومان</span>}
         </div>
         {can(P.financeInvoiceView)&&<>
-          <Button variant="ghost" icon="paymentCard" data-testid="reopen-invoice" onClick={()=>showPosted(true)}>برگشت به فاکتور</Button>
-          <Button variant="subtle" icon="printer" disabled={printing} data-testid="print-receipt" onClick={()=>void printFinal(result.id)}>چاپ صورتحساب</Button>
-          {posted&&<PostedInvoice id={result.id} number={result.invoice_number??result.id} canPay={can(P.financeReceiptRecord)}
-            onClose={()=>showPosted(false)} onUpdate={(outstanding,allocated_total)=>setResult({...result,outstanding,allocated_total})}/>}
+          {saved.map(({name,invoice},index)=><div className="bill-actions" key={invoice.id}>
+            {saved.length>1&&<b>{name}</b>}
+            <Button variant="ghost" icon="paymentCard" data-testid="reopen-invoice" onClick={()=>showPosted(index)}>برگشت به فاکتور</Button>
+            <Button variant="subtle" icon="printer" disabled={printing} data-testid="print-receipt" onClick={()=>void printFinal([invoice.id])}>چاپ صورتحساب</Button>
+          </div>)}
+          {saved.length>1&&<Button variant="subtle" icon="printer" disabled={printing} data-testid="print-group" onClick={()=>void printFinal(saved.map(i=>i.invoice.id))}>چاپ همه در یک فیش</Button>}
+          {postedTarget&&posted!==null&&saved[posted]&&createPortal(<PostedInvoice key={saved[posted].invoice.id} id={saved[posted].invoice.id}
+            name={saved[posted].name} lines={saved[posted].lines} canPay={can(P.financeReceiptRecord)}
+            onClose={()=>showPosted(null)} onUpdate={(outstanding,allocated_total)=>{
+              const updated=saved.map((item,i)=>i===posted?{...item,invoice:{...item.invoice,outstanding,allocated_total}}:item);
+              setSaved(updated);setResult(rollup(updated));
+            }}/>,postedTarget)}
         </>}
         <Button onClick={onNext} disabled={printing} data-testid="next-admission">پذیرش بعدی</Button>
       </div>}

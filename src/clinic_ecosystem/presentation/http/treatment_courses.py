@@ -109,6 +109,7 @@ class CompleteSessionIn(BaseModel):
 
 
 class LifecycleIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
     status: Literal["ACTIVE", "PAUSED", "TERMINATED", "REASSESSMENT_REQUIRED", "COMPLETED"]
 
 
@@ -403,6 +404,8 @@ async def course_lifecycle(
     if expected is None or expected < 1:
         raise PreconditionRequired("Course version is required")
     await SqlTreatmentCourseStore(uow.session).get_course_for_update(principal.claims.tenant_id,course_id)
+    if body.status == "TERMINATED" and not (body.reason or "").strip():
+        raise ValidationFailed("Termination reason required", code="course_reason_required")
     if body.status in {"TERMINATED","COMPLETED"} and await uow.session.scalar(text("""
         SELECT 1 FROM treatment_course_sessions WHERE tenant_id=:t AND course_id=:c AND status='BOOKED' LIMIT 1
     """),dict(t=principal.claims.tenant_id,c=course_id)):
@@ -416,7 +419,7 @@ async def course_lifecycle(
     )
     await SqlAuditStore(uow.session).append(tenant_id=principal.claims.tenant_id,actor_type="USER_ACCOUNT",
         actor_id=principal.account.id,operation="course.status_changed",target_type="treatment_course",
-        target_id=course_id,details={"before":course["status"],"after":body.status})
+        target_id=course_id,details={"before":course["status"],"after":body.status,"reason":(body.reason or "").strip()})
     await uow.commit()
     return row
 

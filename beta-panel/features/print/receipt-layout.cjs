@@ -9,7 +9,7 @@ const escape=s=>{
 const amount=v=>v.replace(/\s+تومان$/u,"");
 const pair=(k,v,financial=false)=>'<div class="slip-pair"><span>'+escape(k)+'</span><bdi>'+escape(financial?amount(v):v)+'</bdi></div>';
 function parse(rows){
-  if(!Array.isArray(rows)||!rows.length||rows.length>600)throw Error("Invalid receipt");
+  if(!Array.isArray(rows)||!rows.length||rows.length>20000)throw Error("Invalid receipt");
   const result={header:"",title:"",details:[],services:[],summary:[]};
   let target=result.details;
   for(const item of rows){
@@ -18,7 +18,7 @@ function parse(rows){
     if(key==="__header__"){result.header=value;continue;}
     if(key==="__title__"){result.title=value;continue;}
     if(key==="__footer__")continue; // Older clients cannot reintroduce software branding.
-    if(key==="__service__"){const s={title:value,rows:[]};result.services.push(s);target=s.rows;continue;}
+    if(key==="__service__"||key==="__patient__"){const s={title:value,patient:key==="__patient__",rows:[]};result.services.push(s);target=s.rows;continue;}
     if(key==="__summary__"){target=result.summary;continue;}
     target.push([key,value]);
   }
@@ -30,7 +30,7 @@ function renderContent(rows,width=80){
   // Conservative fit at 11–12px: four columns only for short numeric values.
   // Missing payment data (preinvoice) or long amounts use labelled, wrapping pairs.
   const max=width===58?7:10;
-  const columns=d.services.length>0&&d.services.every(s=>moneyFields.every(k=>{
+  const columns=d.services.length>0&&d.services.every(s=>s.patient||moneyFields.every(k=>{
     const val=s.rows.find(r=>r[0]===k)?.[1];
     return val!=null&&/^-?[\d,.]+$/.test(amount(val))&&amount(val).length<=max;
   }));
@@ -41,6 +41,7 @@ function renderContent(rows,width=80){
     '<div class="slip-title"><span>'+escape(d.title)+'</span><span>مبالغ به تومان</span></div>'+
     (columns?'<div class="slip-columns">'+moneyFields.map(k=>'<span>'+k+'</span>').join("")+'</div>':"")+
     d.services.map(s=>{
+      if(s.patient)return '<section class="slip-service"><h3>'+escape(s.title)+'</h3><div>'+s.rows.map(([k,v])=>escape(k)+': <bdi>'+escape(v)+'</bdi>').join(" · ")+'</div></section>';
       const financial=s.rows.filter(([k])=>moneyFields.includes(k));
       const extra=s.rows.filter(([k])=>!moneyFields.includes(k)&&k!=="اصلاح مالی");
       const adjustment=s.rows.filter(([k])=>k==="اصلاح مالی");

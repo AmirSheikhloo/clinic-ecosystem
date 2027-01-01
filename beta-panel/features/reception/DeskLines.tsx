@@ -1,6 +1,6 @@
 "use client";
 import { Fragment,useState } from "react";
-import { ConsumableEditor, stockPlanFromDraft, type StockDraft } from "./ConsumableEditor";
+import { chargeRows } from "./desk-group";
 import {toLatinDigits} from "@/lib/format/digits";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -9,7 +9,7 @@ import { MoneyInput } from "@/components/forms/MoneyInput";
 import { SearchableCombobox } from "@/components/forms/SearchableCombobox";
 import { tehranLocalToUtcIso, tehranTodayYmd } from "@/lib/tehran";
 import { formatToman } from "@/lib/format/money";
-import { formatJalaliFromTehranYmd } from "@/lib/format/jalali";
+
 import { useApiQuery } from "@/lib/use-api-query";
 import { SessionPlanner } from "./SessionPlanner";
 import { CartRowActions } from "./CartRowActions";
@@ -147,33 +147,9 @@ export function Products({
   );
 }
 
-function CartStockEditor({line,disabled,onSave}:{
-  line:DraftServiceLine;
-  disabled:boolean;
-  onSave:(line:DraftServiceLine)=>void;
-}) {
-  const [draft,setDraft]=useState<StockDraft>();
-  const catalog=line.stockCatalog;
-  const plan=line.stockPlan;
-  if(!catalog || !plan || line.appointmentId) return null;
-  const updated=draft && stockPlanFromDraft(catalog,draft);
-  return <>
-    <Button variant="ghost" disabled={disabled} onClick={()=>setDraft({
-      version:plan.expected_bom_version,
-      quantities:Object.fromEntries(plan.items.map(item=>[item.item_id,item.quantity_scaled])),
-    })}>ویرایش اقلام همراه</Button>
-    <Dialog open={!!draft} title={line.serviceName} onClose={()=>setDraft(undefined)}
-      footer={<Button disabled={disabled||!updated} onClick={()=>{
-        if(updated){onSave({...line,stockPlan:updated});setDraft(undefined);}
-      }}>ذخیره اقلام همراه</Button>}>
-      <ConsumableEditor catalog={catalog} draft={draft} onChange={setDraft} disabled={disabled}/>
-    </Dialog>
-  </>;
-}
-
 export function DeskLines({
   lines,
-  onEdit,
+  onEdit,onClear,
   onChange,
   disabled,
   canDiscount,
@@ -181,6 +157,7 @@ export function DeskLines({
   practitioners,
 }: {
   lines: DraftServiceLine[];
+  onClear?:()=>void;
   onEdit: (line: DraftServiceLine) => void;
   onChange: (lines: DraftServiceLine[]) => void;
   disabled: boolean;
@@ -191,7 +168,7 @@ export function DeskLines({
   const [key, setKey] = useState("");
   const [expanded,setExpanded]=useState<string[]>([]);
   const [cut, setCut] = useState(0);
-  const row = lines.find((l) => l.key === key);
+  const row = chargeRows(lines).find((l) => l.key === key);
   const replace = (line: DraftServiceLine) => onChange(lines.map((l) => (l.key === line.key ? line : l)));
   function quantity(line: DraftServiceLine, quantity: number) {
     if (!line.product || quantity < 1 || quantity > 1000000) return;
@@ -203,7 +180,8 @@ export function DeskLines({
     <section className="visit-card desk-lines">
       <header>
         <h2 className="ds-section-title">خدمات و اقلام انتخاب‌شده</h2>
-        <span className="desk-cart-count">{lines.length} مورد</span>
+        <span className="desk-cart-count">{chargeRows(lines).length} مورد</span>
+        {!!lines.length&&<Button size="sm" variant="ghost" icon="trash" className="desk-reset" style={{marginInlineStart:"auto"}} disabled={disabled} onClick={onClear} data-testid="desk-clear-cart">پاک کردن سبد</Button>}
       </header>
       {!lines.length ? (
         <div className="py-8 text-center ds-hint">خدمت یا قلم را انتخاب کنید تا به پیش‌فاکتور اضافه شود.</div>
@@ -221,7 +199,7 @@ export function DeskLines({
               <div role="cell">
                 <strong>
                   {l.serviceName} {l.warning && <VisitWarning />}
-                  {!!l.stockPlan?.items.length&&<button className="stock-fold" type="button" aria-label="اقلام همراه خدمت" aria-expanded={expanded.includes(l.key)} onClick={()=>setExpanded(expanded.includes(l.key)?expanded.filter(k=>k!==l.key):[...expanded,l.key])}>⌄</button>}
+                  {!!l.stockPlan?.items.length&&<button className="stock-fold" type="button" aria-label="اقلام همراه خدمت" aria-expanded={expanded.includes(l.key)} onClick={()=>setExpanded(expanded.includes(l.key)?expanded.filter(k=>k!==l.key):[...expanded,l.key])}><Icon name="chevronDown" size="sm"/></button>}
                 </strong>
                 <small>
                   {l.product
@@ -230,29 +208,8 @@ export function DeskLines({
                         .map((id) => practitioners.get(id))
                         .filter(Boolean)
                         .join("، ")}{" "}
-                  {departments.get(l.departmentId ?? "")}
+                  {l.courseLabel?<span className="desk-session-tag">{l.courseLabel.split(" · ")[0]}</span>:departments.get(l.departmentId ?? "")}
                 </small>
-                <small>{l.courseLabel}</small>
-                <SessionPlanner
-                  line={l}
-                  save={replace}
-                  disabled={disabled}
-                  provider={l.resourceIds.find((id) => practitioners.has(id))}
-                  limit={
-                    20 -
-                    lines.reduce(
-                      (n, r) =>
-                        n +
-                        (r.appointmentId || r.product ? 0 : 1 + (r === l ? 0 : (r.upcoming?.length ?? 0))),
-                      0,
-                    )
-                  }
-                />
-                {l.upcoming?.map((v) => (
-                  <small key={v.key}>
-                    {formatJalaliFromTehranYmd(v.localStart.slice(0, 10))} · {v.localStart.slice(11, 16)}
-                  </small>
-                ))}
                 {l.appointmentId && <small>نوبت ثبت‌شده</small>}
               </div>
               <div role="cell">
@@ -298,6 +255,21 @@ export function DeskLines({
                 {!!l.discountIrr && <small>{formatToman(l.discountIrr)} تومان تخفیف</small>}
               </div>
               <div role="cell" className="flex items-center">
+                <SessionPlanner
+                  line={l}
+                  save={replace}
+                  disabled={disabled}
+                  provider={l.resourceIds.find((id) => practitioners.has(id))}
+                  limit={
+                    20 -
+                    lines.reduce(
+                      (n, r) =>
+                        n +
+                        (r.appointmentId || r.product ? 0 : 1 + (r === l ? 0 : (r.upcoming?.length ?? 0))),
+                      0,
+                    )
+                  }
+                />
                 {canDiscount && (
                   <Button
                     size="sm"
@@ -323,9 +295,40 @@ export function DeskLines({
               </div>
             </div>
             {!!l.stockPlan?.items.length&&<div className="stock-children" data-open={expanded.includes(l.key)} inert={!expanded.includes(l.key)}><div>
-              {l.stockPlan.items.map(i=>{const info=l.stockCatalog?.items.find(x=>x.item_id===i.item_id);
-               return <div key={i.item_id}><b>{info?.item_name??"قلم مصرفی"}</b><span>{i.quantity_scaled/10**(info?.quantity_scale??0)} {info?.unit_code==="EA"?"عدد":info?.unit_code}</span><small>مصرف خدمت</small></div>})}
-              <CartStockEditor line={l} disabled={disabled} onSave={replace}/>
+              {l.stockPlan.items.map(i=>{
+                const info=l.stockCatalog?.items.find(x=>x.item_id===i.item_id);
+                const child=l.companions?.find(c=>c.product?.id===i.item_id);
+                const factor=10**(info?.quantity_scale??0);
+                const title=info?.item_name??"قلم مصرفی";
+                const locked=disabled||!!l.appointmentId;
+                const update=(q:number)=>{
+                  if(locked||!Number.isSafeInteger(q)||q<0||q>(child?1000000:1000000000))return;
+                  const plan=l.stockPlan!;
+                  const priceIrr=(child?.product?.default_price_irr??0)*q;
+                  if(!Number.isSafeInteger(priceIrr))return;
+                  replace({...l,stockPlan:{...plan,items:plan.items.flatMap(x=>x!==i?[x]:q?[{...x,quantity_scaled:q}]:[])},
+                    companions:l.companions?.flatMap(c=>c!==child?[c]:q?[{...c,quantity:q,priceIrr,discountIrr:Math.min(priceIrr,c.discountIrr??0)}]:[])});
+                };
+                return <div role="row" className="desk-line" key={i.item_id}>
+                  <div role="cell"><b>{title}</b><small>همراه {l.serviceName}</small></div>
+                  <div role="cell">{visitDate(l.localStart.slice(0,10))}<small dir="ltr">{l.localStart.slice(11,16)}</small></div>
+                  <div role="cell" className="flex items-center">
+                    <button type="button" disabled={locked} aria-label={"افزایش "+title} onClick={()=>update(i.quantity_scaled+1)}>+</button>
+                    <input aria-label={"مقدار "+title} className="desk-qty" type="number" step={1/factor} min={1/factor} disabled={locked}
+                      key={i.quantity_scaled} defaultValue={i.quantity_scaled/factor} onBlur={e=>{const value=Number(e.target.value)*factor;
+                        if(value>0&&Math.abs(value-Math.round(value))<1e-6)update(Math.round(value));
+                        e.target.value=String(i.quantity_scaled/factor);}}
+                      onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}/>
+                    <button type="button" disabled={locked||i.quantity_scaled<=1} aria-label={"کاهش "+title} onClick={()=>update(i.quantity_scaled-1)}>−</button>
+                  </div>
+                  <div role="cell">{child?<><b>{formatToman(child.priceIrr-(child.discountIrr??0))}</b>
+                    {!!child.discountIrr&&<small>تخفیف {formatToman(child.discountIrr)}</small>}
+                    {child.product?.tracked!==false&&i.quantity_scaled>Number(child.product?.available)&&<small className="ds-field-error">بیش از موجودی</small>}</>:<>داخل تعرفه<small>{info?.unit_code}</small></>}</div>
+                  <div role="cell" className="flex items-center">
+                    {child&&canDiscount&&<Button variant={child.discountIrr?"primary":"ghost"} size="sm" icon="percent" aria-label={"تخفیف "+title} data-tip="تخفیف ردیف" disabled={disabled} onClick={()=>{setKey(child.key);setCut(child.discountIrr??0)}}/>}
+                    <Button variant="ghost" icon="trash" size="sm" aria-label={"حذف "+title} data-tip="حذف قلم همراه" className="desk-reset" disabled={locked} onClick={()=>update(0)}/>
+                  </div>
+                </div>})}
             </div></div>}</Fragment>
           ))}
         </div>
@@ -338,7 +341,8 @@ export function DeskLines({
           <Button
             disabled={disabled}
             onClick={() => {
-              if (row) replace({ ...row, discountIrr: cut });
+              if (row) onChange(lines.map(l=>l.key===row.key?{...l,discountIrr:cut}:
+                {...l,companions:l.companions?.map(c=>c.key===row.key?{...c,discountIrr:cut}:c)}));
               setKey("");
             }}
           >

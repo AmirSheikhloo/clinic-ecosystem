@@ -10,12 +10,12 @@ import { buildSlip, type ReceiptBrand } from "./receiptSlip";
 import { ReceiptPreview } from "./ReceiptPreview";
 
 export type Slip = [string,string][];
-type Station = {names:string[];name?:string;width?:number;autoPrint?:boolean};
+type Station = {names:string[];name?:string;width?:number;autoPrint?:boolean,prompt?:boolean};
 declare global {
   interface Window {
     astraPrinter?: {
       list:()=>Promise<Station>;
-      select:(name:string,width:number,autoPrint?:boolean)=>Promise<boolean>;
+      select:(name:string,width:number,autoPrint?:boolean,prompt?:boolean)=>Promise<boolean>;
       print:(lines:Slip)=>Promise<boolean>;
     };
   }
@@ -28,6 +28,7 @@ export function StationSettings(){
   const [available,setAvailable]=useState<Station>();
   const [name,setName]=useState("");
   const [width,setWidth]=useState("80");
+  const [prompt,setPrompt]=useState(false);
   const [autoPrint,setAutoPrint]=useState(false);
   const [message,notify]=useState("");
   const [busy,setBusy]=useState(false);
@@ -45,7 +46,7 @@ export function StationSettings(){
       setAvailable(data);
       setName(data.name&&data.names.includes(data.name)?data.name:"");
       setWidth(data.width===58?"58":"80");
-      setAutoPrint(data.autoPrint===true);
+      setAutoPrint(data.autoPrint===true);setPrompt(data.prompt===true);
     }catch{notify("دریافت فهرست چاپگرها ناموفق بود.");}
   }
   useEffect(()=>{const t=setTimeout(()=>void load(),0);return ()=>clearTimeout(t);},[]);
@@ -57,7 +58,7 @@ export function StationSettings(){
       if(!result.ok){notify(result.message);query.reload();return;}
       setClinic(undefined);query.reload();
       if(available&&window.astraPrinter&&name){
-        try{if(!await window.astraPrinter.select(name,Number(width),autoPrint)) throw Error("Printer not saved");}
+        try{if(!await window.astraPrinter.select(name,Number(width),autoPrint,prompt)) throw Error("Printer not saved");}
         catch{notify("نام مرکز ذخیره شد؛ ذخیره چاپگر این ایستگاه ناموفق بود.");return;}
       }
       notify("تنظیمات ذخیره شد.");
@@ -69,7 +70,7 @@ export function StationSettings(){
     setBusy(true);
     try{
       // Test selected printer explicitly without registering any payment.
-      if(!await printer.select(name,Number(width),autoPrint))throw Error("Printer not saved");
+      if(!await printer.select(name,Number(width),autoPrint,prompt))throw Error("Printer not saved");
       if(!await printer.print(sample))throw Error("Print rejected");
       notify("نمونه آزمایشی به صف چاپ ارسال شد؛ تنظیمات چاپگر این ایستگاه ذخیره شد.");
     }catch{notify("اتصال چاپگر و اندازه کاغذ را بررسی کنید.");}
@@ -84,7 +85,9 @@ export function StationSettings(){
       {!available?<p className="ds-hint">برای انتخاب چاپگر و چاپ مستقیم بدون پنجره تأیید، پنل را در برنامه ایستگاه AstraMed باز کنید.</p>:
         <SelectMenu label="چاپگر" options={available.names.map(value=>({value,label:value}))} value={name} onChange={setName} testId="station-printer"/>}
       <SelectMenu label="عرض کاغذ" options={["58","80"].map(value=>({value,label:value+" میلی‌متر"}))} value={width} onChange={setWidth} testId="station-paper-width"/>
-      <label className="flex gap-2 items-center"><input type="checkbox" data-testid="station-auto-print" checked={autoPrint} disabled={!available||busy||!name} onChange={e=>setAutoPrint(e.target.checked)}/>چاپ خودکار پس از ثبت صورتحساب</label>
+      <label className="flex gap-2 items-center"><input type="checkbox" data-testid="station-auto-print" checked={autoPrint} disabled={!available||busy||!name} onChange={e=>{setAutoPrint(e.target.checked);setPrompt(false)}}/>چاپ خودکار پس از ثبت صورتحساب</label>
+      <label className="flex gap-2 items-center"><input type="checkbox" checked={prompt} disabled={!available||busy||!name} onChange={e=>{setPrompt(e.target.checked);setAutoPrint(false)}}/>انتخاب و تأیید چاپگر در هر چاپ</label>
+      {!prompt&&!autoPrint&&<p className="ds-hint">با دکمهٔ چاپ، فیش مستقیم به چاپگر انتخاب‌شده ارسال می‌شود.</p>}
       <p className="ds-hint">نام مرکز برای کل مجموعه است. چاپگر، عرض کاغذ و چاپ خودکار برای همین رایانه ذخیره می‌شوند.</p>
     </div>
     <div className="flex flex-wrap gap-2">

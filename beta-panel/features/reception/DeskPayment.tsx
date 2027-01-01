@@ -201,7 +201,7 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
         !value.credit &&
         (value.method === "CASH" || value.method === "POS") && (
           <div className="space-y-2">
-            <p>پیش‌پرداخت به شکل اعتبار ریالی بیمار</p>
+            <p>پیش‌پرداخت جلسات بعد · اعتبار بیمار</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, advance: 0 })}>
                 فقط جلسه فعلی
@@ -290,9 +290,7 @@ export function OverallDiscount({
   },[open]);
   return (
     <div className="visit-discount" ref={box}>
-      <Button variant="subtle" className={!open && (value.fixed||value.bps)?"visit-changed":""} size="sm" icon="percent" aria-expanded={open} onClick={() => setOpen(!open)}>
-        تخفیف فاکتور
-      </Button>
+      <Button variant="subtle" className={!open && (value.fixed||value.bps)?"desk-action-set":""} size="sm" icon="percent" aria-label="تخفیف فاکتور" data-tip="تخفیف فاکتور" aria-expanded={open} onClick={() => setOpen(!open)}/>
       {open && (
         <>
           <SegmentedControl
@@ -340,4 +338,40 @@ export function OverallDiscount({
       )}
     </div>
   );
+}
+
+type Note=import("./desk-group").DeskNote;
+export function CheckoutNotes({patients,notes,save}:{patients:{id:string;name:string}[];notes:Record<string,Note>;save:(id:string,value?:Note)=>void}){
+  const [open,toggle]=useState(false);
+  const [id,choose]=useState("");
+  const [body,edit]=useState("");
+  const [print,allow]=useState(false);
+  const box=useRef<HTMLDivElement>(null);
+  function load(patient:string){
+    choose(patient);edit(notes[patient]?.body??"");allow(!!notes[patient]?.print_on_receipt);
+  }
+  useEffect(()=>{
+    if(!open)return;
+    function outside(e:Event){if(!box.current?.contains(e.target as Node))toggle(false);}
+    function key(e:KeyboardEvent){if(e.key==="Escape"){e.stopPropagation();e.preventDefault();toggle(false);}}
+    document.addEventListener("click",outside,true);
+    window.addEventListener("keydown",key,true);
+    return ()=>{document.removeEventListener("click",outside,true);window.removeEventListener("keydown",key,true)};
+  },[open]);
+  return <div ref={box} className="desk-notes">
+    <Button icon="note" variant="subtle" size="sm" aria-expanded={open} aria-label="یادداشت نوبت" data-tip="یادداشت نوبت"
+      className={patients.some(p=>notes[p.id])?"desk-action-set":""}
+      onClick={()=>{load(patients[0].id);toggle(!open)}}/>
+    {open&&<div className="grid gap-3 pt-3">
+      {patients.length>1&&<label>یادداشت برای
+        <select className="ds-input" value={id} onChange={e=>load(e.target.value)}>{patients.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      </label>}
+      <textarea className="ds-input" style={{height:92}} aria-label="متن یادداشت" placeholder="برای نوبت‌های این بیمار در این فاکتور" maxLength={400} value={body} onChange={e=>edit(e.target.value)}/>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={print} onChange={e=>allow(e.target.checked)}/>روی فیش بیمار هم چاپ شود</label>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!body.trim()} onClick={()=>{save(id,{body:body.trim(),print_on_receipt:print});toggle(false)}}>ثبت یادداشت</Button>
+        <Button size="sm" variant="ghost" icon="trash" onClick={()=>{save(id);toggle(false)}}>حذف</Button>
+      </div>
+    </div>}
+  </div>
 }

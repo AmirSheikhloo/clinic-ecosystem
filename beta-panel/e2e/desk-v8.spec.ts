@@ -241,3 +241,42 @@ test("configured station automatically prints once after checkout, not during dr
   await expect(page.locator("html")).not.toHaveAttribute("data-slip",/AstraMed/);
   await expect(page.getByTestId("receipt-preview")).toHaveCount(0);
 });
+
+test("group checkout retains patient boundaries and produces individual and combined receipts",async({page})=>{
+  await loginAs(page,credsFromEnv("OWNER"),"owner");
+  await page.goto("/desk");
+  const ui=(id:string)=>page.getByTestId(id);
+  const add=async(name:string,hour:number)=>{
+    await deskRegisterPatient(page,name,"گروهی");
+    await pickComboboxOption(page,"service-select",process.env.BETA01B_SERVICE_NAME||"Tenant A Consultation");
+    await ui("desk-advanced-toggle").click();
+    await ui("resource-option").filter({hasText:process.env.BETA01B_RESOURCE_NAME||"Room Alpha"}).locator("input").check();
+    await ui("desk-details-done").click();
+    await ui("visit-hour").fill(String(hour));
+    await ui("visit-minute").fill("00");
+    await ui("add-service-line").click();
+    await expect(ui("invoice-line")).toHaveCount(1);
+  };
+  await add("آوا",10);
+  const value=Number((await ui("invoice-total").innerText()).replaceAll(",",""));
+  await expect(ui("multi-patient-cart")).toHaveCount(0);
+  await ui("desk-add-multi-patient").click();
+  await expect(ui("desk-resume-multi-cart")).toBeVisible();
+  await add("شادی",12);
+  await expect(ui("multi-patient-slot")).toHaveCount(2);
+  await expect(ui("invoice-total")).toHaveText((value*2).toLocaleString("en-US"));
+  await ui("desk-goto-review").click();
+  await page.getByRole("button",{name:"یادداشت نوبت",exact:true}).click();
+  await page.getByLabel("متن یادداشت").fill("پیام چاپ آزمایشی");
+  await page.getByLabel("روی فیش بیمار هم چاپ شود").check();
+  await page.getByRole("button",{name:"ثبت یادداشت",exact:true}).click();
+  await ui("cashier-checkout").click();
+  await expect(ui("print-receipt")).toHaveCount(2);
+  await ui("print-group").click();
+  await expect(ui("receipt-preview")).toContainText("آوا گروهی");
+  await expect(ui("receipt-preview")).toContainText("شادی گروهی");
+  await expect(ui("receipt-preview")).toContainText("پیام چاپ آزمایشی");
+  await page.keyboard.press("Escape");
+  await ui("print-receipt").last().click();
+  await expect(ui("receipt-preview")).not.toContainText("پیام چاپ آزمایشی");
+});

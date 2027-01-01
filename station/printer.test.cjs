@@ -33,3 +33,8 @@ test("shared columns are compact and oversized/estimate values use labelled pair
  }
  assert.doesNotMatch(render(p("48,000").filter(r=>r[0]!=="دریافتی"),80),/<div class="slip-columns">/);
 });
+
+test("station can request an explicit device dialog",async()=>{
+ const wc={loadURL:async()=>{},print:(options,done)=>{assert.equal(options.silent,false);done(true)}};
+ await send(wc,devices,{name:"Thermal 1",width:80,prompt:true},rows);
+});

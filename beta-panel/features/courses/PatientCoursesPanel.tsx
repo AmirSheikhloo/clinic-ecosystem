@@ -95,6 +95,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
   const templates = useApiQuery<TemplateList>(status === "ready" && canEnroll && showEnroll ? "/api/v1/courses/templates" : null, "بارگذاری قالب دوره ناموفق بود");
   const eligible = (templates.data?.items ?? []).filter((t) => t.is_active && t.can_manage && t.template_version_id && t.billing_mode === "PAY_PER_SESSION" && t.scheduling_mode === "ROLLING" && t.planned_sessions !== null && t.interval_value !== null && t.reminder_lead_days !== null && (t.interval_kind === "JALALI_CALENDAR_MONTH" || t.interval_kind === "FIXED_DAYS") && t.service_id === serviceId);
   const blocked = !!busyId || enrolling || query.loading || query.refreshing || !!query.error;
+  const [terminationReason,setTerminationReason]=useState("");
   if (!allowed) return null;
 
   async function pauseOrResume(
@@ -109,7 +110,7 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
     const result = await apiJson(`/api/v1/courses/${course.id}/lifecycle`, {
       method: "POST",
       version: course.aggregate_version,
-      body: { status: next },
+      body: { status: next, reason: next==="TERMINATED"?terminationReason.trim():undefined },
       fallbackMessage: "تغییر وضعیت دوره ناموفق بود",
     });
     mutationLock.current = false;
@@ -328,8 +329,9 @@ export function PatientCoursesPanel({ patientId, patientActive }: { patientId: s
         serviceName={sessionCourse.service_name || "خدمت دوره"} canManageTeam={sessionCourse.can_manage}
         onClose={() => setSessionCourse(null)}
         onRecorded={() => setRefresh(value => value + 1)} /> : null}
-      <ConfirmDialog open={!!terminate} title="خاتمه دوره درمان" tone="danger" confirmLabel="خاتمه دوره" busy={!!busyId} onCancel={() => { if (!busyId) setTerminate(null); }} onConfirm={() => { if (terminate) void pauseOrResume(terminate, "TERMINATED"); }} testId="course-terminate-confirm">
+      <ConfirmDialog open={!!terminate} title="خاتمه دوره درمان" tone="danger" confirmLabel="خاتمه دوره" confirmDisabled={!terminationReason.trim()} busy={!!busyId} onCancel={() => { if (!busyId) {setTerminate(null);setTerminationReason("");} }} onConfirm={() => { if (terminate) {void pauseOrResume(terminate, "TERMINATED");setTerminationReason("");} }} testId="course-terminate-confirm">
         این دوره خاتمه می‌یابد و یادآوری‌های باز آن متوقف می‌شوند. سوابق جلسات باقی می‌مانند.
+        <label className="block mt-4">علت خاتمه دوره<textarea required className="ds-input mt-2" maxLength={200} value={terminationReason} onChange={e=>setTerminationReason(e.target.value)}/></label>
       </ConfirmDialog>
     </section>
   );

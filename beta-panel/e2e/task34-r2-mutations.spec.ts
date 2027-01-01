@@ -98,7 +98,7 @@ test("R2-MUT-01 receptionist books, checks out, persists after reload", async ({
   const slot = tehranSlot(3, 17);
 
   await loginDemoAlias(page, "receptionist");
-  await page.goto("/desk");
+  await page.goto("/desk?printDiagnostics=1");
   await expect(page.getByTestId("desk-page")).toBeVisible({ timeout: 45_000 });
 
   await deskRegisterPatient(page, first, last);

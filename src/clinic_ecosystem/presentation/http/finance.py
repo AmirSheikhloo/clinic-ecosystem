@@ -567,6 +567,26 @@ async def invoice_print_snapshot(
     paid_irr = int(bal.get("allocated_total") or 0)
     from sqlalchemy import text
 
+    printable_note = None
+    if await uow.session.scalar(text("""
+        SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+            AND table_name='appointment_operational_notes' AND column_name='receipt_invoice_id')
+            AND to_regclass('public.appointment_note_revisions') IS NOT NULL
+    """)):
+        printable_note = await uow.session.scalar(text("""
+            SELECT n.body FROM appointment_operational_notes n
+            JOIN invoice_lines l ON l.tenant_id=n.tenant_id AND l.appointment_id=n.appointment_id
+              AND l.invoice_id=n.receipt_invoice_id AND l.line_status='ACTIVE'
+            WHERE n.tenant_id=:t AND n.receipt_invoice_id=:i AND n.retracts_note_id IS NULL
+              AND NOT EXISTS (
+                SELECT FROM appointment_operational_notes original
+                WHERE original.tenant_id=n.tenant_id AND original.receipt_invoice_id=n.receipt_invoice_id
+                  AND (EXISTS (SELECT FROM appointment_operational_notes r WHERE r.tenant_id=n.tenant_id
+                               AND r.retracts_note_id=original.id)
+                    OR EXISTS (SELECT FROM appointment_note_revisions v WHERE v.tenant_id=n.tenant_id
+                               AND v.appointment_id=original.appointment_id AND v.note_id=original.id)))
+            ORDER BY n.id LIMIT 1
+        """), {"t": principal.claims.tenant_id, "i": invoice_id})
     receipt_source, method_expr, _ = await finance.receipt_method_projection()
     method_row = await uow.session.execute(
         text(
@@ -704,6 +724,7 @@ async def invoice_print_snapshot(
         "invoice_id": str(row["id"]),
         "invoice_number": row["invoice_number"] or str(row["id"]),
         "clinic_name": brand["clinic_name"],
+        "receipt_note": printable_note,
         "dossier_number": dossier,
         "jalali_date": _jalali_label_from_utc(receipt_at),
         "time": receipt_at.astimezone(require_tehran_zoneinfo()).strftime("%H:%M") if receipt_at else None,
@@ -2079,7 +2100,13 @@ class DeskCreditIn(BaseModel):
     amount_irr: int = Field(strict=True, gt=0, le=9007199254740991)
 
 
+class DeskNoteIn(BaseModel):
+    body: str = Field(min_length=1, max_length=400)
+    print_on_receipt: bool = Field(default=False, strict=True)
+
+
 class DeskCheckoutIn(BaseModel):
+    appointment_note: DeskNoteIn | None = None
     complete_today: bool = False
     products: list[SaleItemIn] = Field(default_factory=list, max_length=40)
     payments: list[TenderIn] = Field(default_factory=list, max_length=3)
@@ -2909,6 +2936,26 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
         lines=draft_lines,
         now=now,
     )
+    if body.appointment_note:
+        from clinic_ecosystem.presentation.http.appointment_notes import _access, deny
+        note = body.appointment_note
+        if not body.post or not contexts or not note.body.strip():
+            raise ValidationFailed("Note requires a booked service", code="appointment_note_required")
+        for appointment_id in contexts:
+            access = await _access(principal, uow, appointment_id)
+            if not access["can_add"]:
+                deny()
+            note_id = new_uuid7()
+            await uow.session.execute(sql_text("""
+                INSERT INTO appointment_operational_notes
+                  (id,tenant_id,appointment_id,note_kind,body,author_user_id,created_at_utc,receipt_invoice_id)
+                VALUES (:id,:tenant,:appointment,'GENERAL',:body,:author,now(),:invoice)
+            """), {**access, "id": note_id, "body": note.body.strip(),
+                   "invoice": invoice_id if note.print_on_receipt else None})
+            await SqlAuditStore(uow.session).append(
+                tenant_id=tenant, actor_type="USER_ACCOUNT", actor_id=principal.account.id,
+                operation="appointment.operational_note_added", target_type="appointment",
+                target_id=appointment_id, details={"note_id": str(note_id), "print": note.print_on_receipt})
     invoice_number = None
     receipt_id = None
     receipt_ids = []
@@ -3013,6 +3060,47 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     }
 
 
+class DeskBatchIn(BaseModel):
+    patients: list[DeskCheckoutIn] = Field(min_length=2, max_length=40)
+
+
+@router.post("/desk-batch-checkout")
+async def desk_batch_checkout(
+    principal: Principal, uow: Uow, body: DeskBatchIn,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> dict:
+    """Commit all financial documents together. No inter-patient transfers or credit."""
+    key = validate_key(idempotency_key)
+    rows = body.patients
+    if len({r.patient_id for r in rows}) != len(rows) or any(
+        not r.post or r.credit or r.accept_unapplied_credit or r.payment_method or r.payment_amount_irr
+        or any(not line.appointment_id for line in r.lines) for r in rows
+    ):
+        raise ValidationFailed("Invalid reception group", code="invalid_payment")
+
+    async def record():
+        invoices = {}
+        for checkout in sorted(rows, key=lambda r: r.patient_id):
+            invoices[str(checkout.patient_id)] = await _create_checkout_invoice(principal, uow, checkout, key)
+        return {"invoices": invoices}
+
+    async def authorize_replay(_result):
+        finance = SqlFinanceOps(uow.session)
+        await _require_ops(finance)
+        for checkout in rows:
+            await _desk_extra_permissions(principal, uow, checkout)
+            await _require_checkout_permissions(principal, uow, checkout, finance, posted=True,
+                payment=bool(checkout.payments), allow_shared=True,
+                discounts=any(l.discount_amount or l.discount_percent_bps for l in checkout.lines)
+                    or any(p.discount_amount for p in checkout.products))
+
+    result, replayed = await run_idempotent(
+        uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
+        scope="finance.desk_batch_checkout", key=key, request_payload=body.model_dump(mode="json"),
+        action=record, authorize_replay=authorize_replay)
+    return {**result, "replayed": replayed}
+
+
 @router.post("/desk-checkout")
 async def desk_checkout(
     principal: Principal,
@@ -3041,7 +3129,7 @@ async def desk_checkout(
         principal_id=principal.claims.principal_id,
         scope="finance.desk_checkout",
         key=key,
-        request_payload=body.model_dump(mode="json", exclude={k for k in ("payments", "products", "credit") if not getattr(body, k)}),
+        request_payload=body.model_dump(mode="json", exclude={k for k in ("payments", "products", "credit", "appointment_note") if not getattr(body, k)}),
         action=_action,
         authorize_replay=authorize_replay,
     )

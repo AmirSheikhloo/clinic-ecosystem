@@ -32,9 +32,9 @@ import {
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useReceptionDesk } from "./useReceptionDesk";
-import type { DraftServiceLine } from "./types";
+import type { DraftServiceLine, SaleProduct } from "./types";
 import { ConsumableEditor, stockPlanFromDraft, type StockCatalog, type StockDraft } from "./ConsumableEditor";
-import { ReviewDiscounts, EMPTY_DISCOUNT, type DeskDiscount } from "./ReviewDiscounts";
+import { EMPTY_DISCOUNT, type DeskDiscount } from "./ReviewDiscounts";
 
 type DeskStage = 1 | 2 | 3;
 
@@ -111,6 +111,7 @@ export function DeskView() {
   const desk = useReceptionDesk();
   const router = useRouter();
   const [mode,setMode]=useState<"service"|"product">("service");
+  const [postedTarget,setPostedTarget]=useState<HTMLDivElement|null>(null);
   const [cashierBusy, setCashierBusy] = useState(false);
   const [discounts, setDiscounts] = useState<Record<string, DeskDiscount>>({});
   const { can, status } = useSession();
@@ -156,7 +157,7 @@ export function DeskView() {
   const serviceDepartments = bookingDepartments.data?.items ?? [];
   const departmentBlocked = !!desk.serviceId && !!desk.departmentId && !desk.waitlistEntryId && (bookingDepartments.loading || bookingDepartments.refreshing || !!bookingDepartments.error || !serviceDepartments.some(dept=>dept.id===desk.departmentId));
   const [cartSlots, setCartSlots] = useState<CartPatientSlot[]>([]);
-  const [showMulti, setShowMulti] = useState(false);
+
   const [autoPost,setAutoPost]=useState(false);
   const [reviewRequested,setReviewRequested] = useState(false);
   const patientId = desk.selectedPatient?.patient_profile_id ?? null;
@@ -171,8 +172,10 @@ export function DeskView() {
     "بارگذاری اقلام مصرفی ناموفق بود");
   const stockDraft = stockOverride?.key===stockKey ? stockOverride.draft : undefined;
   const stockPlan = stock.data?.enabled ? stockPlanFromDraft(stock.data,stockDraft) : undefined;
+  const needsPrices=!!stockPlan?.items.some(i=>stock.data?.items.some(item=>item.item_id===i.item_id&&item.quantity_scale===0));
+  const prices=useApiQuery<{items:SaleProduct[]}>(needsPrices?"/api/v1/finance/desk-products":null,"دریافت تعرفه اقلام همراه ناموفق بود");
   const stockReady = !!desk.waitlistEntryId || (stockActive && !!stock.data && !stock.error && !stock.refreshing
-    && (!stock.data.enabled || stockPlan!==null));
+    && (!stock.data.enabled || stockPlan!==null) && (!needsPrices||!!prices.data&&!prices.error&&!prices.refreshing));
   const [preserveInsuranceFor, setPreserveInsuranceFor] = useState<string | null>(null);
 
   // Patient-scoped state must be synchronized before the new patient's checkout can render.
@@ -273,7 +276,7 @@ export function DeskView() {
   }
 
   function onCashierCleared() {
-    setStage(2);setAutoPost(false);
+    setStage(2);setAutoPost(false);setCartSlots([]);setDiscounts({});
     const patientId = desk.selectedPatient?.patient_profile_id;
     desk.afterCheckoutCleared();
     if(patientId)setDiscounts(previous=>{const next={...previous};delete next[patientId];return next;});
@@ -314,7 +317,7 @@ export function DeskView() {
     setReviewRequested(false);
     setCartSlots([]);
     setDiscounts({});
-    setShowMulti(false);
+
     router.replace("/desk");
   }
 
@@ -386,7 +389,7 @@ export function DeskView() {
   function addPatientNow() {
     setEditingLineKey(null);
     setCartSlots(previous=>snapshotCurrent(previous));
-    setShowMulti(true);
+
     desk.startNext();
     desk.setDepartmentId("");
     setPreferredPractitionerId("");
@@ -423,6 +426,7 @@ export function DeskView() {
 
   const visibleCartSlots = desk.selectedPatient ? [...cartSlots.filter(slot=>slot.patient.patient_profile_id!==patientId),
     {key:"active-"+patientId,patient:desk.selectedPatient,insuranceCode,lines:desk.draftLines}] : cartSlots;
+  const discountKey=visibleCartSlots.length>1?"group":patientId??"";
   const dirty = !!(desk.selectedPatient || desk.query || showRegistration || cartSlots.length || desk.draftLines.length);
   return (
     <main className={booking ? "reception-workspace visit-desk" : "space-y-5 reception-workspace"} data-step={stage} data-testid="desk-page">
@@ -431,6 +435,7 @@ export function DeskView() {
           <div className="visit-title">
             <button type="button" onClick={goBack} disabled={desk.submitting || cashierBusy} data-testid="desk-back" aria-label="بازگشت به شناسایی بیمار"><Icon name="arrowRight"/></button>
             <h1>پذیرش جدید</h1>
+            <Button size="sm" icon="trash" variant="ghost" className="desk-reset" data-tip="پاک کردن پذیرش" aria-label="پاک کردن پذیرش" disabled={desk.submitting||cashierBusy} onClick={requestReset} data-testid="desk-reset"/>
           </div>
           {(stage === 2 || stage===3) && desk.selectedPatient ? <SelectedSummary key={desk.selectedPatient.patient_profile_id} patient={desk.selectedPatient} onPatientSaved={desk.updateSelectedPatient} lookup={desk.selectedLookup} onClear={clearPatientContext} clearTestId="desk-edit-patient" showChange={false} allowProfile={can(P.patientsViewProfile)} /> : null}
           <div className="visit-links">
@@ -458,9 +463,9 @@ export function DeskView() {
           setStage(s);
         }}
       />:<span className="desk-stage-caption">پذیرش جدید</span>}
-      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy} onClick={requestReset} data-testid="desk-reset">پاک کردن</Button> : <span aria-hidden="true"/>}</div>}
+      {dirty ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || desk.registering || cashierBusy} onClick={requestReset} data-testid="desk-reset">{cartSlots.length?"حذف کل سبد":"پاک کردن"}</Button> : <span aria-hidden="true"/>}</div>}
 
-      <ConfirmDialog open={resetConfirm} title="پاک کردن اطلاعات پذیرش" tone="danger" confirmLabel="پاک کردن" onCancel={()=>setResetConfirm(false)} onConfirm={resetDesk} testId="desk-reset-confirm">اطلاعات واردشده و سبد فعلی پاک می‌شوند. نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.</ConfirmDialog>
+      <ConfirmDialog open={resetConfirm} title={cartSlots.length?"حذف سبد همه بیماران؟":"پاک کردن اطلاعات پذیرش"} tone="danger" confirmLabel="پاک کردن" onCancel={()=>setResetConfirm(false)} onConfirm={resetDesk} testId="desk-reset-confirm">اطلاعات واردشده و ردیف‌های ذخیره‌نشدهٔ همهٔ بیماران از سبد پاک می‌شوند. نوبت‌ها و پرداخت‌های ثبت‌شده حذف نمی‌شوند.</ConfirmDialog>
       <ConfirmDialog open={!!pendingAction} title={pendingAction?.title ?? ""} tone="danger" confirmLabel={pendingAction?.confirmLabel ?? "تأیید"} onCancel={()=>setPendingAction(null)} onConfirm={()=>{const action=pendingAction;setPendingAction(null);action?.run();}} testId="desk-action-confirm">{pendingAction?.message}</ConfirmDialog>
       {stage===2 && desk.message && desk.lastBooking && desk.lastBooking.patientId === patientId ? (
         <BookingConfirmation
@@ -498,8 +503,8 @@ export function DeskView() {
             مرحله بعد
           </Button>
         ) : null}
-        {stage === 1 && !showRegistration && cartSlots.length > 0 ? (
-          <Button variant="ghost" size="sm" onClick={() => selectCartPatient(cartSlots[0])} data-testid="desk-resume-multi-cart">سبد چندبیمار ({cartSlots.length})</Button>
+        {stage === 1 && cartSlots.length > 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => selectCartPatient(cartSlots[0])} data-testid="desk-resume-multi-cart">بازگشت به سبد چند بیمار ({cartSlots.length})</Button>
         ) : null}
 
       </div> : null}
@@ -507,6 +512,7 @@ export function DeskView() {
 
       <div className={`desk-layout ${stage === 2 || stage===3 ? "desk-layout-booking" : ""}`}>
         <div className={`min-w-0 space-y-3 ${stage === 1 ? "mx-auto max-w-[64rem] w-full" : ""}`}>
+          <div ref={setPostedTarget} className="posted-target"/>
           {stage === 1 || !desk.selectedPatient ? (
             <section className="ds-card desk-identification-card" aria-label="شناسایی بیمار" data-testid="desk-stage-patient">
               <div className="desk-identification-header flex flex-wrap items-center justify-between gap-3">
@@ -619,7 +625,18 @@ export function DeskView() {
                 submitting={desk.submitting}
                 onSubmit={desk.submitAppointment}
                 onAddToInvoice={extra => {
-                  if(stockReady && desk.addDraftLine(editingLineKey ?? undefined,stockPlan ?? undefined,extra)){
+                  const previous=desk.draftLines.find(l=>l.key===editingLineKey);
+                  const companions=stockPlan?.items.flatMap(item=>{
+                    const product=prices.data?.items.find(p=>p.id===item.item_id);
+                    if(!product)return [];
+                    const quantity=item.quantity_scaled;
+                    const old=previous?.companions?.find(c=>c.product?.id===product.id);
+                    const priceIrr=quantity*product.default_price_irr;
+                    return [{key:old?.key??crypto.randomUUID(),serviceId:"",serviceName:product.item_name,product,quantity,
+                      resourceIds:[],resourceNames:[],localStart:desk.localStart,durationMinutes:0,priceIrr,
+                      discountIrr:Math.min(old?.discountIrr??0,priceIrr)}];
+                  });
+                  if(stockReady && desk.addDraftLine(editingLineKey ?? undefined,stockPlan ?? undefined,{...extra,companions})){
                     toast.notify("ok",editingLineKey?"تغییرات خدمت ذخیره شد":"خدمت به پیش‌فاکتور اضافه شد",{pageOrigin:true,dedupeKey:"desk-line"});
                     desk.setMessage(null);
                     setBookingTimeEdited(false);
@@ -634,7 +651,7 @@ export function DeskView() {
                 canAddToInvoice={desk.canAddDraftLine && stockReady}
                 stockInvalid={stockActive && !stockReady && !stock.loading && !stock.refreshing}
                 stockCatalog={stock.data??undefined}
-                consumables={stockActive ? stock.error ? <Alert action={<Button variant="ghost" size="sm" onClick={stock.reload}>تلاش مجدد</Button>}>{stock.error.message}</Alert> : stock.data?.enabled && (stock.data.items.length>0 || stockDraft) ? <ConsumableEditor key={stockKey} catalog={stock.data} draft={stockDraft} onChange={draft=>setStockOverride({key:stockKey,draft})} disabled={desk.submitting || stock.refreshing}/> : stock.loading ? <p className="ds-hint">در حال دریافت اقلام مصرفی...</p> : null : null}
+                consumables={stockActive ? prices.error?<Alert action={<Button onClick={prices.reload}>تلاش مجدد</Button>}>{prices.error.message}</Alert>:stock.error ? <Alert action={<Button variant="ghost" size="sm" onClick={stock.reload}>تلاش مجدد</Button>}>{stock.error.message}</Alert> : stock.data?.enabled && (stock.data.items.length>0 || stockDraft) ? <ConsumableEditor key={stockKey} catalog={stock.data} draft={stockDraft} onChange={draft=>setStockOverride({key:stockKey,draft})} disabled={desk.submitting || stock.refreshing}/> : stock.loading ? <p className="ds-hint">در حال دریافت اقلام مصرفی...</p> : null : null}
                 queuedCount={desk.draftLines.filter((line) => !line.key.startsWith("booked-")).length}
                 onSubmitGroup={desk.submitGroup}
                 canSubmitGroup={desk.canSubmitGroup}
@@ -655,12 +672,13 @@ export function DeskView() {
             </section>
           ) : null}
 
-          {(stage===2||stage===3)&&<DeskLines key={"lines-"+patientId} lines={desk.draftLines} canDiscount={can(P.financeDiscount)}
+          {(stage===2||stage===3)&&<DeskLines onClear={desk.submitting || desk.pendingConflicts || cashierBusy ? undefined : ()=>setPendingAction({title:"پاک کردن سبد",message:"تمام ردیف‌های سبد فعلی پاک می‌شوند؛ نوبت‌های ثبت‌شده باقی می‌مانند.",confirmLabel:"پاک کردن سبد",run:()=>{desk.clearDraftLines();if(editingLineKey)clearBookingEditor();}})}
+            key={"lines-"+patientId} lines={desk.draftLines} canDiscount={can(P.financeDiscount)}
             disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy} onEdit={editCartLine}
             onChange={lines=>{desk.replaceLines(lines);if(editingLineKey&&!lines.some(l=>l.key===editingLineKey))clearBookingEditor();}}
             practitioners={new Map(desk.resources.filter(r=>r.resource_type==="PRACTITIONER").map(r=>[r.id,r.resource_name]))}
             departments={new Map(activeDepartments.map(d=>[d.id,d.department_name]))}/>}
-          {stage >= 2 && stage <= 3 && (showMulti || cartSlots.length > 0) ? (
+          {stage >= 2 && stage <= 3 && visibleCartSlots.length>1 ? (
             <MultiPatientCartPanel slots={visibleCartSlots} activePatientId={patientId}
               disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy}
               onSelectPatient={id=>{const slot=cartSlots.find(s=>s.patient.patient_profile_id===id);if(slot)selectCartPatient(slot);}}
@@ -681,16 +699,20 @@ export function DeskView() {
                 {desk.message}<Button variant="ghost" icon="close" aria-label="بستن پیام" onClick={()=>desk.setMessage(null)}/>
               </span> : null}
               footer={footer}
-              onReset={requestReset} onNext={cartSlots.length?requestReset:resetDesk}
+              onNext={resetDesk}
               onAddPatient={FEATURE_FLAGS.multiPatientCart && !desk.waitlistEntryId ? addCurrentPatientToMultiCart : undefined}
               locked={desk.submitting || !!desk.pendingConflicts || cashierBusy}
               bookingError={desk.error}
-              groupReview={stage===3 && visibleCartSlots.length>1 && <ReviewDiscounts slots={visibleCartSlots} discounts={discounts} onChange={setDiscounts} disabled={desk.submitting || !!desk.pendingConflicts || cashierBusy}/>}
+              postedTarget={postedTarget} slots={visibleCartSlots}
+              onBooked={slot=>{
+                if(slot.patient.patient_profile_id===patientId)desk.replaceLines(slot.lines);
+                else setCartSlots(prev=>prev.map(old=>old.patient.patient_profile_id===slot.patient.patient_profile_id?slot:old));
+              }}
               summaryOnly={stage <= 2}
               onClose={()=>{setAutoPost(false);setStage(2)}}
               reviewOnly={stage===3}
-              discount={discounts[patientId ?? ""] ?? EMPTY_DISCOUNT}
-              onDiscountChange={value=>{if(patientId)setDiscounts(prev=>({...prev,[patientId]:value}));}}
+              discount={discounts[discountKey] ?? EMPTY_DISCOUNT}
+              onDiscountChange={value=>{if(patientId)setDiscounts(prev=>({...prev,[discountKey]:value}));}}
               onConfirmReview={requestPayment}
               autoPost={autoPost&&!reviewRequested} onPostStarted={()=>setAutoPost(false)}
               onBusyChange={setCashierBusy}
@@ -701,7 +723,7 @@ export function DeskView() {
               patient={desk.selectedPatient}
               lines={desk.draftLines}
               draft={stage >= 3 ? desk.liveDraftLine : null}
-              onClearCart={desk.submitting || desk.pendingConflicts || cashierBusy ? undefined : ()=>setPendingAction({title:"پاک کردن سبد",message:"تمام ردیف‌های سبد فعلی پاک می‌شوند؛ نوبت‌های ثبت‌شده باقی می‌مانند.",confirmLabel:"پاک کردن سبد",run:()=>{desk.clearDraftLines();if(editingLineKey)clearBookingEditor();}})}
+
               onEdit={stage===2 && !desk.submitting && !desk.pendingConflicts && !cashierBusy ? editCartLine : undefined}
               onRemove={desk.submitting || desk.pendingConflicts || cashierBusy ? undefined : key=>{desk.removeDraftLine(key);if(editingLineKey===key)clearBookingEditor();}}
               lastBooking={desk.lastBooking?.patientId === patientId ? desk.lastBooking : null}

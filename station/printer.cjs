@@ -12,7 +12,7 @@ async function send(contents, devices, config, rows) {
   if (!valid(devices,name,width)) throw Error("Select a working printer");
   await contents.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(render(rows,width)));
   return new Promise((resolve,reject)=>contents.print({
-    deviceName:name,silent:true,printBackground:true,usePrinterDefaultPageSize:true,margins:{marginType:"none"}
+    deviceName:name,silent:config.prompt!==true,printBackground:true,usePrinterDefaultPageSize:true,margins:{marginType:"none"}
   },ok=>ok?resolve(true):reject(Error("Print rejected"))));
 }
 module.exports={valid,send,render};

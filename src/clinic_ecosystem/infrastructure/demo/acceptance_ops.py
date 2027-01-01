@@ -276,7 +276,7 @@ async def persist_acceptance_stock_cases(
 
     from clinic_ecosystem.application.treatment_courses.course_defaults import CourseDefaults
     for index, sessions in [(0, 5), (1, 6), (2, 10), (13, 4)]:
-        terms = CourseDefaults(sessions=sessions, allow_count=True, interval_value=7)
+        terms = CourseDefaults(sessions=sessions, allow_count=True, interval_value=7, advance_some=True, advance_all=True)
         await conn.execute("""
             INSERT INTO desk_service_policy(tenant_id,service_id,mode,capacity,online_capacity,
                                             first_minute,last_minute,version,course_defaults)

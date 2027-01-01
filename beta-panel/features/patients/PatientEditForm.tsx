@@ -96,8 +96,8 @@ export function PatientEditForm({ coverage,contacts, patient, canUpdate, onSaved
             <SelectMenu label="بیمه تکمیلی" value={supplementary} onChange={setExtra} searchable disabled={busy} testId="edit-supplementary"
               options={[{value:"",label:"ثبت نشده"},...options]}/>
           </>}
-          {birthOpen ? <JalaliDateField label="تاریخ تولد" value={birthDate} onChange={setBirthDate} max={tehranTodayYmd()} disabled={!canUpdate} testId="patient-birth-date" allowClear /> :
-            <Button variant="subtle" icon="plus" disabled={!canUpdate} onClick={()=>setBirthOpen(true)}>افزودن تاریخ تولد</Button>}
+          <div className="desk-birth-slot">{birthOpen ? <JalaliDateField label="تاریخ تولد" value={birthDate} onChange={setBirthDate} max={tehranTodayYmd()} disabled={!canUpdate} testId="patient-birth-date" allowClear /> :
+            <Button variant="subtle" icon="plus" disabled={!canUpdate} onClick={()=>setBirthOpen(true)}>افزودن تاریخ تولد</Button>}</div>
 
         </div>
         {failure && (

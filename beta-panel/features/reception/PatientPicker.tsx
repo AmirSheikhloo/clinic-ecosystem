@@ -54,9 +54,12 @@ export function birthDateLabel(birthDate: string | null): string {
 function PatientAvatar({ gender }: { gender?: string | null }) {
   const kind = gender?.toUpperCase() === "MALE" ? "male" : gender?.toUpperCase() === "FEMALE" ? "female" : "unknown";
   return <span className="desk-patient-avatar" aria-hidden="true" data-testid="desk-patient-avatar" data-gender={kind}>
-    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-      {kind === "female" ? <><path d="M5.5 13V8a6.5 6.5 0 0 1 13 0v5l1.5 2h-4M8 15H4l1.5-2"/><path d="M8 8.5c2.4 0 4.7-1 6-2.5l2 2.5V10a4 4 0 0 1-8 0Z"/></> : <><circle cx="12" cy="8" r="4.3"/>{kind === "male" ? <path d="M8 7c2.2.2 4.5-1 5.7-2.5L16 7"/> : null}</>}
-      <path d="M4.5 21v-1.6a5.4 5.4 0 0 1 5.4-5.4h4.2a5.4 5.4 0 0 1 5.4 5.4V21"/>
+    <svg viewBox="0 0 40 40" width="38" height="38" fill="currentColor">
+      <path opacity=".18" d="M3 37c1-8 6-13 17-13s16 5 17 13Q20 44 3 37"/>
+      <path d="M5 36q1-10 11-11l4 5 4-5q10 1 11 11" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" fill="none"/>
+      {kind==="female"&&<path d="M8 22C11 17 5 3 20 3s9 14 12 19l-6 2H14Z"/>}
+      <ellipse cx="20" cy="15" rx="8" ry="9" stroke="currentColor" strokeWidth="2" fill="var(--ds-surface)"/>
+      {kind!=="unknown"&&<path d={kind==="male"?"M11 15Q7 6 15 5q8-4 14 0l-2 2q4 2 2 8l-5-5q-4 3-13 2Z":"M10 15Q8 4 20 4t10 11q-6-1-8-6-4 5-12 6Z"}/>}
     </svg>
   </span>;
 }

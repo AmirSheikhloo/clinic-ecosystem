@@ -156,7 +156,7 @@ export function BookingForm(props: Props) {
         {props.tabs}
         <div className="visit-tools-actions" hidden={!!props.products}>
           <div ref={setCourseTools}/>
-          {props.consumables && <Button variant="ghost" icon="layers" onClick={()=>setStockService(serviceId)} data-testid="visit-stock">مصرف انبار این خدمت</Button>}
+
           {showAdvanced && <Button variant="ghost" icon="catalog" aria-expanded={advanced} aria-haspopup="dialog" onClick={()=>setAdvancedService(serviceId)} data-testid="desk-advanced-toggle">
             تنظیمات تکمیلی {note.trim()?"+1":""}
           </Button>}
@@ -177,7 +177,7 @@ export function BookingForm(props: Props) {
             if (requirementsReady && id && id!==selectedPractitioner && !selectedResourceIds.includes(id)) onToggleResource(id);
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
         <div className="visit-add">
-        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,stockCatalog:props.stockCatalog,note:note.trim()||undefined,warning:policy?.warning})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
+        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,providers:visiblePractitioners.map(r=>({id:r.id,name:r.resource_name})),stockCatalog:props.stockCatalog,note:note.trim()||undefined,warning:policy?.warning})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}
         {props.waitlistConversion ? <Button type="submit" variant="primary" icon="calendar" loading={submitting} disabled={!canSubmit || queuedCount>0 || locked || blocked} data-testid="appointment-submit">تبدیل به نوبت</Button> : null}
         </div>
@@ -186,7 +186,7 @@ export function BookingForm(props: Props) {
       {props.consumables && <>
         {props.stockInvalid && <button type="button" className="ds-field-error" onClick={()=>setStockService(serviceId)}>اقلام مصرفی را بررسی کنید.</button>}
         <Dialog title="اقلام مصرفی خدمت" open={!!serviceId && stockService===serviceId} onClose={()=>setStockService(null)}
-          footer={<Button onClick={()=>setStockService(null)}>بازگشت به پذیرش</Button>}><p className="ds-hint">این مواد هزینهٔ جداگانه ندارند. برای فروش جداگانه به بیمار از زبانهٔ اقلام استفاده کنید.</p>{props.consumables}</Dialog>
+          footer={<Button onClick={()=>setStockService(null)}>بازگشت به پذیرش</Button>}><p className="ds-hint">مقدار اقلام را اصلاح کنید. قیمت اقلام فروشی در جدول نمایش داده می‌شود.</p>{props.consumables}</Dialog>
       </>}
       {showAdvanced && (
         <Dialog open={advanced} title="تنظیمات تکمیلی مراجعه" onClose={()=>setAdvancedService(null)} footer={<Button onClick={()=>setAdvancedService(null)} data-testid="desk-details-done">بازگشت به پذیرش</Button>}><div className="space-y-3 pt-2" data-testid={advanced ? "desk-advanced-panel" : undefined}>

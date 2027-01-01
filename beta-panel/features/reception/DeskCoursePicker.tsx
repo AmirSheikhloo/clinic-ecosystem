@@ -135,6 +135,7 @@ export function resolveCourse(
       ? "انتخاب دوره"
       : "تک‌جلسه‌ای";
   const extras: VisitExtras = {
+    sameProvider:rules?.same_provider,
     interval:
       choice && rules?.interval_kind && rules.interval_value
         ? { kind: rules.interval_kind, value: rules.interval_value }
@@ -159,6 +160,13 @@ export function resolveCourse(
   };
 }
 
+function Pages({page,total,go}:{page:number;total:number;go:(p:number)=>void}){
+  return total>3?<nav className="flex justify-center items-center gap-3" aria-label="صفحات دوره‌ها">
+    <Button variant="ghost" disabled={!page} onClick={()=>go(page-1)}>قبلی</Button>
+    {page+1} از {Math.ceil(total/3)}
+    <Button variant="ghost" disabled={(page+1)*3>=total} onClick={()=>go(page+1)}>بعدی</Button>
+  </nav>:null;
+}
 export function DeskCoursePicker({
   tools,
   policy,
@@ -178,7 +186,10 @@ export function DeskCoursePicker({
   const terms = policy.course_defaults;
   const canCreate = !!terms.sessions || terms.allow_custom;
 
+  const [page,go]=useState(0);
+  const listed=dialog==="history"?courses.filter(c=>c.status==="ACTIVE"):selection.active;
   const close = () => {
+    go(0);
     setDialog(null);
     setDraft(null);
   };
@@ -188,7 +199,7 @@ export function DeskCoursePicker({
     <>
       {tools &&
         createPortal(
-          <Button variant="ghost" icon="catalog" onClick={() => setDialog("choose")}>
+          <Button data-testid="desk-course" variant="ghost" icon="catalog" onClick={() => setDialog("choose")}>
             دوره درمانی
           </Button>,
           tools,
@@ -207,39 +218,27 @@ export function DeskCoursePicker({
               min={1}
               max={100}
               value={selection.choice.sessions || ""}
-              className="ds-input"
+              className="ds-input course-count"
               onChange={(e) => create(+e.target.value)}
             />
           </label>
         )}
-        <div className="flex flex-wrap gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="layers"
-            className={selection.changed ? "visit-changed" : ""}
-            onClick={() => setDialog("choose")}
-            data-testid="desk-course"
-          >
-            انتخاب دوره
-          </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" icon="layers" onClick={()=>setDialog(selection.invalid?"choose":"history")}>پرونده دوره‌ها</Button>
+          {selection.choice&&<Button size="sm" variant="ghost" icon="trash" aria-label="تبدیل به تک‌جلسه‌ای" data-tip="تبدیل به تک‌جلسه‌ای" onClick={()=>onChange(null)}/>}
         </div>
+        {selection.invalid&&<small role="alert">{selection.choice?.sessions!==undefined?"تعداد جلسات باید بین 1 و 100 باشد.":"از پرونده دوره‌ها یک دوره فعال انتخاب کنید."}</small>}
       </div>}
-      {courses.length > 0 && (
-        <Button className="visit-history" size="sm" variant="ghost" onClick={() => setDialog("history")}>
-          پرونده دوره‌ها
-        </Button>
-      )}
       <Dialog
         open={!!dialog}
         title={dialog === "history" ? "پرونده دوره‌های این خدمت" : "انتخاب دوره درمانی"}
         onClose={close}
       >
         <div className="visit-courses space-y-3 text-sm">
-          {(dialog === "history" ? courses : selection.active).map((c) => (
+          {listed.slice(page*3,page*3+3).map((c) => (
             <section className="ds-card p-4" key={c.id}>
               <Card c={c} />
-              {dialog === "choose" && (
+              {selection.active.some(x=>x.id===c.id) && (
                 <Button
                   onClick={() => {
                     onChange({ course_id: c.id });
@@ -251,6 +250,8 @@ export function DeskCoursePicker({
               )}
             </section>
           ))}
+          <Pages page={page} total={listed.length} go={go}/>
+          {dialog==="history"&&!listed.length&&<p>برای این خدمت دورهٔ فعال قبلی وجود ندارد.</p>}
           {dialog === "choose" && (
             <>
               {!canCreate && !courses.length && <p className="ds-hint">برای این خدمت دوره‌ای تعریف نشده است. مدیر می‌تواند در تنظیمات خدمت، دوره را فعال کند.</p>}
@@ -284,11 +285,11 @@ export function DeskCoursePicker({
                 <section className="ds-card p-4 space-y-3">
                   <b>پیش‌نویس دوره مستقل</b>
                   {selection.active.length > 0 && <p>دوره‌های قبلی حفظ می‌شوند.</p>}
-                  <label className="block">
+                  <label className="flex gap-4 items-center">
                     تعداد جلسات
                     <input
                       ref={input}
-                      className="ds-input"
+                      className="ds-input course-count"
                       type="number"
                       min={1}
                       max={100}
@@ -317,6 +318,7 @@ export function DeskCoursePicker({
 }
 
 export function VisitFollowups({ patientId, services }: { patientId: string; services: Service[] }) {
+  const [page,go]=useState(0);
   const [open, setOpen] = useState(false);
   const query = useApiQuery<{ items: DeskCourse[] }>(
     open ? `/api/v1/courses/patients/${patientId}` : null,
@@ -325,7 +327,7 @@ export function VisitFollowups({ patientId, services }: { patientId: string; ser
   const active = query.data?.items.filter((course) => course.status === "ACTIVE");
   return (
     <>
-      <Button variant="subtle" data-testid="visit-followups" onClick={() => setOpen(true)}>
+      <Button variant="subtle" data-testid="visit-followups" onClick={() => {go(0);setOpen(true)}}>
         پیگیری دوره‌های فعال
       </Button>
       <Dialog open={open} title="پیگیری دوره‌های فعال" onClose={() => setOpen(false)}>
@@ -339,7 +341,7 @@ export function VisitFollowups({ patientId, services }: { patientId: string; ser
           ) : !active.length ? (
             <p>این بیمار دورهٔ فعال ندارد.</p>
           ) : (
-            active.map((c) => (
+            active.slice(page*3,page*3+3).map((c) => (
               <section key={c.id} className="ds-card p-4 space-y-2">
                 <h3 className="ds-section-title">
                   {services.find((s) => s.id === c.service_id)?.service_name ?? "دوره درمانی"}
@@ -348,6 +350,8 @@ export function VisitFollowups({ patientId, services }: { patientId: string; ser
               </section>
             ))
           )}
+          {active&&<Pages page={page} total={active.length} go={go}/>}
+          <a className="ds-btn ds-btn-subtle" href={`/patients/${patientId}?from=desk#patient-courses`} target="_blank" rel="noopener">مدیریت دوره‌ها در پرونده بیمار</a>
         </div>
       </Dialog>
     </>

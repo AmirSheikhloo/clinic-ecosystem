@@ -9,7 +9,7 @@ class CourseDefaults(BaseModel):
     validity_days: int | None = Field(default=None, ge=1, le=3650)
     same_provider: bool = False
     interval_kind: Literal["FIXED_DAYS", "JALALI_CALENDAR_MONTH"] = "FIXED_DAYS"
-    interval_value: int = Field(default=14, ge=1, le=366)
+    interval_value: int = Field(default=7, ge=1, le=366)
     scheduling_mode: Literal["ROLLING", "FIXED"] = "ROLLING"
     reminders: bool = False
     appointment_reminder: bool = False

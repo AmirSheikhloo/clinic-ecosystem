@@ -1,13 +1,18 @@
 "use client";
-import {useRef,useState} from "react";
-import {Dialog} from "@/components/ui/Dialog";
+import {PrintActions} from "@/features/print/PrintActions";
+import {useRef,useState,useEffect} from "react";
+import type {DraftServiceLine} from "./types";
 import {Button} from "@/components/ui/Button";
 import {SelectMenu} from "@/components/forms/SelectMenu";
 import {MoneyInput} from "@/components/forms/MoneyInput";
 import {ReceiptMethodEditor} from "@/features/finance/ReceiptMethodEditor";
-import {allocateOutstanding} from "@/features/finance/receipt-allocation";
+import {useSession} from "@/components/session/SessionProvider";
+import {P} from "@/lib/permissions";
+import {LineSettlementForm} from "@/features/finance/LineSettlementForm";
+import {readSettlementState} from "@/features/finance/line-settlement";
+import {allocateOutstanding,refundableForApply} from "@/features/finance/receipt-allocation";
 import {blockRepayAfterRefund,type InvoiceDetail} from "@/features/finance/FinanceView";
-import {PrintActions} from "@/features/print/PrintActions";
+import {formatJalaliFromTehranYmd} from "@/lib/format/jalali";
 import {formatToman} from "@/lib/format/money";
 import {paymentMethodFa} from "@/lib/format/operational-status";
 import {apiJson} from "@/lib/api";
@@ -15,11 +20,22 @@ import {useApiQuery} from "@/lib/use-api-query";
 import {useIdempotencyKey} from "@/lib/use-idempotency";
 import {methods,type Method} from "./desk-amounts";
 
-export function PostedInvoice({id,number,canPay,onClose,onUpdate}:{
-  id:string;number:string;canPay:boolean;onClose:()=>void;onUpdate:(balance:number,paid:number)=>void;
+export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
+  id:string;name:string;lines:DraftServiceLine[];canPay:boolean;onClose:()=>void;onUpdate:(balance:number,paid:number)=>void;
 }){
+  const {can}=useSession();
+  const [selected,select]=useState<string|null>(null);
   const query=useApiQuery<InvoiceDetail>("/api/v1/finance/invoices/"+id,"دریافت اطلاعات فاکتور ناموفق بود");
   const data=query.data;
+  const item=data?.lines.find(l=>l.id===selected);
+  const state=item&&data?readSettlementState(item,data.allocations):null;
+  const sync=useRef(false);
+  useEffect(()=>{
+    if(sync.current&&data&&!query.refreshing&&!query.error){
+      sync.current=false;
+      onUpdate(data.outstanding,data.allocated_total);
+    }
+  },[data,query.refreshing,query.error,onUpdate]);
   const [method,choose]=useState<Method>("CASH");
   const [amount,change]=useState<number|"">("");
   const [busy,setBusy]=useState(false);
@@ -45,8 +61,41 @@ export function PostedInvoice({id,number,canPay,onClose,onUpdate}:{
     }catch{setMessage("وضعیت ثبت را در امور مالی بررسی کنید.");}
     finally{guard.current=false;setBusy(false);}
   }
-  return <Dialog open title="نحوه پرداخت فاکتور ثبت‌شده" testId="posted-invoice" onClose={()=>{if(!busy)onClose();}} size="md">
-    <div className="space-y-4">
+  useEffect(()=>{
+    const close=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy&&!document.querySelector('[role="dialog"]'))onClose()};
+    window.addEventListener("keydown",close);
+    return ()=>window.removeEventListener("keydown",close);
+  },[busy,onClose]);
+  return <section className="visit-card p-5" data-testid="posted-invoice">
+    <header className="flex justify-between items-center"><h2 className="ds-section-title">فاکتور {name}</h2>
+      <Button variant="ghost" disabled={busy} onClick={onClose}>بازگشت</Button></header>
+    {data&&!query.error&&<div role="table" aria-label="ردیف‌های فاکتور ثبت‌شده">
+      <div role="row" className="desk-line desk-columns">{["عنوان","تاریخ و ساعت","تخفیف","مبلغ (تومان)","عملیات"].map(h=><div role="columnheader" key={h}>{h}</div>)}</div>
+      {data.lines.filter(l=>l.line_status==="ACTIVE").map(l=>{
+        const draft=l.appointment_id?lines.find(r=>r.appointmentId===l.appointment_id):undefined;
+        const amounts=readSettlementState(l,data.allocations);
+        const editable=amounts&&((can(P.financeAdjustment)&&l.line_kind!=="PACKAGE"&&amounts.payable_irr>0&&!amounts.pending_irr)
+          ||(can(P.financeRefund)&&amounts.refundable_irr>0));
+        return <div role="row" key={l.id} className="desk-line">
+          <div role="cell">{draft?.serviceName??l.description}<small>{draft?.resourceNames.join("، ")}</small></div>
+          <div role="cell">{draft?.localStart&&formatJalaliFromTehranYmd(draft.localStart.slice(0,10))}<small>{draft?.localStart.slice(11,16)}</small></div>
+          <div role="cell">{formatToman(l.discount_amount??0)}</div>
+          <div role="cell">{formatToman(l.patient_payable_amount+(l.adjustment_delta_irr??0))}</div>
+          <div role="cell">{editable?<Button size="sm" icon="editBox" variant="subtle" disabled={locked}
+            onClick={()=>select(l.id)}>اصلاح مالی</Button>:"ثبت شده"}</div>
+        </div>
+      })}
+    </div>}
+    {data&&state&&item&&!query.error&&<section className="pt-4"><h3>{item.description}</h3>
+      <LineSettlementForm key={item.id} invoiceId={id} lineId={item.id} state={state}
+        initialOperation={can(P.financeRefund)&&state.refundable_irr>0?"REFUND":"DISCOUNT"}
+        canDiscount={can(P.financeAdjustment)&&item.line_kind!=="PACKAGE"} canRefund={can(P.financeRefund)}
+        allowPos={data.allocations.filter(a=>a.invoice_line_id===item.id&&refundableForApply(a)>0).every(a=>(a.original_payment_method??a.payment_method)==="POS")}
+        disabled={locked} onBusy={setBusy} onCancel={()=>select(null)} onDone={message=>{
+          select(null);setMessage(message);sync.current=true;query.reload();
+        }} testPrefix="desk-settlement"/>
+    </section>}
+    <div className="space-y-4 pt-4">
       {query.loading&&<p>در حال دریافت فاکتور…</p>}
       {query.error&&<p role="alert">{query.error.message}</p>}
       {data&&!query.error&&<>
@@ -54,7 +103,7 @@ export function PostedInvoice({id,number,canPay,onClose,onUpdate}:{
         {data.allocations.filter((a,i,all)=>a.allocation_kind==="APPLY"&&all.findIndex(b=>b.receipt_id===a.receipt_id&&b.allocation_kind==="APPLY")===i).map(a=>
           <section className="space-y-2" key={a.receipt_id}>
             <div className="visit-pay-row"><span>{paymentMethodFa(a.payment_method)}</span>
-              <b>{formatToman(data.allocations.filter(b=>b.receipt_id===a.receipt_id&&b.allocation_kind==="APPLY").reduce((s,b)=>s+b.amount_irr,0))} تومان</b></div>
+              <b>{formatToman(data.allocations.filter(b=>b.receipt_id===a.receipt_id&&b.allocation_kind==="APPLY").reduce((s,b)=>s+b.amount_irr-(b.reversed_irr??0),0))} تومان</b></div>
             {canPay&&<ReceiptMethodEditor key={a.method_revision} receipt={a} disabled={locked} onBusy={setBusy} onChanged={()=>{setMessage("روش دریافت اصلاح شد");query.reload();}}/>}
           </section>)}
         <div className="visit-total"><span>مانده</span><b>{formatToman(data.outstanding)} تومان</b></div>
@@ -65,12 +114,10 @@ export function PostedInvoice({id,number,canPay,onClose,onUpdate}:{
           </div>
           <Button disabled={locked||!amount||amount>data.outstanding} onClick={()=>void pay()} data-testid="collect-balance">ثبت دریافت</Button>
         </>}
-        <p className="ds-hint">برای اصلاح مبلغ ثبت‌شده یا استرداد، از امور مالی اقدام کنید.</p>
-        <details><summary className="ds-hint cursor-pointer" data-testid="printer-diagnostics">سوابق چاپ شبیه‌سازی‌شده در محیط آزمایشی</summary>
-          <PrintActions invoices={[{invoiceId:id,invoiceNumber:number}]}/>
-        </details>
+
+        {new URLSearchParams(window.location.search).get("printDiagnostics")==="1"&&<details><summary data-testid="printer-diagnostics">تست چاپ آزمایشی</summary><PrintActions invoices={[{invoiceId:id,invoiceNumber:data.invoice_number??id}]}/></details>}
       </>}
       {!!message&&<p role="status">{message}</p>}
     </div>
-  </Dialog>;
+  </section>;
 }

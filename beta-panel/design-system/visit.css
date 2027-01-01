@@ -923,3 +923,63 @@
 .visit-review .visit-total,.visit-review .visit-pay-row{flex-wrap:wrap;gap:8px}
 .visit-review .visit-discount label{margin-top:0}
 .stock-children>div>div:not(:has(button)){display:grid;grid-template-columns:minmax(0,2fr) 1fr 1fr}
+
+/* Desk actions stay next to the records they affect. */
+.desk-birth-slot{min-height:104px;display:grid;align-content:center;padding-block:12px}
+.visit-links :is([data-testid=desk-history],[data-testid=visit-followups]){
+  min-height:0!important;height:36px!important;border-color:var(--ds-border);padding-block:0
+}
+.visit-desk .visit-patient{min-height:78px}
+.visit-desk [data-tip],.desk-review-tools [data-tip]{position:relative}
+[data-tip]:is(:hover,:focus-visible)::after{background:color-mix(in srgb,var(--ds-primary) 83%,#003847);color:white}
+.visit-desk :is(.desk-line,.visit-person) .ds-btn-icon:hover{background:var(--ds-primary-soft);color:var(--ds-primary)}
+.visit-desk .desk-reset{color:var(--ds-danger)}
+.visit-desk .visit-footer{position:sticky;bottom:0;z-index:9;box-shadow:0 -5px 15px #0f485509}
+.visit-courses{display:grid;gap:18px;padding:8px 2px}
+.visit-courses>.ds-card{display:grid;gap:16px;padding:21px;justify-items:start}
+:is(.visit-courses,.desk-course-bar,.visit-payment) input.ds-input:is(.course-count,[aria-label="تعداد جلسات آینده"]){
+  width:124px!important;min-width:124px;text-align:center;direction:ltr;font-variant-numeric:tabular-nums;padding-inline:22px 6px
+}
+input.course-count::-webkit-inner-spin-button{opacity:1}
+.desk-session-tag{margin-inline-start:6px;display:inline-block;background:var(--ds-primary-soft);color:var(--ds-primary);padding:1px 6px;border-radius:6px;white-space:nowrap}
+.session-planner{display:grid;gap:20px;padding-block:8px}
+.session-planner>label{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.session-planner>label select{max-width:190px}
+.session-planner>button{justify-self:end}
+.planner-row{display:grid;grid-template-columns:auto minmax(165px,1fr) minmax(0,2fr);gap:12px 18px;align-items:end;border-block-start:1px solid var(--ds-border);padding-block-start:18px}
+.planner-row>b{align-self:center}
+.planner-row>label{display:grid;gap:6px}
+.planner-row>p{grid-column:1/-1;color:var(--ds-danger)}
+.planner-row .desk-date-time-inputs{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(118px,1fr);align-items:end;gap:14px}
+.planner-row .visit-clock{display:grid;grid-template-columns:42px auto 42px;gap:2px;align-items:center;justify-content:center;border:1px solid var(--ds-border);border-radius:11px;height:48px}
+.planner-row :is(.visit-clock,.visit-clock input):is(:focus-within,:focus,:focus-visible){outline:none!important;box-shadow:none!important;background:transparent!important}
+.planner-row .visit-clock input{font-weight:700;text-align:center;min-width:0;width:100%;padding:0;border:0}
+.planner-row .visit-clock input::selection{background:var(--ds-primary);color:#fff}
+@media(max-width:760px){.planner-row{grid-template-columns:1fr}.planner-row .desk-date-time-inputs{grid-template-columns:1fr}}
+.visit-desk .stock-fold{width:25px;height:25px;display:inline-grid;place-items:center;padding:0;vertical-align:middle}
+.visit-desk .stock-children>div>.desk-line{display:grid;background:color-mix(in srgb,#8bb0cf 14%,var(--ds-surface));padding:9px 8px;border-inline-start:none;box-shadow:inset -3px 0 #83abca;overflow:hidden}
+.desk-qty{appearance:textfield;text-align:center;background:transparent;max-width:62px;min-width:0;direction:ltr}
+.desk-qty::-webkit-inner-spin-button{appearance:none}
+.desk-review-tools{display:flex;align-items:start;gap:8px}
+.desk-review-tools:has([aria-expanded=true]){display:grid;grid-template-columns:1fr}
+.desk-review-tools:has([aria-expanded=true])>div:has([aria-expanded=false]){display:none}
+.desk-review-tools .ds-btn-icon{width:40px;height:40px;border:1px solid var(--ds-border);background:var(--ds-surface)}
+.desk-review-tools .desk-action-set::before,[data-testid=appointment-drawer-note-marker]::before{position:absolute;content:"";top:1px;right:1px;background:#c22d31;border:1px solid var(--ds-surface);width:9px;height:9px;border-radius:50%;z-index:1}
+[data-testid=appointment-drawer-note-marker]{position:relative}
+.desk-warnings{display:grid!important;gap:4px;background:color-mix(in srgb,#eab041 12%,var(--ds-surface));padding:10px;color:var(--ds-text);font-size:12px;border-radius:10px}
+.desk-warnings p{margin:0}
+.bill-actions{display:grid;gap:10px}
+.posted-target:empty{display:none}
+.posted-target:not(:empty)~*{display:none}
+.desk-layout-booking:has(.bill-saved) .desk-cart-sticky{align-self:stretch;position:static}
+.desk-layout-booking:has(.bill-saved) :is([data-testid=desk-stage-review],.desk-cart-card){height:100%}
+.bill-result{gap:18px;align-content:center}
+
+.visit-desk .visit-summary>.desk-warnings{padding:10px 12px;overflow-wrap:anywhere}
+.posted-target{container-type:inline-size}
+@container (min-width:595px){
+ .visit-desk .desk-line,.visit-desk .stock-children>div>.desk-line{
+   display:grid;grid-template-columns:minmax(0,1.5fr) minmax(100px,1.1fr) minmax(104px,1fr) minmax(80px,.95fr) minmax(130px,1fr);gap:6px
+ }
+ .visit-desk .desk-line>[role=cell]:nth-child(4)::before{content:none}
+}

@@ -141,7 +141,6 @@ test("approved desk reference: compact booking geometry and real monthly calenda
   await page.getByTestId("patient-search-query").fill(prefix+digit);
   await expect(page.getByTestId("selected-patient")).toContainText(prefix+digit);
   await expect(page.getByTestId("desk-identified-search")).toHaveCount(0);
-  await page.getByTestId("visit-actions").click();
   await expect(page.getByTestId("desk-reset")).toBeVisible();
   await page.keyboard.press("Escape");
   const fields=page.getByTestId("desk-booking-fields");

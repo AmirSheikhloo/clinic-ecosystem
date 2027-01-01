@@ -182,7 +182,7 @@ function PatientProfileContent({ patientId }: { patientId: string }) {
             </div>
             <PatientInsurance patientId={patientId} />
             <PatientReferralSource patientId={patientId} />
-            <PatientCoursesPanel key={patientId} patientId={patientId} patientActive={patient.is_active} />
+            <div id="patient-courses"><PatientCoursesPanel key={patientId} patientId={patientId} patientActive={patient.is_active} /></div>
             <PatientDossierOps key={patientId} patientId={patientId} />
           </>
         )}
