@@ -14,9 +14,22 @@ test("clinic branding is independent of software name and groups are escaped",()
  const slip=[["__header__","مرکز <درمان>"],["__service__","ماساژ"],["مبلغ","48,000"],["__summary__","جمع"],["مانده","0"]];
  for(const w of [58,80]){
   const html=render(slip,w);
-  assert.match(html,/<section class="header"><h2>مرکز &lt;درمان&gt;<\/h2>/);
-  assert.match(html,/<section class="service">/);
+  assert.match(html,/<section class="slip-header"><h3>مرکز &lt;درمان&gt;<\/h3>/);
+  assert.match(html,/<section class="slip-service">/);
   assert.doesNotMatch(html,/AstraMed/);
-  assert.match(render([...slip,["__footer__","AstraMed"]],w),/<section class="footer"><h2>AstraMed/);
+  assert.doesNotMatch(render([...slip,["__footer__","AstraMed"]],w),/AstraMed/);
  }
+});
+
+test("shared columns are compact and oversized/estimate values use labelled pairs",()=>{
+ const p=(value)=>[["__header__","درمانگاه"],["__title__","صورتحساب"],["__service__","ماساژ"],["مبلغ",value+" تومان"],["تخفیف","0 تومان"],["دریافتی","0 تومان"],["بدهی",value+" تومان"],["__summary__","جمع"],["مانده",value+" تومان"]];
+ for(const w of [58,80]){
+  const short=render(p("480,000"),w);
+  assert.match(short,/<div class="slip-columns">/);assert.match(short,/<div class="slip-values">/);
+  assert.equal((short.match(/تومان/g)||[]).length,1);
+  const long=render(p("999,999,999,999"),w);
+  assert.doesNotMatch(long,/<div class="slip-columns">/);assert.match(long,/<div class="slip-pairs">/);
+  assert.ok(long.includes("999,999,999,999"));
+ }
+ assert.doesNotMatch(render(p("48,000").filter(r=>r[0]!=="دریافتی"),80),/<div class="slip-columns">/);
 });

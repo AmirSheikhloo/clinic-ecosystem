@@ -10,6 +10,7 @@ import { Tabs, type TabDef } from "@/components/ui/Tabs";
 import { P } from "@/lib/permissions";
 import { AccountsTab } from "./AccountsTab";
 import { GovernanceTab } from "./GovernanceTab";
+import { StationSettings } from "@/features/print/StationSettings";
 import { RolesTab } from "./RolesTab";
 
 export function AccessView() {
@@ -20,6 +21,7 @@ export function AccessView() {
     ...(can(P.accountsView) ? [{ id: "accounts", label: "حساب‌های کاربری" }] : []),
     ...(can(P.rolesView) ? [{ id: "roles", label: "نقش‌ها و مجوزها" }] : []),
     ...(can(P.governanceView) ? [{ id: "governance", label: "مالک و مدیران" }] : []),
+    ...(can(P.governanceManage) ? [{ id:"system",label:"تنظیمات سیستم" }] : []),
   ];
   const urlTab = params.get("tab");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -47,6 +49,7 @@ export function AccessView() {
       {active === "accounts" && <AccountsTab />}
       {active === "roles" && <RolesTab />}
       {active === "governance" && <GovernanceTab />}
+      {active === "system" && can(P.governanceManage) && <StationSettings />}
     </main>
   );
 }

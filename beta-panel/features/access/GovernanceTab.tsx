@@ -17,7 +17,6 @@ import { apiJson, type ApiFail } from "@/lib/api";
 import { P } from "@/lib/permissions";
 import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
-import { StationSettings } from "@/features/print/StationSettings";
 import { accountDisplayName, governanceLabel, toggleInSet, type AccountRow, type GovernanceRow } from "./types";
 
 const GOVERNANCE_LEVELS = [
@@ -139,33 +138,6 @@ function IdleSettings(){
   </section>
 }
 
-function ReceiptBrandSettings(){
-  const path="/api/v1/desk-policy/receipt-brand";
-  const query=useApiQuery<{clinic_name:string;show_software_name:boolean;version:number}>(path);
-  const [name,setName]=useState<string>();
-  const [show,setShow]=useState<boolean>();
-  const [busy,setBusy]=useState(false);
-  const toast=useToast();
-  const clinicName=name??query.data?.clinic_name??"";
-  const showSoftware=show??query.data?.show_software_name??true;
-  async function save(){
-    if(!query.data||busy)return;
-    setBusy(true);
-    try{
-      const r=await apiJson(path,{method:"PUT",body:{clinic_name:clinicName.trim(),show_software_name:showSoftware,version:query.data.version}});
-      if(r.ok){toast.success("تنظیمات قبض ذخیره شد");setName(undefined);setShow(undefined);}
-      else toast.failure(r.message);
-      query.reload();
-    }finally{setBusy(false);}
-  }
-  return <section className="ds-card p-4 space-y-3" data-testid="receipt-brand-settings">
-    <h2 className="ds-section-title">سربرگ و پابرگ قبض</h2>
-    <label>نام مرکز درمانی<input className="ds-input" value={clinicName} maxLength={120} disabled={busy||!query.data} onChange={e=>setName(e.target.value)}/></label>
-    <label className="flex gap-2"><input type="checkbox" checked={showSoftware} disabled={busy||!query.data} onChange={e=>setShow(e.target.checked)}/>نمایش نام کوچک AstraMed در پایین قبض</label>
-    {query.error&&<Alert>{query.error.message}</Alert>}
-    <Button disabled={busy||!query.data||query.refreshing||!!query.error||!clinicName.trim()} onClick={()=>void save()}>ذخیره تنظیمات قبض</Button>
-  </section>
-}
 export function GovernanceTab() {
   const { can, reload: reloadSession } = useSession();
   const toast = useToast();
@@ -192,7 +164,7 @@ export function GovernanceTab() {
           </div>
         ))}
       </section>
-      {canManage && <><PatientDisplaySettings/><ReceiptBrandSettings/><StationSettings/><IdleSettings/></>}
+      {canManage && <><PatientDisplaySettings/><IdleSettings/></>}
       {canManage && accounts.data && (
         <div className="flex flex-wrap items-end gap-2">
           <SelectField label="افزودن نقش حاکمیتی به کاربر" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="governance-pick">

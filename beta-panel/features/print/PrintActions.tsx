@@ -21,7 +21,7 @@ import {
 } from "./workstationPrinter";
 
 export type PrintableInvoiceRef = {
-  clinicName?: string; showSoftwareName?:boolean;
+  clinicName?: string;
   invoiceId: string;
   invoiceNumber: string;
   patientDisplay: string;
@@ -37,7 +37,7 @@ export type PrintableInvoiceRef = {
 };
 
 type SnapshotResponse = {
-  clinic_name?:string; show_software_name?:boolean;
+  clinic_name?:string;
   invoice_id: string;
   invoice_number: string;
   jalali_date: string;
@@ -65,7 +65,6 @@ function toThermalInput(
 ): ThermalReceiptInput {
   return {
     clinicName: inv.clinicName??"مرکز درمانی",
-    showSoftwareName:inv.showSoftwareName,
     invoiceNumber: inv.invoiceNumber,
     jalaliDate: inv.jalaliDate,
     patientDisplay: inv.patientDisplay,
@@ -96,7 +95,7 @@ async function fetchServerSnapshot(invoiceId: string): Promise<PrintableInvoiceR
     throw new PrintUiError("تصویر صورتحساب با شناسه مورد انتظار هم‌خوان نیست");
   }
   return {
-    clinicName:s.clinic_name, showSoftwareName:s.show_software_name,
+    clinicName:s.clinic_name,
     invoiceId: s.invoice_id,
     invoiceNumber: s.invoice_number,
     jalaliDate: s.jalali_date,

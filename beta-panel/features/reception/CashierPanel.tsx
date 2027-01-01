@@ -20,7 +20,8 @@ import { formatToman } from "@/lib/format/money";
 
 import { P } from "@/lib/permissions";
 import { useSession } from "@/components/session/SessionProvider";
-import { buildSlip, slipSections, type ReceiptSnapshot, type ReceiptBrand } from "@/features/print/receiptSlip";
+import { buildSlip, type ReceiptSnapshot, type ReceiptBrand } from "@/features/print/receiptSlip";
+import { ReceiptPreview } from "@/features/print/ReceiptPreview";
 import type {Slip} from "@/features/print/StationSettings";
 import type { DeskDiscount } from "./ReviewDiscounts";
 import type { DraftServiceLine, Patient } from "./types";
@@ -113,7 +114,6 @@ export function CashierPanel({
   const [posted,showPosted]=useState(false);
   const [preview,setPreview]=useState<Slip|null>(null);
   const [printing,setPrinting]=useState(false);
-  const [printAfter, setPrintAfter] = useState(false);
   const [seen, setSeen] = useState(patientId);
   const intent = useRef(new CheckoutIntentStore());
   const lock = useRef(false);
@@ -139,7 +139,6 @@ export function CashierPanel({
     setMenu(false);showPosted(false);setPreview(null);
     setSeen(patientId);
     setResult(null);
-    setPrintAfter(false);
   }
   const split = calculatePayment(payment, totals.payable);
   const services = lines.filter((l) => !l.product);
@@ -235,7 +234,13 @@ export function CashierPanel({
       intent.current.complete();
       setResult(response.data);
       onCleared?.();
-      if (printAfter && can(P.financeInvoiceView)) void printFinal(response.data.id);
+      if (window.astraPrinter && can(P.financeInvoiceView)) {
+        // A committed invoice is never posted again for printing. Only a configured station auto-prints.
+        try{
+          const station=await window.astraPrinter.list();
+          if(station.autoPrint===true && station.name && mounted.current) await printFinal(response.data.id);
+        }catch{toast.failure("صورتحساب ثبت شد؛ وضعیت چاپگر را بررسی کنید.");}
+      }
     } finally {
       lock.current = false;
       setBusy(false);
@@ -368,7 +373,7 @@ export function CashierPanel({
         <p>فقط زمان نوبت رزرو می‌شود. برای بیمار بدهی ثبت نمی‌شود.</p>
         <Button variant="subtle" disabled={blocked} onClick={()=>onConfirmReview?.(false)} data-testid="desk-review-confirm">تأیید رزرو بدون فاکتور</Button>
       </details>}
-      {canPost && can(P.financeInvoiceView) && typeof window!=="undefined" && window.astraPrinter && <label className="flex gap-2 items-center"><input type="checkbox" checked={printAfter} onChange={e=>setPrintAfter(e.target.checked)}/>چاپ خودکار فیش پس از ثبت</label>}
+
       {bookingError && <Alert>{bookingError}</Alert>}
       {error && <Alert testId="cashier-error">{error}</Alert>}
     </div>
@@ -522,7 +527,7 @@ export function CashierPanel({
       </Dialog>
       {preview&&<Dialog title="پیش‌نمایش فیش" open onClose={()=>setPreview(null)} testId="receipt-preview">
         <p className="ds-hint">در مرورگر فقط پیش‌نمایش در دسترس است. برای چاپ مستقیم از برنامه ایستگاه AstraMed استفاده کنید.</p>
-        <div className="receipt-slip" dir="rtl">{slipSections(preview).map((part,i)=><section className={"slip-"+part.kind} key={i}>{part.title&&<h3>{part.title}</h3>}{part.rows.map(([k,v],j)=><div key={j}><span>{k}</span><bdi>{v}</bdi></div>)}</section>)}</div>
+        <ReceiptPreview rows={preview}/>
       </Dialog>}
       {done&&result&&<div className="bill-result" data-testid="cashier-result">
         <div role="status" data-tone={result.outstanding?(result.allocated_total?"partial":"unpaid"):"paid"}>

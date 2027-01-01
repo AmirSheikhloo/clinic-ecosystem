@@ -704,7 +704,6 @@ async def invoice_print_snapshot(
         "invoice_id": str(row["id"]),
         "invoice_number": row["invoice_number"] or str(row["id"]),
         "clinic_name": brand["clinic_name"],
-        "show_software_name": brand["show_software_name"],
         "dossier_number": dossier,
         "jalali_date": _jalali_label_from_utc(receipt_at),
         "time": receipt_at.astimezone(require_tehran_zoneinfo()).strftime("%H:%M") if receipt_at else None,

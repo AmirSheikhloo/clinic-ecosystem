@@ -61,7 +61,7 @@ GRANT SELECT, INSERT, UPDATE ON patient_display_policy TO db_app_runtime;
 CREATE TABLE IF NOT EXISTS clinic_receipt_settings (
  tenant_id uuid PRIMARY KEY REFERENCES tenant_registry(tenant_id),
  clinic_name varchar(120) NOT NULL CHECK (length(btrim(clinic_name)) > 0),
- show_software_name boolean NOT NULL DEFAULT true,
+ show_software_name boolean NOT NULL DEFAULT false,
  version integer NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS clinic_invoice_counter (

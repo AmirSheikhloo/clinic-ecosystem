@@ -170,7 +170,7 @@ test("one final click books and posts exactly once without leaving the desk",asy
   await page.getByTestId("print-receipt").click();
   await expect(page.getByTestId("receipt-preview")).toContainText("مانده");
   await expect(page.locator(".receipt-slip .slip-header")).not.toContainText("AstraMed");
-  await expect(page.locator(".receipt-slip .slip-service").first()).toContainText("بدهی");
+  await expect(page.locator(".receipt-slip")).toContainText("بدهی");
   await expect(page.locator(".receipt-slip .slip-summary")).toContainText("مجموع قابل پرداخت");
   await page.keyboard.press("Escape");
   await page.evaluate(()=>{
@@ -196,4 +196,48 @@ test("one final click books and posts exactly once without leaving the desk",asy
   await page.getByTestId("next-admission").click();
   await expect(page.getByTestId("desk-stage-patient")).toBeVisible();
   expect(writes).toHaveLength(2);
+});
+
+test("manager print settings preview both paper widths without exposing software branding",async({page})=>{
+  await loginAs(page,credsFromEnv("OWNER"),"owner");
+  await page.goto("/access?tab=system");
+  await expect(page.getByTestId("print-settings")).toBeVisible();
+  await page.getByTestId("receipt-clinic-name").fill("درمانگاه آزمایشی");
+  await page.getByRole("button",{name:"پیش‌نمایش قبض",exact:true}).click();
+  const slip=page.getByTestId("settings-receipt-preview").locator(".receipt-slip");
+  await expect(slip).toContainText("درمانگاه آزمایشی");
+  await expect(slip).not.toContainText("AstraMed");
+  await expect(slip.locator(".slip-columns")).toBeVisible();
+  await expect(slip).toHaveAttribute("data-width","80");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("station-paper-width").getByRole("button").click();
+  await page.getByTestId("station-paper-width-panel").getByRole("option",{name:"58 میلی‌متر"}).click();
+  await page.getByRole("button",{name:"پیش‌نمایش قبض",exact:true}).click();
+  await expect(slip).toHaveAttribute("data-width","58");
+  await expect(slip.locator(".slip-columns")).toBeVisible();
+  expect(await slip.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("configured station automatically prints once after checkout, not during draft",async({page})=>{
+  await loginAs(page,credsFromEnv("OWNER"),"owner");
+  await page.goto("/desk");
+  await deskRegisterPatient(page,"چاپ","آزمایشی");
+  await page.evaluate(()=>{
+    window.astraPrinter={
+      list:async()=>({names:["Test"],name:"Test",width:80,autoPrint:true}),
+      select:async()=>true,
+      print:async rows=>{
+        const html=document.documentElement;
+        html.dataset.printCount=String(Number(html.dataset.printCount||0)+1);
+        html.dataset.slip=JSON.stringify(rows);
+        return true;
+      }
+    };
+  });
+  await deskBook(page,tehranSlot(0,22),"invoice");
+  await expect(page.getByTestId("cashier-result")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-print-count","1");
+  await expect(page.locator("html")).toHaveAttribute("data-slip",/شماره قبض/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-slip",/AstraMed/);
+  await expect(page.getByTestId("receipt-preview")).toHaveCount(0);
 });

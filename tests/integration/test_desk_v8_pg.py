@@ -55,7 +55,7 @@ def test_split_receipt_is_conserved_and_replay_safe(desk):
     assert result["patient_payable_total"] == result["outstanding"] + 3000
     brand_path = "/api/v1/desk-policy/receipt-brand"
     default_brand = desk.client.get(brand_path, headers=owner).json()
-    brand = {"clinic_name": "درمانگاه نمونه", "show_software_name": False, "version": default_brand["version"]}
+    brand = {"clinic_name": "درمانگاه نمونه", "version": default_brand["version"]}
     assert desk.client.put(brand_path, json=brand, headers=desk.unauthorized()).status_code == 403
     saved = desk.client.put(brand_path, json=brand, headers=owner)
     assert saved.status_code == 200, saved.text
@@ -64,7 +64,7 @@ def test_split_receipt_is_conserved_and_replay_safe(desk):
     assert slip.status_code == 200, slip.text
     receipt = slip.json()
     assert receipt["clinic_name"] == "درمانگاه نمونه"
-    assert receipt["show_software_name"] is False
+    assert "show_software_name" not in receipt
     assert receipt["invoice_number"].startswith("F-")
     assert receipt["time"] and receipt["date_label"] == "تاریخ ثبت"
     assert receipt["lines"][0]["paid_irr"] == 3000

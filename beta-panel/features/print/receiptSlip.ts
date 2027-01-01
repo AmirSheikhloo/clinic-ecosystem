@@ -1,7 +1,7 @@
 import { formatToman } from "../../lib/format/money";
 import type { Slip } from "./StationSettings";
 
-export type ReceiptBrand = { clinic_name: string; show_software_name: boolean; version?: number };
+export type ReceiptBrand = { clinic_name: string; version?: number };
 export type ReceiptSnapshot = ReceiptBrand & {
   invoice_number?: string; dossier_number?: string | null; jalali_date: string;
   time?: string | null; date_label?: string; patient_display: string;
@@ -33,7 +33,6 @@ export function buildSlip(s: ReceiptSnapshot): Slip {
   }
   rows.push(["__summary__", "جمع صورتحساب"], ["مجموع تخفیف", money(s.discount_irr)], ["مجموع قابل پرداخت", money(s.total_payable_irr)]);
   if (s.paid_irr != null) rows.push(["جمع دریافتی", money(s.paid_irr)], ["مانده", money(s.outstanding_irr ?? Math.max(0, s.total_payable_irr - s.paid_irr))]);
-  if (s.show_software_name) rows.push(["__footer__", "AstraMed"]);
   return rows;
 }
 export function slipSections(rows: Slip) {

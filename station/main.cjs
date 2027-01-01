@@ -20,7 +20,7 @@ app.whenReady().then(()=>{
     const devices=await wc.getPrintersAsync();
     if(action==="list")return {names:devices.map(d=>d.name).filter(n=>valid(devices,n,80)),...read()};
     if(action==="select" && valid(devices,data.name,data.width)){
-      fs.writeFileSync(configFile,JSON.stringify({name:data.name,width:data.width}),{mode:0o600});
+      fs.writeFileSync(configFile,JSON.stringify({name:data.name,width:data.width,autoPrint:data.autoPrint===true}),{mode:0o600});
       return true;
     }
     if(action!=="print" || printing)throw Error("Printer unavailable");
