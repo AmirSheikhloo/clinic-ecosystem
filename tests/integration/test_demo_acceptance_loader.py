@@ -7,7 +7,9 @@ from uuid import UUID
 import asyncpg
 import pytest
 
-from clinic_ecosystem.infrastructure.demo.acceptance import DAILY_APPOINTMENTS
+from clinic_ecosystem.infrastructure.demo.acceptance import DAILY_APPOINTMENTS, DEVICE_BY_SERVICE
+from clinic_ecosystem.application.scheduling.ports import validate_resource_set
+from clinic_ecosystem.application.scheduling.exceptions import ServiceRequirementsNotMet
 from clinic_ecosystem.infrastructure.demo.acceptance_guide import render_scenario_index
 from clinic_ecosystem.infrastructure.demo.crypto_hooks import preview_demo_pii_env
 from clinic_ecosystem.infrastructure.demo.loader import load_demo_dataset
@@ -83,8 +85,34 @@ async def test_compact_acceptance_ledger_and_working_days(plane_topology, monkey
                 SELECT 1 FROM appointment_resource_allocations al JOIN bookable_resources r
                   ON r.tenant_id=al.tenant_id AND r.id=al.resource_id
                 WHERE al.tenant_id=a.tenant_id AND al.appointment_id=a.id AND r.resource_type=q.required_resource_type
+                  AND (q.specific_resource_id IS NULL OR al.resource_id=q.specific_resource_id)
             )
         """, tenant)
+        # Verify the same persisted requirements reject a device of the wrong service,
+        # even when supplied directly to scheduling instead of using the UI.
+        for service_idx, device_idx in DEVICE_BY_SERVICE.items():
+            service_id = demo_uuid(demo.manifest["seed"], "service", service_idx)
+            requirements = [dict(r) for r in await conn.fetch("""
+                SELECT requirement_group, required_resource_type, quantity_required, specific_resource_id
+                FROM service_resource_requirements WHERE tenant_id=$1 AND service_id=$2
+            """, tenant, service_id)]
+            device_id = demo_uuid(demo.manifest["seed"], "device", device_idx)
+            assert [r["specific_resource_id"] for r in requirements
+                    if r["required_resource_type"] == "DEVICE"] == [device_id]
+            appointment = await conn.fetchrow("""
+                SELECT id FROM appointments WHERE tenant_id=$1 AND service_id=$2 LIMIT 1
+            """, tenant, service_id)
+            resources = {r["id"]: r["resource_type"] for r in await conn.fetch("""
+                SELECT r.id, r.resource_type FROM appointment_resource_allocations al
+                JOIN bookable_resources r ON r.tenant_id=al.tenant_id AND r.id=al.resource_id
+                WHERE al.tenant_id=$1 AND al.appointment_id=$2
+            """, tenant, appointment["id"])}
+            validate_resource_set(requirements, resources, list(resources))
+            wrong_device = demo_uuid(demo.manifest["seed"], "device", 2 if device_idx == 0 else 0)
+            wrong_resources = {**resources, wrong_device: "DEVICE"}
+            wrong_selection = [wrong_device if rid == device_id else rid for rid in resources]
+            with pytest.raises(ServiceRequirementsNotMet):
+                validate_resource_set(requirements, wrong_resources, wrong_selection)
         shares = await conn.fetch("""
             SELECT l.patient_payable_amount, max(e.position) AS last_position,
                    (array_agg(e.cumulative_irr ORDER BY e.position DESC))[1] AS paid

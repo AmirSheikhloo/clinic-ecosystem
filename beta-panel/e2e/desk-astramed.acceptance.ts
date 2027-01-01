@@ -49,3 +49,22 @@ test("AstraMed receptionist can switch course modes and adjust massage supplies 
   await fold.click();
   await expect(fold).toHaveAttribute("aria-expanded","false");
 });
+
+test("AstraMed filters unrelated devices when changing the selected service", async ({page}) => {
+  await loginAs(page,receptionistCreds(),"reception");
+  await page.goto("/desk");
+  await deskRegisterPatient(page,"دستگاه","آزمایشی");
+  const ui = (id:string) => page.getByTestId(id);
+  for(const [service,device] of [
+    ["تحریک الکتریکی عضلات","دستگاه تحریک عضلات غرب"],
+    ["نوار قلب","نوار قلب غرب"],
+  ]){
+    await pickComboboxOption(page,"service-select",service);
+    await ui("desk-advanced-toggle").click();
+    const devices = ui("resource-option").filter({has:page.locator("small",{hasText:"دستگاه"})});
+    await expect(devices).toHaveCount(1);
+    await expect(devices.first()).toContainText(device);
+    await expect(devices.first().locator("input")).toBeChecked();
+    await ui("desk-details-done").click();
+  }
+});

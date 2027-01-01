@@ -58,6 +58,9 @@ SERVICES = (
 )
 ROOMS = ("سالن تمرین", "اتاق درمان دستی", "اتاق نوار قلب", "اتاق معاینه", "اتاق پانسمان")
 DEVICES = ("دستگاه تحریک عضلات غرب", "دستگاه تحریک عضلات شرق", "نوار قلب غرب", "نوار قلب شرق")
+# A specific device is required for these services in the acceptance clinic.
+# Keep seeded appointments consistent with the same requirements.
+DEVICE_BY_SERVICE = {2: 0, 6: 2}
 ADMIN_LOGINS = ("desk.rehab", "desk.multi", "cashier", "stock", "clinician")
 STAFF_NAMES = (
     ("شادی", "کاشانی"), ("امین", "واعظی"), ("رها", "خالقی"), ("نوید", "رفیعی"),
@@ -141,11 +144,12 @@ def build_acceptance_catalog(targets: DemoTargets) -> CatalogBundle:
         required = ["PRACTITIONER"]
         if i // 4 < 3:
             required.append("ROOM")
-        if i in (2, 6):
+        if i in DEVICE_BY_SERVICE:
             required.append("DEVICE")
         for kind in required:
             requirements.append(RequirementRow(
-                demo_uuid(seed, f"requirement_{kind}", i), service.id, kind.lower(), kind, None,
+                demo_uuid(seed, f"requirement_{kind}", i), service.id, kind.lower(), kind,
+                devices[DEVICE_BY_SERVICE[i]].id if kind == "DEVICE" else None,
             ))
     return CatalogBundle(services, rooms, requirements, devices)
 
@@ -251,7 +255,8 @@ def build_acceptance_appointments(
                 channel = ("ONLINE_WEB", "ONLINE_BOT")[wave % 2] if case is None and provider == 8 else "MANUAL_STAFF"
                 room = catalog.rooms[provider if provider < 4 else 4].id if specialty < 3 else None
                 # Both nurses share one room but work different starts.
-                device = catalog.devices[provider].id if service_index in (2, 6) else None
+                device = (catalog.devices[DEVICE_BY_SERVICE[service_index]].id
+                          if service_index in DEVICE_BY_SERVICE else None)
                 case_key = f"FIN-{case:02d}" if case is not None else None
                 if day == today and wave in (0, 1) and provider in (6, 8):
                     case_key = f"FIN-TODAY-{wave * 2 + (provider == 8)}"
