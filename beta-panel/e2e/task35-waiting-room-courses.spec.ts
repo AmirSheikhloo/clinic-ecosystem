@@ -108,7 +108,10 @@ test("Task 35: versioned course templates, enrollment and terminal lifecycle per
   const version = enrolled[0].aggregate_version;
   const premature = await bff(page,"POST",`/api/v1/courses/${id}/lifecycle`,{body:{status:"COMPLETED"},headers:{"If-Match":String(version)}});
   expect(premature.status).toBe(409);
-  const term = await bff(page,"POST",`/api/v1/courses/${id}/lifecycle`,{body:{status:"TERMINATED"},headers:{"If-Match":String(version)}});
+  const missingReason = await bff(page,"POST",`/api/v1/courses/${id}/lifecycle`,{body:{status:"TERMINATED"},headers:{"If-Match":String(version)}});
+  expect(missingReason.status).toBe(400);
+  expect(missingReason.body?.error).toBe("course_reason_required");
+  const term = await bff(page,"POST",`/api/v1/courses/${id}/lifecycle`,{body:{status:"TERMINATED",reason:"درخواست بیمار آزمایشی برای خاتمه دوره"},headers:{"If-Match":String(version)}});
   expect(term.status).toBe(200);
   const terminal = await bff(page,"POST",`/api/v1/courses/${id}/lifecycle`,{body:{status:"ACTIVE"},headers:{"If-Match":String(version+1)}});
   expect(terminal.status).toBe(409);
