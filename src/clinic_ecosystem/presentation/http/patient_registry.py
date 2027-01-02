@@ -68,6 +68,7 @@ class PatientPage(BaseModel):
 
 
 class PatientPatch(BaseModel):
+    gender: Literal["MALE","FEMALE"] | None = None
     coverage: CoverageIn | None = None
     phone: str | None = None
     national_id: str | None = None
@@ -216,7 +217,7 @@ async def patch_patient(
     require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_VIEW_PROFILE))
     if "dossier_number" in body.model_fields_set:
         raise HTTPException(status_code=400,detail="Dossier number is assigned automatically")
-    if body.model_fields_set & {"phone","national_id","first_name", "last_name", "birth_date", "dossier_number"}:
+    if body.model_fields_set & {"phone","national_id","first_name", "last_name", "birth_date", "gender", "dossier_number"}:
         require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_UPDATE))
     if "is_active" in body.model_fields_set:
         require_object_scope(await load_scopes(principal, uow, perm.PATIENTS_SET_ACTIVE))
@@ -226,6 +227,7 @@ async def patch_patient(
         first_name=body.first_name,
         last_name=body.last_name,
         birth_date=body.birth_date,
+        gender=body.gender,
         dossier_number=body.dossier_number,
         is_active=body.is_active,
     )

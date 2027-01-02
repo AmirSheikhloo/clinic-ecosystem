@@ -66,7 +66,7 @@ export function CashierShifts() {
   const ready = !!shifts.data && !shifts.loading && !shifts.refreshing && !shifts.error;
   const options = [
     ...(shifts.data?.departments ?? []).map(({ id, name }) => ({ value: id, label: name })),
-    ...(shifts.data?.can_open_unassigned ? [{ value: UNASSIGNED, label: "بدون بخش" }] : []),
+    ...(shifts.data?.can_open_unassigned ? [{ value: UNASSIGNED, label: "صندوق مرکزی (بدون بخش)" }] : []),
   ];
   const visible = shifts.data?.items.filter(shift => !!shift.closed_at_utc === showClosed) ?? [];
   const valid = amount !== "" && (dialog !== "open" || (!!department && !!label.trim()));
@@ -141,7 +141,7 @@ export function CashierShifts() {
                   {REVIEW_LABEL[shift.review_status]}
                 </StatusBadge> : null}
               </div>
-              <p className="ds-hint">{shift.department_name ?? "بدون بخش"} · شروع {formatJalaliDateTime(shift.opened_at_utc)}</p>
+              <p className="ds-hint">{shift.department_name ?? "صندوق مرکزی"} · شروع {formatJalaliDateTime(shift.opened_at_utc)}</p>
               {shift.closed_at_utc ? <p className="ds-hint">پایان {formatJalaliDateTime(shift.closed_at_utc)}</p> : null}
               <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
                 <div><dt className="ds-hint">وجه آغازین</dt><dd>{shiftCash(shift.opening_cash_irr)}</dd></div>

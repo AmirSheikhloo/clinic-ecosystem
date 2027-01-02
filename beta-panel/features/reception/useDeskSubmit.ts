@@ -52,10 +52,12 @@ export function useDeskSubmit({
   function remapGroupLinesToCashier(
     lines: Array<{ client_line_id: string; appointment_id: string }>,
   ) {
+    const booked=new Map(lines.map(v=>[v.client_line_id,v.appointment_id]));
     const remapped: DraftServiceLine[] = lines.map((line) => {
       const draft = draftLines.find((d) => d.key === line.client_line_id);
       return {
         ...draft,
+        upcoming:draft?.upcoming?.map(v=>({...v,appointmentId:booked.get(v.key)})),
         key: `booked-${line.appointment_id}`,
         serviceId: draft?.serviceId ?? "",
         serviceName: draft?.serviceName ?? "",

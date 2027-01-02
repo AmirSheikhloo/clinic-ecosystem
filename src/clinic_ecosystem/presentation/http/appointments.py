@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
 from clinic_ecosystem.application.scheduling.exceptions import (
     GroupManualOverlapAcknowledgementRequired,
@@ -360,6 +360,19 @@ async def schedule_appointment_group(
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
 ) -> GroupScheduleResponse:
     """Atomically schedule multiple MANUAL lines under one group Idempotency-Key."""
+    return await schedule_group_in_transaction(body, principal, uow, engine, idempotency_key)
+
+
+async def schedule_group_in_transaction(
+    body: GroupScheduleRequest,
+    principal: AuthenticatedPrincipal,
+    uow: SqlAlchemyUnitOfWork,
+    engine: AsyncEngine | AsyncConnection,
+    idempotency_key: str,
+    *,
+    authorize_only: bool = False,
+) -> GroupScheduleResponse:
+    """Join a caller-owned transaction via SAVEPOINT, or own a standalone transaction."""
     await require_permission(
         APPOINTMENTS_SCHEDULE_MANUAL, principal=principal, uow=uow
     )
@@ -431,6 +444,9 @@ async def schedule_appointment_group(
                 practitioner_ids=practitioners,
             )
 
+    if authorize_only:
+        return GroupScheduleResponse(lines=[], replayed=True)
+
     payload = {
         "beneficiary_patient_id": str(body.beneficiary_patient_id),
         "booker_person_id": str(principal.account.person_id),
@@ -477,7 +493,8 @@ async def schedule_appointment_group(
             (command.request_fingerprint + json.dumps(plans, sort_keys=True)).encode()
         ).hexdigest())
 
-    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession,
+                                 join_transaction_mode="create_savepoint")
     session = factory()
 
     async def finish_group(result: ScheduleAppointmentGroupResult) -> None:
@@ -494,7 +511,6 @@ async def schedule_appointment_group(
                    "actor":principal.account.id, "correlation":command.correlation_id})
         new_groups = {}
         previous_session = {}
-        schedules = None
         for line_no, line in enumerate(body.lines, start=1):
             practitioners = practitioners_by_line[line.client_line_id]
             for permission in requirements:
@@ -514,7 +530,6 @@ async def schedule_appointment_group(
                     line.service_id, line.stock_plan, principal.account.id)
             if line.course:
                 from clinic_ecosystem.application.treatment_courses.desk import reserve
-                from clinic_ecosystem.infrastructure.persistence.working_hours import disallowed_scopes, get_schedules
 
                 series = line.course.course_id or line.course.new_group
                 if series is not None:
@@ -524,14 +539,7 @@ async def schedule_appointment_group(
                             raise Conflict("Course dates out of order", code="course_order_invalid")
                         if had_provider and not practitioners:
                             raise Conflict("Practitioner required", code="course_provider_mismatch")
-                        if practitioners:
-                            if schedules is None:
-                                schedules = await get_schedules(session, tenant)
-                            for provider in practitioners:
-                                hours = [r for r in schedules if r["practitioner_resource_id"] == provider]
-                                if not hours or disallowed_scopes(hours, line.department_id, {provider},
-                                                                 line.start_at_utc, line.end_at_utc):
-                                    raise Conflict("Outside therapist hours", code="course_provider_hours")
+                        # Manual bookings may be outside normal working hours, as for visit one.
                     previous_session[series] = (line.start_at_utc, bool(practitioners))
                 require_object_scope(await load_scopes(principal,booking_uow,perm.COURSES_MANAGE),service_id=line.service_id)
                 await reserve(session,tenant=tenant,patient=body.beneficiary_patient_id,actor=principal.account.id,

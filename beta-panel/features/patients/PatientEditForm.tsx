@@ -1,4 +1,5 @@
 "use client";
+import {SegmentedControl} from "@/components/forms/SegmentedControl";
 import {SelectMenu} from "@/components/forms/SelectMenu";
 import type {Coverage} from "./PatientInsurance";
 import {patientName} from "@/lib/format/patient-name";
@@ -29,6 +30,7 @@ type Props = {
 export function PatientEditForm({ coverage,contacts, patient, canUpdate, onSaved, onStale }: Props) {
   const [firstName, setFirstName] = useState(patient.first_name);
   const [lastName, setLastName] = useState(patient.last_name);
+  const [gender, setGender] = useState(patient.gender ?? "");
   const [birthDate, setBirthDate] = useState(patient.birth_date ?? "");
   const [birthOpen,setBirthOpen]=useState(!!birthDate);
   const [base,setBase]=useState<string>();
@@ -56,6 +58,7 @@ export function PatientEditForm({ coverage,contacts, patient, canUpdate, onSaved
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         birth_date: birthDate || null,
+        ...(gender&&gender!==patient.gender?{gender}:{}),
         ...(coverage?.can_edit && (base!==undefined||extra!==undefined)?{coverage:{
           expected_version:coverage.version, supplementary_id:supplementary||null,
           coverage_status:insurer==="UNINSURED"?"UNINSURED":insurer?"RECORDED":"UNKNOWN",
@@ -96,6 +99,10 @@ export function PatientEditForm({ coverage,contacts, patient, canUpdate, onSaved
             <SelectMenu label="بیمه تکمیلی" value={supplementary} onChange={setExtra} searchable disabled={busy} testId="edit-supplementary"
               options={[{value:"",label:"ثبت نشده"},...options]}/>
           </>}
+          <div className="desk-edit-gender"><span className="ds-field-label">جنسیت</span>
+            <SegmentedControl animated label="جنسیت" value={gender} onChange={v=>setGender(v)} disabled={!canUpdate||busy} testId="edit-gender"
+              options={[{value:"MALE",label:"مرد",testId:"edit-gender-male"},{value:"FEMALE",label:"زن",testId:"edit-gender-female"}]}/>
+          </div>
           <div className="desk-birth-slot">{birthOpen ? <JalaliDateField label="تاریخ تولد" value={birthDate} onChange={setBirthDate} max={tehranTodayYmd()} disabled={!canUpdate} testId="patient-birth-date" allowClear /> :
             <Button variant="subtle" icon="plus" disabled={!canUpdate} onClick={()=>setBirthOpen(true)}>افزودن تاریخ تولد</Button>}</div>
 

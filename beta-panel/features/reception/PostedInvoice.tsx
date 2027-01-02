@@ -20,8 +20,8 @@ import {useApiQuery} from "@/lib/use-api-query";
 import {useIdempotencyKey} from "@/lib/use-idempotency";
 import {methods,type Method} from "./desk-amounts";
 
-export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
-  id:string;name:string;lines:DraftServiceLine[];canPay:boolean;onClose:()=>void;onUpdate:(balance:number,paid:number)=>void;
+export function PostedInvoice({id,name,lines,canPay,onClose,onNewInvoice,onUpdate}:{
+  id:string;name:string;lines:DraftServiceLine[];canPay:boolean;onClose:()=>void;onNewInvoice:()=>void;onUpdate:(balance:number,paid:number)=>void;
 }){
   const {can}=useSession();
   const [selected,select]=useState<string|null>(null);
@@ -66,8 +66,10 @@ export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
     window.addEventListener("keydown",close);
     return ()=>window.removeEventListener("keydown",close);
   },[busy,onClose]);
-  return <section className="visit-card p-5" data-testid="posted-invoice">
-    <header className="flex justify-between items-center"><h2 className="ds-section-title">فاکتور {name}</h2>
+  return <section className="visit-card posted-detail" data-testid="posted-invoice">
+    <header className="flex flex-wrap gap-2 items-center"><h2 className="ds-section-title grow">فاکتور {name}</h2>
+      {!selected&&<Button size="sm" variant="subtle" icon="plus" data-testid="new-invoice-same-patient"
+        disabled={locked||!!amount||!data} onClick={onNewInvoice}>فاکتور جدید برای همین بیمار</Button>}
       <Button variant="ghost" disabled={busy} onClick={onClose}>بازگشت</Button></header>
     {data&&!query.error&&<div role="table" aria-label="ردیف‌های فاکتور ثبت‌شده">
       <div role="row" className="desk-line desk-columns">{["عنوان","تاریخ و ساعت","تخفیف","مبلغ (تومان)","عملیات"].map(h=><div role="columnheader" key={h}>{h}</div>)}</div>
@@ -77,7 +79,10 @@ export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
         const editable=amounts&&((can(P.financeAdjustment)&&l.line_kind!=="PACKAGE"&&amounts.payable_irr>0&&!amounts.pending_irr)
           ||(can(P.financeRefund)&&amounts.refundable_irr>0));
         return <div role="row" key={l.id} className="desk-line">
-          <div role="cell">{draft?.serviceName??l.description}<small>{draft?.resourceNames.join("، ")}</small></div>
+          <div role="cell">{l.appointment_id&&can(P.appointmentsDetails)
+            ? <a className="text-[var(--ds-primary)] underline underline-offset-4" href={"/appointments?view=list&from=desk&open="+encodeURIComponent(l.appointment_id)}
+              aria-label={"مشاهده نوبت "+(draft?.serviceName??l.description)} target="_blank" rel="noopener">{draft?.serviceName??l.description}</a>
+            : draft?.serviceName??l.description}<small>{draft?.resourceNames.join("، ")}</small></div>
           <div role="cell">{draft?.localStart&&formatJalaliFromTehranYmd(draft.localStart.slice(0,10))}<small>{draft?.localStart.slice(11,16)}</small></div>
           <div role="cell">{formatToman(l.discount_amount??0)}</div>
           <div role="cell">{formatToman(l.patient_payable_amount+(l.adjustment_delta_irr??0))}</div>
@@ -86,7 +91,7 @@ export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
         </div>
       })}
     </div>}
-    {data&&state&&item&&!query.error&&<section className="pt-4"><h3>{item.description}</h3>
+    {data&&state&&item&&!query.error&&<section className="posted-adjust"><h3>{item.description}</h3>
       <LineSettlementForm key={item.id} invoiceId={id} lineId={item.id} state={state}
         initialOperation={can(P.financeRefund)&&state.refundable_irr>0?"REFUND":"DISCOUNT"}
         canDiscount={can(P.financeAdjustment)&&item.line_kind!=="PACKAGE"} canRefund={can(P.financeRefund)}
@@ -95,13 +100,13 @@ export function PostedInvoice({id,name,lines,canPay,onClose,onUpdate}:{
           select(null);setMessage(message);sync.current=true;query.reload();
         }} testPrefix="desk-settlement"/>
     </section>}
-    <div className="space-y-4 pt-4">
+    <div className="posted-payment space-y-4">
       {query.loading&&<p>در حال دریافت فاکتور…</p>}
       {query.error&&<p role="alert">{query.error.message}</p>}
       {data&&!query.error&&<>
         <div className="visit-pay-row"><span>مبلغ فاکتور</span><b>{formatToman(data.patient_payable_total??(data.outstanding+data.allocated_total))} تومان</b></div>
         {data.allocations.filter((a,i,all)=>a.allocation_kind==="APPLY"&&all.findIndex(b=>b.receipt_id===a.receipt_id&&b.allocation_kind==="APPLY")===i).map(a=>
-          <section className="space-y-2" key={a.receipt_id}>
+          <section className="posted-receipt space-y-2" key={a.receipt_id}>
             <div className="visit-pay-row"><span>{paymentMethodFa(a.payment_method)}</span>
               <b>{formatToman(data.allocations.filter(b=>b.receipt_id===a.receipt_id&&b.allocation_kind==="APPLY").reduce((s,b)=>s+b.amount_irr-(b.reversed_irr??0),0))} تومان</b></div>
             {canPay&&<ReceiptMethodEditor key={a.method_revision} receipt={a} disabled={locked} onBusy={setBusy} onChanged={()=>{setMessage("روش دریافت اصلاح شد");query.reload();}}/>}

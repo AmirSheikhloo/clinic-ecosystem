@@ -91,6 +91,7 @@ export type Policy = {
 };
 export type Availability = Policy & { slots: { time: string; available: number }[]; warning: boolean };
 export type DeskCourse = {
+  next_slot?:number|null;
   id: string;
   service_id: string;
   number: string;
@@ -111,7 +112,8 @@ export type VisitExtras = {
   interval?: { kind: Terms["interval_kind"]; value: number };
   providers?: {id:string; name:string}[];
   sameProvider?:boolean;
-  upcoming?: { localStart: string; key: string; resourceIds?:string[] }[];
+  billAhead?:number;
+  upcoming?: { appointmentId?:string; localStart: string; key: string; resourceIds?:string[] }[];
   course?: import("@/lib/booking").CourseChoice;
   courseLabel?: string;
   warning?: boolean;

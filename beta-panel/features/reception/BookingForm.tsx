@@ -10,6 +10,7 @@ import {useSession} from "@/components/session/SessionProvider";
 import {P} from "@/lib/permissions";
 import {tehranTodayYmd} from "@/lib/tehran";
 import {formatToman} from "@/lib/format/money";
+import {SessionPlanner} from "./SessionPlanner";
 import {VisitClock} from "./VisitClock";
 import {DeskCoursePicker,resolveCourse} from "./DeskCoursePicker";
 import type {VisitExtras,DeskCourse,Availability} from "./types";
@@ -52,7 +53,8 @@ type Props = {
   submitting: boolean;
   onSubmit: (event: FormEvent) => void;
   onAddToInvoice?: (extra:VisitExtras) => void;
-  initial?:VisitExtras;
+  initial?:import("./types").DraftServiceLine;
+  futureLimit?:number;
   canAddToInvoice?: boolean;
   onSetWalkInNow?: () => void;
   queuedCount?: number;
@@ -123,11 +125,12 @@ export function BookingForm(props: Props) {
   const {can}=useSession();
   const [note,setNote]=useState(props.initial?.note??"");
   const [showNote,setShowNote]=useState(!!note);
+  const [plan,savePlan]=useState<VisitExtras|undefined>(props.initial);
   const [selected,setSelected]=useState<VisitExtras["course"]|null>(props.initial?.course);
   const [chosenTime,setChosenTime]=useState(props.editing?localStart:"");
   const [lastDay,setLastDay]=useState(tehranTodayYmd);
   const [seenService,setSeenService]=useState(serviceId);
-  if(seenService!==serviceId){setSeenService(serviceId);setStockService(null);setAdvancedService(null);setSelected(undefined);setChosenTime("");setNote("");setShowNote(false);}
+  if(seenService!==serviceId){setSeenService(serviceId);savePlan(undefined);setStockService(null);setAdvancedService(null);setSelected(undefined);setChosenTime("");setNote("");setShowNote(false);}
   const day=localStart.slice(0,10)||lastDay;
   if(day!==lastDay)setLastDay(day);
   const provider=chosenPractitioners[0]?.id;
@@ -146,6 +149,16 @@ export function BookingForm(props: Props) {
   const slotMissing=capped&&(!chosenTime||chosenTime!==localStart||!policy.slots.some(s=>s.time===localStart.slice(11,16)&&s.available>0));
   const blocked = eligibilityBlocked || !!props.departmentBlocked || !!slotMissing || !!availability.error || availability.stale || !policy || courses.loading || !!courses.error || choice.invalid;
   const service = services.find(item=>item.id===serviceId);
+  const providers=visiblePractitioners.map(r=>({id:r.id,name:r.resource_name}));
+  const future=plan?.upcoming??[];
+  const changedResources=!!future.length&&!!plan&&"resourceIds" in plan&&Array.isArray(plan.resourceIds)&&
+    [...plan.resourceIds].sort().join()!==[...selectedResourceIds].sort().join();
+  const invalidPlan=future.length>0&&(!choice.choice||future.length>(choice.extras.advance?.remaining??0)
+    ||future[0].localStart<=localStart||changedResources||future.some(v=>!v.resourceIds?.some(id=>providers.some(p=>p.id===id))));
+  const line={...choice.extras,providers,key:"draft",serviceId,serviceName:service?.service_name??"",localStart,
+    resourceIds:selectedResourceIds,resourceNames:[],priceIrr:service?.default_price_irr??0,durationMinutes:props.durationMinutes,departmentId:props.departmentId,
+    upcoming:future,billAhead:plan?.billAhead,course:choice.choice&&future.length&&!choice.choice.course_id?
+      {...choice.choice,new_group:plan?.course?.new_group}:choice.extras.course};
   const {date} = splitLocalDateTime(localStart);
   const dateParts = date ? new Intl.DateTimeFormat("fa-IR",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",weekday:"long",year:"numeric",month:"long",day:"numeric"}).formatToParts(new Date(tehranLocalToUtcIso(date+"T12:00"))) : [];
   const part = (kind: string) => dateParts.find(p=>p.type===kind)?.value ?? "";
@@ -177,7 +190,7 @@ export function BookingForm(props: Props) {
             if (requirementsReady && id && id!==selectedPractitioner && !selectedResourceIds.includes(id)) onToggleResource(id);
           }} disabled={locked} testId="practitioner-combobox" placeholder="انتخاب درمانگر" />
         <div className="visit-add">
-        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked} onClick={()=>onAddToInvoice({...choice.extras,providers:visiblePractitioners.map(r=>({id:r.id,name:r.resource_name})),stockCatalog:props.stockCatalog,note:note.trim()||undefined,warning:policy?.warning})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
+        {onAddToInvoice ? <Button type="button" icon="plus" variant="primary" disabled={!canAddToInvoice || locked || blocked || invalidPlan} onClick={()=>onAddToInvoice({...choice.extras,course:line.course,upcoming:future,billAhead:line.billAhead,providers,stockCatalog:props.stockCatalog,note:note.trim()||undefined,warning:policy?.warning})} data-testid="add-service-line">{props.editing ? "ذخیره تغییرات خدمت" : "افزودن خدمت"}</Button> : null}
         {props.editing ? <Button type="button" variant="ghost" onClick={props.onCancelEdit} data-testid="desk-cancel-line-edit">انصراف از ویرایش</Button> : null}
         {props.waitlistConversion ? <Button type="submit" variant="primary" icon="calendar" loading={submitting} disabled={!canSubmit || queuedCount>0 || locked || blocked} data-testid="appointment-submit">تبدیل به نوبت</Button> : null}
         </div>
@@ -211,7 +224,15 @@ export function BookingForm(props: Props) {
       )}
       {availability.error&&<p className="ds-field-error">{availability.error.message}<Button variant="ghost" onClick={availability.reload}>تلاش مجدد</Button></p>}
       {courses.error&&<p className="ds-field-error">{courses.error.message}<Button variant="ghost" onClick={courses.reload}>تلاش مجدد</Button></p>}
-      {policy&&canUseCourses&&<DeskCoursePicker tools={courseTools} key={serviceId} policy={policy} courses={relevant} selection={choice} onChange={setSelected}/>}
+      {invalidPlan&&<p role="alert" className="ds-field-error">برنامه جلسات را باز کنید و زمان و درمانگر جلسات بعدی را بررسی و دوباره ذخیره کنید.</p>}
+      {policy&&canUseCourses&&<DeskCoursePicker planner={<SessionPlanner label="مدیریت جلسات" provider={provider} line={line} save={savePlan}
+        disabled={locked||blocked||!provider||!canAddToInvoice} limit={props.futureLimit??19}/>} tools={courseTools} key={serviceId} policy={policy} courses={relevant} selection={choice} onChange={v=>{
+        if(future.length&&(!v||v.course_id!==choice.choice?.course_id)){
+          if(!window.confirm("با تغییر دوره، نوبت‌های پیشنهادی این ردیف کنار گذاشته می‌شوند. ادامه می‌دهید؟"))return;
+          savePlan(undefined);
+        }
+        setSelected(v);
+      }}/>}
       {requirementsState.status === "error" ? <p className="ds-field-error" role="alert">{requirementsState.message}</p> : null}
       {eligibilityBlocked && !matrix.loading && !matrix.error ? <p className="ds-field-error" role="alert">درمانگر انتخاب‌شده مجاز به ارائه این خدمت نیست؛ خدمت یا درمانگر را تغییر دهید.</p> : null}
       {props.departmentBlocked ? <p className="ds-field-error" role="alert">بخش انتخاب‌شده برای این خدمت یا درمانگر مجاز نیست؛ بخش دیگری انتخاب کنید.</p> : null}

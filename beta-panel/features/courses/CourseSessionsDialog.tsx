@@ -9,10 +9,11 @@ import { apiJson } from "@/lib/api";
 import { formatJalaliDateTime } from "@/lib/format/jalali";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useIdempotencyKey } from "@/lib/use-idempotency";
+import {SessionLink} from "./SessionLink";
 import { CourseTeam } from "./CourseTeam";
 
 type CourseSessions = {
-  items: { id: string; session_no: number; completion_at_utc: string | null; status: string }[];
+  items: { id: string; session_no: number; appointment_id?:string; completion_at_utc: string | null; status: string }[];
   candidates: { id: string; occurred_at_utc: string; appointment_id: string | null }[];
   can_record: boolean;
   aggregate_version: number;
@@ -82,6 +83,7 @@ export function CourseSessionsDialog({ courseId, serviceName, canManageTeam, onC
       {data?.items.length ? <ol className="divide-y divide-[var(--ds-border)]" data-testid="course-session-history">
         {data.items.map(session => <li key={session.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm tabular-nums">
           <span>جلسه {session.session_no} · {SESSION_STATUS[session.status] ?? "نامشخص"}</span>
+          <SessionLink session={session}/>
           {session.completion_at_utc ? <span>{formatJalaliDateTime(session.completion_at_utc)}</span> : null}
         </li>)}
       </ol> : ready ? <p className="ds-hint">جلسه‌ای ثبت نشده است.</p> : null}

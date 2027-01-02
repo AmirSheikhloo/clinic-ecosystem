@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { JalaliDateTimeField } from "@/components/forms/jalali/JalaliDateTimeField";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -49,7 +49,7 @@ function FutureVisit({
   );
   const capped = q.data && q.data.mode !== "FREE";
   const full = capped && !q.data?.slots.some((s) => s.time === value.slice(11, 16) && s.available > 0);
-  const invalid = !value || !provider || !!q.data?.warning || q.loading || value<=previous || !!q.error || q.stale || !q.data || full;
+  const invalid = !value || !provider || q.loading || value<=previous || !!q.error || q.stale || !q.data || full;
   return (
     <div className="planner-row">
       <b>نوبت بعدی {index+1}</b>
@@ -86,7 +86,7 @@ function FutureVisit({
       ) : full ? (
         <p className="ds-field-error">ساعت دیگری انتخاب کنید.</p>
       ) : q.data?.warning ? (
-        <p className="ds-hint">این درمانگر در این ساعت برنامهٔ حضور ندارد. ساعت یا درمانگر را تغییر دهید.</p>
+        <p className="ds-hint planner-warning">این درمانگر در این ساعت برنامهٔ حضور ندارد. امکان ثبت دستی وجود دارد.</p>
       ) : null}
     </div>
   );
@@ -97,36 +97,53 @@ export function SessionPlanner({
   limit,
   provider,
   disabled,
+  label,
+  countTrigger,
+  onTriggerHandled,
 }: {
+  label?:string;countTrigger?:number;onTriggerHandled?:()=>void;
   line: DraftServiceLine;
   save: (v: DraftServiceLine) => void;
   limit: number;
   provider?: string;
   disabled: boolean;
 }) {
+  const [paid,setPaid]=useState(0);
   const [draft, edit] = useState<{time:string;id:string}[] | null>(null);
   if (!line.course || line.appointmentId || !line.advance?.remaining) return null;
-  const max = Math.min(line.advance.remaining, limit);
+  const max = Math.max(0,Math.min(line.advance.remaining, limit));
+  function rows(n:number) {
+    return Array.from({length:n},(_,i)=>{
+      const v=line.upcoming?.[i];
+      return {time:v?.localStart??proposed(line,i+1),id:(line.sameProvider?provider:undefined)??v?.resourceIds?.find(id=>line.providers?.some(p=>p.id===id))??provider??""};
+    });
+  }
   const conflict = draft?.some((v, i) => !v.id || !v.time || v.time <= (i ? draft[i - 1].time : line.localStart));
   return (
     <>
+      {countTrigger!==undefined&&<StartPlan count={countTrigger} open={n=>{
+        edit(rows(Math.min(max,Math.max(n,line.upcoming?.length??0))));
+        setPaid(Math.min(n,max));onTriggerHandled?.();
+      }}/>}
       <Button
         size="sm"
-        variant="ghost" icon="calendarClock" aria-label="مدیریت جلسات" data-tip="مدیریت جلسات"
-        disabled={disabled}
-        onClick={() => edit(line.upcoming?.map((v) => ({time:v.localStart,id:v.resourceIds?.find(id=>line.providers?.some(p=>p.id===id))??provider??""})) ?? [])}
+        variant="ghost" icon="calendarClock" aria-label={label?"برنامه‌ریزی جلسات پیش از افزودن":"مدیریت جلسات"} data-tip="مدیریت جلسات"
+        disabled={disabled||(!max&&!line.upcoming?.length)}
+        onClick={()=>{setPaid(line.billAhead??0);edit(rows(line.upcoming?.length??0))}}
       >
-        {line.upcoming?.length || ""}
+        {label??""} {line.upcoming?.length || ""}
       </Button>
       <Dialog size="lg" open={!!draft} title="برنامه‌ریزی جلسات بعدی" onClose={() => edit(null)}>
         {draft && (
           <form
             className="session-planner text-sm"
             onSubmit={(e) => {
-              e.preventDefault();
+              e.preventDefault();e.stopPropagation();
               if (conflict || draft.length > max || disabled) return;
+              if(paid>draft.length)return;
               save({
                 ...line,
+                billAhead:paid,
                 course: line.course?.course_id
                   ? line.course
                   : { ...line.course, new_group: line.course?.new_group ?? crypto.randomUUID() },
@@ -135,15 +152,16 @@ export function SessionPlanner({
               edit(null);
             }}
           >
-            <p>تاریخ، ساعت و درمانگر هر جلسه را بررسی کنید. هزینهٔ جلسه‌های بعد جداست.</p>
+            <p>{line.advance.some?"زمان هر نوبت را مشخص کنید و تعداد جلسات بعدی را که در همین فاکتور می‌آیند انتخاب کنید.":"برای جلسات بعد فقط زمان رزرو می‌شود. هزینه هر جلسه را روز مراجعه ثبت کنید."}</p>
             <label>
               تعداد نوبت‌های آینده
               <select
                 className="ds-input"
                 value={draft.length}
-                onChange={(e) =>
-                  edit(Array.from({ length: +e.target.value }, (_, i) => draft[i] ?? {time:proposed(line, i + 1),id:provider??""}))
-                }
+                onChange={(e) => {
+                  setPaid(Math.min(paid,+e.target.value));
+                  edit(Array.from({ length: +e.target.value }, (_, i) => draft[i] ?? {time:proposed(line, i + 1),id:provider??""}));
+                }}
               >
                 {Array.from({ length: Math.max(0, max) + 1 }, (_, i) => (
                   <option key={i} value={i}>
@@ -152,6 +170,12 @@ export function SessionPlanner({
                 ))}
               </select>
             </label>
+            {line.advance.some&&draft.length>0&&<label>جلسات بعدی در فاکتور
+              <select className="ds-input" aria-label="جلسات بعدی در فاکتور" value={paid} onChange={e=>setPaid(Number(e.target.value))}>
+                {Array.from({length:draft.length+1},(_,i)=><option key={i} value={i}>{i?i+" جلسه بعدی":"فقط جلسه فعلی"}</option>)}
+              </select>
+              <small>{paid?("جلسه فعلی + "+paid+" جلسه بعدی"):"برای جلسات بعدی فعلاً فقط نوبت ثبت می‌شود."}</small>
+            </label>}
             {max < line.advance.remaining && <p className="ds-hint">در هر گروه تا 20 نوبت قابل ثبت است.</p>}
             {draft.map((v, i) => (
               <FutureVisit
@@ -167,11 +191,16 @@ export function SessionPlanner({
             ))}
 
             <Button type="submit" disabled={conflict || draft.length > max || disabled}>
-              افزودن به پیش‌نویس پذیرش
+              ذخیره برنامه در سبد
             </Button>
           </form>
         )}
       </Dialog>
     </>
   );
+}
+
+function StartPlan({count,open}:{count:number;open:(n:number)=>void}) {
+  useEffect(()=>{open(count)},[open,count]);
+  return null;
 }

@@ -34,7 +34,7 @@ export function VisitWarning() {
         aria-label={text}
         onFocus={() => setShow(true)}
         onBlur={() => setShow(false)}
-        onClick={() => setShow(true)}
+        onClick={e=>{e.stopPropagation();setShow(true)}}
         onMouseEnter={() => setShow(true)}
         onMouseLeave={() => setShow(false)}
         onKeyDown={(e) => {
@@ -166,6 +166,7 @@ export function DeskLines({
   practitioners: Map<string, string>;
 }) {
   const [key, setKey] = useState("");
+  const [plan,setPlan]=useState<{key:string;count:number}>();
   const [expanded,setExpanded]=useState<string[]>([]);
   const [cut, setCut] = useState(0);
   const row = chargeRows(lines).find((l) => l.key === key);
@@ -199,7 +200,7 @@ export function DeskLines({
               <div role="cell">
                 <strong>
                   {l.serviceName} {l.warning && <VisitWarning />}
-                  {!!l.stockPlan?.items.length&&<button className="stock-fold" type="button" aria-label="اقلام همراه خدمت" aria-expanded={expanded.includes(l.key)} onClick={()=>setExpanded(expanded.includes(l.key)?expanded.filter(k=>k!==l.key):[...expanded,l.key])}><Icon name="chevronDown" size="sm"/></button>}
+                  {!!l.stockPlan?.items.length&&<button className="stock-fold" data-tip={expanded.includes(l.key)?"بستن اقلام همراه":"نمایش اقلام همراه"} type="button" aria-label="اقلام همراه خدمت" aria-expanded={expanded.includes(l.key)} onClick={()=>setExpanded(expanded.includes(l.key)?expanded.filter(k=>k!==l.key):[...expanded,l.key])}><Icon name="chevronDown" size="sm"/></button>}
                 </strong>
                 <small>
                   {l.product
@@ -243,19 +244,32 @@ export function DeskLines({
                       −
                     </button>
                   </>
-                ) : (
-                  "1"
-                )}
+                ) : l.advance?.some&&l.advance.remaining>0 ? (
+                  <div className="desk-session-count">
+                    <div>
+                      <button type="button" aria-label="افزایش جلسات فاکتور" disabled={disabled||!!l.appointmentId||(l.billAhead??0)>=Math.min(19,l.advance.remaining)}
+                        onClick={()=>{
+                          const count=(l.billAhead??0)+1;
+                          if(count>(l.upcoming?.length??0))setPlan({key:l.key,count});
+                          else replace({...l,billAhead:count});
+                        }}>+</button>
+                      <b>{1+(l.billAhead??0)}</b>
+                      <button type="button" aria-label="کاهش جلسات فاکتور" disabled={disabled||!!l.appointmentId||!l.billAhead} onClick={()=>replace({...l,billAhead:(l.billAhead??1)-1})}>−</button>
+                    </div>
+                    <small>{l.billAhead?l.billAhead+" جلسه بعد در فاکتور":"فقط جلسه فعلی"}</small>
+                  </div>
+                ) : "1"}
               </div>
 
               <div role="cell">
                 {l.product&&Number(l.quantity)>1&&<small>هر عدد {formatToman(l.product.default_price_irr)}</small>}
                 {l.product&&l.product.tracked!==false&&Number(l.quantity)>Number(l.product.available)&&<small className="ds-field-error">⚠ بیش از موجودی</small>}
-                {!!l.discountIrr&&<del>{formatToman(l.priceIrr)}</del>} <b>{formatToman(l.priceIrr - (l.discountIrr ?? 0))}</b>
+                {!!l.discountIrr&&<del>{formatToman(l.priceIrr*(1+(l.billAhead??0)))}</del>} <b>{formatToman(l.priceIrr*(1+(l.billAhead??0)) - (l.discountIrr ?? 0))}</b>
                 {!!l.discountIrr && <small>{formatToman(l.discountIrr)} تومان تخفیف</small>}
               </div>
               <div role="cell" className="flex items-center">
                 <SessionPlanner
+                  countTrigger={plan?.key===l.key?plan.count:undefined} onTriggerHandled={()=>setPlan(undefined)}
                   line={l}
                   save={replace}
                   disabled={disabled}
@@ -288,7 +302,7 @@ export function DeskLines({
                   label={l.serviceName}
                   disabled={disabled}
                   testId="invoice-line-actions"
-                  onEdit={!l.product && !l.appointmentId && !l.upcoming?.length ? () => onEdit(l) : undefined}
+                  onEdit={!l.product && !l.appointmentId ? () => onEdit(l) : undefined}
                   onRemove={() => onChange(lines.filter((x) => x.key !== l.key))}
                   removeMessage={l.appointmentId ? "حذف از سبد، نوبت ثبت‌شده را لغو نمی‌کند." : undefined}
                 />

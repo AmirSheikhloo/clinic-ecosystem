@@ -77,8 +77,9 @@ async def load_demo_dataset(
     now = now_utc or datetime.now(timezone.utc)
     today = tehran_today(now)
 
-    people = build_patients(targets)
     acceptance = profile_name == "acceptance"
+    # Fixed lookup examples only. Entity UUIDs remain tenant-specific.
+    people = build_patients(targets, id_seed=20870649 if acceptance else None)
     if acceptance:
         staff_bundle = build_acceptance_staff(targets)
         catalog = build_acceptance_catalog(targets)

@@ -1,4 +1,5 @@
 "use client";
+import {SessionLink} from "../courses/SessionLink";
 import { createPortal } from "react-dom";
 import { useRef, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
@@ -22,7 +23,7 @@ export function remaining(c: DeskCourse) {
 function Card({ c }: { c: DeskCourse }) {
   const [expanded, setExpanded] = useState(false);
   const details = useApiQuery<{
-    items: { id: string; session_no: number; status: string; forfeited?: boolean }[];
+    items: { id: string; session_no: number; appointment_id?:string; status: string; forfeited?: boolean }[];
   }>(expanded ? `/api/v1/courses/${c.id}/sessions` : null);
   const labels: Record<string, string> = {
     BOOKED: "رزروشده",
@@ -90,7 +91,7 @@ function Card({ c }: { c: DeskCourse }) {
                 ? "هنوز جلسه‌ای ثبت نشده"
                 : details.data.items.map((r) => (
                     <p key={r.id}>
-                      جلسه {r.session_no} · {r.forfeited ? "کسر یک جلسه از دوره" : labels[r.status]}
+                      <SessionLink session={r}/> جلسه {r.session_no} · {r.forfeited ? "کسر یک جلسه از دوره" : labels[r.status]}
                     </p>
                   )))}
         </div>
@@ -113,19 +114,20 @@ export function resolveCourse(
       remaining(c) > 0 &&
       c.can_manage,
   );
+  const filled = courses.some(c=>c.status==="ACTIVE" && c.booked>0 && remaining(c)===0);
   const fallback =
     active.length === 1
       ? { course_id: active[0].id }
-      : !active.length && terms?.sessions
+      : !active.length && !filled && terms?.sessions
         ? { sessions: terms.sessions, policy_version: policy?.version }
         : undefined;
   const choice = selected === undefined ? fallback : selected;
   const existing = active.find((c) => c.id === choice?.course_id);
   const count = existing?.planned_sessions ?? choice?.sessions ?? 0;
-  const current = existing ? count - remaining(existing) + 1 : 1;
+  const current = existing ? existing.next_slot ?? count - remaining(existing) + 1 : 1;
   const rules = existing?.terms ?? terms;
   const invalid = !!(
-    (active.length > 1 && selected === undefined) ||
+    ((active.length > 1 || (!active.length && filled)) && selected === undefined) ||
     (choice?.course_id && !existing) ||
     (choice && !choice.course_id && (!Number.isInteger(count) || count < 1 || count > 100))
   );
@@ -143,11 +145,12 @@ export function resolveCourse(
     course: choice ?? undefined,
     courseLabel: choice ? label : undefined,
     advance: choice
-      ? { some: !!rules?.advance_some, all: !!rules?.advance_all, remaining: count - current }
+      ? { some: !!rules?.advance_some, all: !!rules?.advance_all, remaining: existing ? Math.max(0,remaining(existing)-1) : count - current }
       : undefined,
   };
   return {
     active,
+    filled,
     choice,
     invalid,
     label,
@@ -168,12 +171,14 @@ function Pages({page,total,go}:{page:number;total:number;go:(p:number)=>void}){
   </nav>:null;
 }
 export function DeskCoursePicker({
+  planner,
   tools,
   policy,
   courses,
   selection,
   onChange,
 }: {
+  planner?:React.ReactNode;
   tools: HTMLDivElement | null;
   policy: Policy;
   courses: DeskCourse[];
@@ -224,10 +229,11 @@ export function DeskCoursePicker({
           </label>
         )}
         <div className="flex flex-wrap gap-2">
+          {planner}
           <Button size="sm" variant="ghost" icon="layers" onClick={()=>setDialog(selection.invalid?"choose":"history")}>پرونده دوره‌ها</Button>
           {selection.choice&&<Button size="sm" variant="ghost" icon="trash" aria-label="تبدیل به تک‌جلسه‌ای" data-tip="تبدیل به تک‌جلسه‌ای" onClick={()=>onChange(null)}/>}
         </div>
-        {selection.invalid&&<small role="alert">{selection.choice?.sessions!==undefined?"تعداد جلسات باید بین 1 و 100 باشد.":"از پرونده دوره‌ها یک دوره فعال انتخاب کنید."}</small>}
+        {selection.invalid&&<small role="alert">{selection.choice?.sessions!==undefined?"تعداد جلسات باید بین 1 و 100 باشد.":selection.filled?"همه جلسات رزرو شده‌اند. از جزئیات دوره، نوبت قبلی را باز کنید یا نوع مراجعه را انتخاب کنید.":"از پرونده دوره‌ها یک دوره فعال انتخاب کنید."}</small>}
       </div>}
       <Dialog
         open={!!dialog}

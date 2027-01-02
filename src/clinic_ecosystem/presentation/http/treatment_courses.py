@@ -230,7 +230,7 @@ async def list_patient_courses(
                 "number": str(r["display_number"]).zfill(4),
                 "valid_through": r["valid_through"],
                 "created_at_utc":r["created_at_utc"],
-                "booked":r["booked"], "deducted":r["deducted"],
+                "booked":r["booked"], "deducted":r["deducted"], "next_slot":r["next_slot"],
                 "terms":{"interval_kind":r["interval_kind"],"interval_value":r["interval_value"],
                          **{k:v for k,v in r["desk_terms"].items() if k!="providers"}},
                 "completed_session_count": r["completed_session_count"],

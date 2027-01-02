@@ -34,6 +34,7 @@ class PatientChanges:
     first_name: str | None = None
     last_name: str | None = None
     birth_date: date | None = None
+    gender: str | None = None
     dossier_number: str | None = None
     is_active: bool | None = None
 
@@ -47,6 +48,10 @@ def validate_changes(changes: PatientChanges) -> dict[str, Any]:
             if not valid_patient_name(value):
                 raise ValidationFailed(f"{name} must be 1-120 letters and word separators")
             out[name] = value
+    if "gender" in changes.fields_set:
+        if changes.gender not in ("MALE", "FEMALE"):
+            raise ValidationFailed("Invalid gender")
+        out["gender"] = changes.gender
     if "birth_date" in changes.fields_set:
         value = changes.birth_date
         if value is not None and value > datetime.now(timezone.utc).date():
@@ -88,7 +93,7 @@ class PatientRegistryService:
         contact_changes: dict | None = None,
     ) -> PatientProfileRow:
         normalized = validate_changes(changes)
-        profile_fields = {"first_name", "last_name", "birth_date", "dossier_number"}
+        profile_fields = {"first_name", "last_name", "birth_date", "gender", "dossier_number"}
         if profile_fields & normalized.keys() and perm.PATIENTS_UPDATE not in granted:
             raise Forbidden("Permission denied", code="permission_denied")
         if "is_active" in normalized and perm.PATIENTS_SET_ACTIVE not in granted:
@@ -130,7 +135,7 @@ class PatientRegistryService:
             tenant_id=actor.tenant_id,
             person_id=current.person_id,
             expected_version=expected_version,
-            fields={k: v for k, v in normalized.items() if k in {"first_name", "last_name", "birth_date"}},
+            fields={k: v for k, v in normalized.items() if k in {"first_name", "last_name", "birth_date", "gender"}},
             now=now,
         )
         if new_version is None:

@@ -1,11 +1,20 @@
-import { formatApiError, sortedConflictIds, type OverlapConflict } from "@/lib/client";
+import { sortedConflictIds, type OverlapConflict } from "@/lib/client";
 import { allocateFixedDiscountIrr } from "@/lib/checkout-intent";
-import { postGroupAppointments } from "./desk-booking-api";
+import { groupPayload } from "./desk-booking-api";
 import type { CartPatientSlot } from "./multi-patient-cart";
 import type { DraftServiceLine } from "./types";
 
 export function chargeRows(lines:DraftServiceLine[]){
-  return lines.flatMap(line=>[line,...(line.companions??[])]);
+  return lines.flatMap(line=>{
+    // Each selected visit must be bound to its own appointment, never multiply a single invoice line.
+    const future=(line.upcoming??[]).slice(0,line.billAhead??0).map(visit=>{
+      const ids=visit.resourceIds??line.resourceIds;
+      return {...line,...visit,appointmentId:visit.appointmentId,resourceIds:ids,
+        resourceNames:line.providers?.filter(p=>ids.includes(p.id)).map(p=>p.name)??[],
+        companions:undefined,stockPlan:undefined,upcoming:undefined,billAhead:0,discountIrr:0};
+    });
+    return [line,...future,...(line.companions??[])];
+  });
 }
 
 // An item sold at the desk must not also be consumed by the service recipe.
@@ -57,29 +66,19 @@ export function requestKey(keys:Map<string,string>,request:unknown){
   keys.set(hash,key);
   return key;
 }
-export async function bookSlot(slot:CartPatientSlot,keys:Map<string,string>){
+export function slotBooking(slot:CartPatientSlot,ack:Record<string,OverlapConflict[]>){
   const pending=slot.lines.filter(l=>!l.product&&!l.appointmentId).flatMap(line=>[
     line,...(line.upcoming??[]).map(v=>({...line,...v,note:undefined,confirmVisit:false,stockPlan:undefined}))
   ]);
-  if(!pending.length)return slot;
-  const send=(ack?:Record<string,OverlapConflict[]>)=>{
-    const intent={patientId:slot.patient.patient_profile_id,lines:pending.map(l=>({
-      clientLineId:l.key,serviceId:l.serviceId,resourceIds:l.resourceIds,departmentId:l.departmentId,
-      durationMinutes:l.durationMinutes,startLocal:l.localStart,course:l.course,stockPlan:consumption(l),
-      note:l.note,confirmVisit:l.confirmVisit,acknowledgeOverlap:!!ack?.[l.key],
-      acknowledgedConflictIds:ack?.[l.key]?sortedConflictIds(ack[l.key]):[]
-    }))};
-    return postGroupAppointments(intent,requestKey(keys,intent));
+  if(!pending.length)return null;
+  const intent={patientId:slot.patient.patient_profile_id,lines:pending.map(l=>({
+    clientLineId:l.key,serviceId:l.serviceId,resourceIds:l.resourceIds,departmentId:l.departmentId,
+    durationMinutes:l.durationMinutes,startLocal:l.localStart,course:l.course,stockPlan:consumption(l),
+    note:l.note,confirmVisit:l.confirmVisit,acknowledgeOverlap:!!ack?.[l.key],
+    acknowledgedConflictIds:ack?.[l.key]?sortedConflictIds(ack[l.key]):[]
+  }))};
+  return {
+    request:groupPayload(intent).payload,
+    invoice_keys:chargeRows(slot.lines).filter(l=>!l.product).map(l=>l.appointmentId?null:l.key),
   };
-  let result=await send();
-  const name=slot.patient.first_name+" "+slot.patient.last_name;
-  if(result.lineConflicts&&Object.keys(result.lineConflicts).length){
-    const details=pending.filter(l=>result.lineConflicts?.[l.key]).map(l=>l.serviceName+" · "+l.localStart.replace("T"," ")).join("\n");
-    if(!window.confirm(name+" · تداخل نوبت\n"+details+"\nبا وجود تداخل ثبت شود؟"))throw Error("زمان نوبت‌های "+name+" را بررسی کنید.");
-    result=await send(result.lineConflicts);
-  }
-  if(!result.response.ok)throw Error(name+" — "+formatApiError(result.data,"ثبت نوبت ناموفق بود"));
-  const ids=new Map(result.data.lines?.map(l=>[l.client_line_id,l.appointment_id]));
-  if(pending.some(l=>!ids.get(l.key)))throw Error("پاسخ ثبت نوبت ناقص است. همین درخواست را تکرار کنید.");
-  return {...slot,lines:slot.lines.map(l=>ids.has(l.key)?{...l,appointmentId:ids.get(l.key)}:l)};
 }

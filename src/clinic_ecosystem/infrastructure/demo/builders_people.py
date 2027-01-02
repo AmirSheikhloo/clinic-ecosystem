@@ -70,7 +70,8 @@ class PeopleBundle:
     staff: list[StaffRow] = field(default_factory=list)
 
 
-def build_patients(targets: DemoTargets) -> PeopleBundle:
+def build_patients(targets: DemoTargets, *, id_seed: int | None = None) -> PeopleBundle:
+    national_seed = targets.seed if id_seed is None else id_seed
     bundle = PeopleBundle()
     # Similar-name clusters first (2–3 members each).
     idx = 0
@@ -131,7 +132,7 @@ def build_patients(targets: DemoTargets) -> PeopleBundle:
                     is_active=True,
                     phone_e164=shared,
                     shared_phone_family=f,
-                    national_id=synthetic_national_id(targets.seed, 10_000 + idx)
+                    national_id=synthetic_national_id(national_seed, 10_000 + idx)
                     if m == 0
                     else None,
                 )
@@ -150,7 +151,7 @@ def build_patients(targets: DemoTargets) -> PeopleBundle:
             inactive_budget -= 1
         national = None
         if nid_budget > 0 and idx % 7 == 0:
-            national = synthetic_national_id(targets.seed, idx)
+            national = synthetic_national_id(national_seed, idx)
             nid_budget -= 1
         bundle.persons.append(
             PersonRow(
@@ -181,7 +182,7 @@ def build_patients(targets: DemoTargets) -> PeopleBundle:
             break
         if p.national_id is None and p.exception_reason is None:
             while True:
-                candidate = synthetic_national_id(targets.seed, 2_000_000 + extra)
+                candidate = synthetic_national_id(national_seed, 2_000_000 + extra)
                 extra += 1
                 if candidate not in used_nids:
                     break

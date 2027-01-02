@@ -48,7 +48,7 @@ export function useDeskDraftLines(patientId: string | null = null) {
   function addDraftLine(args: BuildArgs, replaceKey?: string): boolean {
     const line = buildLine(args, "line");
     if (!line || (replaceKey && !draftLines.some(row=>row.key===replaceKey && !row.appointmentId))) return false;
-    if (replaceKey) setDraftLines(prev=>prev.map(row=>row.key===replaceKey && !row.appointmentId ? {...line,key:replaceKey,upcoming:row.upcoming,discountIrr:Math.min(row.discountIrr??0,line.priceIrr)} : row));
+    if (replaceKey) setDraftLines(prev=>prev.map(row=>row.key===replaceKey && !row.appointmentId ? {...line,key:replaceKey,discountIrr:Math.min(row.discountIrr??0,line.priceIrr)} : row));
     else {
       const key = crypto.randomUUID();
       setDraftLines(prev=>[...prev,{...line,key}]);

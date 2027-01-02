@@ -228,6 +228,8 @@ async def _apply_workspace_extensions(conn: asyncpg.Connection) -> None:
                  "proposed_reception_stock_plan.sql"):
         await _exec_script(conn, (EXTRACTED / name).read_text(encoding="utf-8"))
     async with conn.transaction():
+        receipt_link = REPO_ROOT / "migrations" / "ops_preview" / "001_receipt_note_link.sql"
+        await _exec_script(conn, receipt_link.read_text(encoding="utf-8"))
         await _exec_script(conn, (EXTRACTED / "proposed_shared_share_basis.sql").read_text(encoding="utf-8"))
         await _exec_script(conn, (EXTRACTED / "proposed_share_realization.sql").read_text(encoding="utf-8"))
     async with conn.transaction():

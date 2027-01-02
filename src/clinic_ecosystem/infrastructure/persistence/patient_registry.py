@@ -206,7 +206,7 @@ class SqlPatientRegistry:
             "expected": expected_version,
             "now": now,
         }
-        for column in ("first_name", "last_name", "birth_date"):
+        for column in ("first_name", "last_name", "birth_date", "gender"):
             if column in fields:
                 sets.append(f"{column} = :{column}")
                 params[column] = fields[column]

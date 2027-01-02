@@ -126,7 +126,7 @@ export function DeskPayment({ value, onChange, due, patient, canPay, canCredit, 
   const credits = creditQuery.data?.items ?? [];
   const source = credits.find((i) => i.id === value.creditId);
   const { rest, advance, remaining, received, credit } = calculatePayment(value, due);
-  const prepay = line?.advance;
+  const prepay = line?.billAhead ? undefined : line?.advance;
   const single = value.method !== "SPLIT" && value.method !== "NONE";
   const [count, setCount] = useState(1);
   if (!canPay) return <p className="ds-hint">فقط امکان ثبت بدون دریافت وجه وجود دارد.</p>;
@@ -291,8 +291,7 @@ export function OverallDiscount({
   return (
     <div className="visit-discount" ref={box}>
       <Button variant="subtle" className={!open && (value.fixed||value.bps)?"desk-action-set":""} size="sm" icon="percent" aria-label="تخفیف فاکتور" data-tip="تخفیف فاکتور" aria-expanded={open} onClick={() => setOpen(!open)}/>
-      {open && (
-        <>
+      <div className="desk-expand" data-open={open} inert={!open}><div>
           <SegmentedControl
             label="نوع تخفیف"
             value={value.mode}
@@ -334,8 +333,7 @@ export function OverallDiscount({
               />
             </label>
           ) : null}
-        </>
-      )}
+      </div></div>
     </div>
   );
 }
@@ -362,7 +360,7 @@ export function CheckoutNotes({patients,notes,save}:{patients:{id:string;name:st
     <Button icon="note" variant="subtle" size="sm" aria-expanded={open} aria-label="یادداشت نوبت" data-tip="یادداشت نوبت"
       className={patients.some(p=>notes[p.id])?"desk-action-set":""}
       onClick={()=>{load(patients[0].id);toggle(!open)}}/>
-    {open&&<div className="grid gap-3 pt-3">
+    <div className="desk-expand" data-open={open} inert={!open}><div><div className="grid gap-3 pt-3">
       {patients.length>1&&<label>یادداشت برای
         <select className="ds-input" value={id} onChange={e=>load(e.target.value)}>{patients.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
       </label>}
@@ -370,8 +368,8 @@ export function CheckoutNotes({patients,notes,save}:{patients:{id:string;name:st
       <label className="flex items-center gap-2"><input type="checkbox" checked={print} onChange={e=>allow(e.target.checked)}/>روی فیش بیمار هم چاپ شود</label>
       <div className="flex gap-2">
         <Button size="sm" disabled={!body.trim()} onClick={()=>{save(id,{body:body.trim(),print_on_receipt:print});toggle(false)}}>ثبت یادداشت</Button>
-        <Button size="sm" variant="ghost" icon="trash" onClick={()=>{save(id);toggle(false)}}>حذف</Button>
+        <Button size="sm" variant="ghost" icon="trash" className="desk-delete-note" onClick={()=>{save(id);toggle(false)}}>حذف یادداشت</Button>
       </div>
-    </div>}
+    </div></div></div>
   </div>
 }

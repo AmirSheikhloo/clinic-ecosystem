@@ -983,3 +983,67 @@ input.course-count::-webkit-inner-spin-button{opacity:1}
  }
  .visit-desk .desk-line>[role=cell]:nth-child(4)::before{content:none}
 }
+
+/* Keep the optional date aligned with the edit form's other controls. */
+[data-testid=patient-edit-form] :is(.desk-birth-slot,.desk-edit-gender){
+  min-width:0;min-height:80px;padding:0;display:grid;align-content:end;gap:5px
+}
+.desk-edit-gender .ds-segmented{display:grid;grid-template-columns:1fr 1fr;height:50px;padding:4px}
+.desk-edit-gender .ds-segmented button{min-height:0;height:100%}
+.desk-birth-slot>.ds-btn{height:50px}
+.planner-row,.planner-row .desk-date-time-inputs{align-items:start;min-width:0}
+.planner-row>b{align-self:start;padding-top:37px}
+.planner-row>label,.planner-row .desk-date-time-inputs>div{min-width:0;display:grid;gap:6px;margin:0;align-content:start;font-size:14px;line-height:24px}
+.planner-row .desk-date-time-inputs :is(.ds-field-label,label){font-size:14px;line-height:24px;margin:0;padding:0}
+.planner-row .desk-date-time-inputs>div>*{margin-block:0}
+.planner-row .desk-date-time-inputs .visit-clock,.planner-row .ds-input,.planner-row select{height:50px;min-height:50px;max-height:50px;box-sizing:border-box;padding-block:0}
+.planner-row .visit-clock input{height:38px!important;min-height:0!important;max-height:38px}
+.planner-row .visit-clock+span.ds-field-error{display:none}
+.planner-row .planner-warning{color:var(--ds-warning);margin:0}
+.planner-row>p{margin:0}
+@media(max-width:760px){.planner-row>b{padding-top:0}}
+[data-testid=desk-advanced-panel] .desk-resource-option{display:flex;align-items:center;gap:12px;border:1px solid var(--ds-border);cursor:pointer;min-width:0;line-height:1.65}
+[data-testid=desk-advanced-panel] .desk-resource-option[data-checked=true]{background:var(--ds-primary-soft);border-color:color-mix(in srgb,var(--ds-primary) 45%,var(--ds-border))}
+[data-testid=desk-advanced-panel] .desk-resource-option small{display:block;color:var(--ds-text-muted);font-size:12px}
+[data-testid=desk-advanced-panel] .desk-resource-option input{flex:none;margin:0}
+[data-testid=desk-advanced-panel] fieldset{min-width:0;margin-block:18px;padding:0}
+[data-testid=desk-advanced-panel] .ds-hint{line-height:1.9;margin:6px 0 12px}
+.visit-desk .stock-children>div>.desk-line{background:color-mix(in srgb,#739fc9 23%,var(--ds-surface));border-bottom:1px solid color-mix(in srgb,#739fc9 33%,var(--ds-border))}
+.visit-desk .stock-children[data-open=true]>div,.visit-desk .stock-children[data-open=true]>div>.desk-line{overflow:visible}
+.visit-desk .stock-children[data-open=true] .desk-line>[role=cell]{overflow:visible}
+.visit-desk .stock-fold[aria-expanded=true]{transform:none}
+.visit-desk .stock-fold svg{transition:transform .18s ease}
+.visit-desk .stock-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.visit-desk .desk-line button:not(:disabled),.desk-multi-patient-select[aria-disabled=false]{cursor:pointer}
+.visit-desk .desk-line input.desk-qty{border-radius:8px;border:1px solid var(--ds-border);background:var(--ds-surface);height:34px;padding-inline:3px;max-width:64px;color:var(--ds-text)}
+.desk-qty:focus{outline:2px solid var(--ds-primary);outline-offset:1px}
+.visit-desk .desk-session-count>div{display:flex;align-items:center;justify-content:center;gap:7px}
+.desk-session-count small{font-size:11px;line-height:1.55;display:block}
+.visit-desk .desk-session-count button{min-width:26px;height:28px;border-radius:7px;background:var(--ds-primary-soft);color:var(--ds-primary)}
+.desk-session-count button:disabled{opacity:.45}
+.visit-desk .desk-multi-patient-select .desk-multi-name{display:flex;align-items:center;gap:6px;overflow:visible;white-space:normal}
+.visit-desk .desk-multi-patient-row{overflow:visible}
+.desk-multi-patient-row .desk-reset,.visit-desk .desk-reset:not(:disabled):hover,.desk-notes .desk-delete-note{color:var(--ds-danger)}
+.visit-review .desk-review-tools .ds-btn-icon{background:var(--ds-surface);border-color:color-mix(in srgb,var(--ds-primary) 35%,var(--ds-border));color:var(--ds-primary);border-radius:12px}
+.visit-review .desk-review-tools .ds-btn-icon:is(:hover,[aria-expanded=true]){background:var(--ds-primary);color:white}
+.visit-review .desk-notes .desk-delete-note:hover{background:color-mix(in srgb,var(--ds-danger) 9%,var(--ds-surface))}
+.desk-expand{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .2s ease,opacity .18s ease}
+.desk-expand>div{min-height:0;overflow:hidden}
+.desk-expand[data-open=true]{grid-template-rows:1fr;opacity:1}
+.desk-expand[data-open=true]>div{padding:3px}
+.desk-expand .ds-segmented{margin-block:8px}
+.desk-review-tools .desk-expand label{line-height:2}
+.visit-desk .posted-detail{padding:clamp(14px,2vw,26px);min-width:0;overflow-wrap:anywhere}
+.posted-detail>header{margin-block-end:14px}
+.posted-detail :is(.posted-adjust,.posted-payment){margin:18px auto 0;width:100%;max-width:620px;min-width:0}
+.posted-adjust>section{padding:16px}
+.posted-detail .posted-receipt{padding-block:10px;border-block:1px solid var(--ds-border)}
+.posted-detail :is(.ds-input,.ds-btn){max-width:100%;min-width:0}
+.posted-detail .ds-drawer-actions{position:static;display:flex;justify-content:flex-end;flex-wrap:wrap}
+.visit-desk .desk-cart-card:has(.bill-result){min-width:0;height:auto}
+.visit-desk .bill-result{min-width:0;padding:18px;gap:14px}
+.visit-desk .bill-result .bill-actions{padding-block:13px;border-block-start:1px solid var(--ds-border);gap:9px;min-width:0}
+.visit-desk .bill-result .ds-btn{max-width:100%;min-width:0;white-space:normal;height:auto;min-height:44px}
+.visit-desk .bill-result [role=status]{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.visit-desk .bill-result [role=status] span{margin:0}
+@media(prefers-reduced-motion:reduce){.desk-expand,.visit-desk .stock-fold svg{transition:none}}

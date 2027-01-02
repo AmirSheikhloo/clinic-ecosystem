@@ -37,7 +37,7 @@ function renderContent(rows,width=80){
   const details=d.details.slice().sort((a,b)=>Number(b[0]==="مراجعه‌کننده")-Number(a[0]==="مراجعه‌کننده"));
   const compactKeys={"شماره پرونده":"پرونده","شماره قبض":"قبض","تاریخ پذیرش":"پذیرش"};
   return '<section class="slip-header"><h3>'+escape(d.header)+'</h3></section>'+
-    '<section class="slip-details">'+details.map(([k,v])=>'<div class="'+(k==="مراجعه‌کننده"?"slip-full":"")+'">'+escape(compactKeys[k]||k)+': <bdi>'+escape(v)+'</bdi></div>').join("")+'</section>'+
+    '<section class="slip-details">'+details.map(([k,v])=>'<div class="'+(k==="مراجعه‌کننده"||k==="یادداشت"?"slip-full":"")+'">'+escape(compactKeys[k]||k)+': <bdi>'+escape(v)+'</bdi></div>').join("")+'</section>'+
     '<div class="slip-title"><span>'+escape(d.title)+'</span><span>مبالغ به تومان</span></div>'+
     (columns?'<div class="slip-columns">'+moneyFields.map(k=>'<span>'+k+'</span>').join("")+'</div>':"")+
     d.services.map(s=>{

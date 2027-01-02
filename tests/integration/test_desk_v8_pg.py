@@ -536,3 +536,84 @@ def test_desk_batch_atomic_replay_and_private_notes(desk):
         assert snap.json()["receipt_note"] == ("Desk message 1" if i else None)
         notes = desk.client.get("/api/v1/appointments/"+rows[i]["lines"][0]["appointment_id"]+"/operational-notes",headers=owner)
         assert [item["body"] for item in notes.json()["items"]] == ["Desk message "+str(i)]
+
+
+def test_group_checkout_rolls_back_new_appointments_and_replays_bindings(desk):
+    owner, seed = desk.owner(), desk.seed.base
+    patients = [desk.client.post("/api/v1/patients", headers=owner,
+        json={"first_name":name,"last_name":"Atomic"}).json()["patient_profile_id"]
+        for name in ("One", "Two")]
+    payload = {"patients": [], "bookings": []}
+    duration = desk.admin_query("SELECT default_duration_minutes FROM services WHERE id=$1", seed.service_a_id)[0][0]
+    for i, pid in enumerate(sorted(patients)):
+        at = datetime.now(timezone.utc).replace(hour=5,minute=30,second=0, microsecond=0) + timedelta(days=75+i)
+        ref = str(uuid4())
+        line = dict(client_line_id=ref, service_id=str(seed.service_a_id), resource_ids=[str(seed.resource_a_id)],
+                    start_at_utc=at.isoformat(), end_at_utc=(at+timedelta(minutes=duration)).isoformat())
+        payload["bookings"].append(dict(request=dict(beneficiary_patient_id=pid, lines=[line]), invoice_keys=[ref]))
+        payload["patients"].append(dict(patient_id=pid, lines=[dict(service_id=str(seed.service_a_id))]))
+    path = FIN+"/desk-batch-checkout"
+    before = desk.admin_query("SELECT count(*) FROM appointments")
+    payload["patients"][1]["lines"][0]["unit_price_irr"] = 123456789
+    failed = post(desk, path, payload, owner)
+    assert 400 <= failed.status_code < 500, failed.text
+    assert desk.admin_query("SELECT count(*) FROM appointments") == before
+    del payload["patients"][1]["lines"][0]["unit_price_irr"]
+    key = str(uuid4())
+    saved = post(desk, path, payload, owner, key)
+    assert saved.status_code == 200, saved.text
+    retry = post(desk, path, payload, owner, key).json()
+    assert retry["replayed"] and retry["bindings"] == saved.json()["bindings"]
+    assert desk.admin_query("SELECT count(*) FROM appointments")[0][0] == before[0][0]+2
+
+
+def test_same_day_course_prepayment_keeps_second_visit_reserved(desk):
+    from zoneinfo import ZoneInfo
+    h, seed = desk.owner(), desk.seed.base
+    pid = desk.client.post("/api/v1/patients", headers=h,
+        json={"first_name":"Same","last_name":"Day"}).json()["patient_profile_id"]
+    sid = str(seed.service_a_id)
+    version = desk.admin_query("SELECT version FROM desk_service_policy WHERE service_id=$1",seed.service_a_id)
+    choice = {"sessions":5,"policy_version":version[0][0] if version else 0,"new_group":str(uuid4())}
+    duration = desk.admin_query("SELECT default_duration_minutes FROM services WHERE id=$1", seed.service_a_id)[0][0]
+    at = datetime.now(ZoneInfo("Asia/Tehran")).replace(hour=11,minute=0,second=0,microsecond=0)
+    group = post(desk,"/api/v1/appointments/group",{
+        "beneficiary_patient_id":pid,
+        "lines":[dict(client_line_id=str(uuid4()),service_id=sid,resource_ids=[str(seed.resource_a_id)],
+            start_at_utc=start.isoformat(),end_at_utc=(start+timedelta(minutes=duration)).isoformat(),course=choice)
+            for start in (at,at+timedelta(hours=2))]},h)
+    assert group.status_code==200,group.text
+    visits=[line["appointment_id"] for line in group.json()["lines"]]
+    result=post(desk,FIN+"/desk-checkout",dict(patient_id=pid,complete_today=True,
+        lines=[dict(service_id=sid,appointment_id=visit) for visit in reversed(visits)]),h)
+    assert result.status_code==200,result.text
+    assert [desk.admin_query("SELECT status FROM appointments WHERE id=$1",visit)[0][0]
+            for visit in visits]==["COMPLETED","CONFIRMED"]
+    courses=desk.client.get("/api/v1/courses/patients/"+pid,headers=h)
+    assert courses.json()["items"][0]["next_slot"]==3
+
+
+def test_receipt_note_upgrade_replays_without_exposing_private_notes(desk):
+    import asyncio
+    import asyncpg
+    from clinic_ecosystem.infrastructure.ops_schema.apply import REPO_ROOT, _exec_script
+
+    async def verify():
+        conn = await asyncpg.connect(desk.topology.cloud_tenant.asyncpg_dsn())
+        try:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL ROLE db_migrator")
+                sql = (REPO_ROOT / "migrations/ops_preview/001_receipt_note_link.sql").read_text(encoding="utf-8")
+                await _exec_script(conn, sql)
+                assert await conn.fetchval("""
+                    SELECT convalidated FROM pg_constraint
+                    WHERE conrelid='public.appointment_operational_notes'::regclass
+                    AND conname='appointment_note_invoice_tenant_fk'
+                """)
+                assert await conn.fetchval("""
+                    SELECT count(*) FROM appointment_operational_notes
+                    WHERE body='Desk message 0' AND receipt_invoice_id IS NOT NULL
+                """) == 0
+        finally:
+            await conn.close()
+    asyncio.run(verify())

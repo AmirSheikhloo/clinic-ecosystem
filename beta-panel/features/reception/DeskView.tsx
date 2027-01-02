@@ -603,6 +603,7 @@ export function DeskView() {
                 tabs={can(P.inventoryAdjust)&&can(P.financeInvoiceDraft)&&!desk.waitlistEntryId?<SegmentedControl label="نوع ردیف" value={mode} options={[{value:"service",label:"خدمات",testId:"service-tab"},{value:"product",label:"اقلام",testId:"product-tab"}]} onChange={setMode} disabled={desk.submitting||!!editingLineKey}/>:<h2 className="ds-section-title">خدمات</h2>}
                 clearAction={(desk.serviceId || preferredPractitionerId || desk.departmentId || bookingTimeEdited) ? <Button variant="ghost" icon="trash" className="desk-reset" disabled={desk.submitting || !!desk.pendingConflicts} onClick={clearBookingEditor} data-testid="desk-clear-booking" title="پاک کردن فرم خدمت" aria-label="پاک کردن فرم خدمت"/> : null}
                 products={mode==="product" ? <Products lines={desk.draftLines} onChange={desk.replaceLines} disabled={desk.submitting}/> : null}
+                futureLimit={19-desk.draftLines.reduce((n,l)=>n+(l.key===editingLineKey||l.product||l.appointmentId?0:1+(l.upcoming?.length??0)),0)}
                 initial={desk.draftLines.find(l=>l.key===editingLineKey)}
                 key={bookingFormRevision}
                 selectedPatient={desk.selectedPatient}
@@ -700,14 +701,17 @@ export function DeskView() {
               </span> : null}
               footer={footer}
               onNext={resetDesk}
+              onNewInvoice={slot=>{
+                clearBookingEditor();
+                switchCartPatient(slot);
+                setCartSlots([]);
+                setDiscounts({});
+                setStage(2);
+              }}
               onAddPatient={FEATURE_FLAGS.multiPatientCart && !desk.waitlistEntryId ? addCurrentPatientToMultiCart : undefined}
               locked={desk.submitting || !!desk.pendingConflicts || cashierBusy}
               bookingError={desk.error}
               postedTarget={postedTarget} slots={visibleCartSlots}
-              onBooked={slot=>{
-                if(slot.patient.patient_profile_id===patientId)desk.replaceLines(slot.lines);
-                else setCartSlots(prev=>prev.map(old=>old.patient.patient_profile_id===slot.patient.patient_profile_id?slot:old));
-              }}
               summaryOnly={stage <= 2}
               onClose={()=>{setAutoPost(false);setStage(2)}}
               reviewOnly={stage===3}

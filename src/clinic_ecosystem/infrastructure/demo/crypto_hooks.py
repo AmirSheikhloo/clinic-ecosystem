@@ -26,7 +26,7 @@ class IdentifierInsert:
     person_id: UUID
     sealed: SealedBox
     id_type: str = "IR_NATIONAL_ID"
-    authority: str = "IR-CIVIL-REGISTRY"
+    authority: str = "IR"
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,7 @@ def plan_crypto_rows(
                 person_id=patient.person_id,
                 record_id=record_id,
                 id_type="IR_NATIONAL_ID",
-                issuing_country_or_authority="IR-CIVIL-REGISTRY",
+                issuing_country_or_authority="IR",
                 normalized_value=patient.national_id,
                 nonce=nonce,
             )

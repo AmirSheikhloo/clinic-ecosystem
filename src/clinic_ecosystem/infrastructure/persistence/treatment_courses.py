@@ -89,7 +89,14 @@ class SqlTreatmentCourseStore:
                   c.interval_kind, c.interval_value, c.reminder_lead_days,
                   c.aggregate_version, c.template_version_id, c.display_number,c.valid_through,c.created_at_utc,c.desk_terms,
                   (SELECT count(*) FROM treatment_course_sessions b WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.status='BOOKED') AS booked,
-                  (SELECT count(*) FROM treatment_course_sessions b WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.forfeited) AS deducted
+                  (SELECT count(*) FROM treatment_course_sessions b WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.forfeited) AS deducted,
+                  CASE WHEN c.status='ACTIVE' THEN (
+                    SELECT n FROM generate_series(1,c.planned_sessions) n WHERE NOT EXISTS (
+                      SELECT 1 FROM treatment_course_sessions b
+                      WHERE b.tenant_id=c.tenant_id AND b.course_id=c.id AND b.session_no=n
+                        AND (b.status IN ('PLANNED','BOOKED','COMPLETED') OR b.forfeited)
+                    ) ORDER BY n LIMIT 1
+                  ) END AS next_slot
                 FROM treatment_courses c
                 JOIN services s
                   ON s.tenant_id = c.tenant_id AND s.id = c.service_id
@@ -190,6 +197,24 @@ class SqlTreatmentCourseStore:
         """), {"tenant": tenant_id, "record": service_record_id})
         if result.scalar_one_or_none() is not None:
             raise Conflict("This service was already recorded as a course session", code="course_service_already_recorded")
+
+    async def later_visits_in_checkout(self, *, tenant_id: UUID, visits: list[UUID]) -> set[UUID]:
+        """Identify second and later visits of each course in chronological checkout order."""
+        rows = await self._session.execute(text("""
+            SELECT appointment_id, course_id FROM treatment_course_sessions
+            WHERE tenant_id=:tenant AND appointment_id=ANY(CAST(:visits AS uuid[]))
+              AND status IN ('BOOKED','COMPLETED')
+        """), {"tenant": tenant_id, "visits": visits})
+        courses = dict(rows.all())
+        seen = set()
+        later = set()
+        for visit in visits:
+            course = courses.get(visit)
+            if course is not None:
+                if course in seen:
+                    later.add(visit)
+                seen.add(course)
+        return later
 
     async def first_available_completion_slot(self, *, tenant_id: UUID, course_id: UUID, planned: int) -> int:
         value = await self._session.scalar(text("""

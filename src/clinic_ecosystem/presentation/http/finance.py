@@ -45,6 +45,7 @@ from clinic_ecosystem.presentation.http.scope_access import (
     require_object_scope,
 )
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+from clinic_ecosystem.presentation.http.appointments import GroupScheduleRequest, schedule_group_in_transaction
 
 router = APIRouter(prefix="/api/v1/finance", tags=["finance"])
 Principal = Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)]
@@ -2971,7 +2972,15 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
             from clinic_ecosystem.presentation.http.schedule_validation import require_schedule_scope
 
             tz = require_tehran_zoneinfo()
+            # A prepaid follow-up is a reservation even if it shares today's date.
+            # Keep the existing same-day checkout contract for the first visit only.
+            from clinic_ecosystem.infrastructure.persistence.treatment_courses import SqlTreatmentCourseStore
+            follow_ups = await SqlTreatmentCourseStore(uow.session).later_visits_in_checkout(
+                tenant_id=tenant, visits=sorted(contexts, key=lambda a: contexts[a]["scheduled_start_at_utc"])
+            ) if len(contexts)>1 else set()
             for appt, row in contexts.items():
+                if appt in follow_ups:
+                    continue
                 if row["scheduled_start_at_utc"].astimezone(tz).date() != now.astimezone(tz).date():
                     continue
                 if row["status"] not in ("CONFIRMED", "CHECKED_IN"):
@@ -3060,7 +3069,13 @@ async def _create_checkout_invoice(principal, uow, body: DeskCheckoutIn, key: st
     }
 
 
+class DeskBatchBooking(BaseModel):
+    request: GroupScheduleRequest
+    invoice_keys: list[str | None] = Field(max_length=40)
+
+
 class DeskBatchIn(BaseModel):
+    bookings: list[DeskBatchBooking] = Field(default_factory=list, max_length=40)
     patients: list[DeskCheckoutIn] = Field(min_length=2, max_length=40)
 
 
@@ -3072,22 +3087,55 @@ async def desk_batch_checkout(
     """Commit all financial documents together. No inter-patient transfers or credit."""
     key = validate_key(idempotency_key)
     rows = body.patients
+    plans = {b.request.beneficiary_patient_id: b for b in body.bookings}
+    if len(plans) != len(body.bookings) or not plans.keys() <= {r.patient_id for r in rows}:
+        raise ValidationFailed("Invalid patient binding", code="invalid_payment")
     if len({r.patient_id for r in rows}) != len(rows) or any(
         not r.post or r.credit or r.accept_unapplied_credit or r.payment_method or r.payment_amount_irr
-        or any(not line.appointment_id for line in r.lines) for r in rows
+        or (r.patient_id not in plans and any(not line.appointment_id for line in r.lines)) for r in rows
     ):
         raise ValidationFailed("Invalid reception group", code="invalid_payment")
 
+    for row in rows:
+        plan = plans.get(row.patient_id)
+        if not plan:
+            continue
+        catalog = {line.client_line_id: line.service_id for line in plan.request.lines}
+        refs = [k for k in plan.invoice_keys if k is not None]
+        if (not refs or len(set(refs)) != len(refs) or len(plan.invoice_keys) != len(row.lines)
+                or any((k is None) != bool(line.appointment_id)
+                       or (k is not None and catalog.get(k) != line.service_id)
+                       for line, k in zip(row.lines, plan.invoice_keys))):
+            raise ValidationFailed("Invalid appointment binding", code="invalid_payment")
+
+    async def bind(row, bindings, *, replay=False):
+        plan = plans.get(row.patient_id)
+        if not plan:
+            return row
+        booked = await schedule_group_in_transaction(
+            plan.request, principal, uow, await uow.session.connection(), str(new_uuid7()),
+            authorize_only=replay,
+        )
+        pid = str(row.patient_id)
+        if not replay:
+            bindings[pid] = {b.client_line_id: b.appointment_id for b in booked.lines}
+        lines = [line if k is None else line.model_copy(update={"appointment_id": UUID(bindings[pid][k])})
+                 for line, k in zip(row.lines, plan.invoice_keys, strict=True)]
+        return row.model_copy(update={"lines": lines})
+
     async def record():
+        bindings = {}
         invoices = {}
         for checkout in sorted(rows, key=lambda r: r.patient_id):
+            checkout = await bind(checkout, bindings)
             invoices[str(checkout.patient_id)] = await _create_checkout_invoice(principal, uow, checkout, key)
-        return {"invoices": invoices}
+        return {"invoices": invoices, "bindings": bindings}
 
     async def authorize_replay(_result):
         finance = SqlFinanceOps(uow.session)
         await _require_ops(finance)
         for checkout in rows:
+            checkout = await bind(checkout, _result.get("bindings", {}), replay=True)
             await _desk_extra_permissions(principal, uow, checkout)
             await _require_checkout_permissions(principal, uow, checkout, finance, posted=True,
                 payment=bool(checkout.payments), allow_shared=True,
@@ -3096,7 +3144,7 @@ async def desk_batch_checkout(
 
     result, replayed = await run_idempotent(
         uow, tenant_id=principal.claims.tenant_id, principal_id=principal.claims.principal_id,
-        scope="finance.desk_batch_checkout", key=key, request_payload=body.model_dump(mode="json"),
+        scope="finance.desk_batch_checkout", key=key, request_payload=body.model_dump(mode="json", exclude=set() if plans else {"bookings"}),
         action=record, authorize_replay=authorize_replay)
     return {**result, "replayed": replayed}
 

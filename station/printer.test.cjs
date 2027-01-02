@@ -38,3 +38,12 @@ test("station can request an explicit device dialog",async()=>{
  const wc={loadURL:async()=>{},print:(options,done)=>{assert.equal(options.silent,false);done(true)}};
  await send(wc,devices,{name:"Thermal 1",width:80,prompt:true},rows);
 });
+
+test("receipt notes use the entire paper width and stay escaped",()=>{
+  for(const width of [58,80]){
+    const value="یادداشت نوبت باید از تمام عرض کاغذ استفاده کند و در انتهای خط بشکند";
+    const output=render([["پرونده","10001"],["یادداشت",value+" <b>"]],width);
+    assert.ok(output.includes('<div class="slip-full">یادداشت: <bdi>'+value+' &lt;b&gt;'));
+    assert.match(output,/\.slip-full\{grid-column:1\/-1/);
+  }
+});

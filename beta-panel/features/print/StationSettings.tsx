@@ -82,12 +82,12 @@ export function StationSettings(){
     {query.error&&<Alert>{query.error.message}</Alert>}
     <div className="border-t border-[var(--ds-border)] pt-4 space-y-3">
       <h3 className="font-semibold">چاپگر این ایستگاه</h3>
-      {!available?<p className="ds-hint">برای انتخاب چاپگر و چاپ مستقیم بدون پنجره تأیید، پنل را در برنامه ایستگاه AstraMed باز کنید.</p>:
+      {!available?<p className="ds-hint">برای انتخاب چاپگر و چاپ مستقیم بدون پنجره تأیید، پنل را در برنامهٔ ویندوز پذیرش (AstraMed) باز کنید.</p>:
         <SelectMenu label="چاپگر" options={available.names.map(value=>({value,label:value}))} value={name} onChange={setName} testId="station-printer"/>}
       <SelectMenu label="عرض کاغذ" options={["58","80"].map(value=>({value,label:value+" میلی‌متر"}))} value={width} onChange={setWidth} testId="station-paper-width"/>
       <label className="flex gap-2 items-center"><input type="checkbox" data-testid="station-auto-print" checked={autoPrint} disabled={!available||busy||!name} onChange={e=>{setAutoPrint(e.target.checked);setPrompt(false)}}/>چاپ خودکار پس از ثبت صورتحساب</label>
       <label className="flex gap-2 items-center"><input type="checkbox" checked={prompt} disabled={!available||busy||!name} onChange={e=>{setPrompt(e.target.checked);setAutoPrint(false)}}/>انتخاب و تأیید چاپگر در هر چاپ</label>
-      {!prompt&&!autoPrint&&<p className="ds-hint">با دکمهٔ چاپ، فیش مستقیم به چاپگر انتخاب‌شده ارسال می‌شود.</p>}
+      {available&&!prompt&&!autoPrint&&<p className="ds-hint">با دکمهٔ چاپ، فیش مستقیم به چاپگر انتخاب‌شده ارسال می‌شود.</p>}
       <p className="ds-hint">نام مرکز برای کل مجموعه است. چاپگر، عرض کاغذ و چاپ خودکار برای همین رایانه ذخیره می‌شوند.</p>
     </div>
     <div className="flex flex-wrap gap-2">
