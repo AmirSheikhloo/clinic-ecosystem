@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { CSRF_COOKIE, SESSION_COOKIE } from "./config";
+import { CSRF_COOKIE, REFRESH_COOKIE, SESSION_COOKIE } from "./constants";
+import { jsonError } from "./api-error";
 import { csrfCookieOptions, sessionCookieOptions } from "./cookies";
 import { CsrfError, evaluateCsrf } from "./csrf";
 import { cookiesFromRequest } from "./request-cookies";
@@ -36,9 +37,26 @@ export function setSessionCookies(
   );
 }
 
+export function setRefreshCookie(response: NextResponse, request: Request, credential: string, expiry: string): void {
+  const maxAge = Math.max(0, Math.floor((Date.parse(expiry) - Date.now()) / 1000));
+  response.cookies.set(REFRESH_COOKIE, credential, { ...sessionCookieOptions(request, maxAge), path: "/api", sameSite: "strict" });
+}
+
+export function unauthorizedSession(request: Request, reason?: string, hasRefresh?: boolean): NextResponse {
+  if ((hasRefresh ?? Boolean(cookiesFromRequest(request).get(REFRESH_COOKIE)?.value))
+    && !["idle_expired", "absolute_expired", "session_revoked"].includes(reason ?? "")) {
+    return jsonError(401, "access_refresh_required", "Access renewal required");
+  }
+  const finalReason = ["idle_expired", "absolute_expired", "session_revoked"].includes(reason ?? "");
+  const response = jsonError(401, finalReason && reason ? reason : "session_expired", "Session expired");
+  clearSessionCookies(response, request);
+  return response;
+}
+
 export function clearSessionCookies(response: NextResponse, request: Request): void {
   response.cookies.set(SESSION_COOKIE, "", sessionCookieOptions(request, 0));
   response.cookies.set(CSRF_COOKIE, "", csrfCookieOptions(request, 0));
+  setRefreshCookie(response, request, "", new Date(0).toISOString());
 }
 
 export async function requireCsrf(request: Request): Promise<void> {

@@ -27,16 +27,21 @@ function loadEnvFile(): void {
 
 loadEnvFile();
 
-const baseURL = process.env.BETA01B_PANEL_BASE_URL;
+// Also unquote values injected by the Python orchestrator (shell-quoted env file).
+const baseURL = unquote(process.env.BETA01B_PANEL_BASE_URL || "");
 if (!baseURL) {
   throw new Error("BETA01B_PANEL_BASE_URL is required for browser E2E");
 }
 
-const artifactDir = process.env.BETA01B_ARTIFACT_DIR || path.join(process.cwd(), "test-results");
+const artifactDir =
+  unquote(process.env.BETA01B_ARTIFACT_DIR || "") || path.join(process.cwd(), "test-results");
 
 export default defineConfig({
   testDir: "./",
-  testMatch: /.*\.spec\.ts/,
+  testMatch: process.env.CLINIC_DEMO_PROFILE?.trim() === "acceptance"
+    ? /.*\.acceptance\.ts/
+    : /.*\.spec\.ts/,
+  testIgnore: process.env.CLINIC_E2E_STAFF_SESSIONS === "1" ? [] : /staff-sessions\.spec\.ts$/,
   fullyParallel: false,
   workers: 1,
   retries: 0,

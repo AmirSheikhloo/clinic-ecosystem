@@ -32,6 +32,7 @@ export async function postManualAppointment(
     body: JSON.stringify({
       beneficiary_patient_id: intent.patientId,
       service_id: intent.serviceId,
+      department_id: intent.departmentId || undefined,
       resource_ids: intent.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),
@@ -39,7 +40,8 @@ export async function postManualAppointment(
       capacity_pool: "MANUAL",
       acknowledge_overlap: intent.acknowledgeOverlap,
       acknowledged_conflict_ids: intent.acknowledgedConflictIds,
-      immediate_check_in: !!intent.immediateCheckIn,
+      waitlist_entry_id: intent.waitlistEntryId,
+      acknowledge_preferred_window: intent.acknowledgePreferredWindow,
     }),
   });
   const data = (await response.json().catch(() => ({}))) as BookingResponseBody;
@@ -51,16 +53,18 @@ export async function postManualAppointment(
   };
 }
 
-export async function postGroupAppointments(
-  intent: GroupBookingIntent,
-  idempotencyKey: string,
-) {
+export function groupPayload(intent: GroupBookingIntent) {
   const lines = intent.lines.map((line) => {
     const startIso = tehranLocalToUtcIso(line.startLocal);
     const end = new Date(new Date(startIso).getTime() + line.durationMinutes * 60_000);
     return {
       client_line_id: line.clientLineId,
+      stock_plan: line.stockPlan,
+      course:line.course,
+      patient_booking_note:line.note,
+      confirm_visit:line.confirmVisit??false,
       service_id: line.serviceId,
+      department_id: line.departmentId,
       resource_ids: line.resourceIds,
       start_at_utc: startIso,
       end_at_utc: end.toISOString(),
@@ -69,17 +73,25 @@ export async function postGroupAppointments(
       startIso,
     };
   });
+  return { lines, payload: {
+      beneficiary_patient_id: intent.patientId,
+      booking_channel: "MANUAL_STAFF",
+      capacity_pool: "MANUAL",
+      lines: lines.map(({ startIso: _s, ...rest }) => rest),
+    } };
+}
+
+export async function postGroupAppointments(
+  intent: GroupBookingIntent,
+  idempotencyKey: string,
+) {
+  const {lines,payload} = groupPayload(intent);
   const response = await apiFetch("/api/v1/appointments/group", {
     method: "POST",
     csrf: true,
     headers: { "Idempotency-Key": idempotencyKey },
-    body: JSON.stringify({
-      beneficiary_patient_id: intent.patientId,
-      immediate_check_in: !!intent.immediateCheckIn,
-      booking_channel: "MANUAL_STAFF",
-      capacity_pool: "MANUAL",
-      lines: lines.map(({ startIso: _s, ...rest }) => rest),
-    }),
+    body: JSON.stringify(payload),
+
   });
   const data = (await response.json().catch(() => ({}))) as GroupBookingResponseBody;
   return {

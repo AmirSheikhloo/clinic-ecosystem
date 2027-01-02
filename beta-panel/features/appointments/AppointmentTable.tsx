@@ -1,4 +1,5 @@
 "use client";
+import {CourseLabel} from "@/features/courses/CourseLabel";
 
 import { DataTable } from "@/components/tables/DataTable";
 import { Button } from "@/components/ui/Button";
@@ -36,7 +37,7 @@ export function AppointmentTable({ items, onOpen }: Props) {
           className: "font-medium",
           cell: (item) => `${item.patient_first_name} ${item.patient_last_name}`,
         },
-        { key: "service", header: "خدمت", cell: (item) => item.service_name },
+        { key: "service", header: "خدمت", cell: (item) => <>{item.service_name}<CourseLabel item={item}/></> },
         {
           key: "status",
           header: "وضعیت",

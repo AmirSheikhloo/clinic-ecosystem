@@ -159,6 +159,7 @@ def group_command_from_api_payload(
         )
         fingerprint_lines.append(
             {
+                "department_id": raw.get("department_id"),
                 "client_line_id": raw["client_line_id"],
                 "service_id": raw["service_id"],
                 "resource_ids": list(raw["resource_ids"]),

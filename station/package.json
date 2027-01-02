@@ -1,0 +1,1 @@
+{"name":"astramed-station","private":true,"version":"1.0.0","main":"main.cjs","scripts":{"start":"electron .","test":"node --test printer.test.cjs"},"devDependencies":{"electron":"45.8.3"}}

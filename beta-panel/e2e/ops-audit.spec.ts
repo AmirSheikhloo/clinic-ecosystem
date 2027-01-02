@@ -24,6 +24,12 @@ test("manager: audit nav, list, filter, pagination marker", async ({ page }) => 
   const body = api.body as { items?: unknown[]; total?: number };
   expect(Array.isArray(body.items)).toBe(true);
   expect((body.total ?? 0) > 0).toBe(true);
+
+  await expect(page.getByTestId("audit-operation-filter")).toBeVisible();
+  await page.getByTestId("audit-operation-filter").selectOption("appointment.cancelled");
+  // Filter may yield empty sets; page must remain usable without fabricated rows.
+  await expect(page.getByTestId("audit-page")).toBeVisible();
+  await expect(page.getByTestId("audit-total")).toBeVisible({ timeout: 30_000 });
 });
 
 test("owner: audit entries readable; details contain no ciphertext keys", async ({ page }) => {

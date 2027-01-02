@@ -1,8 +1,14 @@
-"""Catalog (services + rooms) fixture builders for the demo dataset."""
+"""Catalog (services + rooms) fixture builders for the demo dataset.
+
+Rooms and devices are optional clinic resources. Practitioners remain the
+baseline bookable resource. ROOM requirements are attached only when the
+profile provisions rooms and only for a subset of services so practitioner-only
+and multi-resource clinics are both represented in the same demo tenant.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -43,6 +49,7 @@ class CatalogBundle:
     services: list[ServiceRow]
     rooms: list[ResourceRow]
     requirements: list[RequirementRow]
+    devices: list[ResourceRow] = field(default_factory=list)
 
 
 def build_catalog(targets: DemoTargets, *, now: datetime) -> CatalogBundle:
@@ -73,13 +80,26 @@ def build_catalog(targets: DemoTargets, *, now: datetime) -> CatalogBundle:
         )
     requirements: list[RequirementRow] = []
     for i, svc in enumerate(services):
+        # Every service requires a practitioner — rooms/devices stay optional.
         requirements.append(
             RequirementRow(
-                id=demo_uuid(targets.seed, "svc_req", i),
+                id=demo_uuid(targets.seed, "svc_req_pract", i),
                 service_id=svc.id,
                 group="primary",
-                resource_type="ROOM",
+                resource_type="PRACTITIONER",
                 specific_resource_id=None,
             )
         )
+        # Only half of services optionally require a ROOM when rooms exist.
+        # Clinics with resources_rooms=0 stay fully operational without rooms.
+        if rooms and i % 2 == 0:
+            requirements.append(
+                RequirementRow(
+                    id=demo_uuid(targets.seed, "svc_req_room", i),
+                    service_id=svc.id,
+                    group="facility",
+                    resource_type="ROOM",
+                    specific_resource_id=None,
+                )
+            )
     return CatalogBundle(services=services, rooms=rooms, requirements=requirements)

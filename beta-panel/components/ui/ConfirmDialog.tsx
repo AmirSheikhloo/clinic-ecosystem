@@ -12,6 +12,7 @@ type Props = {
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   cancelLabel = "انصراف",
   tone = "primary",
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
   testId = "confirm-dialog",
@@ -45,6 +47,7 @@ export function ConfirmDialog({
             variant={tone === "danger" ? "danger-solid" : "primary"}
             onClick={onConfirm}
             loading={busy}
+            disabled={confirmDisabled}
             data-testid={`${testId}-confirm`}
           >
             {confirmLabel}

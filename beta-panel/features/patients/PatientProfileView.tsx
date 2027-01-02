@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { Alert } from "@/components/feedback/Alert";
@@ -13,15 +14,30 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { ActiveBadge } from "@/components/ui/StatusBadge";
 import { useSession } from "@/components/session/SessionProvider";
 import { apiJson } from "@/lib/api";
+import { appointmentsPatientListHref, financePatientHref } from "@/lib/deep-links";
 import { formatJalaliDate, formatJalaliFromTehranYmd } from "@/lib/format/jalali";
+import { identityTypeFa } from "@/lib/format/operational-status";
 import { P } from "@/lib/permissions";
 import { useApiQuery } from "@/lib/use-api-query";
+import { continueWorkspace, startWorkspaceReturn, workspaceReturnHref } from "@/lib/workspace-return";
+import { PatientCoursesPanel } from "@/features/courses/PatientCoursesPanel";
+import { PatientDossierOps } from "./PatientDossierOps";
 import { PatientEditForm } from "./PatientEditForm";
 import { PatientHistory } from "./PatientHistory";
+import { PatientInsurance } from "./PatientInsurance";
+import { PatientReferralSource } from "./PatientReferralSource";
 import type { PatientRow } from "./types";
 
 export function PatientProfileView({ patientId }: { patientId: string }) {
-  const { can, status } = useSession();
+  // Remount the whole patient-scoped editor on identity change, including in-flight local UI state.
+  return <PatientProfileContent key={patientId} patientId={patientId} />;
+}
+
+function PatientProfileContent({ patientId }: { patientId: string }) {
+  const { can, status, me } = useSession();
+  const historyOnly = useSearchParams().get("tab")==="appointments";
+  const fromDesk = useSearchParams().get("from") === "desk";
+  const returnHref = workspaceReturnHref(me?.account_id);
   const toast = useToast();
   const [override, setOverride] = useState<PatientRow | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -33,7 +49,12 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
   if (status === "loading") return <PageSkeleton />;
   if (!allowed) return <AccessDenied what="مشاهدهٔ پروندهٔ بیمار" />;
 
-  const patient = override && query.data && override.aggregate_version >= query.data.aggregate_version ? override : query.data;
+  const overrideForPatient =
+    override && override.patient_profile_id === patientId ? override : null;
+  const patient =
+    overrideForPatient && query.data && overrideForPatient.aggregate_version >= query.data.aggregate_version
+      ? overrideForPatient
+      : query.data;
 
   async function toggleActive(target: PatientRow) {
     if (busy) return;
@@ -73,15 +94,15 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
                   <ActiveBadge active={patient.is_active} />
                   <span className="tabular-nums">شماره پرونده: {patient.dossier_number ?? "—"}</span>
                   <span className="tabular-nums">تاریخ تولد: {patient.birth_date ? formatJalaliFromTehranYmd(patient.birth_date) : "ثبت نشده"}</span>
-                  {patient.masked_identifier ? (
+                  {(patient.display_identifier ?? patient.masked_identifier) ? (
                     <span className="tabular-nums" data-testid="patient-masked-id">
-                      شناسه: {patient.masked_identifier}
-                      {patient.identifier_type ? ` (${patient.identifier_type})` : ""}
+                      شناسه: {(patient.display_identifier ?? patient.masked_identifier)}
+                      {patient.identifier_type ? ` (${identityTypeFa(patient.identifier_type)})` : ""}
                     </span>
                   ) : null}
-                  {patient.masked_phone ? (
+                  {(patient.display_phone ?? patient.masked_phone) ? (
                     <span className="tabular-nums" data-testid="patient-masked-phone">
-                      تلفن: {patient.masked_phone}
+                      تلفن: {(patient.display_phone ?? patient.masked_phone)}
                     </span>
                   ) : null}
                   <span className="tabular-nums">ثبت: {formatJalaliDate(patient.created_at_utc)}</span>
@@ -89,9 +110,27 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
               }
               actions={
                 <>
-                  <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>
+                  {fromDesk ? <Link href="/desk" onClick={e=>{if(history.length===1){e.preventDefault();window.close();}}} scroll={false} className="ds-btn ds-btn-navigation desk-return" data-testid="patient-return-desk">بازگشت به میز پذیرش</Link> : returnHref ? <Link href={returnHref} scroll={false} className="ds-btn ds-btn-navigation"
+                    onClick={() => startWorkspaceReturn(me?.account_id)}>بازگشت به نمای قبلی</Link>
+                    : <Link href="/patients" className="ds-btn ds-btn-ghost">فهرست بیماران</Link>}
                   {can(P.appointmentsList) && (
-                    <Link href="/appointments" className="ds-btn ds-btn-ghost" data-testid="patient-calendar">مدیریت نوبت‌ها</Link>
+                    <Link
+                      href={appointmentsPatientListHref(patient.patient_profile_id)}
+                      onClick={event=>{
+                        if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)
+                          continueWorkspace(me?.account_id,patient.patient_profile_id,event.currentTarget.href);
+                      }}
+                      className="ds-btn ds-btn-ghost"
+                      data-testid="patient-calendar"
+                    >
+                      مدیریت نوبت‌ها
+                    </Link>
+                  )}
+                  {can(P.financeInvoiceView) && (
+                    <Link href={financePatientHref(patient.patient_profile_id)} onClick={event=>{
+                      if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)
+                        continueWorkspace(me?.account_id,patient.patient_profile_id,event.currentTarget.href);
+                    }} className="ds-btn ds-btn-ghost" data-testid="patient-finance-workspace">مالی</Link>
                   )}
                   {patient.is_active && can(P.appointmentsSchedule) && (
                     <Link href={`/desk?patient=${patient.patient_profile_id}`} className="ds-btn ds-btn-primary" data-testid="patient-book">
@@ -123,8 +162,9 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
               </p>
             </ConfirmDialog>
             {statusError && <Alert testId="patient-status-error">{statusError}</Alert>}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <PatientEditForm
+            {historyOnly && can(P.patientsViewHistory) && <PatientHistory key={patientId} patientId={patientId} />}
+            <div className={historyOnly?"":"grid grid-cols-1 gap-6 lg:grid-cols-2"}>
+              <div id="patient-edit" className="scroll-mt-24"><PatientEditForm
                 key={patient.aggregate_version}
                 patient={patient}
                 canUpdate={can(P.patientsUpdate)}
@@ -133,9 +173,17 @@ export function PatientProfileView({ patientId }: { patientId: string }) {
                   toast.success(message);
                 }}
                 onStale={reload}
-              />
-              {can(P.patientsViewHistory) ? <PatientHistory patientId={patientId} /> : <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />}
+              /></div>
+              {historyOnly ? null : can(P.patientsViewHistory) ? (
+                <PatientHistory key={patientId} patientId={patientId} />
+              ) : (
+                <AccessDenied what="مشاهدهٔ سابقهٔ نوبت‌ها" />
+              )}
             </div>
+            <PatientInsurance patientId={patientId} />
+            <PatientReferralSource patientId={patientId} />
+            <div id="patient-courses"><PatientCoursesPanel key={patientId} patientId={patientId} patientActive={patient.is_active} /></div>
+            <PatientDossierOps key={patientId} patientId={patientId} />
           </>
         )}
       </QueryBoundary>

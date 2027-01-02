@@ -55,22 +55,35 @@ export function OverlapDialog({
         <Alert tone="warn">
           ادامه فقط با تأیید آگاهانه شما و داشتن مجوز «تأیید تداخل نوبت دستی» ممکن است. در غیر این صورت انصراف دهید و زمان یا منبع دیگری انتخاب کنید.
         </Alert>
-        <ul className="space-y-2 text-sm">
-          {conflicts.map((conflict) => (
-            <li
-              key={conflict.appointment_id}
-              className="rounded-[var(--ds-radius-md)] border border-[var(--ds-warning)] bg-[color-mix(in_srgb,var(--ds-warning)_10%,var(--ds-surface))] px-3 py-2"
-            >
-              {conflict.display_safe_patient_name !== undefined ? (
-                <div className="font-medium">بیمار: {conflict.display_safe_patient_name || "—"}</div>
-              ) : null}
-              {conflict.scheduled_start_at_utc ? (
-                <div className="tabular-nums">زمان: {formatTehran(conflict.scheduled_start_at_utc)}</div>
-              ) : null}
-              {conflict.booking_channel ? <div>نوع ثبت: {bookingChannelLabel(conflict.booking_channel)}</div> : null}
-              {conflict.display_safe_patient_name === undefined && !conflict.scheduled_start_at_utc ? <div>نوبت ثبت‌شدهٔ دیگر</div> : null}
-            </li>
-          ))}
+        <ul className="space-y-2 text-sm" role="list" aria-label="نوبت‌های هم‌پوشان">
+          {conflicts.map((conflict) => {
+            const patient =
+              conflict.display_safe_patient_name !== undefined
+                ? conflict.display_safe_patient_name || "—"
+                : null;
+            const when = conflict.scheduled_start_at_utc
+              ? formatTehran(conflict.scheduled_start_at_utc)
+              : null;
+            const channel = conflict.booking_channel
+              ? bookingChannelLabel(conflict.booking_channel)
+              : null;
+            const summary = [patient && `بیمار ${patient}`, when && `زمان ${when}`, channel && `نوع ثبت ${channel}`]
+              .filter(Boolean)
+              .join("، ");
+            return (
+              <li
+                key={conflict.appointment_id}
+                className="rounded-[var(--ds-radius-md)] border border-[var(--ds-warning)] bg-[color-mix(in_srgb,var(--ds-warning)_10%,var(--ds-surface))] px-3 py-2"
+                data-testid="overlap-conflict"
+                aria-label={summary || "نوبت ثبت‌شدهٔ دیگر"}
+              >
+                {patient !== null ? <div className="font-medium">بیمار: {patient}</div> : null}
+                {when ? <div className="tabular-nums">زمان: {when}</div> : null}
+                {channel ? <div>نوع ثبت: {channel}</div> : null}
+                {patient === null && !when ? <div>نوبت ثبت‌شدهٔ دیگر</div> : null}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </Dialog>

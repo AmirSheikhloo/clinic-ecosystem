@@ -113,6 +113,9 @@ async def test_beta01a_login_me_catalog_and_isolation(plane_topology) -> None:
             )
             assert me.status_code == 200
             assert me.json()["account_id"] == str(seed.receptionist_account_id)
+            expires = datetime.fromisoformat(me.json()["access_expires_at_utc"])
+            assert 0 < (expires - datetime.now(timezone.utc)).total_seconds() <= ok.json()["expires_in"]
+            assert "access_token" not in me.json()
 
             denied_missing = client.get("/api/v1/catalog/services")
             assert denied_missing.status_code == 401

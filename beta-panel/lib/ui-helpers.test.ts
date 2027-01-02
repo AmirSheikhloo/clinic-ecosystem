@@ -45,6 +45,10 @@ test("search hit links encode untrusted text", () => {
     searchHitHref({ kind: "staff", id: "1", title: "علی & رضا?", subtitle: null }),
     `/staff?q=${encodeURIComponent("علی & رضا?")}`,
   );
+  assert.equal(
+    searchHitHref({ kind: "resource", id: "r1", title: "اتاق 2", subtitle: "ROOM" }),
+    `/catalog?q=${encodeURIComponent("اتاق 2")}`,
+  );
   assert.equal(isTypingTarget({ tagName: "input" } as unknown as EventTarget), true);
   assert.equal(isTypingTarget({ tagName: "DIV" } as unknown as EventTarget), false);
   assert.equal(isTypingTarget(null), false);
@@ -58,6 +62,19 @@ test("buildQuery skips empty values and encodes", () => {
 test("describeError maps codes to Persian and never leaks raw English text", async () => {
   const { describeError } = await import("./error-messages.ts");
   assert.match(describeError("privilege_escalation_denied", "Cannot grant", "x"), /مجوزی/);
+  assert.match(describeError("invoice_not_found", "Invoice not found", "x"), /صورتحساب/);
+  assert.match(describeError("refund_exceeds_apply", "too much", "x"), /استرداد/);
+  assert.match(describeError("invalid_booking_channel", "Unknown booking_channel", "x"), /کانال/);
+  assert.match(describeError("invalid_capacity_pool", "Unknown capacity_pool", "x"), /ظرفیت/);
+  assert.match(describeError("invalid_sort", "Unknown sort", "x"), /مرتب/);
+  assert.match(describeError("nothing_due", "Nothing outstanding", "x"), /مانده/);
+  assert.match(describeError("payment_exceeds_outstanding", "exceeds", "x"), /مانده/);
+  assert.match(describeError("invalid_refund_amount", "bad", "x"), /استرداد/);
+  assert.match(describeError("no_show_before_start", "too early", "x"), /عدم حضور/);
+  assert.match(describeError("course_not_found", "Course missing", "x"), /دوره/);
+  assert.match(describeError("inventory_return_rejected", "rejected", "x"), /موجودی/);
+  assert.match(describeError("invalid_status_correction", "bad", "x"), /اصلاح/);
+  assert.match(describeError("prepaid_disabled", "prepaid off", "x"), /پیش‌پرداخت/);
   assert.equal(describeError("unknown_code", "Some English text", "پیام عمومی"), "پیام عمومی");
   assert.equal(describeError("unknown_code", "خطای فارسی", "x"), "خطای فارسی");
   assert.equal(describeError(undefined, undefined, "fallback"), "fallback");

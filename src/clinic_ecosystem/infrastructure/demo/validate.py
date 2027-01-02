@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import asyncpg
 
 from clinic_ecosystem.infrastructure.demo.profiles import ProfileName, resolve_profile
+from clinic_ecosystem.infrastructure.timezones import require_tehran_zoneinfo
 
-TEHRAN = ZoneInfo("Asia/Tehran")
+TEHRAN = require_tehran_zoneinfo()
 
 
 @dataclass(frozen=True)
@@ -90,14 +90,9 @@ async def collect_counts(
             tenant_id,
             tomorrow,
         ),
-        "checked_in_waiting_today": await scalar(
-            """
-            SELECT count(*) FROM appointments
-            WHERE tenant_id = $1 AND status = 'CHECKED_IN'
-              AND (scheduled_start_at_utc AT TIME ZONE 'Asia/Tehran')::date = $2
-            """,
+        "arrival_facts": await scalar(
+            "SELECT COUNT(*) FROM appointment_arrival_facts WHERE tenant_id = $1",
             tenant_id,
-            today,
         ),
         "multi_service_groups": await scalar(
             """
@@ -166,7 +161,6 @@ async def validate_demo_counts(
         ("appointments", counts["appointments"], targets.appointments),
         ("appointments_today", counts["appointments_today"], targets.appointments_today),
         ("appointments_tomorrow", counts["appointments_tomorrow"], targets.appointments_tomorrow),
-        ("checked_in_waiting_today", counts["checked_in_waiting_today"], targets.checked_in_waiting_today),
         ("multi_service_groups", counts["multi_service_groups"], targets.multi_service_groups),
         ("manual_overlap_pairs", counts["manual_overlap_pairs"], targets.manual_overlap_pairs),
         ("audit_entries", counts["audit_entries"], targets.audit_entries),
@@ -194,9 +188,12 @@ async def validate_demo_counts(
         )
 
     if profile_name != "minimal":
-        for status in ("CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW"):
+        for status in ("CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"):
             if counts["appointments_by_status"].get(status, 0) < 1:
                 failures.append(f"missing status {status}")
+
+    if counts["arrival_facts"]:
+        notes.append("Historical arrival facts were preserved.")
 
     return ValidationReport(
         ok=not failures,
@@ -215,7 +212,7 @@ def format_report(report: ValidationReport) -> str:
     for key in (
         "patients", "inactive_patients", "exceptional_identity_patients", "staff",
         "services", "rooms", "appointments", "appointments_today", "appointments_tomorrow",
-        "checked_in_waiting_today", "multi_service_groups", "manual_overlap_pairs",
+        "arrival_facts", "multi_service_groups", "manual_overlap_pairs",
         "audit_entries", "national_id_rows", "shared_phone_families", "phone_rows",
     ):
         lines.append(f"  {key}={report.counts.get(key)}")

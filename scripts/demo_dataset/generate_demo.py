@@ -72,7 +72,7 @@ def main() -> int:
     parser.add_argument("--tenant-id", required=True)
     parser.add_argument("--receptionist-person-id", required=True)
     parser.add_argument("--receptionist-account-id", default=None)
-    parser.add_argument("--profile", default="demo", choices=("minimal", "demo", "performance"))
+    parser.add_argument("--profile", default="demo", choices=("minimal", "acceptance", "demo", "performance"))
     parser.add_argument("--seed", type=int, default=DEMO_SEED)
     parser.add_argument("--manifest-out", default=None)
     parser.add_argument(

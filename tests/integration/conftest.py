@@ -178,8 +178,7 @@ async def _bootstrap_local(admin: DbEndpoint, passwords: dict[str, str]) -> None
     await _apply_db_script(admin, "local_hub", TENANT_SCHEMA_PRIVS_SQL)
 
 
-@pytest.fixture(scope="session")
-def plane_topology():
+def _provision_plane_topology():
     if not DOCKER_AVAILABLE:
         pytest.skip(SKIP_REASON)
 
@@ -259,6 +258,17 @@ def plane_topology():
     finally:
         cloud.stop()
         local.stop()
+
+
+@pytest.fixture(scope="session")
+def plane_topology():
+    yield from _provision_plane_topology()
+
+
+@pytest.fixture(scope="module")
+def isolated_plane_topology():
+    """Separate schema lifetime for tests that install the disposable operations DDL."""
+    yield from _provision_plane_topology()
 
 
 @pytest.fixture(scope="module")

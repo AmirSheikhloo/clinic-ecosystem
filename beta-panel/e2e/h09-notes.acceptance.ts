@@ -1,0 +1,82 @@
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { loginAs, receptionistCreds } from "./ops-helpers";
+
+for (const width of [390, 1280]) {
+  test(`notes preserve classic scrollbar geometry and reach the editor at ${width}px`, async ({page}, info) => {
+    await loginAs(page, receptionistCreds());
+    await page.setViewportSize({width,height:width === 390 ? 570 : 790});
+    if (width === 390) await page.emulateMedia({reducedMotion:"reduce"});
+    const file = path.join(process.env.BETA01B_ARTIFACT_DIR!, "demo_dataset_manifest.json");
+    const fixtures = JSON.parse(await readFile(file,"utf8")).acceptance_cases as {id:string;target:string}[];
+    await page.goto(fixtures.find(entry => entry.id === "NOTE-HIGH")!.target);
+    await page.addStyleTag({content:".ds-drawer .ds-dialog-body::-webkit-scrollbar {width:16px;height:16px;background:#e2e8f0}"});
+    const drawer = page.getByTestId("appointment-dialog");
+    const body = drawer.locator(".ds-dialog-body");
+    const notes = drawer.getByTestId("appointment-notes-content");
+    const toolbar = drawer.getByTestId("appointment-notes-toolbar");
+    const toggle = drawer.getByTestId("appointment-notes-toggle");
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(body).toHaveCSS("scrollbar-gutter", "stable");
+    await drawer.evaluate(async node => { await Promise.allSettled(node.getAnimations().map(animation => animation.finished)); });
+    const measure = () => notes.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const body = node.closest(".ds-dialog-body")!;
+      return {x:rect.x,width:rect.width,client:body.clientWidth,scroll:body.scrollHeight};
+    });
+    const before = await measure();
+    await page.screenshot({path:info.outputPath(`notes-closed-${width}.png`)});
+    await toggle.click();
+    const expanding = await measure();
+    await expect(notes.getByTestId("appointment-note-row")).toHaveCount(5);
+    const after = await measure();
+    for (const sample of [expanding,after]) {
+      expect(Math.abs(sample.x-before.x)).toBeLessThan(.5);
+      expect(Math.abs(sample.width-before.width)).toBeLessThan(.5);
+      expect(sample.client).toBe(before.client);
+    }
+    const add = toolbar.getByTestId("appointment-note-add");
+    const search = toolbar.getByRole("button",{name:"جست‌وجوی یادداشت‌ها"});
+    const [a,s] = await Promise.all([add.boundingBox(),search.boundingBox()]);
+    expect(Math.abs(a!.y-s!.y)).toBeLessThan(.5);
+    expect(Math.abs(a!.height-s!.height)).toBeLessThan(.5);
+    await search.click();
+    await expect(notes.getByRole("searchbox").or(notes.getByRole("textbox")).first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    const group=notes.getByRole("group",{name:"نوع نمایش یادداشت‌ها"});
+    const all=group.getByRole("button",{name:"همه یادداشت‌ها"});
+    const report=group.getByRole("button",{name:"قابل درج در گزارش"});
+    await all.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(report).toHaveAttribute("aria-pressed","true");
+    await expect(report).toBeFocused();
+    await page.screenshot({path:info.outputPath(`notes-report-${width}.png`)});
+    await page.keyboard.press("ArrowRight");
+    await expect(all).toHaveAttribute("aria-pressed","true");
+    await page.screenshot({path:info.outputPath(`notes-expanded-${width}.png`)});
+    const backgroundY = await page.evaluate(() => scrollY);
+    const startScroll = await body.evaluate(node => node.scrollTop);
+    await add.click();
+    const editor=drawer.getByTestId("appointment-note-body");
+    await expect(editor).toBeFocused();
+    await expect(editor).toBeInViewport({ratio:.9});
+    const editorScroll=await body.evaluate(node=>node.scrollTop);
+    expect(editorScroll).toBeGreaterThan(startScroll);
+    expect(await page.evaluate(()=>scrollY)).toBe(backgroundY);
+    await page.screenshot({path:info.outputPath(`notes-editor-${width}.png`)});
+    await editor.fill("یادداشت آزمایشی ذخیره‌نشده");
+    await expect(toggle).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog",{name:"یادداشت ذخیره نشده است"})).toBeVisible();
+    await page.getByRole("button",{name:"ادامه ویرایش"}).click();
+    await drawer.getByRole("button",{name:"انصراف از یادداشت"}).click();
+    await toggle.click();
+    await expect(notes).toHaveAttribute("aria-hidden","true");
+    await expect(notes.locator(":scope > div")).toHaveAttribute("inert","");
+    await toggle.click();
+    await expect(notes.getByTestId("appointment-note-row")).toHaveCount(5);
+    await writeFile(info.outputPath(`notes-geometry-${width}.json`),JSON.stringify({before,expanding,after,startScroll,editorScroll,backgroundY},null,2));
+  });
+}

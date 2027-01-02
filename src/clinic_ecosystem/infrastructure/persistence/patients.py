@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import text
+from clinic_ecosystem.domain.identity.patient_name import canonical_name
+from clinic_ecosystem.infrastructure.persistence.patient_registry import SqlPatientRegistry
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
@@ -21,6 +23,7 @@ class PatientRecord:
     last_name: str
     birth_date: date | None
     is_active: bool
+    gender: str | None = None
 
 
 class SqlPatientRepository:
@@ -34,11 +37,17 @@ class SqlPatientRepository:
         first_name: str,
         last_name: str,
         birth_date: date | None = None,
+        gender: str | None = None,
         now: datetime | None = None,
     ) -> PatientRecord:
         current = now or datetime.now(timezone.utc)
         person_id = new_uuid7()
         patient_id = new_uuid7()
+        await SqlPatientRegistry(self._session).lock_dossier_namespace(tenant_id)
+        dossier = await self._session.scalar(text("""
+            SELECT (coalesce(max(dossier_number::bigint),10000)+1)::text
+            FROM patient_profiles WHERE tenant_id=:tenant AND dossier_number ~ '^[0-9]{1,17}$'
+        """), {"tenant":tenant_id})
         await self._session.execute(
             text(
                 """
@@ -46,7 +55,7 @@ class SqlPatientRepository:
                     id, tenant_id, first_name, last_name, birth_date, gender,
                     aggregate_version, created_at_utc, updated_at_utc
                 ) VALUES (
-                    :person_id, :tenant_id, :first_name, :last_name, :birth_date, NULL,
+                    :person_id, :tenant_id, :first_name, :last_name, :birth_date, :gender,
                     1, :now, :now
                 )
                 """
@@ -57,6 +66,7 @@ class SqlPatientRepository:
                 "first_name": first_name,
                 "last_name": last_name,
                 "birth_date": birth_date,
+                "gender": gender,
                 "now": current,
             },
         )
@@ -66,12 +76,12 @@ class SqlPatientRepository:
                 INSERT INTO patient_profiles (
                     id, tenant_id, person_id, dossier_number, is_active, created_at_utc
                 ) VALUES (
-                    :patient_id, :tenant_id, :person_id, NULL, TRUE, :now
+                    :patient_id, :tenant_id, :person_id, :dossier, TRUE, :now
                 )
                 """
             ),
             {
-                "patient_id": patient_id,
+                "patient_id": patient_id, "dossier": dossier,
                 "tenant_id": tenant_id,
                 "person_id": person_id,
                 "now": current,
@@ -85,6 +95,7 @@ class SqlPatientRepository:
             last_name=last_name,
             birth_date=birth_date,
             is_active=True,
+            gender=gender,
         )
 
     async def get_by_profile_id(
@@ -94,7 +105,7 @@ class SqlPatientRepository:
             text(
                 """
                 SELECT p.id AS patient_profile_id, p.person_id, p.tenant_id,
-                       tp.first_name, tp.last_name, tp.birth_date, p.is_active
+                       tp.first_name, tp.last_name, tp.birth_date, tp.gender, p.is_active
                 FROM patient_profiles p
                 JOIN tenant_persons tp
                   ON tp.tenant_id = p.tenant_id AND tp.id = p.person_id
@@ -115,6 +126,7 @@ class SqlPatientRepository:
             last_name=row["last_name"],
             birth_date=row["birth_date"],
             is_active=bool(row["is_active"]),
+            gender=row["gender"],
         )
 
     async def search_by_name(
@@ -126,8 +138,11 @@ class SqlPatientRepository:
         offset: int = 0,
     ) -> list[PatientRecord]:
         # Escape LIKE metacharacters so literal % / _ in names are not wildcards.
+        normalized = canonical_name(query)
+        if not normalized:
+            return []
         escaped = (
-            query.strip()
+            normalized
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")
@@ -137,16 +152,16 @@ class SqlPatientRepository:
             text(
                 """
                 SELECT p.id AS patient_profile_id, p.person_id, p.tenant_id,
-                       tp.first_name, tp.last_name, tp.birth_date, p.is_active
+                       tp.first_name, tp.last_name, tp.birth_date, tp.gender, p.is_active
                 FROM patient_profiles p
                 JOIN tenant_persons tp
                   ON tp.tenant_id = p.tenant_id AND tp.id = p.person_id
                 WHERE p.tenant_id = :tenant_id
                   AND p.is_active = TRUE
                   AND (
-                    tp.first_name ILIKE :pattern ESCAPE '\\'
-                    OR tp.last_name ILIKE :pattern ESCAPE '\\'
-                    OR (tp.first_name || ' ' || tp.last_name) ILIKE :pattern ESCAPE '\\'
+                    translate(tp.first_name,'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
+                    OR translate(tp.last_name,'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
+                    OR translate((tp.first_name || ' ' || tp.last_name),'يىئك','یییک') ILIKE :pattern ESCAPE '\\'
                   )
                 ORDER BY tp.last_name ASC, tp.first_name ASC, p.id ASC
                 LIMIT :limit OFFSET :offset
@@ -170,6 +185,7 @@ class SqlPatientRepository:
                     last_name=row["last_name"],
                     birth_date=row["birth_date"],
                     is_active=bool(row["is_active"]),
+                    gender=row["gender"],
                 )
             )
         return items

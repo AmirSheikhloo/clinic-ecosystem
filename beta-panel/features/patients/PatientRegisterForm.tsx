@@ -1,4 +1,5 @@
 "use client";
+import {patientName} from "@/lib/format/patient-name";
 
 import type { FormEvent } from "react";
 import { JalaliDateField } from "@/components/forms/jalali/JalaliDateField";
@@ -6,6 +7,7 @@ import { SegmentedControl } from "@/components/forms/SegmentedControl";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/Button";
 import { isValidNationalIdChecksum, normalizeNationalIdInput } from "@/lib/national-id";
+import { normalizePhoneInput } from "@/lib/phone";
 import { tehranTodayYmd } from "@/lib/tehran";
 
 export type IdentityType = "IR_NATIONAL_ID" | "FOREIGN_FIDA_CODE" | "FOREIGN_PASSPORT" | "EXCEPTION";
@@ -64,11 +66,20 @@ export function PatientRegisterForm({
       ? digits.length === 10 && isValidNationalIdChecksum(digits)
       : nationalId.trim().length >= 3);
   const ready = Boolean(firstName.trim() && lastName.trim() && idOk);
+  const submitDisabledTitle = busy
+    ? undefined
+    : !firstName.trim() || !lastName.trim()
+      ? "نام و نام خانوادگی الزامی است"
+      : !idOk
+        ? identityType === "IR_NATIONAL_ID"
+          ? "کد ملی معتبر 10 رقمی وارد کنید"
+          : "شناسه خارجی را کامل وارد کنید"
+        : undefined;
 
   return (
     <form onSubmit={onRegister} className="space-y-4" aria-label="ثبت بیمار جدید" data-testid="patients-register-form">
-      <TextField label="نام" value={firstName} onChange={(e) => onFirstNameChange(e.target.value)} required maxLength={100} autoComplete="off" data-testid="patients-first-name" />
-      <TextField label="نام خانوادگی" value={lastName} onChange={(e) => onLastNameChange(e.target.value)} required maxLength={100} autoComplete="off" data-testid="patients-last-name" />
+      <TextField label="نام" value={firstName} onChange={(e) => onFirstNameChange(patientName(e.target.value))} required maxLength={100} autoComplete="off" data-testid="patients-first-name" />
+      <TextField label="نام خانوادگی" value={lastName} onChange={(e) => onLastNameChange(patientName(e.target.value))} required maxLength={100} autoComplete="off" data-testid="patients-last-name" />
       <SegmentedControl
         label="نوع شناسه"
         value={identityType}
@@ -109,16 +120,22 @@ export function PatientRegisterForm({
       <TextField
         label="تلفن (اختیاری)"
         value={phone}
-        onChange={(e) => onPhoneChange(e.target.value)}
+        onChange={(e) => onPhoneChange(normalizePhoneInput(e.target.value))}
         inputMode="tel"
         maxLength={20}
         autoComplete="off"
         data-testid="patients-phone"
-        hint="مثال: ۰۹۱۲۱۲۳۴۵۶۷ — اعضای خانواده می‌توانند یک شماره مشترک داشته باشند."
+        hint="مثال: 09121234567 — اعضای خانواده می‌توانند یک شماره مشترک داشته باشند."
       />
       <JalaliDateField label="تاریخ تولد (اختیاری)" value={birthDate} onChange={onBirthDateChange} max={tehranTodayYmd()} testId="patients-birth-date" allowClear />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={busy} disabled={!ready} data-testid="patients-register-submit">
+        <Button
+          type="submit"
+          loading={busy}
+          disabled={!ready}
+          title={submitDisabledTitle}
+          data-testid="patients-register-submit"
+        >
           {busy ? "در حال ثبت…" : "ثبت بیمار"}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>انصراف</Button>

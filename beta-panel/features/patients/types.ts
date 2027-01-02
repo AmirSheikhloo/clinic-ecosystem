@@ -1,4 +1,5 @@
 export type PatientRow = {
+  gender?: string | null;
   patient_profile_id: string;
   person_id: string;
   first_name: string;
@@ -10,6 +11,8 @@ export type PatientRow = {
   created_at_utc: string;
   masked_identifier?: string | null;
   identifier_type?: string | null;
+  display_identifier?: string | null;
+  display_phone?: string | null;
   masked_phone?: string | null;
 };
 
@@ -21,6 +24,7 @@ export type PatientHistoryItem = {
   scheduled_end_at_utc: string;
   service_id: string;
   service_name: string;
+  course_session?: {number:string;session:number;total:number};
 };
 
 export type PatientStatusFilter = "active" | "inactive" | "all";

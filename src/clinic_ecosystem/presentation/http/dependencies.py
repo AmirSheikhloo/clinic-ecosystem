@@ -11,7 +11,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from clinic_ecosystem.application.auth.exceptions import InvalidCredentials
+from clinic_ecosystem.application.auth.exceptions import InvalidCredentials, SessionEnded
 from clinic_ecosystem.application.auth.service import AuthService
 from clinic_ecosystem.infrastructure.auth.access_tokens import (
     AccessTokenClaims,
@@ -29,6 +29,7 @@ from clinic_ecosystem.infrastructure.auth.settings import (
     require_usable_auth_realm,
 )
 from clinic_ecosystem.infrastructure.persistence.permissions import SqlPermissionService
+from clinic_ecosystem.infrastructure.persistence.staff_sessions import StaffSession
 from clinic_ecosystem.infrastructure.persistence.uow import SqlAlchemyUnitOfWork
 from clinic_ecosystem.infrastructure.persistence.user_accounts import UserAccountRecord
 
@@ -39,6 +40,7 @@ _bearer = HTTPBearer(auto_error=False)
 class AuthenticatedPrincipal:
     claims: AccessTokenClaims
     account: UserAccountRecord
+    staff_session: StaffSession | None = None
 
 
 def get_settings(request: Request) -> AuthSettings:
@@ -162,8 +164,16 @@ async def get_authenticated_principal(
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
 
+    try:
+        session = await auth_service.active_session(uow=uow, claims=claims)
+    except SessionEnded as exc:
+        raise HTTPException(
+            status_code=401, detail={"error": exc.code, "message": exc.message},
+            headers={"Cache-Control": "no-store", "WWW-Authenticate": "Bearer"},
+        ) from None
+
     request.state.authenticated_tenant_id = claims.tenant_id
-    return AuthenticatedPrincipal(claims=claims, account=account)
+    return AuthenticatedPrincipal(claims=claims, account=account, staff_session=session)
 
 
 async def require_permission(

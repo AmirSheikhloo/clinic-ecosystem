@@ -2,7 +2,7 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icon-paths";
 
-type Variant = "primary" | "ghost" | "subtle" | "danger" | "danger-solid";
+type Variant = "primary" | "ghost" | "subtle" | "danger" | "danger-solid" | "cancel" | "warning" | "navigation";
 
 type Props = ComponentPropsWithRef<"button"> & {
   variant?: Variant;
@@ -18,6 +18,9 @@ const VARIANT_CLASS: Record<Variant, string> = {
   subtle: "ds-btn-subtle",
   danger: "ds-btn-danger",
   "danger-solid": "ds-btn-danger-solid",
+  cancel: "ds-btn-cancel",
+  warning: "ds-btn-warning",
+  navigation: "ds-btn-navigation",
 };
 
 export function Button({

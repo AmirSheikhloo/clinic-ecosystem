@@ -10,10 +10,14 @@ export async function fillJalaliDate(page: Page, testId: string, ymd: string) {
 export async function fillJalaliDateTime(page: Page, testId: string, local: string) {
   const [ymd, time] = local.split("T");
   await fillJalaliDate(page, testId, ymd);
-  await page.getByTestId(`${testId}-time`).fill(time);
+  if(testId==="appointment-start"){
+    const [hour,minute]=time.split(":");
+    await page.getByTestId("visit-hour").fill(hour);
+    await page.getByTestId("visit-minute").fill(minute);
+  }else await page.getByTestId(`${testId}-time`).fill(time);
 }
 
-/** Opens the app theme menu so the theme controls become interactable. */
+/** Navigate to preferences so theme controls are interactable (top-bar menu removed). */
 export async function openThemeMenu(page: Page) {
-  await page.getByTestId("theme-menu-button").click();
+  await page.goto("/preferences");
 }

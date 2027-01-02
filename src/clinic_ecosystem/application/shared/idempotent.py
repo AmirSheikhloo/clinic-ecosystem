@@ -50,6 +50,7 @@ async def run_idempotent(
     key: str,
     request_payload: dict[str, Any],
     action: Callable[[], Awaitable[dict[str, Any]]],
+    authorize_replay: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Run ``action`` once per (principal, scope, key); return (response, replayed)."""
     store = SqlIdempotencyStore(uow.session)
@@ -68,6 +69,8 @@ async def run_idempotent(
         raise IdempotencyInProgressError("Another request with this key is in progress") from exc
     status = claim["status"]
     if status == "COMPLETED":
+        if authorize_replay is not None:
+            await authorize_replay(claim["response_payload"])
         await uow.commit()
         return claim["response_payload"], True
     if status == "IN_PROGRESS":

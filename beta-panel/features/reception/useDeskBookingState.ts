@@ -1,7 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { tehranNowLocalInput } from "@/lib/tehran";
 import { IdempotencyKeyStore, type OverlapConflict } from "@/lib/client";
+
+export type BookedLineLink = {
+  clientLineId: string;
+  serviceId: string;
+  appointmentId: string;
+};
 
 export type BookedSummary = {
   appointmentId: string;
@@ -11,12 +18,14 @@ export type BookedSummary = {
   serviceName: string;
   overlapAcknowledged: boolean;
   replayed: boolean;
+  /** Per-service appointment links for multi-line desk checkout. */
+  lines?: BookedLineLink[];
 };
 
 /** Mutable booking-intent state; any change to the intent invalidates cached keys and pending overlap. */
 export function useDeskBookingState() {
   const [selectedResourceIds, setSelectedResourceIds] = useState<string[]>([]);
-  const [localStart, setLocalStartRaw] = useState("");
+  const [localStart, setLocalStartRaw] = useState(() => tehranNowLocalInput());
   const [pendingConflicts, setPendingConflicts] = useState<OverlapConflict[] | null>(null);
   /** When set, pendingConflicts belong to this draft client_line_id (group ack must target it). */
   const [pendingConflictLineId, setPendingConflictLineId] = useState<string | null>(null);
@@ -24,21 +33,26 @@ export function useDeskBookingState() {
     string,
     OverlapConflict[]
   > | null>(null);
-  const [immediateCheckIn, setImmediateCheckIn] = useState(false);
   const [lastBooking, setLastBooking] = useState<BookedSummary | null>(null);
   const keyStore = useRef(new IdempotencyKeyStore());
 
-  function invalidate() {
+  /** Clear pending overlap/idempotency without dropping cashier booking binds. */
+  function clearPendingIntent() {
     setPendingConflicts(null);
     setPendingConflictLineId(null);
     setPendingLineConflicts(null);
-    setLastBooking(null);
     keyStore.current.clear();
+  }
+
+  /** Full invalidation including lastBooking — patient switch / checkout completion. */
+  function invalidate() {
+    clearPendingIntent();
+    setLastBooking(null);
   }
 
   function resetForServiceChange() {
     setSelectedResourceIds([]);
-    invalidate();
+    clearPendingIntent();
   }
 
   function toggleResource(id: string) {
@@ -52,23 +66,21 @@ export function useDeskBookingState() {
 
   function setLocalStart(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(false);
-    invalidate();
+    clearPendingIntent();
   }
 
   function markWalkInNow(value: string) {
     setLocalStartRaw(value);
-    setImmediateCheckIn(true);
-    invalidate();
+    clearPendingIntent();
   }
 
   return {
     selectedResourceIds,
+    restoreResources: (ids: string[]) => { clearPendingIntent(); setSelectedResourceIds([...ids]); },
     toggleResource,
     localStart,
     setLocalStart,
     markWalkInNow,
-    immediateCheckIn,
     pendingConflicts,
     setPendingConflicts,
     pendingConflictLineId,

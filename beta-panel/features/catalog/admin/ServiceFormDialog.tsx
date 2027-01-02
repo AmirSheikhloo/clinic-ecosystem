@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Alert } from "@/components/feedback/Alert";
 import { TextField } from "@/components/forms/TextField";
+import { MoneyInput } from "@/components/forms/MoneyInput";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { apiJson, type ApiFail } from "@/lib/api";
@@ -17,13 +18,13 @@ export function ServiceFormDialog({ service, onClose, onSaved }: Props) {
   const [name, setName] = useState(service?.service_name ?? "");
   const [code, setCode] = useState(service?.service_code ?? "");
   const [duration, setDuration] = useState(String(service?.default_duration_minutes ?? 30));
-  const [price, setPrice] = useState(String(service?.default_price_irr ?? 0));
+  const [price, setPrice] = useState<number | "">(service?.default_price_irr ?? 0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFail | null>(null);
   const idem = useIdempotencyKey();
 
   const minutes = parseWholeNumber(duration);
-  const irr = parseWholeNumber(price);
+  const irr = price === "" ? null : price;
   const valid = name.trim().length > 0 && minutes !== null && minutes > 0 && minutes <= 1440 && irr !== null;
 
   async function submit(event: FormEvent) {
@@ -66,13 +67,20 @@ export function ServiceFormDialog({ service, onClose, onSaved }: Props) {
         <TextField label="کد خدمت (اختیاری)" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} dir="ltr" data-testid="service-code" />
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label="مدت پیش‌فرض (دقیقه)" inputMode="numeric" value={duration} onChange={(e) => setDuration(normalizeInputDigits(e.target.value))} required data-testid="service-duration" />
-          <TextField label="تعرفهٔ پیش‌فرض (ریال)" inputMode="numeric" value={price} onChange={(e) => setPrice(normalizeInputDigits(e.target.value))} required data-testid="service-price" />
+          <label className="block text-sm"><span className="ds-field-label">تعرفهٔ پیش‌فرض (تومان):</span><MoneyInput valueIrr={price} onValueIrrChange={setPrice} required data-testid="service-price" /></label>
         </div>
-        {!valid && <p className="text-xs text-[var(--ds-text-muted)]">نام، مدت (۱ تا ۱۴۴۰ دقیقه) و تعرفهٔ عددی الزامی است.</p>}
+        {!valid && <p className="text-xs text-[var(--ds-text-muted)]">نام، مدت (1 تا 1440 دقیقه) و تعرفهٔ عددی الزامی است.</p>}
         {failure && <Alert testId="service-error">{failure.status === 412 ? "این خدمت در این فاصله تغییر کرده است؛ پنجره را ببندید و دوباره باز کنید." : failure.message}</Alert>}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>انصراف</Button>
-          <Button type="submit" disabled={busy || !valid} data-testid="service-submit">{busy ? "در حال ذخیره…" : "ذخیره"}</Button>
+          <Button variant="cancel" onClick={onClose}>انصراف</Button>
+          <Button
+            type="submit"
+            disabled={busy || !valid}
+            title={!valid ? "نام، مدت (1 تا 1440 دقیقه) و تعرفهٔ عددی الزامی است" : undefined}
+            data-testid="service-submit"
+          >
+            {busy ? "در حال ذخیره…" : "ذخیره"}
+          </Button>
         </div>
       </form>
     </Dialog>

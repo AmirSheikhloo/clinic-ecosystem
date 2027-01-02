@@ -9,6 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from clinic_ecosystem.shared_kernel.uuid7 import new_uuid7
+from tests.integration.permission_grant import grant_permission
 
 
 @dataclass(frozen=True)
@@ -107,16 +108,14 @@ async def seed_scheduling_graph(
         now,
     )
     if grant_manual_overbooking:
-        await conn.execute(
-            """
-            INSERT INTO role_permission_assignments (
-                id, tenant_id, role_id, permission_code, granted_at_utc
-            ) VALUES ($1, $2, $3, 'ALLOW_MANUAL_OVERBOOKING', $4)
-            """,
-            new_uuid7(),
-            ids.tenant_id,
-            ids.role_id,
-            now,
+        # ACR-D0.11: when ops scopes exist, flat grants are default-denied without a scope row.
+        await grant_permission(
+            conn,
+            tenant_id=ids.tenant_id,
+            role_id=ids.role_id,
+            permission_code="ALLOW_MANUAL_OVERBOOKING",
+            now=now,
+            created_by_user_id=ids.user_account_id,
         )
     await conn.execute(
         """

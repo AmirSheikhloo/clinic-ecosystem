@@ -1,11 +1,11 @@
-"""Demo dataset profile targets (minimal | demo | performance)."""
+"""Demo dataset profile targets (minimal | acceptance | demo | performance)."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-ProfileName = Literal["minimal", "demo", "performance"]
+ProfileName = Literal["minimal", "acceptance", "demo", "performance"]
 
 DEMO_SEED = 20261126
 
@@ -29,9 +29,14 @@ class DemoTargets:
     appointments_today: int
     appointments_tomorrow: int
     manual_overlap_pairs: int
-    checked_in_waiting_today: int
     multi_service_groups: int
     audit_entries: int
+    # Task 34 ops targets (ACR-D0.11 disposable demo)
+    future_waitlist_entries: int = 0
+    invoices: int = 0
+    discounts: int = 0
+    refunds: int = 0
+    billable_or_inventory_items: int = 0
     seed: int = DEMO_SEED
 
 
@@ -51,9 +56,38 @@ MINIMAL = DemoTargets(
     appointments_today=12,
     appointments_tomorrow=8,
     manual_overlap_pairs=3,
-    checked_in_waiting_today=4,
     multi_service_groups=5,
     audit_entries=100,
+    future_waitlist_entries=5,
+    invoices=20,
+    discounts=5,
+    refunds=3,
+    billable_or_inventory_items=10,
+)
+
+ACCEPTANCE = DemoTargets(
+    patients=70,
+    inactive_patients=4,
+    similar_name_clusters=3,
+    shared_phone_families=2,
+    national_id_patients=48,
+    exceptional_identity_patients=4,
+    staff_total=16,
+    receptionist_logins=2,
+    practitioner_no_login=9,
+    services=20,
+    resources_rooms=5,
+    appointments=4_500,
+    appointments_today=50,
+    appointments_tomorrow=0,  # Tomorrow is a working day unless it is Friday.
+    manual_overlap_pairs=0,
+    multi_service_groups=0,
+    audit_entries=36,
+    future_waitlist_entries=6,
+    invoices=12,
+    discounts=3,
+    refunds=1,
+    billable_or_inventory_items=16,
 )
 
 DEMO = DemoTargets(
@@ -61,7 +95,8 @@ DEMO = DemoTargets(
     inactive_patients=40,
     similar_name_clusters=25,
     shared_phone_families=32,
-    national_id_patients=36,
+    # Majority have sealed NIDs; exceptional/missing remain an intentional minority.
+    national_id_patients=420,
     exceptional_identity_patients=32,
     staff_total=42,
     receptionist_logins=8,
@@ -72,9 +107,14 @@ DEMO = DemoTargets(
     appointments_today=220,
     appointments_tomorrow=110,
     manual_overlap_pairs=32,
-    checked_in_waiting_today=36,
+    # Enough waiting-room volume for D05 floors without dominating the today mix.
     multi_service_groups=110,
     audit_entries=5_200,
+    future_waitlist_entries=30,
+    invoices=2_000,
+    discounts=100,
+    refunds=100,
+    billable_or_inventory_items=100,
 )
 
 # Performance stub: larger volume for stress preview; same shape as demo.
@@ -94,13 +134,18 @@ PERFORMANCE = DemoTargets(
     appointments_today=400,
     appointments_tomorrow=200,
     manual_overlap_pairs=40,
-    checked_in_waiting_today=50,
     multi_service_groups=200,
     audit_entries=12_000,
+    future_waitlist_entries=60,
+    invoices=4_000,
+    discounts=200,
+    refunds=200,
+    billable_or_inventory_items=150,
 )
 
 PROFILES: dict[ProfileName, DemoTargets] = {
     "minimal": MINIMAL,
+    "acceptance": ACCEPTANCE,
     "demo": DEMO,
     "performance": PERFORMANCE,
 }

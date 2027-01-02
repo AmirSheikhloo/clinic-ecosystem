@@ -5,7 +5,7 @@ import { ToastProvider } from "@/components/feedback/Toast";
 import { DEFAULT_PREFERENCES, PREFERENCES_BOOT_SCRIPT } from "@/config/preferences";
 
 export const metadata: Metadata = {
-  title: "کلینیک اکوسیستم — پنل کارکنان",
+  title: "AstraMed — پنل کارکنان",
   description: "پنل مدیریت عملیات کلینیک — نسخهٔ توسعه",
 };
 

@@ -79,24 +79,60 @@ export function extractOverlapConflicts(data: ApiErrorBody): OverlapConflict[] |
   return null;
 }
 
+export const STAFF_SESSION_CHANNEL = "clinic-staff-session";
+const SESSION_LOCK = STAFF_SESSION_CHANNEL;
+const REFRESH_PATH = "/api/auth/session/refresh";
+
+async function send(
+  path: string, init: RequestInit & { csrf?: boolean } = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers || {});
+  if (init.csrf) headers.set("x-csrf-token", await ensureCsrf());
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(path, { ...init, headers, credentials: "same-origin", cache: "no-store" });
+}
+
+export async function renewStaffSession(force = true): Promise<Response> {
+  if (!navigator.locks) {
+    return Response.json({ error: "session_expired" }, { status: 401 });
+  }
+  return navigator.locks.request(SESSION_LOCK, async () => {
+    if (!force) {
+      // Another request or tab may already have completed this rotation.
+      const current = await send("/api/auth/me");
+      if (current.status !== 401) return current;
+      const body = await current.clone().json().catch(() => ({})) as ApiErrorBody;
+      if (body.error !== "access_refresh_required") return current;
+    }
+    return send(REFRESH_PATH, { method: "POST", csrf: true, keepalive: true });
+  });
+}
+
 export async function apiFetch(
   path: string,
   init: RequestInit & { csrf?: boolean } = {},
 ): Promise<Response> {
-  const headers = new Headers(init.headers || {});
-  if (init.csrf) {
-    const csrf = await ensureCsrf();
-    headers.set("x-csrf-token", csrf);
+  if (path === "/api/auth/logout" || path === "/api/auth/login") {
+    const change = async () => {
+      const result = await send(path, init);
+      if (result.ok && typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel(STAFF_SESSION_CHANNEL);
+        channel.postMessage("session-changed");
+        channel.close();
+      }
+      return result;
+    };
+    return navigator.locks ? navigator.locks.request(SESSION_LOCK, change) : change();
   }
-  if (init.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-  return fetch(path, {
-    ...init,
-    headers,
-    credentials: "same-origin",
-    cache: "no-store",
-  });
+  const response = await send(path, init);
+  if (response.status !== 401) return response;
+  const { error } = await response.clone().json().catch(() => ({})) as ApiErrorBody;
+  if (error !== "access_refresh_required") return response;
+  const renewal = await renewStaffSession(false);
+  if (!renewal.ok) return renewal;
+  // Only retry reads. An interrupted mutation may already have durable effects.
+  if (!init.method || init.method.toUpperCase() === "GET") return send(path, init);
+  return response;
 }
 
 export function formatApiError(data: ApiErrorBody, fallback: string): string {

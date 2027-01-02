@@ -32,7 +32,7 @@ test("workspace screens load authorized synthetic data with Latin digits", async
   await navLink(page, "بیماران").click();
   await expect(page.getByTestId("patients-page")).toBeVisible({ timeout: 30_000 });
   const first = "SynWS";
-  const last = `P${Date.now().toString().slice(-5)}`;
+  const last = `P${Date.now().toString().slice(-5).replace(/\d/g,d=>"abcdefghij"[Number(d)])}`;
   await page.getByTestId("patients-new").click();
   await page.getByTestId("patients-first-name").fill(first);
   await page.getByTestId("patients-last-name").fill(last);

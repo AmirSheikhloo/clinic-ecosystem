@@ -4,6 +4,7 @@ import { useId, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { normalizeInputDigits } from "@/lib/format/digits";
+import { selectDeskSegment, editDeskSegment, clampDeskText, resetDeskSegments } from "./desk-segment-edit";
 import { parseTimeInput } from "@/lib/calendar/jalali-input";
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
   required?: boolean;
   testId: string;
   className?: string;
+  compact?: boolean;
 };
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -26,25 +28,29 @@ function autoColon(text: string): string {
 }
 
 /** 24-hour time entry with Latin digits; typed (`1430`) or picked from the clock popover. */
-export function TimeField({ label, ariaLabel, value, onChange, disabled, required, testId, className = "" }: Props) {
+export function TimeField({ label, ariaLabel, value, onChange, disabled, required, testId, className = "", compact = false }: Props) {
   const inputId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const parsedDraft = draft === null ? null : parseTimeInput(draft);
+  const [partialSegment,setPartialSegment]=useState(false);
+  const parsedDraft = draft === null || partialSegment ? null : parseTimeInput(draft);
   const shown =
     draft === null ? value : parsedDraft !== null ? (parsedDraft === value ? draft : value) : value ? value : draft;
   const invalid = draft !== null && draft.trim() !== "" && parsedDraft === null && !value;
   const [hour, minute] = value ? value.split(":") : ["", ""];
 
   function onInput(event: ChangeEvent<HTMLInputElement>) {
-    const text = autoColon(normalizeInputDigits(event.target.value));
+    resetDeskSegments(inputRef.current);setPartialSegment(false);
+    const raw = autoColon(normalizeInputDigits(event.target.value));
+    const text = compact ? clampDeskText(raw,"time") : raw;
     setDraft(text);
     onChange(parseTimeInput(text) ?? "");
   }
 
   function pick(next: string, close: boolean) {
+    resetDeskSegments(inputRef.current);setPartialSegment(false);
     onChange(next);
     setDraft(null);
     if (close) {
@@ -60,7 +66,7 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
           {label}
         </label>
       ) : null}
-      <div ref={wrapRef} className="flex items-center gap-1.5">
+      <div ref={wrapRef} className={compact ? "desk-inline-picker" : "flex items-center gap-1.5"}>
         <input
           ref={inputRef}
           id={inputId}
@@ -68,7 +74,7 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
           dir="ltr"
           inputMode="numeric"
           autoComplete="off"
-          className="ds-input text-right"
+          className={`ds-input text-right${partialSegment?" desk-partial-segment":""}`}
           placeholder="14:30"
           maxLength={5}
           value={shown}
@@ -78,6 +84,8 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
           aria-invalid={invalid ? true : undefined}
           data-testid={testId}
           onChange={onInput}
+          onClick={e=>{if(compact) selectDeskSegment(e.currentTarget,"time");}}
+          onKeyDown={e=>{if(compact) editDeskSegment(e,"time",(next,complete)=>{setPartialSegment(!complete);setDraft(next);onChange(complete?(parseTimeInput(next)??""):"");});}}
           onBlur={() => {
             if (draft !== null && parsedDraft !== null) setDraft(null);
           }}
@@ -133,7 +141,7 @@ export function TimeField({ label, ariaLabel, value, onChange, disabled, require
       </div>
       {invalid ? (
         <p className="ds-field-error" role="alert">
-          ساعت معتبر نیست (نمونه: 14:30)
+          ساعت معتبر نیست
         </p>
       ) : null}
     </div>

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AccessDenied } from "@/components/feedback/AccessDenied";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { QueryBoundary } from "@/components/feedback/QueryBoundary";
 import { useToast } from "@/components/feedback/Toast";
 import { SearchField } from "@/components/forms/SearchField";
+import { normalizeInputDigits } from "@/lib/format/digits";
 import { SelectField } from "@/components/forms/SelectField";
 import { useSession } from "@/components/session/SessionProvider";
 import { DataTable, type DataTableColumn } from "@/components/tables/DataTable";
@@ -22,17 +23,28 @@ import type { Page } from "@/lib/types";
 import { useApiQuery } from "@/lib/use-api-query";
 import { useDebouncedValue } from "@/lib/use-debounced";
 import { ProvisionLoginDialog } from "./ProvisionLoginDialog";
+import { PractitionerShareDialog } from "./PractitionerShareDialog";
 import { StaffFormDialog } from "./StaffFormDialog";
 import { STAFF_KINDS, STAFF_PAGE_SIZE, staffKindLabel, type StaffRow } from "./types";
 
-type Dialog = { type: "form"; staff: StaffRow | null } | { type: "login"; staff: StaffRow } | null;
+type Dialog = { type: "form"; staff: StaffRow | null } | { type: "login" | "share"; staff: StaffRow } | null;
+const SHARE_STAFF_KINDS = new Set(["DOCTOR", "SPECIALIST", "PRACTITIONER", "MULTI_PRACTITIONER"]);
 
 export function StaffView() {
   const { can, status } = useSession();
   const toast = useToast();
+  const router = useRouter();
   const params = useSearchParams();
+  const urlKindRaw = params.get("kind") ?? "";
+  const urlKind = (STAFF_KINDS as readonly string[]).includes(urlKindRaw) ? urlKindRaw : "";
+  const urlStatusRaw = params.get("status") ?? "all";
+  const urlStatus = ["all", "active", "inactive"].includes(urlStatusRaw) ? urlStatusRaw : "all";
   const [draft, setDraft] = useState(params.get("q") ?? "");
-  const [filters, setFilters] = useState({ q: params.get("q") ?? "", kind: "", status: "all" });
+  const [filters, setFilters] = useState({
+    q: params.get("q") ?? "",
+    kind: urlKind,
+    status: urlStatus,
+  });
   const [offset, setOffset] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [refresh, setRefresh] = useState(0);
@@ -50,14 +62,36 @@ export function StaffView() {
   const allowed = can(P.staffView);
 
   const urlQuery = params.get("q") ?? "";
-  const [seenUrlQuery, setSeenUrlQuery] = useState(urlQuery);
-  if (seenUrlQuery !== urlQuery) {
-    setSeenUrlQuery(urlQuery);
-    setDraft(urlQuery);
+  const urlKey = `${urlQuery}\0${urlKind}\0${urlStatus}`;
+  const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
+  if (seenUrlKey !== urlKey) {
+    setSeenUrlKey(urlKey);
+    setDraft(normalizeInputDigits(urlQuery));
     setAppliedDraft(urlQuery);
-    setFilters((current) => ({ ...current, q: urlQuery }));
+    setFilters({ q: urlQuery, kind: urlKind, status: urlStatus });
     setOffset(0);
   }
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    const trimmed = filters.q.trim();
+    if (trimmed) next.set("q", trimmed);
+    if (filters.kind) next.set("kind", filters.kind);
+    if (filters.status && filters.status !== "all") next.set("status", filters.status);
+    const qs = next.toString();
+    const current = params.toString();
+    if (qs === current) return;
+    // Preserve only known staff soft-nav keys (drop unrelated noise).
+    const currentComparable = new URLSearchParams();
+    const cq = (params.get("q") ?? "").trim();
+    const ck = params.get("kind") ?? "";
+    const cs = params.get("status") ?? "";
+    if (cq) currentComparable.set("q", cq);
+    if (ck) currentComparable.set("kind", ck);
+    if (cs && cs !== "all") currentComparable.set("status", cs);
+    if (qs === currentComparable.toString()) return;
+    router.replace(qs ? `/staff?${qs}` : "/staff");
+  }, [filters.q, filters.kind, filters.status, params, router]);
 
   const query = useApiQuery<Page<StaffRow>>(
     allowed
@@ -72,6 +106,7 @@ export function StaffView() {
   if (!allowed) return <AccessDenied what="مشاهدهٔ کارکنان" />;
 
   const canManage = can(P.staffManage);
+  const canConfigureShares = can(P.practitionerShareConfigure);
   const showLogin = can(P.accountsView);
 
   async function toggleActive(row: StaffRow) {
@@ -129,7 +164,7 @@ export function StaffView() {
       width: "17rem",
       className: "text-end",
       cell: (r) =>
-        canManage || (can(P.staffProvisionLogin) && !r.account) ? (
+        canManage || (can(P.staffProvisionLogin) && !r.account) || (canConfigureShares && SHARE_STAFF_KINDS.has(r.staff_kind)) ? (
           <span className="inline-flex flex-wrap justify-end gap-1">
             {canManage ? (
               <>
@@ -141,6 +176,9 @@ export function StaffView() {
             ) : null}
             {can(P.staffProvisionLogin) && !r.account ? (
               <Button variant="ghost" size="sm" icon="lock" onClick={() => setDialog({ type: "login", staff: r })} data-testid="staff-provision">ایجاد حساب ورود</Button>
+            ) : null}
+            {canConfigureShares && SHARE_STAFF_KINDS.has(r.staff_kind) ? (
+              <Button variant="ghost" size="sm" onClick={() => setDialog({type:"share",staff:r})} data-testid="staff-share">سهم خدمات</Button>
             ) : null}
           </span>
         ) : null,
@@ -166,7 +204,7 @@ export function StaffView() {
           <SearchField
             label="جستجو"
             value={draft}
-            onValueChange={setDraft}
+            onValueChange={(value) => setDraft(normalizeInputDigits(value))}
             maxLength={120}
             busy={query.loading || query.refreshing}
             data-testid="staff-search"
@@ -197,6 +235,7 @@ export function StaffView() {
         <StaffFormDialog key={dialog.staff?.staff_profile_id ?? "new"} staff={dialog.staff} canProvisionLogin={can(P.staffProvisionLogin)} onClose={() => setDialog(null)} onSaved={saved} />
       ) : null}
       {dialog?.type === "login" ? <ProvisionLoginDialog staff={dialog.staff} onClose={() => setDialog(null)} onSaved={saved} /> : null}
+      {dialog?.type === "share" ? <PractitionerShareDialog staff={dialog.staff} showReport={can(P.practitionerShareReport)} onClose={() => setDialog(null)} /> : null}
       <ConfirmDialog
         open={!!confirming}
         title={confirming?.is_active === false ? "فعال‌سازی عضو" : "غیرفعال‌سازی عضو"}

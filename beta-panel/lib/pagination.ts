@@ -1,7 +1,8 @@
 export function pageInfo(total: number, limit: number, offset: number) {
   const pages = Math.max(1, Math.ceil(total / limit));
-  const page = Math.min(pages, Math.floor(offset / limit) + 1);
-  return { pages, page, from: total === 0 ? 0 : offset + 1, to: Math.min(total, offset + limit) };
+  const safeOffset = clampOffset(total, limit, Math.max(0, offset));
+  const page = Math.floor(safeOffset / limit) + 1;
+  return { pages, page, from: total === 0 ? 0 : safeOffset + 1, to: Math.min(total, safeOffset + limit) };
 }
 
 /** Offset to land on after a page changes size or the filter shrinks the result set. */
